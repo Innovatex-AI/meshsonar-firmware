@@ -155,12 +155,20 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     return;
   }
   if (inj_x >= 0) { inj_x = -1; data->state = LV_INDEV_STATE_RELEASED; return; }
-  int x, y;
-  if (TOUCH.read(x, y)) {
-    if (touch_log) {
-      const uint8_t* r = TOUCH.lastRaw();
-      Serial.printf("TOUCH x=%d y=%d raw=%02X %02X %02X %02X %02X %02X %02X\n", x, y, r[0], r[1], r[2], r[3], r[4], r[5], r[6]);
+  int x = -1, y = -1;
+  bool down = TOUCH.read(x, y);
+  if (touch_log) {
+    // print whenever the controller's raw report or the INT line changes, whatever the parse said
+    static uint8_t prev[8]; static int prev_int = -1;
+    const uint8_t* r = TOUCH.lastRaw();
+    int irq = digitalRead(PIN_TOUCH_INT);
+    if (memcmp(prev, r, 8) != 0 || irq != prev_int) {
+      memcpy(prev, r, 8); prev_int = irq;
+      Serial.printf("TOUCH %s x=%d y=%d int=%d raw=%02X %02X %02X %02X %02X %02X %02X %02X\n", down ? "down" : "up",
+                    x, y, irq, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
     }
+  }
+  if (down) {
     bool was_off = screen_off;
     wake();
     if (was_off) { data->state = LV_INDEV_STATE_RELEASED; return; }   // first touch only wakes the screen

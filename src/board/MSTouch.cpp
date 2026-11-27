@@ -51,8 +51,10 @@ bool MSTouch::read(int& x, int& y) {
   if (got < 7) return false;
 
   // byte 2: number of points (low 3 bits); bytes 3-4 and 5-6: 12-bit X and Y of the first point
+  // an all-0xFF frame is a bus read error, not a touch
+  if (buf[2] == 0xFF || (buf[3] == 0xFF && buf[4] == 0xFF)) return false;
   int points = buf[2] & 0x07;
-  if (points == 0) return false;
+  if (points == 0 || points > 2) return false;
   int nx = ((buf[3] & 0x0F) << 8) | buf[4];
   int ny = ((buf[5] & 0x0F) << 8) | buf[6];
   if (nx >= _rawMaxX) nx = _rawMaxX - 1;

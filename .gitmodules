@@ -1,0 +1,3 @@
+[submodule "core/MeshCore"]
+	path = core/MeshCore
+	url = https://github.com/meshcore-dev/MeshCore.git

@@ -12,7 +12,7 @@
 #include "AbstractUITask.h"
 #include "NodePrefs.h"
 
-enum MsgKind : uint8_t { MK_DM_IN = 0, MK_DM_OUT = 1, MK_CH_IN = 2, MK_CH_OUT = 3, MK_ROOM_IN = 4, MK_CLI_IN = 5, MK_CLI_OUT = 6 };
+enum MsgKind : uint8_t { MK_DM_IN = 0, MK_DM_OUT = 1, MK_CH_IN = 2, MK_CH_OUT = 3, MK_ROOM_IN = 4, MK_CLI_IN = 5, MK_CLI_OUT = 6, MK_NOTE = 7 };   // MK_NOTE: a line written by this radio into a contact's thread (ping result)
 enum MsgStatus : uint8_t { MS_SENDING = 0, MS_SENT_FLOOD = 1, MS_SENT_DIRECT = 2, MS_DELIVERED = 3, MS_FAILED = 4, MS_HEARD = 5 };
 
 struct MSMessage {
@@ -44,6 +44,7 @@ struct MSConv {
   int unread;
   uint8_t last_status;    // of the last outgoing message (for the tick)
   bool last_mine;
+  bool awaiting_reply;    // the newest chat message is incoming and unread (filter "Unread, not replied")
 };
 
 class UITask : public AbstractUITask {
@@ -90,6 +91,7 @@ public:
   bool sendChannel(int channel_idx, const char* text);
   bool sendCLI(const uint8_t* key_prefix, const char* cmd);   // repeater/room admin command (reply arrives as MK_CLI_IN)
   bool resend(uint32_t msg_id);
+  void addNote(const uint8_t* key_prefix, const char* peer, const char* text);   // local line in a contact's thread (MK_NOTE)
 
   // last trace / discovery results for the tools screens
   struct TraceResult { uint32_t tag; uint8_t len; uint8_t hashes[16]; int8_t snrs[17]; uint32_t at_ms; };

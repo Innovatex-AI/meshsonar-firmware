@@ -127,4 +127,18 @@ void compose_open_with(const char* to_name, const char* initial);
 void compose_open_for_thread(const char* to_name);
 // the thread module sends what was typed
 void thread_send_text(const char* text);
+// Home (MSUIHome.cpp)
+void build_home(); void refresh_home();
+void home_loop();                 // sensor samples, network stats, nearest place
+bool home_console(const char* cmd, const char* arg);
+int  batt_pct();
+// chat extras (MSUIChatExtras.cpp): contact cards, repeater ping
+void chat_loop();
+void chat_console_poll();
+bool chat_console(const char* cmd, const char* arg);
+bool card_render(lv_obj_t* bubble, const MSMessage* m, bool mine, int bubble_w);   // true = the message is a contact card (drawn)
+void share_card_picker(int kind, const uint8_t* key);   // pick a contact; its card is sent into that conversation
+void share_picker_close();
+void ping_repeater(const uint8_t* pub32);               // status request; the answer becomes a line in the repeater's thread
+bool ping_active(const uint8_t* prefix6);
 }

@@ -86,6 +86,12 @@ void refresh_nodes() {
     if (n == 0) { lv_obj_t* l = label(n_list, &ms_font_13, C_MUTED, "Nothing heard yet."); lv_obj_set_style_pad_all(l, 10, 0); }
     return;
   }
+  {   // contact table use against this build's limit (MeshCore MAX_CONTACTS)
+    int total = the_mesh.getNumContacts();
+    lv_obj_t* cap = label(n_list, &ms_font_11, total >= MAX_CONTACTS * 9 / 10 ? C_BEACON : C_MUTED, "");
+    lv_label_set_text_fmt(cap, "%d of %d contacts%s", total, MAX_CONTACTS, total >= MAX_CONTACTS ? " · full: the oldest is replaced" : total >= MAX_CONTACTS * 9 / 10 ? " · nearly full" : "");
+    lv_obj_set_style_pad_hor(cap, 8, 0); lv_obj_set_style_pad_ver(cap, 4, 0);
+  }
   n_count = 0;
   ContactsIterator it = the_mesh.startContactsIterator();
   ContactInfo c;
@@ -176,6 +182,7 @@ static void action_cb(lv_event_t* e) {
     case 8: MSCmd::shareContact(cd_pub); toast("Shared", "Contact sent to nodes in direct range", -1); break;
     case 9: MSCmd::setFavourite(*c, !c->isFav()); break;
     case 10: promptText("Type remove to delete this contact", "", remove_done); return;
+    case 11: ping_repeater(c->id.pub_key); open_thread(0, c->id.pub_key, c->name); return;   // result is a line in its thread
   }
   refresh_contact();
 }
@@ -326,6 +333,7 @@ void refresh_contact() {
   bool rpt = c->type == ADV_TYPE_REPEATER, room = c->type == ADV_TYPE_ROOM, chat = c->type == ADV_TYPE_CHAT;
   if (chat || room) add_action(0, LV_SYMBOL_ENVELOPE " Message", true);
   if (rpt || room) add_action(1, li ? LV_SYMBOL_REFRESH " Log in again" : LV_SYMBOL_KEYBOARD " Log in", !li && rpt);
+  if (rpt) add_action(11, LV_SYMBOL_LOOP " Ping", li);
   if (rpt || room) add_action(2, LV_SYMBOL_LIST " Status");
   add_action(3, LV_SYMBOL_CHARGE " Telemetry");
   if (rpt) add_action(4, LV_SYMBOL_SHUFFLE " Neighbours");

@@ -71,7 +71,6 @@ static lv_obj_t *status_time, *status_icons, *status_ble, *status_lock, *status_
 static lv_obj_t* nav; static lv_obj_t* nav_btn[5]; static lv_obj_t* nav_badge;
 lv_obj_t* pages[P_COUNT];
 Page cur_page = P_HOME;
-static lv_obj_t *h_name, *h_preset, *h_chip_lbl, *h_unread, *h_heard, *h_contacts, *h_last_peer, *h_last_text, *h_last_when, *h_gps, *h_batt;
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
 static lv_obj_t *mo_ble_lbl, *mo_bright_lbl, *mo_gps_lbl, *mo_rot_lbl, *mo_wifi_lbl;
 static lv_obj_t* i_text;
@@ -146,7 +145,7 @@ void fmt_clock(char* out, size_t n, uint32_t t) {
   snprintf(out, n, "%02d:%02d", lt.tm_hour, lt.tm_min);
 }
 
-static int batt_pct() { return batt_percent(T->board()->getBattMilliVolts()); }   // scale: Settings > Battery
+int batt_pct() { return batt_percent(T->board()->getBattMilliVolts()); }   // scale: Settings > Battery
 
 // screen saver (Settings > When the screen times out: Dim clock): clock and unread on a dim screen instead of off
 static lv_obj_t *ss_ov = nullptr, *ss_time, *ss_info;
@@ -482,100 +481,7 @@ static void update_status() {
   }
 }
 
-// ------------------------------------------------------------------ home
-static lv_obj_t* stat_tile(lv_obj_t* parent, int w, const char* cap, lv_obj_t** val, Page target) {
-  lv_obj_t* t = card(parent, w, 54);
-  pressable(t);
-  lv_obj_add_event_cb(t, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)target);
-  lv_obj_t* c = label(t, &ms_font_11, C_MUTED, cap);
-  lv_obj_align(c, LV_ALIGN_TOP_LEFT, 8, 5);
-  *val = label(t, &ms_font_22c, C_TEXT, "0");
-  lv_obj_align(*val, LV_ALIGN_BOTTOM_LEFT, 8, -3);
-  return t;
-}
-
-static void build_home() {
-  lv_obj_t* p = pages[P_HOME] = make_page(false);
-  lv_obj_set_style_pad_all(p, 6, 0);
-  flex(p, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  int iw = SW - 12;
-
-  lv_obj_t* id = card(p, iw, portrait() ? 70 : 46);
-  h_name = label(id, &ms_font_15b, C_TEXT, "");
-  lv_obj_align(h_name, LV_ALIGN_TOP_LEFT, 10, 4);
-  h_preset = label(id, &ms_font_11, C_MUTED, "");
-  lv_obj_align(h_preset, LV_ALIGN_TOP_LEFT, 10, 24);
-  lv_obj_t* chip = box(id, 118, 24, C_ACCENT_CT, 12);
-  if (portrait()) lv_obj_align(chip, LV_ALIGN_BOTTOM_LEFT, 8, -5); else lv_obj_align(chip, LV_ALIGN_RIGHT_MID, -8, 0);
-  h_chip_lbl = label(chip, &ms_font_11, C_ON_ACCENT_CT, "");
-  lv_obj_center(h_chip_lbl);
-
-  lv_obj_t* row = box(p, iw, 54, NONE);
-  flex(row, LV_FLEX_FLOW_ROW, 6);
-  int tw = (iw - 12) / 3;
-  stat_tile(row, tw, "Unread", &h_unread, P_CHATS);
-  stat_tile(row, tw, portrait() ? "Heard 1h" : "Heard 1 h", &h_heard, P_NODES);
-  stat_tile(row, tw, "Contacts", &h_contacts, P_NODES);
-  lv_obj_set_style_text_color(h_unread, C(C_ACCENT), 0);
-
-  lv_obj_t* row2 = box(p, iw, portrait() ? 130 : 62, NONE);
-  flex(row2, portrait() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  int lw = portrait() ? iw : (iw * 60 / 100);
-  lv_obj_t* last = card(row2, lw, 62);
-  pressable(last);
-  lv_obj_add_event_cb(last, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)P_CHATS);
-  h_last_when = label(last, &ms_font_11, C_MUTED, "Last message");
-  lv_obj_align(h_last_when, LV_ALIGN_TOP_LEFT, 9, 4);
-  h_last_peer = label(last, &ms_font_13, C_TEXT, "No messages yet");
-  lv_obj_align(h_last_peer, LV_ALIGN_TOP_LEFT, 9, 19);
-  h_last_text = label(last, &ms_font_11, C_MUTED, "");
-  lv_obj_set_width(h_last_text, lw - 18);
-  lv_label_set_long_mode(h_last_text, LV_LABEL_LONG_DOT);
-  lv_obj_align(h_last_text, LV_ALIGN_TOP_LEFT, 9, 38);
-
-  lv_obj_t* g = card(row2, portrait() ? iw : iw - lw - 6, 62);
-  lv_obj_t* gc = label(g, &ms_font_11, C_MUTED, "GPS and battery");
-  lv_obj_align(gc, LV_ALIGN_TOP_LEFT, 8, 4);
-  h_gps = label(g, &ms_font_11, C_TEXT, "");
-  lv_obj_align(h_gps, LV_ALIGN_TOP_LEFT, 8, 20);
-  h_batt = label(g, &ms_font_13, C_TEXT, "");
-  lv_obj_align(h_batt, LV_ALIGN_BOTTOM_LEFT, 8, -4);
-}
-
-static int heard_last_hour() {
-  AdvertPath ap[16];
-  int n = the_mesh.getRecentlyHeard(ap, 16);
-  uint32_t now = rtc_clock.getCurrentTime();
-  int c = 0;
-  for (int i = 0; i < n; i++) if (ap[i].recv_timestamp && now - ap[i].recv_timestamp < 3600) c++;
-  return c;
-}
-
-static void refresh_home() {
-  NodePrefs* pr = T->prefs();
-  lv_label_set_text(h_name, pr->node_name);
-  char buf[96];
-  snprintf(buf, sizeof(buf), "%.3f MHz · SF%d · BW%g · CR%d", pr->freq, pr->sf, pr->bw, pr->cr);
-  lv_label_set_text(h_preset, buf);
-  if (T->appConnected()) lv_label_set_text(h_chip_lbl, LV_SYMBOL_BLUETOOTH " App connected");
-  else if (T->bleOn()) lv_label_set_text_fmt(h_chip_lbl, "BLE PIN %06u", (unsigned)the_mesh.getBLEPin());
-  else lv_label_set_text(h_chip_lbl, "Bluetooth off");
-  lv_label_set_text_fmt(h_unread, "%d", T->unread());
-  lv_label_set_text_fmt(h_heard, "%d", heard_last_hour());
-  lv_label_set_text_fmt(h_contacts, "%d", the_mesh.getNumContacts());
-  const MSMessage* m = T->message(T->messageCount() - 1);
-  if (m) {
-    char age[12]; fmt_age(age, sizeof(age), m->ts);
-    lv_label_set_text_fmt(h_last_when, "Last message · %s", age);
-    lv_label_set_text(h_last_peer, m->peer);
-    lv_label_set_text(h_last_text, m->text);
-  }
-  LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-  if (lp && lp->isValid()) snprintf(buf, sizeof(buf), "%.4f, %.4f", lp->getLatitude() / 1e6, lp->getLongitude() / 1e6);
-  else snprintf(buf, sizeof(buf), T->prefs()->gps_enabled ? "GPS searching" : "GPS off");
-  lv_label_set_text(h_gps, buf);
-  lv_label_set_text_fmt(h_batt, "%d%% · %.2f V", batt_pct(), T->board()->getBattMilliVolts() / 1000.0f);
-}
+// ------------------------------------------------------------------ home: MSUIHome.cpp
 
 // ------------------------------------------------------------------ compose (keyboard sized for a 2.4" screen)
 // Landscape: full-width QWERTY, 10 columns, no arrow/enter keys, popover preview of the key under the finger.
@@ -1658,6 +1564,8 @@ void loop() {
   MSWifi::loop();
   MSOta::loop();
   MSWeb::serviceUI();                              // web console requests that need UI/mesh data run here
+  home_loop();
+  chat_loop();
   if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
   if (MSWeb::takePackChanged()) { PACK.open(); for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; list_dirty = true; }
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }

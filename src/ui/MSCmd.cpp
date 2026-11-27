@@ -10,23 +10,27 @@ namespace MSCmd {
 // companion protocol codes (examples/companion_radio/MyMesh.cpp)
 enum : uint8_t {
   CMD_SEND_SELF_ADVERT = 7, CMD_SET_ADVERT_NAME = 8, CMD_ADD_UPDATE_CONTACT = 9, CMD_SET_RADIO_PARAMS = 11, CMD_SET_RADIO_TX_POWER = 12,
-  CMD_RESET_PATH = 13, CMD_REMOVE_CONTACT = 15, CMD_SHARE_CONTACT = 16, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27,
+  CMD_RESET_PATH = 13, CMD_REMOVE_CONTACT = 15, CMD_SHARE_CONTACT = 16, CMD_EXPORT_CONTACT = 17, CMD_IMPORT_CONTACT = 18, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27,
   CMD_SET_CHANNEL = 32, CMD_REBOOT = 19, CMD_SET_DEVICE_PIN = 37, CMD_SET_OTHER_PARAMS = 38, CMD_RUN_CLI_COMMAND = 66, RESP_CLI = 29, CMD_SEND_TELEMETRY_REQ = 39, CMD_SEND_BINARY_REQ = 50, CMD_GET_STATS = 56,
-  RESP_OK = 0, RESP_ERR = 1, RESP_SENT = 6, RESP_STATS = 24,
+  RESP_OK = 0, RESP_ERR = 1, RESP_SENT = 6, RESP_EXPORT_CONTACT = 11, RESP_STATS = 24,
   PUSH_LOGIN_OK = 0x85, PUSH_LOGIN_FAIL = 0x86, PUSH_STATUS = 0x87, PUSH_TELEMETRY = 0x8B, PUSH_BINARY = 0x8C,
 };
 
 static uint8_t (*q)[200] = nullptr; static size_t qlen[4]; static int qh = 0, qn = 0;
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 // replies and the queue live in PSRAM (internal RAM is kept for Wi-Fi and Bluetooth)
-static Reply* reps = nullptr;   // [0] newest, [1] radio stats, [2] packet stats
+static Reply* reps = nullptr;   // [0] newest, [1] radio stats, [2] packet stats, [3] repeater status
 #define rep (reps[0])
 #define rep_radio (reps[1])
 #define rep_pk (reps[2])
+#define rep_status (reps[3])
 static uint32_t rseq = 0;
-static bool have_radio = false, have_pk = false;
+static bool have_radio = false, have_pk = false, have_status = false;
+// contact export result (PSRAM)
+static uint8_t* exp_blob = nullptr; static int exp_len = 0; static uint32_t exp_seq = 0; static bool exp_pending = false;
 static void ensure() {
-  if (!reps) reps = (Reply*) heap_caps_calloc(3, sizeof(Reply), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!reps) reps = (Reply*) heap_caps_calloc(4, sizeof(Reply), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!exp_blob) exp_blob = (uint8_t*) heap_caps_calloc(1, 200, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!q) q = (uint8_t (*)[200]) heap_caps_calloc(4, 200, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 static uint8_t pending_prefix[6];
@@ -87,7 +91,15 @@ void onFrame(const uint8_t* f, size_t len) {
       break;
     }
     case RESP_OK: begin_reply(RK_OK); snprintf(note, sizeof(note), "Done"); break;
-    case RESP_ERR: begin_reply(RK_ERR); rep.err = len > 1 ? f[1] : 0;
+    case RESP_EXPORT_CONTACT:
+      exp_pending = false;
+      exp_len = (int)(len - 1) > 199 ? 199 : (int)(len - 1);
+      memcpy(exp_blob, f + 1, exp_len);
+      exp_seq++;
+      begin_reply(RK_OK); snprintf(note, sizeof(note), "Contact exported");
+      break;
+    case RESP_ERR: if (exp_pending) { exp_pending = false; exp_len = 0; exp_seq++; }
+      begin_reply(RK_ERR); rep.err = len > 1 ? f[1] : 0;
       snprintf(note, sizeof(note), rep.err == 2 ? "Not found" : rep.err == 3 ? "Busy: try again" : rep.err == 6 ? "Not allowed" : "Error %d", rep.err);
       break;
     case PUSH_LOGIN_OK:
@@ -118,6 +130,7 @@ void onFrame(const uint8_t* f, size_t len) {
         s.errors = u16(40); s.last_snr4 = (int16_t)u16(42); s.dup_direct = u16(44); s.dup_flood = u16(46);
         s.air_rx_s = u32(48); s.recv_errors = u32(52);
         snprintf(note, sizeof(note), "Status received");
+        rep_status = rep; have_status = true;
       }
       break;
     case PUSH_TELEMETRY:
@@ -253,6 +266,32 @@ void setOther(uint8_t manual_add, uint8_t tb, uint8_t tl, uint8_t te, uint8_t lo
   uint8_t f[5] = { CMD_SET_OTHER_PARAMS, manual_add, (uint8_t)((tb & 3) | ((tl & 3) << 2) | ((te & 3) << 4)), loc_policy, multi_acks };
   push(f, 5);
 }
+void exportContact(const uint8_t* pub) {
+  ensure();
+  uint8_t f[33]; f[0] = CMD_EXPORT_CONTACT;
+  exp_pending = true;
+  if (pub) { memcpy(f + 1, pub, 32); push(f, 33); } else push(f, 1);   // a 1-byte frame exports this radio's own advert
+}
+void importContact(const uint8_t* advert, int len) {
+  if (!advert || len <= 0 || len > 190) return;
+  uint8_t f[200]; f[0] = CMD_IMPORT_CONTACT; memcpy(f + 1, advert, len);
+  push(f, 1 + len);
+}
+void addContactByKey(const uint8_t* pub, uint8_t type, const char* name) {
+  uint8_t f[1 + 32 + 3 + MAX_PATH_SIZE + 32 + 4 + 8];
+  int i = 0;
+  f[i++] = CMD_ADD_UPDATE_CONTACT;
+  memcpy(f + i, pub, 32); i += 32;
+  f[i++] = type; f[i++] = 0; f[i++] = 0xFF;   // no flags, path unknown: messages go by flood until a path is learnt
+  memset(f + i, 0, MAX_PATH_SIZE); i += MAX_PATH_SIZE;
+  memset(f + i, 0, 32); strncpy((char*)f + i, name ? name : "", 31); i += 32;
+  memset(f + i, 0, 4 + 8); i += 4 + 8;         // advert time and position unknown
+  push(f, i);
+}
+uint32_t exportSeq() { return exp_seq; }
+const uint8_t* exportBlob(int* len) { if (len) *len = exp_len; return exp_len > 0 ? exp_blob : nullptr; }
+const Reply* lastStatus() { return have_status ? &rep_status : nullptr; }
+
 void reboot() { uint8_t f[7] = { CMD_REBOOT, 'r', 'e', 'b', 'o', 'o', 't' }; push(f, 7); }
 void stats(uint8_t type) { uint8_t f[2] = { CMD_GET_STATS, type }; push(f, 2); }
 

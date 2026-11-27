@@ -20,11 +20,13 @@ extern MyMesh the_mesh;
 namespace MSConsole {
 
 static UITask* T = nullptr;
-static char line[96];
+static const int CON_LINE_MAX = 400;   // long enough for a pasted meshcore:// advert link
+static char* line = nullptr;       // PSRAM
 static int len = 0;
 
 void begin(UITask* t) {
   T = t;
+  line = (char*) heap_caps_malloc(CON_LINE_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Serial.printf("MSFW %s ready\n", MS_FW_VERSION);
 }
 
@@ -157,7 +159,7 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "font") == 0 && arg) {
     MSUI::font_large = strcmp(arg, "large") == 0; MSUI::fonts_apply(MSUI::font_large); MSUI::request_rebuild();
     Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");
-  } else {
+  } else if (!MSUI::consoleExtra(cmd, arg)) {   // Home and chat extras (MSUIHome.cpp, MSUIChatExtras.cpp)
     Serial.println("ERR unknown command");
   }
 }
@@ -166,8 +168,9 @@ void loop() {
   while (Serial.available()) {
     int c = Serial.read();
     if (c == '\r') continue;
+    if (!line) continue;
     if (c == '\n') { line[len] = 0; if (len) run(line); len = 0; }
-    else if (len < (int)sizeof(line) - 1) line[len++] = (char)c;
+    else if (len < CON_LINE_MAX - 1) line[len++] = (char)c;
   }
 }
 

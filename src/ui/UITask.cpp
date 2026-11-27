@@ -140,7 +140,8 @@ void UITask::loadStore() {
 
 // ------------------------------------------------------------------ conversations and read markers
 uint8_t UITask::convKindOf(uint8_t k) {
-  switch (k) { case MK_CH_IN: case MK_CH_OUT: return 1; case MK_DM_IN: case MK_DM_OUT: case MK_ROOM_IN: return 0; default: return 255; }
+  // repeater/room command replies and ping notes belong to that contact's thread too (they are never counted as unread)
+  switch (k) { case MK_CH_IN: case MK_CH_OUT: return 1; case MK_DM_IN: case MK_DM_OUT: case MK_ROOM_IN: case MK_CLI_IN: case MK_CLI_OUT: case MK_NOTE: return 0; default: return 255; }
 }
 
 bool UITask::convMatch(const MSMessage* m, uint8_t ck, const uint8_t* key) {
@@ -235,11 +236,22 @@ int UITask::conversations(MSConv* out, int max, bool include_empty_channels) {
     c.kind = ck; memcpy(c.key, m->key, 6);
     strncpy(c.name, m->peer, 31); c.name[31] = 0;
     if (ck == 0) { ContactInfo* ci = the_mesh.lookupContactByPubKey(m->key, 6); if (ci) { strncpy(c.name, ci->name, 31); if (ci->type == ADV_TYPE_ROOM) c.kind = 0; } }
-    bool mine = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT;
+    bool mine = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT || m->kind == MK_CLI_OUT;
     if (m->kind == MK_CH_IN && m->sender[0]) snprintf(c.last, sizeof(c.last), "%s: %s", m->sender, m->text);
-    else snprintf(c.last, sizeof(c.last), "%s%s", mine ? "You: " : "", m->text);
+    else if (m->kind == MK_NOTE) snprintf(c.last, sizeof(c.last), "%s", m->text);
+    else snprintf(c.last, sizeof(c.last), "%s%s%s", mine ? "You: " : "", m->kind == MK_CLI_OUT ? "> " : "", m->text);
     c.ts = m->ts; c.last_id = m->id; c.last_mine = mine; c.last_status = m->status;
     c.unread = unreadFor(ck, m->key);
+    // newest chat message (commands, replies and notes are not chat): incoming and past the read mark = waiting for a reply
+    c.awaiting_reply = false;
+    uint32_t mark = readMark(ck, m->key);
+    for (int j = i; j >= 0; j--) {
+      const MSMessage* x = message(j);
+      if (!convMatch(x, ck, m->key)) continue;
+      if (x->kind == MK_CLI_IN || x->kind == MK_CLI_OUT || x->kind == MK_NOTE) continue;
+      c.awaiting_reply = (x->kind == MK_DM_IN || x->kind == MK_CH_IN || x->kind == MK_ROOM_IN) && x->id > mark;
+      break;
+    }
   }
   if (include_empty_channels) {
     for (int i = 0; i < MAX_GROUP_CHANNELS && n < max; i++) {
@@ -420,6 +432,18 @@ bool UITask::sendChannel(int channel_idx, const char* text) {
   markRead(1, k);
   MSUI::onEvent(MSUI::EV_MESSAGE);
   return ok;
+}
+
+void UITask::addNote(const uint8_t* key_prefix, const char* peer, const char* text) {
+  MSMessage* m = pushMessage();
+  m->kind = MK_NOTE;
+  m->status = MS_DELIVERED;
+  memcpy(m->key, key_prefix, 6);
+  strncpy(m->peer, peer ? peer : "", sizeof(m->peer) - 1);
+  strncpy(m->text, text ? text : "", sizeof(m->text) - 1);
+  m->ts = rtc_clock.getCurrentTime();
+  persistAdd(*m);
+  MSUI::onEvent(MSUI::EV_MESSAGE);
 }
 
 bool UITask::sendCLI(const uint8_t* key_prefix, const char* cmd) {

@@ -1,0 +1,309 @@
+#include "MSNetStats.h"
+#include "MSWifi.h"
+#include "MSUplink.h"
+#include <esp_http_client.h>
+#include <esp_heap_caps.h>
+#include <Preferences.h>
+#include <target.h>
+#include <math.h>
+
+extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Arduino's WiFiClientSecure shadows the header)
+
+namespace MSNetStats {
+
+static const uint32_t VERSION = 2;
+static const char* HOST = "https://meshsonar.com";
+static const uint32_t EVERY_MS = 15UL * 60 * 1000, RETRY_MS = 2UL * 60 * 1000;
+static const uint32_t STACK = 7168;   // TLS handshake + certificate check; the task exists only during a fetch
+
+static Data cur = {};                 // shown
+static Data* wk = nullptr;            // the task's copy (PSRAM)
+#define work (*wk)
+static bool loaded = false;
+static char state[64] = "Waiting for Wi-Fi";
+static volatile bool task_running = false, task_done = false, task_ok = false;
+static char task_state[64];
+static uint32_t task_hw = 0, done_ms = 0, next_ms = 0, wifi_since = 0;
+static bool need_region = true, region_by_code = false, force = false;
+static bool pos_valid = false; static double pos_lat = 0, pos_lon = 0;
+static char* sbuf = nullptr;          // summary body (PSRAM)
+static const int SBUF = 16384;
+static char* rbuf = nullptr;          // read chunk (PSRAM)
+
+const Data& data() { return cur; }
+const char* stateText() { return state; }
+bool busy() { return task_running; }
+void refreshNow() { force = true; }
+void forgetRegion() { need_region = true; force = true; }
+
+static void load() {
+  loaded = true;
+  if (!wk) wk = (Data*) heap_caps_calloc(1, sizeof(Data), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  Preferences p;
+  if (p.begin("msnet", true)) {
+    if (p.getBytesLength("d") == sizeof(Data)) { Data d; p.getBytes("d", &d, sizeof(d)); if (d.version == VERSION) cur = d; }
+    region_by_code = p.getBool("bycode", false);
+    p.end();
+  }
+  need_region = cur.slug[0] == 0;
+  if (cur.fetched_at) snprintf(state, sizeof(state), "Saved figures");
+}
+
+static void save() {
+  Preferences p;
+  if (!p.begin("msnet", false)) return;
+  p.putBytes("d", &cur, sizeof(cur)); p.putBool("bycode", region_by_code);
+  p.end();
+}
+
+void setPosition(bool valid, double lat, double lon) {
+  if (!loaded) load();
+  bool was = pos_valid;
+  pos_valid = valid; pos_lat = lat; pos_lon = lon;
+  if (!valid) return;
+  if (!was && region_by_code) need_region = true;   // first position: pick by position rather than by code
+  if (cur.slug[0] && !region_by_code) {
+    const float m = 0.2f;   // about 20 km outside the box: the radio has moved to another region
+    if (lon < cur.bbox[0] - m || lon > cur.bbox[2] + m || lat < cur.bbox[1] - m || lat > cur.bbox[3] + m) need_region = true;
+  }
+}
+
+// ------------------------------------------------------------------ HTTP
+typedef void (*ChunkFn)(const char* p, int n, void* ud);
+
+static int http_get(const char* url, ChunkFn fn, void* ud) {
+  esp_http_client_config_t cfg = {};
+  cfg.url = url;
+  cfg.crt_bundle_attach = esp_crt_bundle_attach;
+  cfg.timeout_ms = 12000;
+  cfg.buffer_size = 1024;
+  cfg.buffer_size_tx = 512;
+  cfg.user_agent = "meshsonar-fw/" MS_FW_VERSION;
+  esp_http_client_handle_t c = esp_http_client_init(&cfg);
+  if (!c) return -1;
+  int status = -2;
+  if (esp_http_client_open(c, 0) == ESP_OK) {
+    esp_http_client_fetch_headers(c);
+    status = esp_http_client_get_status_code(c);
+    if (status == 200) {
+      int r;
+      while ((r = esp_http_client_read(c, rbuf, 1024)) > 0) fn(rbuf, r, ud);
+      if (r < 0) status = -3;
+    }
+    esp_http_client_close(c);
+  }
+  esp_http_client_cleanup(c);
+  return status;
+}
+
+// ------------------------------------------------------------------ /v1/regions, read as a stream (about 280 KB)
+// Each region row starts with "code", then "slug", "name", ..., "bbox":[w,s,e,n]; the group list ("groups") follows.
+struct Scan {
+  char want[8];
+  char code[8], slug[24], name[48]; bool name_set; float bb[4]; int nb;
+  char tail[12]; int mode; char* dest; int cap, len; bool esc; char num[24]; int nl; bool done;
+  bool found; double best_area; char b_code[8], b_slug[24], b_name[48]; float b_bb[4];
+  bool by_code; char c_code[8], c_slug[24], c_name[48]; float c_bb[4];
+  double near_d; char n_code[8], n_slug[24], n_name[48]; float n_bb[4];
+};
+static Scan* sc = nullptr;   // PSRAM
+
+static bool ends(const char* t, const char* suf) { size_t a = strlen(t), b = strlen(suf); return a >= b && memcmp(t + a - b, suf, b) == 0; }
+
+static void region_done(Scan& s) {
+  if (!s.slug[0] || s.nb != 4) return;
+  if (strcasecmp(s.code, s.want) == 0 && !s.by_code) {
+    s.by_code = true; strcpy(s.c_code, s.code); strcpy(s.c_slug, s.slug); strcpy(s.c_name, s.name); memcpy(s.c_bb, s.bb, sizeof(s.bb));
+  }
+  if (!pos_valid) return;
+  if (pos_lon >= s.bb[0] && pos_lon <= s.bb[2] && pos_lat >= s.bb[1] && pos_lat <= s.bb[3]) {
+    double area = (double)(s.bb[2] - s.bb[0]) * (s.bb[3] - s.bb[1]);
+    if (!s.found || area < s.best_area) {
+      s.found = true; s.best_area = area;
+      strcpy(s.b_code, s.code); strcpy(s.b_slug, s.slug); strcpy(s.b_name, s.name); memcpy(s.b_bb, s.bb, sizeof(s.bb));
+    }
+  }
+  double cy = (s.bb[1] + s.bb[3]) / 2, cx = (s.bb[0] + s.bb[2]) / 2;
+  double dy = cy - pos_lat, dx = (cx - pos_lon) * cos(pos_lat * M_PI / 180);
+  double d = sqrt(dx * dx + dy * dy) * 111.2;
+  if (d < s.near_d) { s.near_d = d; strcpy(s.n_code, s.code); strcpy(s.n_slug, s.slug); strcpy(s.n_name, s.name); memcpy(s.n_bb, s.bb, sizeof(s.bb)); }
+}
+
+static void scan_chunk(const char* p, int n, void* ud) {
+  Scan& s = *(Scan*)ud;
+  for (int i = 0; i < n && !s.done; i++) {
+    char ch = p[i];
+    if (s.mode == 1) {   // inside a string value
+      if (s.esc) { s.esc = false; if (s.len < s.cap - 1) s.dest[s.len++] = ch; }
+      else if (ch == '\\') s.esc = true;
+      else if (ch == '"') { s.dest[s.len] = 0; s.mode = 0; }
+      else if (s.len < s.cap - 1) s.dest[s.len++] = ch;
+      continue;
+    }
+    if (s.mode == 2) {   // inside the bbox array
+      if (ch == ',' || ch == ']') {
+        s.num[s.nl] = 0;
+        if (s.nb < 4 && s.nl) s.bb[s.nb++] = atof(s.num);
+        s.nl = 0;
+        if (ch == ']') { s.mode = 0; region_done(s); }
+      } else if (s.nl < (int)sizeof(s.num) - 1 && ch != ' ') s.num[s.nl++] = ch;
+      continue;
+    }
+    size_t tl = strlen(s.tail);
+    if (tl == sizeof(s.tail) - 1) { memmove(s.tail, s.tail + 1, tl - 1); tl--; }
+    s.tail[tl] = ch; s.tail[tl + 1] = 0;
+    if (ch == '"') {
+      auto start = [&](char* d, int cap) { s.mode = 1; s.dest = d; s.cap = cap; s.len = 0; s.esc = false; s.tail[0] = 0; };
+      if (ends(s.tail, "\"code\":\"")) { s.slug[0] = 0; s.name[0] = 0; s.name_set = false; s.nb = 0; start(s.code, sizeof(s.code)); }
+      else if (ends(s.tail, "\"slug\":\"")) start(s.slug, sizeof(s.slug));
+      else if (ends(s.tail, "\"name\":\"") && !s.name_set) { s.name_set = true; start(s.name, sizeof(s.name)); }
+    } else if (ch == '[' && ends(s.tail, "\"bbox\":[")) { s.mode = 2; s.nb = 0; s.nl = 0; s.tail[0] = 0; }
+    else if (ch == ':' && ends(s.tail, "\"groups\":")) s.done = true;
+  }
+}
+
+static bool resolve_region() {
+  if (!sc) sc = (Scan*) heap_caps_malloc(sizeof(Scan), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!sc) { snprintf(task_state, sizeof(task_state), "Out of memory"); return false; }
+  memset(sc, 0, sizeof(Scan));
+  sc->near_d = 1e9;
+  strncpy(sc->want, MSUplink::iata(), sizeof(sc->want) - 1);
+  char url[96]; snprintf(url, sizeof(url), "%s/v1/regions", HOST);
+  int st = http_get(url, scan_chunk, sc);
+  if (st != 200) { snprintf(task_state, sizeof(task_state), st < 0 ? "Can't reach MeshSonar" : "MeshSonar answered %d", st); return false; }
+  const char *c, *sl, *nm; const float* bb;
+  if (sc->found) { c = sc->b_code; sl = sc->b_slug; nm = sc->b_name; bb = sc->b_bb; region_by_code = false; }
+  else if (pos_valid && sc->near_d < 150) { c = sc->n_code; sl = sc->n_slug; nm = sc->n_name; bb = sc->n_bb; region_by_code = false; }
+  else if (sc->by_code) { c = sc->c_code; sl = sc->c_slug; nm = sc->c_name; bb = sc->c_bb; region_by_code = true; }
+  else { snprintf(task_state, sizeof(task_state), "No MeshSonar region here yet"); return false; }
+  if (strcmp(work.slug, sl) != 0) {   // another region: the old figures are not about it
+    work.fetched_at = 0;
+    work.repeaters24h = work.companions24h = work.rooms24h = work.repeaters_total = -1;
+    work.observers_online = work.packets24h = work.packets_hour = work.messages24h = -1;
+  }
+  strncpy(work.code, c, sizeof(work.code) - 1); strncpy(work.slug, sl, sizeof(work.slug) - 1); strncpy(work.name, nm, sizeof(work.name) - 1);
+  memcpy(work.bbox, bb, sizeof(work.bbox));
+  return true;
+}
+
+// ------------------------------------------------------------------ /v1/summary
+struct Body { int len; bool over; };
+static void body_chunk(const char* p, int n, void* ud) {
+  Body& b = *(Body*)ud;
+  if (b.len + n >= SBUF) { b.over = true; n = SBUF - 1 - b.len; }
+  if (n > 0) { memcpy(sbuf + b.len, p, n); b.len += n; }
+  sbuf[b.len] = 0;
+}
+
+// the value of "key" at the top level of the object that starts at from ('{'), searching up to to; returns its start
+// and, for an object, its end (a key of the same name inside a nested object or array is not matched)
+static bool span(const char* from, const char* to, const char* key, const char** a, const char** b) {
+  char k[40]; snprintf(k, sizeof(k), "\"%s\":", key);
+  size_t kl = strlen(k);
+  int depth = 0; bool str = false, esc = false;
+  const char* p = nullptr;
+  for (const char* q = from; q < to; q++) {
+    char ch = *q;
+    if (str) { if (esc) esc = false; else if (ch == '\\') esc = true; else if (ch == '"') str = false; continue; }
+    if (ch == '"') {
+      if (depth == 1 && q + kl <= to && memcmp(q, k, kl) == 0) { p = q + kl; break; }
+      str = true;
+    } else if (ch == '{' || ch == '[') depth++;
+    else if (ch == '}' || ch == ']') { if (--depth == 0) return false; }
+  }
+  if (!p) return false;
+  if (*p != '{') { *a = p; *b = p; return true; }
+  depth = 0; str = false; esc = false;
+  for (const char* q = p; q < to; q++) {
+    char ch = *q;
+    if (str) { if (esc) esc = false; else if (ch == '\\') esc = true; else if (ch == '"') str = false; continue; }
+    if (ch == '"') str = true;
+    else if (ch == '{' || ch == '[') depth++;
+    else if (ch == '}' || ch == ']') { if (--depth == 0) { *a = p; *b = q + 1; return true; } }
+  }
+  return false;
+}
+static int32_t num_in(const char* from, const char* to, const char* key) {
+  const char *a, *b;
+  if (!span(from, to, key, &a, &b)) return -1;
+  if (*a == 'n') return -1;   // null
+  return (int32_t)atol(a);
+}
+
+static bool fetch_summary() {
+  if (!sbuf) { snprintf(task_state, sizeof(task_state), "Out of memory"); return false; }
+  char url[128]; snprintf(url, sizeof(url), "%s/v1/summary?region=%s&window=24h", HOST, work.slug);
+  Body b = {};
+  sbuf[0] = 0;
+  int st = http_get(url, body_chunk, &b);
+  if (st != 200) { snprintf(task_state, sizeof(task_state), st < 0 ? "Can't reach MeshSonar" : "MeshSonar answered %d", st); if (st == 404) need_region = true; return false; }
+  const char* all = sbuf; const char* end = sbuf + b.len;
+  const char *d0, *d1;
+  if (!span(all, end, "data", &d0, &d1) || *d0 != '{') { snprintf(task_state, sizeof(task_state), "Unexpected answer from MeshSonar"); return false; }
+  const char *n0, *n1, *x0, *x1;
+  if (span(d0, d1, "nodes", &n0, &n1) && *n0 == '{') {
+    if (span(n0, n1, "active24h", &x0, &x1) && *x0 == '{') {
+      work.repeaters24h = num_in(x0, x1, "repeater"); work.companions24h = num_in(x0, x1, "companion"); work.rooms24h = num_in(x0, x1, "room");
+    }
+    if (span(n0, n1, "total", &x0, &x1) && *x0 == '{') work.repeaters_total = num_in(x0, x1, "repeater");
+  }
+  if (span(d0, d1, "observers", &n0, &n1) && *n0 == '{' && span(n0, n1, "online", &x0, &x1) && *x0 == '{') {
+    int32_t f = num_in(x0, x1, "fixed"), ph = num_in(x0, x1, "phone"), o = num_in(x0, x1, "outside");
+    work.observers_online = (f < 0 && ph < 0 && o < 0) ? -1 : (f > 0 ? f : 0) + (ph > 0 ? ph : 0) + (o > 0 ? o : 0);
+  } else work.observers_online = -1;
+  if (span(d0, d1, "packets", &n0, &n1) && *n0 == '{') { work.packets24h = num_in(n0, n1, "last24h"); work.packets_hour = num_in(n0, n1, "lastHour"); }
+  if (span(d0, d1, "channels", &n0, &n1) && *n0 == '{') work.messages24h = num_in(n0, n1, "messages24h");
+  work.fetched_at = rtc_clock.getCurrentTime();
+  return true;
+}
+
+static void fetch_task(void*) {
+  bool ok = true;
+  task_state[0] = 0;
+  if (need_region || !work.slug[0]) { ok = resolve_region(); if (ok) need_region = false; }
+  if (ok) ok = fetch_summary();
+  task_ok = ok;
+  task_hw = uxTaskGetStackHighWaterMark(nullptr);
+  task_done = true;
+  vTaskDelete(nullptr);
+}
+
+void loop() {
+  if (!loaded) load();
+  uint32_t now = millis();
+  if (task_done) {
+    task_done = false; task_running = false; done_ms = now;
+    if (task_ok) {
+      cur = work; cur.version = VERSION;
+      save();
+      snprintf(state, sizeof(state), "Updated");
+      next_ms = now + EVERY_MS;
+    } else {
+      strncpy(state, task_state[0] ? task_state : "Update failed", sizeof(state) - 1);
+      next_ms = now + RETRY_MS;
+    }
+    Serial.printf("NETSTATS %s region=%s stack_free=%u\n", task_ok ? "ok" : state, cur.slug, (unsigned)task_hw);
+  }
+  if (task_running) return;
+  if (!MSWifi::connected()) { wifi_since = 0; if (!cur.fetched_at) snprintf(state, sizeof(state), "Waiting for Wi-Fi"); return; }
+  if (!wifi_since) { wifi_since = now; if (!force) next_ms = now + 10000; }   // let Wi-Fi and time settle first
+  if (!force && (int32_t)(now - next_ms) < 0) return;
+  if (done_ms && now - done_ms < 5000) return;   // the previous task's memory is released by the idle task first
+  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < STACK + 3072) {
+    snprintf(state, sizeof(state), "Waiting for free memory");
+    next_ms = now + 30000; force = false;
+    return;
+  }
+  if (!sbuf) sbuf = (char*) heap_caps_malloc(SBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!rbuf) rbuf = (char*) heap_caps_malloc(1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!sbuf || !rbuf || !wk) { snprintf(state, sizeof(state), "Out of memory"); next_ms = now + RETRY_MS; return; }
+  force = false;
+  work = cur;
+  task_running = true;
+  snprintf(state, sizeof(state), "Updating");
+  if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 1, nullptr, 0) != pdPASS) {
+    task_running = false; snprintf(state, sizeof(state), "Waiting for free memory"); next_ms = now + 30000;
+  }
+}
+
+}  // namespace MSNetStats

@@ -5,6 +5,8 @@
 #include <time.h>
 #include <target.h>
 
+namespace MSUI { void apply_time_zone(); }
+
 namespace MSWifi {
 
 static const int MAX_SAVED = 5;
@@ -162,8 +164,7 @@ static void ntp_check() {
   uint32_t now = millis();
   if (last_ntp == 0 || now - last_ntp > 6UL * 3600 * 1000) {
     configTime(0, 0, "pool.ntp.org", "time.google.com");
-    setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);   // configTime resets TZ; keep the display zone
-    tzset();
+    MSUI::apply_time_zone();   // configTime resets TZ; keep the zone chosen in Settings
     last_ntp = now ? now : 1;
     synced = false;
   }

@@ -11,7 +11,7 @@ namespace MSCmd {
 enum : uint8_t {
   CMD_SEND_SELF_ADVERT = 7, CMD_SET_ADVERT_NAME = 8, CMD_ADD_UPDATE_CONTACT = 9, CMD_SET_RADIO_PARAMS = 11, CMD_SET_RADIO_TX_POWER = 12,
   CMD_RESET_PATH = 13, CMD_REMOVE_CONTACT = 15, CMD_SHARE_CONTACT = 16, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27,
-  CMD_SET_CHANNEL = 32, CMD_SEND_TELEMETRY_REQ = 39, CMD_SEND_BINARY_REQ = 50, CMD_GET_STATS = 56,
+  CMD_SET_CHANNEL = 32, CMD_REBOOT = 19, CMD_SET_DEVICE_PIN = 37, CMD_SET_OTHER_PARAMS = 38, CMD_RUN_CLI_COMMAND = 66, RESP_CLI = 29, CMD_SEND_TELEMETRY_REQ = 39, CMD_SEND_BINARY_REQ = 50, CMD_GET_STATS = 56,
   RESP_OK = 0, RESP_ERR = 1, RESP_SENT = 6, RESP_STATS = 24,
   PUSH_LOGIN_OK = 0x85, PUSH_LOGIN_FAIL = 0x86, PUSH_STATUS = 0x87, PUSH_TELEMETRY = 0x8B, PUSH_BINARY = 0x8C,
 };
@@ -51,6 +51,24 @@ size_t takeFrame(uint8_t* dest) {
   return n;
 }
 
+// terminal log (PSRAM): 40 lines of up to 120 characters
+static char (*cli_log)[120] = nullptr; static int cli_n = 0;
+static void cli_add(const char* s) {
+  if (!cli_log) cli_log = (char (*)[120]) heap_caps_calloc(40, 120, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!cli_log) return;
+  // multi-line replies become several lines
+  while (*s) {
+    const char* nl = strchr(s, '\n');
+    size_t n = nl ? (size_t)(nl - s) : strlen(s);
+    char* dst = cli_log[cli_n % 40];
+    size_t m = n < 119 ? n : 119; memcpy(dst, s, m); dst[m] = 0;
+    cli_n++;
+    s += n; if (*s == '\n') s++;
+  }
+}
+int cliLines() { return cli_n < 40 ? cli_n : 40; }
+const char* cliLine(int i) { if (!cli_log) return ""; int first = cli_n < 40 ? 0 : cli_n - 40; return cli_log[(first + i) % 40]; }
+
 static void begin_reply(Kind k) { rep.kind = k; rep.at_ms = millis(); rep.seq = ++rseq; }
 
 void onFrame(const uint8_t* f, size_t len) {
@@ -60,6 +78,14 @@ void onFrame(const uint8_t* f, size_t len) {
     case RESP_SENT:
       if (len >= 10) { begin_reply(RK_SENT); rep.sent_flood = f[1]; memcpy(&rep.sent_timeout_ms, f + 6, 4); snprintf(note, sizeof(note), "Sent %s, waiting for the reply", f[1] ? "by flood" : "direct"); }
       break;
+    case RESP_CLI: {
+      begin_reply(RK_OK);
+      char t[200]; size_t n = len - 1 < sizeof(t) - 1 ? len - 1 : sizeof(t) - 1;
+      memcpy(t, f + 1, n); t[n] = 0;
+      cli_add(n ? t : "(no reply)");
+      snprintf(note, sizeof(note), "Command done");
+      break;
+    }
     case RESP_OK: begin_reply(RK_OK); snprintf(note, sizeof(note), "Done"); break;
     case RESP_ERR: begin_reply(RK_ERR); rep.err = len > 1 ? f[1] : 0;
       snprintf(note, sizeof(note), rep.err == 2 ? "Not found" : rep.err == 3 ? "Busy: try again" : rep.err == 6 ? "Not allowed" : "Error %d", rep.err);
@@ -215,6 +241,19 @@ void setName(const char* name) {
   push(f, 1 + n);
 }
 void advert(bool flood) { uint8_t f[2] = { CMD_SEND_SELF_ADVERT, (uint8_t)(flood ? 1 : 0) }; push(f, 2); }
+void localCli(const char* cmd) {
+  uint8_t f[160]; f[0] = CMD_RUN_CLI_COMMAND;
+  size_t n = strnlen(cmd, 150); memcpy(f + 1, cmd, n);
+  if (n < 2) { f[1 + n] = ' '; n++; }   // the handler wants at least 2 bytes of command
+  char echo[124]; snprintf(echo, sizeof(echo), "$ %s", cmd); cli_add(echo);
+  push(f, 1 + n);
+}
+void setBlePin(uint32_t pin) { uint8_t f[5]; f[0] = CMD_SET_DEVICE_PIN; memcpy(f + 1, &pin, 4); push(f, 5); }
+void setOther(uint8_t manual_add, uint8_t tb, uint8_t tl, uint8_t te, uint8_t loc_policy, uint8_t multi_acks) {
+  uint8_t f[5] = { CMD_SET_OTHER_PARAMS, manual_add, (uint8_t)((tb & 3) | ((tl & 3) << 2) | ((te & 3) << 4)), loc_policy, multi_acks };
+  push(f, 5);
+}
+void reboot() { uint8_t f[7] = { CMD_REBOOT, 'r', 'e', 'b', 'o', 'o', 't' }; push(f, 7); }
 void stats(uint8_t type) { uint8_t f[2] = { CMD_GET_STATS, type }; push(f, 2); }
 
 const Reply& last() { ensure(); return rep; }

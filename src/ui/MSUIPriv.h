@@ -72,6 +72,22 @@ void build_tools(); void refresh_tools();
 void build_rfmon(); void refresh_rfmon();
 void build_radio(); void refresh_radio();
 void build_discover(); void refresh_discover();
+void build_settings(); void refresh_settings();
+void build_gps(); void refresh_gps();
+void build_sensors(); void refresh_sensors();
+void build_terminal(); void refresh_terminal();
+// settings (MSUISettings.cpp)
+extern uint32_t screen_timeout_ms;   // 0 = never
+extern bool channel_banners;
+void settings_load();
+void apply_time_zone();
+bool chat_muted(int kind, const uint8_t* key);
+bool toggle_chat_mute(int kind, const uint8_t* key);   // returns the new state
+bool lock_active();
+void lock_on_sleep();
+void lock_show();
+// compose with text already in the field (reply)
+void compose_open_with(const char* to_name, const char* initial);
 // compose overlay (MSUI.cpp) used by the thread
 void compose_open_for_thread(const char* to_name);
 // the thread module sends what was typed

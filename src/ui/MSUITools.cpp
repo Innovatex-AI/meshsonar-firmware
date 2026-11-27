@@ -24,6 +24,9 @@ static void tl_cb(lv_event_t* e) {
     case 5: MSCmd::stats(1); MSCmd::stats(2); MSCmd::stats(0); break;
     case 6: showPage(P_NODES); break;
     case 7: showPage(P_SONAR); break;
+    case 8: showPage(P_TERMINAL); break;
+    case 9: showPage(P_GPS); break;
+    case 10: showPage(P_SENSORS); break;
   }
 }
 
@@ -40,9 +43,10 @@ void build_tools() {
   lv_obj_t* grid = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int cols = portrait() ? 2 : 4, w = (SW - 12 - (cols - 1) * 6) / cols;
-  static const char* names[8] = { LV_SYMBOL_LOOP "\nDiscover", LV_SYMBOL_AUDIO "\nRF monitor", LV_SYMBOL_UPLOAD "\nAdvert here", LV_SYMBOL_SHUFFLE "\nAdvert flood",
-                                  LV_SYMBOL_SETTINGS "\nRadio", LV_SYMBOL_BARS "\nRadio stats", LV_SYMBOL_LIST "\nContacts", LV_SYMBOL_UPLOAD "\nMeshSonar" };
-  for (int i = 0; i < 8; i++) {
+  static const char* names[11] = { LV_SYMBOL_LOOP "\nDiscover", LV_SYMBOL_AUDIO "\nRF monitor", LV_SYMBOL_UPLOAD "\nAdvert here", LV_SYMBOL_SHUFFLE "\nAdvert flood",
+                                  LV_SYMBOL_SETTINGS "\nRadio", LV_SYMBOL_BARS "\nRadio stats", LV_SYMBOL_LIST "\nContacts", LV_SYMBOL_UPLOAD "\nMeshSonar",
+                                  LV_SYMBOL_KEYBOARD "\nTerminal", LV_SYMBOL_GPS "\nGPS", LV_SYMBOL_CHARGE "\nSensors" };
+  for (int i = 0; i < 11; i++) {
     lv_obj_t* b = card(grid, w, 58);
     pressable(b);
     lv_obj_add_event_cb(b, tl_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
@@ -69,8 +73,14 @@ void refresh_tools() {
   if (millis() - asked > 15000) { asked = millis(); MSCmd::stats(1); MSCmd::stats(2); }
   char buf[500]; int o = 0;
   o += snprintf(buf + o, sizeof(buf) - o, "Radio stats");
-  if (have_radio) o += snprintf(buf + o, sizeof(buf) - o, "\nNoise floor %d dBm · last RSSI %d dBm · last SNR %.1f dB\nAirtime: TX %lus, RX %lus",
-                                radio_rep.noise_floor, radio_rep.last_rssi, radio_rep.last_snr4 / 4.0f, (unsigned long)radio_rep.air_tx_s, (unsigned long)radio_rep.air_rx_s);
+  if (have_radio) {
+    uint32_t up = millis() / 1000; if (!up) up = 1;
+    o += snprintf(buf + o, sizeof(buf) - o, "\nNoise floor %d dBm · last RSSI %d dBm · last SNR %.1f dB\nAirtime since start: TX %lus (%.2f %%), RX %lus (%.1f %%)",
+                  radio_rep.noise_floor, radio_rep.last_rssi, radio_rep.last_snr4 / 4.0f, (unsigned long)radio_rep.air_tx_s, radio_rep.air_tx_s * 100.0f / up,
+                  (unsigned long)radio_rep.air_rx_s, radio_rep.air_rx_s * 100.0f / up);
+    float af = T->prefs()->airtime_factor;
+    if (af > 0) o += snprintf(buf + o, sizeof(buf) - o, "\nTX budget: airtime factor %.1f (at most about %.0f %% of the time)", af, 100.0f / (1.0f + af));
+  }
   if (have_pk) o += snprintf(buf + o, sizeof(buf) - o, "\nPackets received %lu (flood %lu, direct %lu, errors %lu)\nPackets sent %lu (flood %lu, direct %lu)",
                              (unsigned long)pk_rep.pk_recv, (unsigned long)pk_rep.pk_recv_flood, (unsigned long)pk_rep.pk_recv_direct, (unsigned long)pk_rep.pk_recv_err,
                              (unsigned long)pk_rep.pk_sent, (unsigned long)pk_rep.pk_sent_flood, (unsigned long)pk_rep.pk_sent_direct);

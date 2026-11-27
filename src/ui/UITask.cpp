@@ -40,8 +40,6 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _reads = (ReadMark*) heap_caps_calloc(64, sizeof(ReadMark), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   _disc = (Discovered*) heap_caps_calloc(24, sizeof(Discovered), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
-  setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);   // device clock is UTC; screens show Eastern time
-  tzset();
 
   loadStore();
   loadReads();

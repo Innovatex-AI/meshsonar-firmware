@@ -47,6 +47,13 @@ namespace MSCmd {
   void setName(const char* name);
   void advert(bool flood);
   void stats(uint8_t type);   // 0 core, 1 radio, 2 packets
+  void localCli(const char* cmd);       // this radio's own CLI (MeshCore 1.18 CMD_RUN_CLI_COMMAND); reply goes to the terminal log
+  int  cliLines();                       // terminal log, oldest first: "> command" lines and replies
+  const char* cliLine(int i);
+  void setBlePin(uint32_t pin);          // 0 = default, or 6 digits
+  // sharing and contact options (CMD_SET_OTHER_PARAMS): telemetry modes 0 deny, 1 contacts with permission, 2 everyone
+  void setOther(uint8_t manual_add, uint8_t tm_base, uint8_t tm_loc, uint8_t tm_env, uint8_t loc_policy, uint8_t multi_acks);
+  void reboot();
 
   const Reply& last();        // the newest reply of any kind
   const Reply* lastRadio();   // newest radio stats, or null

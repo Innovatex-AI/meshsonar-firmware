@@ -60,7 +60,6 @@ static lv_obj_t *cal_layer, *cal_target, *cal_text;
 // screen power
 uint32_t last_activity = 0;
 static bool screen_off = false;
-static const uint32_t SCREEN_TIMEOUT_MS = 120000;
 
 // ---- UI objects (rebuilt on rotation) ----
 lv_obj_t* scr;
@@ -155,12 +154,14 @@ static void wake() {
     screen_off = false;
     setCpuFrequencyMhz(240);
     D->turnOn();
+    lock_show();
     lv_obj_invalidate(lv_screen_active());
   }
 }
 
 static void sleep_screen() {
   screen_off = true;
+  lock_on_sleep();
   D->turnOff();
   setCpuFrequencyMhz(80);   // MeshCore's normal V4 speed; the UI is idle
 }
@@ -253,7 +254,7 @@ void refresh_page(Page p, bool lists);
 void showPage(Page p) {
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_TERMINAL);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == p ? C_ACCENT : C_MUTED), 0);
@@ -262,7 +263,7 @@ void showPage(Page p) {
 }
 
 bool pageByName(const char* n) {
-  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover" };
+  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "terminal" };
   for (int i = 0; i < P_COUNT; i++) if (strcmp(n, names[i]) == 0) { showPage((Page)i); return true; }
   return false;
 }
@@ -367,7 +368,11 @@ void toast(const char* title, const char* text, int kind, const uint8_t* key, co
 }
 
 void onIncoming(const MSMessage* m) {
+  int ck0 = (m->kind == MK_CH_IN) ? 1 : 0;
+  if (chat_muted(ck0, m->key)) return;                       // muted: counted as unread, no banner, screen stays as it is
+  if (ck0 == 1 && !channel_banners) return;
   wake();
+  if (lock_active()) { toast("New message", "Unlock to read it", -1); return; }
   // no banner for the conversation that is open on screen
   extern bool thread_is_open(int kind, const uint8_t* key);
   int ck = (m->kind == MK_CH_IN) ? 1 : 0;
@@ -648,6 +653,13 @@ static void compose_open(lv_event_t* e) {
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(k_overlay);
   auto_shift();
+}
+
+void compose_open_with(const char* to_name, const char* initial) {
+  k_mode = 0;
+  strncpy(k_toname, to_name ? to_name : "", sizeof(k_toname) - 1);
+  lv_textarea_set_text(k_ta, initial ? initial : "");
+  compose_open(nullptr);
 }
 
 void compose_open_for_thread(const char* to_name) {
@@ -947,6 +959,7 @@ static void refresh_map() {
 static void more_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   switch (id) {
+    case -1: showPage(P_SETTINGS); return;
     case 0: the_mesh.advert(); break;
     case 1: T->setBle(!T->bleOn()); break;
     case 2: { uint8_t b = D->getBrightness(); b = b >= 250 ? 40 : (b < 110 ? 120 : (b < 190 ? 200 : 255)); D->setBrightness(b); break; }
@@ -977,24 +990,24 @@ static void build_more() {
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int cols = portrait() ? 2 : 4;
   int w = (SW - 12 - (cols - 1) * 6) / cols;
-  static const char* names[11] = { LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
+  static const char* names[12] = { LV_SYMBOL_SETTINGS "\nSettings", LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
                                   LV_SYMBOL_POWER "\nScreen off", LV_SYMBOL_LIST "\nDevice info", LV_SYMBOL_GPS "\nGPS",
                                   LV_SYMBOL_REFRESH "\nRotation", LV_SYMBOL_EDIT "\nCalibrate", LV_SYMBOL_WIFI "\nWi-Fi",
                                   LV_SYMBOL_SHUFFLE "\nTools", LV_SYMBOL_SETTINGS "\nRadio" };
-  for (int i = 0; i < 11; i++) {
+  for (int i = 0; i < 12; i++) {
     lv_obj_t* b = card(grid, w, 62);
     pressable(b);
-    lv_obj_add_event_cb(b, more_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_add_event_cb(b, more_cb, LV_EVENT_CLICKED, (void*)(intptr_t)(i - 1));
     lv_obj_t* l = label(b, &ms_font_13, C_TEXT, names[i]);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(l, LV_ALIGN_CENTER, 0, -5);
     lv_obj_t* st = label(b, &ms_font_11, C_MUTED, "");
     lv_obj_align(st, LV_ALIGN_BOTTOM_MID, 0, -3);
-    if (i == 1) mo_ble_lbl = st;
-    if (i == 2) mo_bright_lbl = st;
-    if (i == 5) mo_gps_lbl = st;
-    if (i == 6) mo_rot_lbl = st;
-    if (i == 8) mo_wifi_lbl = st;
+    if (i == 2) mo_ble_lbl = st;
+    if (i == 3) mo_bright_lbl = st;
+    if (i == 6) mo_gps_lbl = st;
+    if (i == 7) mo_rot_lbl = st;
+    if (i == 9) mo_wifi_lbl = st;
   }
 }
 
@@ -1270,6 +1283,10 @@ void refresh_page(Page p, bool lists) {
     case P_RFMON: if (lists) refresh_rfmon(); break;
     case P_RADIO: refresh_radio(); break;
     case P_DISCOVER: if (lists) refresh_discover(); break;
+    case P_SETTINGS: refresh_settings(); break;
+    case P_GPS: refresh_gps(); break;
+    case P_SENSORS: refresh_sensors(); break;
+    case P_TERMINAL: refresh_terminal(); break;
     default: break;
   }
 }
@@ -1288,9 +1305,11 @@ static void build_ui() {
   build_chrome();
   build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi(); build_sonar();
   build_newchat(); build_contact(); build_tools(); build_rfmon(); build_radio(); build_discover();
+  build_settings(); build_gps(); build_sensors(); build_terminal();
   build_compose();
   showPage(cur_page);
   update_status();
+  if (lock_active()) lock_show();   // rotation rebuilt the screens: redraw the lock pad at the new size
 }
 
 static void apply_rotation(int r) {
@@ -1426,6 +1445,7 @@ void begin(UITask* task, MSDisplay* display) {
     }
   }
 
+  settings_load();
   lv_init();
   lv_tick_set_cb(tick_cb);
   disp = lv_display_create(320, 240);
@@ -1455,11 +1475,37 @@ void begin(UITask* task, MSDisplay* display) {
   if (!TOUCH.cal().valid && TOUCH.isOk()) startCalibration();
 }
 
+// IO button (GPIO 0): tap = back, hold 1 s = Home. A press on a dark screen only wakes it.
+static Page parent_of(Page p) {
+  switch (p) {
+    case P_THREAD: case P_NEWCHAT: return P_CHATS;
+    case P_CONTACT: return P_NODES;
+    case P_RFMON: case P_DISCOVER: case P_GPS: case P_SENSORS: case P_TERMINAL: return P_TOOLS;
+    case P_INFO: case P_WIFI: case P_SONAR: case P_TOOLS: case P_RADIO: case P_SETTINGS: return P_MORE;
+    default: return P_HOME;
+  }
+}
+static void button_poll(uint32_t now) {
+  static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
+  bool pressed = digitalRead(PIN_USER_BTN) == LOW;
+  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); }
+  else if (pressed && down && !held && !woke && now - t0 > 1000) {
+    held = true;
+    if (!lock_active()) { compose_close(); showPage(P_HOME); }
+  } else if (!pressed && down) {
+    down = false;
+    if (!held && !woke && now - t0 > 30 && !lock_active()) {
+      if (!lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN)) compose_close();
+      else showPage(parent_of(cur_page));
+    }
+  }
+}
+
 void loop() {
   uint32_t now = millis();
-  if (digitalRead(PIN_USER_BTN) == LOW) wake();
+  button_poll(now);
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
-  if (!screen_off && !calibrating && now - last_activity > SCREEN_TIMEOUT_MS && !kb_open) sleep_screen();
+  if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open) sleep_screen();
   imu_poll();
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MSWifi::loop();
@@ -1520,6 +1566,7 @@ void screenshot() {
     d->layer_head = &layer;
     lv_refr_set_disp_refreshing(d);
     lv_obj_redraw(&layer, target);
+    lv_obj_redraw(&layer, lv_layer_top());   // lock pad, banners and the keyboard draw on the top layer
     while (layer.draw_task_head) { lv_draw_dispatch_wait_for_request(); lv_draw_dispatch(); }
     d->layer_head = layer_old;
     Serial.write(buf->data, (size_t)stride * rows);

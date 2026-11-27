@@ -12,7 +12,7 @@ static int t_kind = 0;            // 0 = contact (DM or room), 1 = channel
 static uint8_t t_key[6];
 static char t_name[32];
 static Page t_back = P_CHATS;
-static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login;
+static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login, *t_bell;
 static lv_obj_t *c_list, *c_chip[4];
 static int c_filter = 0;          // 0 all, 1 unread, 2 direct, 3 channels
 static MSConv convs[40]; static int conv_n = 0;
@@ -153,6 +153,24 @@ static void thread_menu_cb(lv_event_t* e) {
   else promptText("Type delete to clear this chat", "", clear_done);
 }
 
+static void bell_cb(lv_event_t* e) {
+  (void)e;
+  bool m = toggle_chat_mute(t_kind, t_key);
+  toast(t_name, m ? "Muted: no banners, still counted as unread" : "Unmuted", -1);
+  refresh_thread();
+}
+// long-press a received channel message: reply to its author ("@[name] ", the way the MeshCore apps write mentions)
+static void reply_cb(lv_event_t* e) {
+  uint32_t id = (uint32_t)(uintptr_t) lv_event_get_user_data(e);
+  for (int i = T->messageCount() - 1; i >= 0; i--) {
+    const MSMessage* m = T->message(i);
+    if (m->id != id) continue;
+    char pre[40]; snprintf(pre, sizeof(pre), "@[%s] ", m->sender[0] ? m->sender : m->peer);
+    compose_open_with(t_name, pre);
+    return;
+  }
+}
+
 void build_thread() {
   lv_obj_t* p = pages[P_THREAD] = make_page(true);
   lv_obj_t* h = header(p, "", thread_back, nullptr, &t_title, &t_sub);
@@ -160,7 +178,9 @@ void build_thread() {
   lv_obj_align(mb, LV_ALIGN_RIGHT_MID, -2, 0);
   lv_obj_t* ib = button(h, 36, 30, C_SURF, C_MUTED, LV_SYMBOL_LIST, thread_info, nullptr);
   lv_obj_align(ib, LV_ALIGN_RIGHT_MID, -40, 0);
-  lv_obj_set_width(lv_obj_get_child(h, 1), SW - 130);
+  t_bell = button(h, 36, 30, C_SURF, C_MUTED, LV_SYMBOL_BELL, bell_cb, nullptr);
+  lv_obj_align(t_bell, LV_ALIGN_RIGHT_MID, -78, 0);
+  lv_obj_set_width(lv_obj_get_child(h, 1), SW - 168);
 
   t_list = scroll_list(p, SW, FH() - 34 - 42);
   lv_obj_set_pos(t_list, 0, 34);
@@ -207,6 +227,9 @@ void refresh_thread() {
     else snprintf(sub, sizeof(sub), "%s · no path yet, sends by flood", room ? "Room" : "Direct");
     lv_label_set_text(t_sub, sub);
   } else lv_label_set_text(t_sub, "Channel");
+  bool muted = chat_muted(t_kind, t_key);
+  lv_label_set_text(lv_obj_get_child(t_bell, 0), muted ? LV_SYMBOL_MUTE : LV_SYMBOL_BELL);
+  lv_obj_set_style_text_color(lv_obj_get_child(t_bell, 0), C(muted ? C_BEACON : C_MUTED), 0);
   bool need_login = room && !MSCmd::loggedIn(t_key);
   if (need_login) lv_obj_remove_flag(t_login, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
 
@@ -247,6 +270,10 @@ void refresh_thread() {
     else { char clk[8]; fmt_clock(clk, sizeof(clk), m->ts); snprintf(meta, sizeof(meta), "%s · %.1f dB · %d hop%s", clk, m->snr4 / 4.0f, m->hops, m->hops == 1 ? "" : "s"); }
     uint32_t mc = mine ? (m->status == MS_FAILED ? C_DANGER : (m->status == MS_DELIVERED ? C_ON_ACCENT_CT : C_BEACON)) : C_MUTED;
     label(b, &ms_font_11, mc, meta);
+    if (!mine && t_kind == 1) {
+      lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_add_event_cb(b, reply_cb, LV_EVENT_LONG_PRESSED, (void*)(uintptr_t)m->id);
+    }
     if (mine && m->status == MS_FAILED && m->kind == MK_DM_OUT) {
       pressable(b);
       lv_obj_add_event_cb(b, resend_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)m->id);

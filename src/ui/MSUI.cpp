@@ -1,8 +1,7 @@
 // MeshSonar touch UI (LVGL 9). Screens follow the MeshSonar Firmware mockups. Works in all four orientations:
 // LVGL rotates the frame in software and maps touches through the same rotation, so touch always follows the UI.
-#include "MSUI.h"
-#include "UITask.h"
-#include "MSDisplay.h"
+#include "MSUIPriv.h"
+#include "MSCmd.h"
 #include "MSTouch.h"
 #include "MSImu.h"
 #include "MSMapPack.h"
@@ -15,25 +14,11 @@
 #include <time.h>
 #include <math.h>
 
-extern MyMesh the_mesh;
-
-LV_FONT_DECLARE(ms_font_11);
-LV_FONT_DECLARE(ms_font_13);
-LV_FONT_DECLARE(ms_font_15b);
-LV_FONT_DECLARE(ms_font_22c);
-LV_FONT_DECLARE(ms_font_52c);
 
 namespace MSUI {
 
-// ---- MeshSonar app palette (theme.dart, dark) ----
-static const uint32_t C_BG = 0x0A1620, C_SURF = 0x0F1E2A, C_SURF_HI = 0x152836, C_SURF_HST = 0x1D3343;
-static const uint32_t C_OUTLINE_V = 0x263E4E, C_TEXT = 0xE8F1F4, C_MUTED = 0x9FB6C2;
-static const uint32_t C_ACCENT = 0x3EE0CF, C_ON_ACCENT = 0x00201C, C_ACCENT_CT = 0x0E4B47, C_ON_ACCENT_CT = 0xA8F5EB;
-static const uint32_t C_DANGER = 0xFF6B5B, C_BEACON = 0xFFB547;
-static const uint32_t NONE = 0xFFFFFFFF;
-
-static UITask* T = nullptr;
-static MSDisplay* D = nullptr;
+UITask* T = nullptr;
+MSDisplay* D = nullptr;
 static MSTouch TOUCH;
 static MSImu IMU;
 static lv_display_t* disp = nullptr;
@@ -41,10 +26,7 @@ static lv_indev_t* indev = nullptr;
 static uint8_t* rot_buf = nullptr;
 
 // current UI frame size (changes with rotation)
-static int SW = 320, SH = 240;
-static inline int CH() { return SH - 18 - 36; }   // page height with nav bar
-static inline int FH() { return SH - 18; }        // full page height
-static inline bool portrait() { return SH > SW; }
+int SW = 320, SH = 240;
 
 // rotation state
 static int rot = 0;               // 0..3 quarter turns
@@ -72,32 +54,28 @@ static int cal_retries = 0;
 static lv_obj_t *cal_layer, *cal_target, *cal_text;
 
 // screen power
-static uint32_t last_activity = 0;
+uint32_t last_activity = 0;
 static bool screen_off = false;
 static const uint32_t SCREEN_TIMEOUT_MS = 120000;
 
 // ---- UI objects (rebuilt on rotation) ----
-static lv_obj_t* scr;
+lv_obj_t* scr;
 static lv_obj_t *status_time, *status_icons, *status_ble, *status_lock, *status_wifi;
 static lv_obj_t* nav; static lv_obj_t* nav_btn[5]; static lv_obj_t* nav_badge;
-static lv_obj_t* pages[P_COUNT];
-static Page cur_page = P_HOME, back_page = P_CHATS;
+lv_obj_t* pages[P_COUNT];
+Page cur_page = P_HOME;
 static lv_obj_t *h_name, *h_preset, *h_chip_lbl, *h_unread, *h_heard, *h_contacts, *h_last_peer, *h_last_text, *h_last_when, *h_gps, *h_batt;
-static lv_obj_t* c_list;
-static lv_obj_t *t_title, *t_sub, *t_list;
-static int t_kind = 0; static uint8_t t_key[6]; static char t_name[32];
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
-static lv_obj_t *n_list, *n_tab_c, *n_tab_h; static int n_mode = 0;
 static lv_obj_t *mo_ble_lbl, *mo_bright_lbl, *mo_gps_lbl, *mo_rot_lbl, *mo_wifi_lbl;
 static lv_obj_t* i_text;
 
 static uint32_t last_seq = 0, last_list_refresh = 0, last_status = 0, last_label_refresh = 0;
-static bool list_dirty = true;
+bool list_dirty = true;
 
 // ------------------------------------------------------------------ helpers
-static lv_color_t C(uint32_t hex) { return lv_color_hex(hex); }
+lv_color_t C(uint32_t hex) { return lv_color_hex(hex); }
 
-static lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius = 0) {
+lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius) {
   lv_obj_t* o = lv_obj_create(parent);
   lv_obj_remove_style_all(o);
   lv_obj_set_size(o, w, h);
@@ -108,14 +86,14 @@ static lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius = 0
   return o;
 }
 
-static lv_obj_t* card(lv_obj_t* parent, int w, int h) {
+lv_obj_t* card(lv_obj_t* parent, int w, int h) {
   lv_obj_t* o = box(parent, w, h, C_SURF, 8);
   lv_obj_set_style_border_color(o, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(o, 1, 0);
   return o;
 }
 
-static lv_obj_t* label(lv_obj_t* parent, const lv_font_t* f, uint32_t color, const char* txt) {
+lv_obj_t* label(lv_obj_t* parent, const lv_font_t* f, uint32_t color, const char* txt) {
   lv_obj_t* l = lv_label_create(parent);
   lv_obj_set_style_text_font(l, f, 0);
   lv_obj_set_style_text_color(l, C(color), 0);
@@ -123,22 +101,21 @@ static lv_obj_t* label(lv_obj_t* parent, const lv_font_t* f, uint32_t color, con
   return l;
 }
 
-static void flex(lv_obj_t* o, lv_flex_flow_t flow, int gap, lv_flex_align_t main = LV_FLEX_ALIGN_START,
-                 lv_flex_align_t cross = LV_FLEX_ALIGN_CENTER) {
+void flex(lv_obj_t* o, lv_flex_flow_t flow, int gap, lv_flex_align_t main, lv_flex_align_t cross) {
   lv_obj_set_flex_flow(o, flow);
   lv_obj_set_flex_align(o, main, cross, cross);
   lv_obj_set_style_pad_row(o, gap, 0);
   lv_obj_set_style_pad_column(o, gap, 0);
 }
 
-static void pressable(lv_obj_t* o) {
+void pressable(lv_obj_t* o) {
   lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_style_bg_color(o, C(C_SURF_HST), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_STATE_PRESSED);
   lv_obj_set_ext_click_area(o, 4);
 }
 
-static lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const char* txt, lv_event_cb_t cb, void* ud) {
+lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const char* txt, lv_event_cb_t cb, void* ud) {
   lv_obj_t* b = box(parent, w, h, bg, 7);
   pressable(b);
   if (txt) { lv_obj_t* l = label(b, &ms_font_13, fg, txt); lv_obj_center(l); }
@@ -146,7 +123,7 @@ static lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg
   return b;
 }
 
-static void fmt_age(char* out, size_t n, uint32_t then) {
+void fmt_age(char* out, size_t n, uint32_t then) {
   uint32_t now = rtc_clock.getCurrentTime();
   if (then == 0 || now < then) { snprintf(out, n, "now"); return; }
   uint32_t d = now - then;
@@ -156,7 +133,7 @@ static void fmt_age(char* out, size_t n, uint32_t then) {
   else snprintf(out, n, "%ud", (unsigned)(d / 86400));
 }
 
-static void fmt_clock(char* out, size_t n, uint32_t t) {
+void fmt_clock(char* out, size_t n, uint32_t t) {
   if (t < 1700000000UL) { snprintf(out, n, "--:--"); return; }
   time_t tt = t; struct tm lt; localtime_r(&tt, &lt);
   snprintf(out, n, "%02d:%02d", lt.tm_hour, lt.tm_min);
@@ -265,36 +242,35 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
 static uint32_t tick_cb() { return millis(); }
 
 // ------------------------------------------------------------------ navigation
-static void nav_cb(lv_event_t* e) { showPage((Page)(intptr_t)lv_event_get_user_data(e)); }
+void nav_cb(lv_event_t* e) { showPage((Page)(intptr_t)lv_event_get_user_data(e)); }
 static const Page NAV_PAGES[5] = { P_HOME, P_CHATS, P_MAP, P_NODES, P_MORE };
-static void refresh_page(Page p, bool lists);
+void refresh_page(Page p, bool lists);
 
 void showPage(Page p) {
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == p ? C_ACCENT : C_MUTED), 0);
-  if (p == P_CHATS || p == P_THREAD) T->markRead();
   cur_page = p;
   refresh_page(p, true);
 }
 
 bool pageByName(const char* n) {
-  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar" };
+  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover" };
   for (int i = 0; i < P_COUNT; i++) if (strcmp(n, names[i]) == 0) { showPage((Page)i); return true; }
   return false;
 }
 
-static lv_obj_t* make_page(bool full) {
+lv_obj_t* make_page(bool full) {
   lv_obj_t* p = box(scr, SW, full ? FH() : CH(), C_BG);
   lv_obj_set_pos(p, 0, 18);
   lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
   return p;
 }
 
-static lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void* back_ud, lv_obj_t** title_out, lv_obj_t** sub_out) {
+lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void* back_ud, lv_obj_t** title_out, lv_obj_t** sub_out) {
   lv_obj_t* h = box(page, SW, 34, C_SURF);
   lv_obj_set_style_border_side(h, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_set_style_border_color(h, C(C_OUTLINE_V), 0);
@@ -311,7 +287,7 @@ static lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb
   return h;
 }
 
-static lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h) {
+lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h) {
   lv_obj_t* l = box(parent, w, h, NONE);
   lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(l, LV_OBJ_FLAG_CLICKABLE);      // so a drag on empty list space scrolls
@@ -319,6 +295,83 @@ static lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h) {
   lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
   flex(l, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   return l;
+}
+
+lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right) {
+  lv_obj_t* r = box(list, SW, 44, NONE);
+  pressable(r);
+  lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_color(r, C(C_SURF_HI), 0);
+  lv_obj_set_style_border_width(r, 1, 0);
+  lv_obj_t* tg = box(r, 32, 32, tag_bg, 7);
+  lv_obj_align(tg, LV_ALIGN_LEFT_MID, 6, 0);
+  lv_obj_t* tl = label(tg, &ms_font_11, tag_fg, tag); lv_obj_center(tl);
+  int tw = SW - 46 - (right ? 48 : 8);
+  lv_obj_t* t = label(r, &ms_font_13, C_TEXT, title);
+  lv_obj_set_width(t, tw); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  lv_obj_align(t, LV_ALIGN_TOP_LEFT, 46, 4);
+  lv_obj_t* s = label(r, &ms_font_11, C_MUTED, sub);
+  lv_obj_set_width(s, tw); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+  lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 46, -4);
+  if (right) { lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right); lv_obj_align(rl, LV_ALIGN_TOP_RIGHT, -8, 6); }
+  return r;
+}
+
+const char* type_name(uint8_t t) {
+  switch (t) { case ADV_TYPE_CHAT: return "Companion"; case ADV_TYPE_REPEATER: return "Repeater"; case ADV_TYPE_ROOM: return "Room"; case ADV_TYPE_SENSOR: return "Sensor"; default: return "Node"; }
+}
+
+void hex6(const uint8_t* k, char* out) { for (int i = 0; i < 6; i++) sprintf(out + 2 * i, "%02X", k[i]); }
+
+// ------------------------------------------------------------------ banner for new messages
+static lv_obj_t* toast_obj = nullptr;
+static uint32_t toast_until = 0;
+static int toast_kind = -1; static uint8_t toast_key[6]; static char toast_name[32];
+
+static void toast_cb(lv_event_t* e) {
+  (void)e;
+  if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN);
+  toast_until = 0;
+  if (toast_kind >= 0) open_thread(toast_kind, toast_key, toast_name);
+}
+
+void toast(const char* title, const char* text, int kind, const uint8_t* key, const char* name) {
+  if (!toast_obj) {
+    toast_obj = box(lv_layer_top(), 300, 48, C_SURF_HST, 10);
+    lv_obj_set_style_border_color(toast_obj, C(C_ACCENT), 0);
+    lv_obj_set_style_border_width(toast_obj, 1, 0);
+    lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(toast_obj, toast_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* t = label(toast_obj, &ms_font_13, C_ACCENT, "");
+    lv_obj_set_pos(t, 10, 4);
+    lv_obj_t* b = label(toast_obj, &ms_font_11, C_TEXT, "");
+    lv_obj_set_pos(b, 10, 25);
+    lv_label_set_long_mode(b, LV_LABEL_LONG_DOT);
+  }
+  lv_obj_set_width(toast_obj, SW - 16);
+  lv_obj_align(toast_obj, LV_ALIGN_TOP_MID, 0, 20);
+  lv_obj_t* t = lv_obj_get_child(toast_obj, 0); lv_obj_t* b = lv_obj_get_child(toast_obj, 1);
+  lv_obj_set_width(t, SW - 36); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_width(b, SW - 36);
+  lv_label_set_text(t, title);
+  lv_label_set_text(b, text);
+  toast_kind = kind;
+  if (key) memcpy(toast_key, key, 6);
+  strncpy(toast_name, name ? name : "", sizeof(toast_name) - 1);
+  lv_obj_remove_flag(toast_obj, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(toast_obj);
+  toast_until = millis() + 5000;
+}
+
+void onIncoming(const MSMessage* m) {
+  wake();
+  // no banner for the conversation that is open on screen
+  extern bool thread_is_open(int kind, const uint8_t* key);
+  int ck = (m->kind == MK_CH_IN) ? 1 : 0;
+  if (thread_is_open(ck, m->key)) return;
+  char title[64];
+  if (ck == 1) snprintf(title, sizeof(title), "%s · %s", m->peer, m->sender[0] ? m->sender : "?");
+  else snprintf(title, sizeof(title), "%s", m->peer);
+  toast(title, m->text, ck, m->key, m->peer);
 }
 
 // ------------------------------------------------------------------ status bar and nav
@@ -480,159 +533,6 @@ static void refresh_home() {
   lv_label_set_text_fmt(h_batt, "%d%% · %.2f V", batt_pct(), T->board()->getBattMilliVolts() / 1000.0f);
 }
 
-// ------------------------------------------------------------------ chats and thread
-struct Conv { int kind; uint8_t key[6]; char name[32]; char last[80]; uint32_t ts; };
-static Conv convs[16];
-static int conv_n = 0;
-
-static void open_thread(int kind, const uint8_t* key, const char* name) {
-  t_kind = kind; memcpy(t_key, key, 6); strncpy(t_name, name, sizeof(t_name) - 1); t_name[sizeof(t_name) - 1] = 0;
-  if (cur_page != P_THREAD) back_page = cur_page;
-  showPage(P_THREAD);
-}
-
-static void conv_cb(lv_event_t* e) { Conv* c = (Conv*) lv_event_get_user_data(e); open_thread(c->kind, c->key, c->name); }
-
-static void collect_convs() {
-  conv_n = 0;
-  for (int i = T->messageCount() - 1; i >= 0 && conv_n < 16; i--) {
-    const MSMessage* m = T->message(i);
-    int kind = (m->kind <= 1) ? 0 : 1;
-    bool seen = false;
-    for (int j = 0; j < conv_n; j++)
-      if (convs[j].kind == kind && (kind == 0 ? memcmp(convs[j].key, m->key, 6) == 0 : convs[j].key[0] == m->key[0])) { seen = true; break; }
-    if (seen) continue;
-    Conv& c = convs[conv_n++];
-    c.kind = kind; memcpy(c.key, m->key, 6); strncpy(c.name, m->peer, 31); c.name[31] = 0;
-    snprintf(c.last, sizeof(c.last), "%s%s", (m->kind == 1 || m->kind == 3) ? "You: " : "", m->text);
-    c.ts = m->ts;
-  }
-  for (int i = 0; i < MAX_GROUP_CHANNELS && conv_n < 16; i++) {
-    ChannelDetails d;
-    if (!the_mesh.getChannel(i, d) || d.name[0] == 0) continue;
-    bool seen = false;
-    for (int j = 0; j < conv_n; j++) if (convs[j].kind == 1 && convs[j].key[0] == i) seen = true;
-    if (seen) continue;
-    Conv& c = convs[conv_n++];
-    c.kind = 1; memset(c.key, 0, 6); c.key[0] = i; strncpy(c.name, d.name, 31); c.name[31] = 0;
-    snprintf(c.last, sizeof(c.last), "No messages yet"); c.ts = 0;
-  }
-}
-
-static lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right) {
-  lv_obj_t* r = box(list, SW, 42, NONE);
-  pressable(r);
-  lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-  lv_obj_set_style_border_color(r, C(C_SURF_HI), 0);
-  lv_obj_set_style_border_width(r, 1, 0);
-  lv_obj_t* tg = box(r, 30, 30, tag_bg, 6);
-  lv_obj_align(tg, LV_ALIGN_LEFT_MID, 6, 0);
-  lv_obj_t* tl = label(tg, &ms_font_11, tag_fg, tag); lv_obj_center(tl);
-  int tw = SW - 42 - (right ? 44 : 8);
-  lv_obj_t* t = label(r, &ms_font_13, C_TEXT, title);
-  lv_obj_set_width(t, tw); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-  lv_obj_align(t, LV_ALIGN_TOP_LEFT, 44, 4);
-  lv_obj_t* s = label(r, &ms_font_11, C_MUTED, sub);
-  lv_obj_set_width(s, tw); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
-  lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 44, -4);
-  if (right) { lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right); lv_obj_align(rl, LV_ALIGN_RIGHT_MID, -8, 0); }
-  return r;
-}
-
-static void build_chats() {
-  lv_obj_t* p = pages[P_CHATS] = make_page(false);
-  lv_obj_t* h = box(p, SW, 28, C_BG);
-  lv_obj_t* t = label(h, &ms_font_15b, C_TEXT, "Chats");
-  lv_obj_align(t, LV_ALIGN_LEFT_MID, 8, 0);
-  c_list = scroll_list(p, SW, CH() - 28);
-  lv_obj_set_pos(c_list, 0, 28);
-}
-
-static void refresh_chats() {
-  collect_convs();
-  lv_obj_clean(c_list);
-  if (conv_n == 0) { lv_obj_t* l = label(c_list, &ms_font_13, C_MUTED, "No chats yet."); lv_obj_set_style_pad_all(l, 10, 0); }
-  for (int i = 0; i < conv_n; i++) {
-    Conv& c = convs[i];
-    char age[12]; fmt_age(age, sizeof(age), c.ts);
-    char tag[4];
-    if (c.kind == 1) snprintf(tag, sizeof(tag), "#");
-    else snprintf(tag, sizeof(tag), "%c%c", c.name[0] ? c.name[0] : '?', c.name[1] && c.name[1] != ' ' ? c.name[1] : ' ');
-    lv_obj_t* r = list_row(c_list, tag, c.kind == 1 ? C_ACCENT_CT : C_SURF_HST, c.kind == 1 ? C_ON_ACCENT_CT : C_TEXT, c.name, c.last, c.ts ? age : nullptr);
-    lv_obj_add_event_cb(r, conv_cb, LV_EVENT_CLICKED, &convs[i]);
-  }
-}
-
-static void compose_open(lv_event_t* e);
-static void thread_back(lv_event_t* e) { (void)e; showPage(back_page); }
-
-static void build_thread() {
-  lv_obj_t* p = pages[P_THREAD] = make_page(true);
-  header(p, "", thread_back, nullptr, &t_title, &t_sub);
-  t_list = scroll_list(p, SW, FH() - 34 - 40);
-  lv_obj_set_pos(t_list, 0, 34);
-  lv_obj_set_style_pad_all(t_list, 6, 0);
-  lv_obj_set_style_pad_row(t_list, 5, 0);
-  lv_obj_t* bar = box(p, SW, 40, C_SURF);
-  lv_obj_set_pos(bar, 0, FH() - 40);
-  lv_obj_t* field = button(bar, SW - 60, 32, C_SURF_HI, C_MUTED, nullptr, compose_open, nullptr);
-  lv_obj_set_style_radius(field, 16, 0);
-  lv_obj_align(field, LV_ALIGN_LEFT_MID, 6, 0);
-  lv_obj_t* fl = label(field, &ms_font_13, C_MUTED, "Message");
-  lv_obj_align(fl, LV_ALIGN_LEFT_MID, 12, 0);
-  lv_obj_t* send = button(bar, 44, 32, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_EDIT, compose_open, nullptr);
-  lv_obj_set_style_radius(send, 16, 0);
-  lv_obj_align(send, LV_ALIGN_RIGHT_MID, -6, 0);
-}
-
-static const char* status_text(const MSMessage* m, char* buf, size_t n) {
-  char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
-  switch (m->status) {
-    case 0: snprintf(buf, n, "%s · sending", clk); break;
-    case 1: snprintf(buf, n, "%s · sent by flood", clk); break;
-    case 2: snprintf(buf, n, "%s · sent direct", clk); break;
-    case 3: snprintf(buf, n, "%s · delivered %.1f s", clk, m->timeout_ms / 1000.0f); break;
-    default: snprintf(buf, n, "%s · not delivered", clk); break;
-  }
-  return buf;
-}
-
-static void refresh_thread() {
-  lv_label_set_text(t_title, t_name);
-  if (t_kind == 0) {
-    ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);
-    if (c && c->out_path_len != 0xFF) lv_label_set_text_fmt(t_sub, "Direct path · %d hops", c->out_path_len & 63);
-    else lv_label_set_text(t_sub, "No path yet · sends by flood");
-  } else lv_label_set_text(t_sub, "Channel");
-  lv_obj_clean(t_list);
-  int shown = 0, bw = SW * 76 / 100;
-  for (int i = 0; i < T->messageCount(); i++) {
-    const MSMessage* m = T->message(i);
-    bool mine;
-    if (t_kind == 0) { if (m->kind > 1 || memcmp(m->key, t_key, 6) != 0) continue; mine = m->kind == 1; }
-    else { if (m->kind < 2 || m->key[0] != t_key[0]) continue; mine = m->kind == 3; }
-    lv_obj_t* rowb = box(t_list, SW - 12, LV_SIZE_CONTENT, NONE);
-    flex(rowb, LV_FLEX_FLOW_ROW, 0, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_t* b = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, mine ? C_ACCENT_CT : C_SURF_HI, 10);
-    lv_obj_set_style_max_width(b, bw, 0);
-    lv_obj_set_style_pad_hor(b, 8, 0);
-    lv_obj_set_style_pad_ver(b, 5, 0);
-    flex(b, LV_FLEX_FLOW_COLUMN, 1, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
-    lv_obj_t* tx = label(b, &ms_font_13, C_TEXT, m->text);
-    lv_obj_set_style_max_width(tx, bw - 16, 0);
-    lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
-    char meta[48];
-    if (mine) status_text(m, meta, sizeof(meta));
-    else { char clk[8]; fmt_clock(clk, sizeof(clk), m->ts); snprintf(meta, sizeof(meta), "%s · %.1f dB · %d hops", clk, m->snr4 / 4.0f, m->hops); }
-    uint32_t mc = mine ? (m->status == 4 ? C_DANGER : (m->status == 3 ? C_ON_ACCENT_CT : C_BEACON)) : C_MUTED;
-    label(b, &ms_font_11, mc, meta);
-    shown++;
-  }
-  if (shown == 0) { lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, "No messages yet. Tap Message to write one."); lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); }
-  lv_obj_update_layout(t_list);
-  lv_obj_scroll_to_y(t_list, LV_COORD_MAX, LV_ANIM_OFF);
-}
-
 // ------------------------------------------------------------------ compose (keyboard sized for a 2.4" screen)
 // Landscape: full-width QWERTY, 10 columns, no arrow/enter keys, popover preview of the key under the finger.
 // Portrait: keys would be under 4 mm wide, so portrait shows big quick replies and asks to turn the radio sideways;
@@ -662,8 +562,11 @@ static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
   K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
   K_FN3,K_LET,KW(9),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED) };
 
-static int k_mode = 0;            // 0 = message, 1 = Wi-Fi password
+static int k_mode = 0;            // 0 = message, 1 = Wi-Fi password, 2 = text prompt
 static char k_ssid[33] = "";
+static char k_toname[40] = "";
+static char k_title[48] = "";
+static void (*k_done)(const char*) = nullptr;
 static const char* QUICK[] = { "OK", "Yes", "No", "On my way", "Copy", "Where are you?", "Be right there", "Heading home", "Call me", "All good here" };
 static lv_obj_t* k_hint = nullptr;
 
@@ -679,15 +582,24 @@ static void compose_send() {
     showPage(P_WIFI);
     return;
   }
-  if (txt && *txt) { if (t_kind == 0) T->sendDM(t_key, txt); else T->sendChannel(t_key[0], txt); }
+  if (k_mode == 2) {
+    static char buf[160];
+    strncpy(buf, txt ? txt : "", sizeof(buf) - 1); buf[sizeof(buf) - 1] = 0;
+    lv_textarea_set_text(k_ta, "");
+    k_mode = 0;
+    compose_close();
+    if (k_done) k_done(buf);
+    return;
+  }
+  if (txt && *txt) thread_send_text(txt);
   lv_textarea_set_text(k_ta, "");
   compose_close();
-  refresh_thread();
+  refresh_page(P_THREAD, true);
 }
 
 static void auto_shift() {
   if (!k_kb) return;
-  if (k_mode == 1) return;   // never auto-capitalise a password
+  if (k_mode != 0) return;   // never auto-capitalise a password or a name
   const char* t = lv_textarea_get_text(k_ta);
   size_t n = strlen(t);
   bool start = n == 0 || (n >= 2 && t[n - 1] == ' ' && (t[n - 2] == '.' || t[n - 2] == '?' || t[n - 2] == '!'));
@@ -714,21 +626,38 @@ static void quick_cb(lv_event_t* e) {
   auto_shift();
 }
 
-static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); if (k_mode == 1) { k_mode = 0; lv_textarea_set_text(k_ta, ""); } }
+static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); if (k_mode != 0) { k_mode = 0; lv_textarea_set_text(k_ta, ""); } }
 static void compose_send_cb(lv_event_t* e) { (void)e; compose_send(); }
 
 static void compose_open(lv_event_t* e) {
   (void)e;
   if (k_mode == 1) lv_label_set_text_fmt(k_to, "Password for %s", k_ssid);
-  else lv_label_set_text_fmt(k_to, "To %s", t_name);
+  else if (k_mode == 2) lv_label_set_text(k_to, k_title);
+  else lv_label_set_text_fmt(k_to, "To %s", k_toname);
   lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
-  if (k_kb && k_mode == 1) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
-  lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : "Message");
+  if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
+  lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : (k_mode == 2 ? "" : "Message"));
   lv_obj_t* qrow = lv_obj_get_child(k_overlay, 4);
-  if (qrow) { if (k_mode == 1) lv_obj_add_flag(qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(qrow, LV_OBJ_FLAG_HIDDEN); }
+  if (qrow) { if (k_mode != 0) lv_obj_add_flag(qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(qrow, LV_OBJ_FLAG_HIDDEN); }
+  lv_obj_t* sendb = lv_obj_get_child(k_overlay, 2);
+  if (sendb && lv_obj_get_child(sendb, 0)) lv_label_set_text(lv_obj_get_child(sendb, 0), k_mode == 0 ? "Send" : (k_mode == 1 ? "Join" : "OK"));
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(k_overlay);
   auto_shift();
+}
+
+void compose_open_for_thread(const char* to_name) {
+  k_mode = 0;
+  strncpy(k_toname, to_name ? to_name : "", sizeof(k_toname) - 1);
+  compose_open(nullptr);
+}
+
+void promptText(const char* title, const char* initial, void (*done)(const char* text)) {
+  k_mode = 2;
+  strncpy(k_title, title ? title : "", sizeof(k_title) - 1); k_title[sizeof(k_title) - 1] = 0;
+  k_done = done;
+  lv_textarea_set_text(k_ta, initial ? initial : "");
+  compose_open(nullptr);
 }
 
 static void build_compose() {
@@ -813,79 +742,6 @@ static void build_compose() {
   }
 }
 
-// ------------------------------------------------------------------ nodes
-static ContactInfo* node_cache = nullptr;
-static int node_n = 0;
-
-static void node_cb(lv_event_t* e) {
-  int i = (int)(intptr_t) lv_event_get_user_data(e);
-  if (i < 0 || i >= node_n) return;
-  open_thread(0, node_cache[i].id.pub_key, node_cache[i].name);
-}
-
-static void ntab_cb(lv_event_t* e) { n_mode = (int)(intptr_t) lv_event_get_user_data(e); refresh_page(P_NODES, true); }
-static void advert_cb(lv_event_t* e) { (void)e; the_mesh.advert(); }
-
-static void build_nodes() {
-  lv_obj_t* p = pages[P_NODES] = make_page(false);
-  lv_obj_t* h = box(p, SW, 34, C_BG);
-  int w = (SW - 24) / 3;
-  n_tab_c = button(h, w, 28, C_ACCENT, C_ON_ACCENT, "Contacts", ntab_cb, (void*)0);
-  lv_obj_align(n_tab_c, LV_ALIGN_LEFT_MID, 6, 0);
-  n_tab_h = button(h, w, 28, C_SURF_HI, C_MUTED, "Heard", ntab_cb, (void*)1);
-  lv_obj_align(n_tab_h, LV_ALIGN_LEFT_MID, 12 + w, 0);
-  lv_obj_t* adv = button(h, w, 28, C_SURF_HI, C_ACCENT, LV_SYMBOL_UPLOAD " Advert", advert_cb, nullptr);
-  lv_obj_align(adv, LV_ALIGN_RIGHT_MID, -6, 0);
-  n_list = scroll_list(p, SW, CH() - 34);
-  lv_obj_set_pos(n_list, 0, 34);
-  if (!node_cache) node_cache = (ContactInfo*) heap_caps_calloc(MAX_CONTACTS, sizeof(ContactInfo), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-}
-
-static const char* type_name(uint8_t t) {
-  switch (t) { case ADV_TYPE_CHAT: return "Companion"; case ADV_TYPE_REPEATER: return "Repeater"; case ADV_TYPE_ROOM: return "Room"; case ADV_TYPE_SENSOR: return "Sensor"; default: return "Node"; }
-}
-
-static void refresh_nodes() {
-  lv_obj_set_style_bg_color(n_tab_c, C(n_mode == 0 ? C_ACCENT : C_SURF_HI), 0);
-  lv_obj_set_style_text_color(lv_obj_get_child(n_tab_c, 0), C(n_mode == 0 ? C_ON_ACCENT : C_MUTED), 0);
-  lv_obj_set_style_bg_color(n_tab_h, C(n_mode == 1 ? C_ACCENT : C_SURF_HI), 0);
-  lv_obj_set_style_text_color(lv_obj_get_child(n_tab_h, 0), C(n_mode == 1 ? C_ON_ACCENT : C_MUTED), 0);
-  lv_obj_clean(n_list);
-  char sub[64], age[12];
-  if (n_mode == 0) {
-    node_n = 0;
-    ContactsIterator it = the_mesh.startContactsIterator();
-    ContactInfo c;
-    while (node_cache && node_n < MAX_CONTACTS && it.hasNext(&the_mesh, c)) node_cache[node_n++] = c;
-    for (int i = 1; i < node_n; i++)
-      for (int j = i; j > 0 && node_cache[j].lastmod > node_cache[j - 1].lastmod; j--) { ContactInfo t = node_cache[j]; node_cache[j] = node_cache[j - 1]; node_cache[j - 1] = t; }
-    int shown = node_n < 40 ? node_n : 40;
-    for (int i = 0; i < shown; i++) {
-      ContactInfo& c2 = node_cache[i];
-      if (c2.out_path_len != 0xFF && c2.out_path_len != 0) snprintf(sub, sizeof(sub), "%s · %d hops", type_name(c2.type), c2.out_path_len & 63);
-      else snprintf(sub, sizeof(sub), "%s · %s", type_name(c2.type), c2.out_path_len == 0xFF ? "no path" : "direct");
-      fmt_age(age, sizeof(age), c2.lastmod);
-      const char* tag = c2.type == ADV_TYPE_REPEATER ? "RPT" : c2.type == ADV_TYPE_ROOM ? "RM" : c2.type == ADV_TYPE_SENSOR ? "SN" : "";
-      char tg[4];
-      if (!*tag) { snprintf(tg, sizeof(tg), "%c%c", c2.name[0] ? c2.name[0] : '?', c2.name[1] && c2.name[1] != ' ' ? c2.name[1] : ' '); tag = tg; }
-      uint32_t fg = c2.type == ADV_TYPE_REPEATER ? C_BEACON : (c2.type == ADV_TYPE_ROOM ? C_ACCENT : C_TEXT);
-      lv_obj_t* r = list_row(n_list, tag, C_SURF_HI, fg, c2.name, sub, age);
-      if (c2.type == ADV_TYPE_CHAT) lv_obj_add_event_cb(r, node_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    }
-    if (node_n == 0) { lv_obj_t* l = label(n_list, &ms_font_13, C_MUTED, "No contacts yet. Nodes appear here when their adverts are heard."); lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0); }
-  } else {
-    AdvertPath ap[16];
-    int n = the_mesh.getRecentlyHeard(ap, 16);
-    for (int i = 0; i < n; i++) {
-      if (ap[i].name[0] == 0) continue;
-      snprintf(sub, sizeof(sub), "%d hops · %02X%02X%02X", ap[i].path_len & 63, ap[i].pubkey_prefix[0], ap[i].pubkey_prefix[1], ap[i].pubkey_prefix[2]);
-      fmt_age(age, sizeof(age), ap[i].recv_timestamp);
-      list_row(n_list, LV_SYMBOL_WIFI, C_SURF_HI, C_ACCENT, ap[i].name, sub, age);
-    }
-    if (n == 0) { lv_obj_t* l = label(n_list, &ms_font_13, C_MUTED, "Nothing heard yet."); lv_obj_set_style_pad_all(l, 10, 0); }
-  }
-}
-
 // ------------------------------------------------------------------ map: offline tiles from the 'maps' partition
 // Drag to pan, +/- or double-tap to zoom, target button centres on you. Where a zoom level has no tile the
 // parent tile is shown enlarged (up to 4 levels), so the map never goes blank inside the pack's wider coverage.
@@ -904,7 +760,7 @@ static void ll_to_world(double lat, double lon, int z, double& wx, double& wy) {
   wy = (1.0 - asinh(tan(lat * M_PI / 180.0)) / M_PI) / 2.0 * n;
 }
 
-static bool my_position(double& lat, double& lon) {
+bool my_position(double& lat, double& lon) {
   LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
   if (lp && lp->isValid()) { lat = lp->getLatitude() / 1e6; lon = lp->getLongitude() / 1e6; return true; }
   if (T->prefs()->node_lat != 0 || T->prefs()->node_lon != 0) { lat = T->prefs()->node_lat; lon = T->prefs()->node_lon; return true; }
@@ -1096,6 +952,8 @@ static void more_cb(lv_event_t* e) {
     case 6: if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
     case 7: startCalibration(); return;
     case 8: if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); return;
+    case 9: showPage(P_TOOLS); return;
+    case 10: showPage(P_RADIO); return;
   }
   refresh_page(P_MORE, false);
 }
@@ -1115,10 +973,11 @@ static void build_more() {
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int cols = portrait() ? 2 : 4;
   int w = (SW - 12 - (cols - 1) * 6) / cols;
-  static const char* names[9] = { LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
+  static const char* names[11] = { LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
                                   LV_SYMBOL_POWER "\nScreen off", LV_SYMBOL_LIST "\nDevice info", LV_SYMBOL_GPS "\nGPS",
-                                  LV_SYMBOL_REFRESH "\nRotation", LV_SYMBOL_EDIT "\nCalibrate", LV_SYMBOL_WIFI "\nWi-Fi" };
-  for (int i = 0; i < 9; i++) {
+                                  LV_SYMBOL_REFRESH "\nRotation", LV_SYMBOL_EDIT "\nCalibrate", LV_SYMBOL_WIFI "\nWi-Fi",
+                                  LV_SYMBOL_SHUFFLE "\nTools", LV_SYMBOL_SETTINGS "\nRadio" };
+  for (int i = 0; i < 11; i++) {
     lv_obj_t* b = card(grid, w, 62);
     pressable(b);
     lv_obj_add_event_cb(b, more_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
@@ -1388,9 +1247,9 @@ static void refresh_sonar() {
 }
 
 // ------------------------------------------------------------------ refresh
-static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP; }
+static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP || p == P_NEWCHAT || p == P_RFMON || p == P_DISCOVER; }
 
-static void refresh_page(Page p, bool lists) {
+void refresh_page(Page p, bool lists) {
   switch (p) {
     case P_HOME: refresh_home(); break;
     case P_CHATS: if (lists) refresh_chats(); break;
@@ -1401,6 +1260,12 @@ static void refresh_page(Page p, bool lists) {
     case P_INFO: refresh_info(); break;
     case P_WIFI: refresh_wifi(); break;
     case P_SONAR: refresh_sonar(); break;
+    case P_NEWCHAT: if (lists) refresh_newchat(); break;
+    case P_CONTACT: refresh_contact(); break;
+    case P_TOOLS: refresh_tools(); break;
+    case P_RFMON: if (lists) refresh_rfmon(); break;
+    case P_RADIO: refresh_radio(); break;
+    case P_DISCOVER: if (lists) refresh_discover(); break;
     default: break;
   }
 }
@@ -1418,6 +1283,7 @@ static void build_ui() {
   for (int i = 0; i < P_COUNT; i++) pages[i] = nullptr;
   build_chrome();
   build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi(); build_sonar();
+  build_newchat(); build_contact(); build_tools(); build_rfmon(); build_radio(); build_discover();
   build_compose();
   showPage(cur_page);
   update_status();
@@ -1591,6 +1457,7 @@ void loop() {
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!screen_off && !calibrating && now - last_activity > SCREEN_TIMEOUT_MS && !kb_open) sleep_screen();
   imu_poll();
+  if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MSWifi::loop();
   if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
   if (MSWeb::takePackChanged()) { PACK.open(); for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; list_dirty = true; }

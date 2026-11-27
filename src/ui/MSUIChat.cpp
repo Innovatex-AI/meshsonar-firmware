@@ -1,0 +1,362 @@
+// Chats: conversation list (filters, unread counts), the thread (bubbles, delivery, resend, rooms) and starting new chats
+// (message a contact, join a #hashtag channel, add a private channel).
+#include "MSUIPriv.h"
+#include "MSCmd.h"
+#include <SHA256.h>
+#include <helpers/AdvertDataHelpers.h>
+
+namespace MSUI {
+
+// ------------------------------------------------------------------ state
+static int t_kind = 0;            // 0 = contact (DM or room), 1 = channel
+static uint8_t t_key[6];
+static char t_name[32];
+static Page t_back = P_CHATS;
+static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login;
+static lv_obj_t *c_list, *c_chip[4];
+static int c_filter = 0;          // 0 all, 1 unread, 2 direct, 3 channels
+static MSConv convs[40]; static int conv_n = 0;
+static lv_obj_t* nc_list;
+
+bool thread_is_open(int kind, const uint8_t* key) {
+  if (cur_page != P_THREAD || kind != t_kind) return false;
+  return kind == 1 ? key[0] == t_key[0] : memcmp(key, t_key, 6) == 0;
+}
+
+void open_thread(int kind, const uint8_t* key, const char* name) {
+  t_kind = kind; memcpy(t_key, key, 6);
+  strncpy(t_name, name ? name : "", sizeof(t_name) - 1); t_name[sizeof(t_name) - 1] = 0;
+  if (cur_page != P_THREAD) t_back = cur_page;
+  T->markRead(kind, key);
+  showPage(P_THREAD);
+}
+
+void thread_send_text(const char* text) {
+  if (t_kind == 0) T->sendDM(t_key, text); else T->sendChannel(t_key[0], text);
+}
+
+// ------------------------------------------------------------------ conversation list
+static void conv_cb(lv_event_t* e) {
+  MSConv* c = (MSConv*) lv_event_get_user_data(e);
+  if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {   // long-press: mark read
+    T->markRead(c->kind, c->key);
+    list_dirty = true;
+    return;
+  }
+  open_thread(c->kind, c->key, c->name);
+}
+
+static void filter_cb(lv_event_t* e) { c_filter = (int)(intptr_t) lv_event_get_user_data(e); refresh_chats(); }
+static void readall_cb(lv_event_t* e) { (void)e; T->markAllRead(); refresh_chats(); }
+static void new_cb(lv_event_t* e) { (void)e; showPage(P_NEWCHAT); }
+
+void build_chats() {
+  lv_obj_t* p = pages[P_CHATS] = make_page(false);
+  lv_obj_t* h = box(p, SW, 34, C_BG);
+  lv_obj_t* row = box(h, SW - 86, 34, NONE);
+  lv_obj_set_pos(row, 4, 0);
+  flex(row, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(row, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
+  static const char* names[4] = { "All", "Unread", "Direct", "Channels" };
+  for (int i = 0; i < 4; i++) {
+    c_chip[i] = button(row, LV_SIZE_CONTENT, 26, C_SURF_HI, C_MUTED, names[i], filter_cb, (void*)(intptr_t)i);
+    lv_obj_set_style_pad_hor(c_chip[i], 9, 0);
+    lv_obj_set_style_radius(c_chip[i], 13, 0);
+  }
+  lv_obj_t* ra = button(h, 36, 28, C_SURF_HI, C_MUTED, LV_SYMBOL_OK, readall_cb, nullptr);
+  lv_obj_align(ra, LV_ALIGN_RIGHT_MID, -44, 0);
+  lv_obj_t* nb = button(h, 36, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_PLUS, new_cb, nullptr);
+  lv_obj_align(nb, LV_ALIGN_RIGHT_MID, -4, 0);
+  c_list = scroll_list(p, SW, CH() - 34);
+  lv_obj_set_pos(c_list, 0, 34);
+}
+
+void refresh_chats() {
+  for (int i = 0; i < 4; i++) {
+    lv_obj_set_style_bg_color(c_chip[i], C(i == c_filter ? C_ACCENT : C_SURF_HI), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(c_chip[i], 0), C(i == c_filter ? C_ON_ACCENT : C_MUTED), 0);
+  }
+  conv_n = T->conversations(convs, 40, true);
+  lv_obj_clean(c_list);
+  int shown = 0;
+  for (int i = 0; i < conv_n; i++) {
+    MSConv& c = convs[i];
+    if (c_filter == 1 && c.unread == 0) continue;
+    if (c_filter == 2 && c.kind != 0) continue;
+    if (c_filter == 3 && c.kind != 1) continue;
+    char tag[4], age[12] = "";
+    ContactInfo* ci = c.kind == 0 ? the_mesh.lookupContactByPubKey(c.key, 6) : nullptr;
+    bool room = ci && ci->type == ADV_TYPE_ROOM;
+    if (c.kind == 1) snprintf(tag, sizeof(tag), "#");
+    else if (room) snprintf(tag, sizeof(tag), "RM");
+    else snprintf(tag, sizeof(tag), "%c%c", c.name[0] ? c.name[0] : '?', c.name[1] && c.name[1] != ' ' ? c.name[1] : ' ');
+    if (c.ts) fmt_age(age, sizeof(age), c.ts);
+    char sub[96];
+    const char* tick = "";
+    if (c.last_mine && c.kind == 0) tick = c.last_status == MS_DELIVERED ? LV_SYMBOL_OK " " : c.last_status == MS_FAILED ? "! " : "";
+    snprintf(sub, sizeof(sub), "%s%s", tick, c.last);
+    lv_obj_t* r = list_row(c_list, tag, c.kind == 1 ? C_ACCENT_CT : (room ? C_SURF_HI : C_SURF_HST),
+                           c.kind == 1 ? C_ON_ACCENT_CT : (room ? C_ACCENT : C_TEXT), c.name, sub, c.ts ? age : nullptr);
+    lv_obj_add_event_cb(r, conv_cb, LV_EVENT_CLICKED, &convs[i]);
+    lv_obj_add_event_cb(r, conv_cb, LV_EVENT_LONG_PRESSED, &convs[i]);
+    if (c.unread > 0) {
+      lv_obj_t* b = box(r, LV_SIZE_CONTENT, 18, C_ACCENT, 9);
+      lv_obj_set_style_pad_hor(b, 6, 0);
+      lv_obj_t* bl = label(b, &ms_font_11, C_ON_ACCENT, "");
+      lv_label_set_text_fmt(bl, "%d", c.unread > 99 ? 99 : c.unread);
+      lv_obj_center(bl);
+      lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -8, -5);
+    }
+    shown++;
+  }
+  if (shown == 0) {
+    lv_obj_t* l = label(c_list, &ms_font_13, C_MUTED, c_filter == 1 ? "No unread messages." : "No chats yet. Tap + to message a contact or join a channel.");
+    lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
+  }
+}
+
+// ------------------------------------------------------------------ thread
+static void thread_back(lv_event_t* e) { (void)e; showPage(t_back == P_THREAD ? P_CHATS : t_back); }
+static void thread_info(lv_event_t* e) { (void)e; if (t_kind == 0) open_contact(t_key); }
+static void compose_cb(lv_event_t* e) { (void)e; compose_open_for_thread(t_name); }
+
+static void login_done(const char* pw) {
+  ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);
+  if (c) MSCmd::login(c->id.pub_key, pw);
+  toast("Room", "Logging in...", -1);
+}
+static void login_cb(lv_event_t* e) { (void)e; promptText("Room password (blank for guest)", "", login_done); }
+
+static void resend_cb(lv_event_t* e) {
+  uint32_t id = (uint32_t)(uintptr_t) lv_event_get_user_data(e);
+  T->resend(id);
+  refresh_thread();
+}
+
+static void leave_done(const char* typed) {
+  if (strcmp(typed, "leave") != 0) return;
+  uint8_t zero[16] = { 0 };
+  MSCmd::setChannel(t_key[0], "", zero);
+  T->deleteConversation(1, t_key);
+  showPage(P_CHATS);
+}
+static void clear_done(const char* typed) {
+  if (strcmp(typed, "delete") != 0) return;
+  T->deleteConversation(t_kind, t_key);
+  showPage(P_CHATS);
+}
+static void thread_menu_cb(lv_event_t* e) {
+  (void)e;
+  if (t_kind == 1) promptText("Type leave to leave this channel", "", leave_done);
+  else promptText("Type delete to clear this chat", "", clear_done);
+}
+
+void build_thread() {
+  lv_obj_t* p = pages[P_THREAD] = make_page(true);
+  lv_obj_t* h = header(p, "", thread_back, nullptr, &t_title, &t_sub);
+  lv_obj_t* mb = button(h, 36, 30, C_SURF, C_MUTED, LV_SYMBOL_TRASH, thread_menu_cb, nullptr);
+  lv_obj_align(mb, LV_ALIGN_RIGHT_MID, -2, 0);
+  lv_obj_t* ib = button(h, 36, 30, C_SURF, C_MUTED, LV_SYMBOL_LIST, thread_info, nullptr);
+  lv_obj_align(ib, LV_ALIGN_RIGHT_MID, -40, 0);
+  lv_obj_set_width(lv_obj_get_child(h, 1), SW - 130);
+
+  t_list = scroll_list(p, SW, FH() - 34 - 42);
+  lv_obj_set_pos(t_list, 0, 34);
+  lv_obj_set_style_pad_all(t_list, 6, 0);
+  lv_obj_set_style_pad_row(t_list, 5, 0);
+
+  t_bar = box(p, SW, 42, C_SURF);
+  lv_obj_set_pos(t_bar, 0, FH() - 42);
+  lv_obj_t* field = button(t_bar, SW - 62, 34, C_SURF_HI, C_MUTED, nullptr, compose_cb, nullptr);
+  lv_obj_set_style_radius(field, 17, 0);
+  lv_obj_align(field, LV_ALIGN_LEFT_MID, 6, 0);
+  lv_obj_t* fl = label(field, &ms_font_13, C_MUTED, "Message");
+  lv_obj_align(fl, LV_ALIGN_LEFT_MID, 12, 0);
+  lv_obj_t* send = button(t_bar, 46, 34, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_EDIT, compose_cb, nullptr);
+  lv_obj_set_style_radius(send, 17, 0);
+  lv_obj_align(send, LV_ALIGN_RIGHT_MID, -6, 0);
+  t_login = button(t_bar, SW - 12, 34, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_KEYBOARD "  Log in to this room", login_cb, nullptr);
+  lv_obj_align(t_login, LV_ALIGN_CENTER, 0, 0);
+  lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
+}
+
+static const char* status_text(const MSMessage* m, char* buf, size_t n) {
+  char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
+  switch (m->status) {
+    case MS_SENDING: snprintf(buf, n, "%s · sending", clk); break;
+    case MS_SENT_FLOOD: snprintf(buf, n, m->kind == MK_CH_OUT ? "%s · sent" : "%s · sent by flood%s", clk, m->attempt ? " (retry)" : ""); break;
+    case MS_SENT_DIRECT: snprintf(buf, n, "%s · sent direct%s", clk, m->attempt ? " (retry)" : ""); break;
+    case MS_DELIVERED: snprintf(buf, n, "%s · delivered %.1f s", clk, m->timeout_ms / 1000.0f); break;
+    default: snprintf(buf, n, "%s · not delivered · tap to resend", clk); break;
+  }
+  return buf;
+}
+
+void refresh_thread() {
+  lv_label_set_text(t_title, t_name);
+  bool room = false;
+  if (t_kind == 0) {
+    ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);
+    room = c && c->type == ADV_TYPE_ROOM;
+    char sub[64];
+    if (!c) snprintf(sub, sizeof(sub), "Not in contacts");
+    else if (c->out_path_len != 0xFF) snprintf(sub, sizeof(sub), "%s · direct path, %d hops", room ? "Room" : "Direct", c->out_path_len & 63);
+    else snprintf(sub, sizeof(sub), "%s · no path yet, sends by flood", room ? "Room" : "Direct");
+    lv_label_set_text(t_sub, sub);
+  } else lv_label_set_text(t_sub, "Channel");
+  bool need_login = room && !MSCmd::loggedIn(t_key);
+  if (need_login) lv_obj_remove_flag(t_login, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
+
+  T->markRead(t_kind, t_key);
+  lv_obj_clean(t_list);
+  int shown = 0, bw = SW * 78 / 100;
+  uint32_t last_day = 0;
+  for (int i = 0; i < T->messageCount(); i++) {
+    const MSMessage* m = T->message(i);
+    if (m->flags & 1) continue;
+    bool mine;
+    if (t_kind == 0) { if ((m->kind != MK_DM_IN && m->kind != MK_DM_OUT && m->kind != MK_ROOM_IN) || memcmp(m->key, t_key, 6) != 0) continue; mine = m->kind == MK_DM_OUT; }
+    else { if ((m->kind != MK_CH_IN && m->kind != MK_CH_OUT) || m->key[0] != t_key[0]) continue; mine = m->kind == MK_CH_OUT; }
+    // day separator
+    if (m->ts > 1700000000UL) {
+      time_t tt = m->ts; struct tm lt; localtime_r(&tt, &lt);
+      uint32_t day = (lt.tm_year * 400) + lt.tm_yday;
+      if (day != last_day) {
+        last_day = day;
+        char d[32]; strftime(d, sizeof(d), "%a %b %d", &lt);
+        lv_obj_t* sep = label(t_list, &ms_font_11, C_MUTED, d);
+        lv_obj_set_width(sep, SW - 12); lv_obj_set_style_text_align(sep, LV_TEXT_ALIGN_CENTER, 0);
+      }
+    }
+    lv_obj_t* rowb = box(t_list, SW - 12, LV_SIZE_CONTENT, NONE);
+    flex(rowb, LV_FLEX_FLOW_ROW, 0, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_t* b = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, mine ? C_ACCENT_CT : C_SURF_HI, 10);
+    lv_obj_set_style_max_width(b, bw, 0);
+    lv_obj_set_style_pad_hor(b, 8, 0);
+    lv_obj_set_style_pad_ver(b, 5, 0);
+    flex(b, LV_FLEX_FLOW_COLUMN, 1, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
+    if (!mine && t_kind == 1 && m->sender[0]) label(b, &ms_font_11, C_BEACON, m->sender);
+    lv_obj_t* tx = label(b, &ms_font_13, C_TEXT, m->text);
+    lv_obj_set_style_max_width(tx, bw - 16, 0);
+    lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
+    char meta[64];
+    if (mine) status_text(m, meta, sizeof(meta));
+    else { char clk[8]; fmt_clock(clk, sizeof(clk), m->ts); snprintf(meta, sizeof(meta), "%s · %.1f dB · %d hop%s", clk, m->snr4 / 4.0f, m->hops, m->hops == 1 ? "" : "s"); }
+    uint32_t mc = mine ? (m->status == MS_FAILED ? C_DANGER : (m->status == MS_DELIVERED ? C_ON_ACCENT_CT : C_BEACON)) : C_MUTED;
+    label(b, &ms_font_11, mc, meta);
+    if (mine && m->status == MS_FAILED && m->kind == MK_DM_OUT) {
+      pressable(b);
+      lv_obj_add_event_cb(b, resend_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)m->id);
+    }
+    shown++;
+  }
+  if (shown == 0) {
+    lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." : "No messages yet. Tap Message to write one.");
+    lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  }
+  lv_obj_update_layout(t_list);
+  lv_obj_scroll_to_y(t_list, LV_COORD_MAX, LV_ANIM_OFF);
+}
+
+// ------------------------------------------------------------------ new chat: contacts, join channels
+static ContactInfo* nc_cache = nullptr; static int nc_n = 0;
+
+static void nc_contact_cb(lv_event_t* e) {
+  int i = (int)(intptr_t) lv_event_get_user_data(e);
+  if (i < 0 || i >= nc_n) return;
+  open_thread(0, nc_cache[i].id.pub_key, nc_cache[i].name);
+}
+
+static int free_channel_slot() {
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) { ChannelDetails d; if (!the_mesh.getChannel(i, d) || d.name[0] == 0) return i; }
+  return -1;
+}
+
+static void join_hashtag_done(const char* typed) {
+  char name[32];
+  const char* t = typed; while (*t == ' ') t++;
+  if (!*t) return;
+  snprintf(name, sizeof(name), "%s%s", *t == '#' ? "" : "#", t);
+  for (char* c = name; *c; c++) if (*c == ' ') *c = '-';
+  // MeshCore hashtag channel: key = first 16 bytes of SHA-256 of the name with its '#' (same as the MeshSonar server)
+  uint8_t digest[32];
+  SHA256 sha; sha.update(name, strlen(name)); sha.finalize(digest, 32);
+  int slot = free_channel_slot();
+  if (slot < 0) { toast("Channels", "No free channel slot (40 used)", -1); return; }
+  MSCmd::setChannel(slot, name, digest);
+  uint8_t key[6] = { (uint8_t)slot, 0, 0, 0, 0, 0 };
+  toast("Channel joined", name, -1);
+  open_thread(1, key, name);
+}
+static void join_cb(lv_event_t* e) { (void)e; promptText("Hashtag channel to join, e.g. columbus", "#", join_hashtag_done); }
+
+static char pc_name[32];
+static void private_key_done(const char* hex) {
+  uint8_t key[16];
+  int n = 0;
+  for (const char* p = hex; *p && n < 16; ) {
+    while (*p == ' ' || *p == ':' || *p == '-') p++;
+    if (!p[0] || !p[1]) break;
+    char b[3] = { p[0], p[1], 0 };
+    char* end; long v = strtol(b, &end, 16);
+    if (end != b + 2) { toast("Channels", "The key must be 32 hex characters", -1); return; }
+    key[n++] = (uint8_t)v; p += 2;
+  }
+  if (n != 16) { toast("Channels", "The key must be 32 hex characters", -1); return; }
+  int slot = free_channel_slot();
+  if (slot < 0) { toast("Channels", "No free channel slot (40 used)", -1); return; }
+  MSCmd::setChannel(slot, pc_name, key);
+  uint8_t k[6] = { (uint8_t)slot, 0, 0, 0, 0, 0 };
+  open_thread(1, k, pc_name);
+}
+static void private_name_done(const char* name) {
+  if (!*name) return;
+  strncpy(pc_name, name, sizeof(pc_name) - 1);
+  promptText("Channel key (32 hex characters)", "", private_key_done);
+}
+static void private_cb(lv_event_t* e) { (void)e; promptText("Private channel name", "", private_name_done); }
+static void nc_back(lv_event_t* e) { (void)e; showPage(P_CHATS); }
+
+void build_newchat() {
+  lv_obj_t* p = pages[P_NEWCHAT] = make_page(true);
+  header(p, "New chat", nc_back, nullptr, nullptr, nullptr);
+  nc_list = scroll_list(p, SW, FH() - 34);
+  lv_obj_set_pos(nc_list, 0, 34);
+  if (!nc_cache) nc_cache = (ContactInfo*) heap_caps_calloc(MAX_CONTACTS, sizeof(ContactInfo), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+
+void refresh_newchat() {
+  lv_obj_clean(nc_list);
+  lv_obj_t* r1 = list_row(nc_list, "#", C_ACCENT_CT, C_ON_ACCENT_CT, "Join a hashtag channel", "Public #name channels, e.g. #columbus", nullptr);
+  lv_obj_add_event_cb(r1, join_cb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* r2 = list_row(nc_list, LV_SYMBOL_EYE_CLOSE, C_SURF_HI, C_TEXT, "Add a private channel", "Name and the 32-character key", nullptr);
+  lv_obj_add_event_cb(r2, private_cb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* cap = label(nc_list, &ms_font_11, C_MUTED, "Message a contact");
+  lv_obj_set_style_pad_all(cap, 8, 0);
+  nc_n = 0;
+  ContactsIterator it = the_mesh.startContactsIterator();
+  ContactInfo c;
+  while (nc_cache && nc_n < MAX_CONTACTS && it.hasNext(&the_mesh, c)) if (c.type == ADV_TYPE_CHAT || c.type == ADV_TYPE_ROOM) nc_cache[nc_n++] = c;
+  for (int i = 1; i < nc_n; i++)   // favourites first, then by name
+    for (int j = i; j > 0; j--) {
+      ContactInfo& a = nc_cache[j - 1]; ContactInfo& b = nc_cache[j];
+      bool swap = (b.isFav() && !a.isFav()) || (b.isFav() == a.isFav() && strcasecmp(b.name, a.name) < 0);
+      if (!swap) break;
+      ContactInfo t = a; a = b; b = t;
+    }
+  int shown = nc_n < 60 ? nc_n : 60;
+  for (int i = 0; i < shown; i++) {
+    ContactInfo& ci = nc_cache[i];
+    char tg[4], sub[48], age[12];
+    if (ci.type == ADV_TYPE_ROOM) snprintf(tg, sizeof(tg), "RM"); else snprintf(tg, sizeof(tg), "%c%c", ci.name[0] ? ci.name[0] : '?', ci.name[1] && ci.name[1] != ' ' ? ci.name[1] : ' ');
+    fmt_age(age, sizeof(age), ci.lastmod);
+    snprintf(sub, sizeof(sub), "%s%s · %s", ci.isFav() ? LV_SYMBOL_OK " " : "", type_name(ci.type), ci.out_path_len == 0xFF ? "no path" : "path known");
+    lv_obj_t* r = list_row(nc_list, tg, C_SURF_HST, ci.type == ADV_TYPE_ROOM ? C_ACCENT : C_TEXT, ci.name, sub, age);
+    lv_obj_add_event_cb(r, nc_contact_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+  }
+  if (nc_n == 0) { lv_obj_t* l = label(nc_list, &ms_font_13, C_MUTED, "No contacts yet. They appear when their adverts are heard."); lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0); }
+}
+
+}  // namespace MSUI

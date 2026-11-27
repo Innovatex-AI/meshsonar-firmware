@@ -1,5 +1,6 @@
-// MeshSonar touch UI. Plugs into MeshCore's companion_radio example through AbstractUITask, the same
-// interface the stock UI uses. The mesh code itself is untouched.
+// MeshSonar touch UI host. Plugs into MeshCore's companion_radio example through AbstractUITask, the same interface the
+// stock UI uses (the mesh code itself is untouched), and keeps everything a phone app would: a persistent message store,
+// conversations with unread counts, DM delivery with retries, and repeater/room replies.
 #pragma once
 
 #include <MeshCore.h>
@@ -11,18 +12,38 @@
 #include "AbstractUITask.h"
 #include "NodePrefs.h"
 
+enum MsgKind : uint8_t { MK_DM_IN = 0, MK_DM_OUT = 1, MK_CH_IN = 2, MK_CH_OUT = 3, MK_ROOM_IN = 4, MK_CLI_IN = 5, MK_CLI_OUT = 6 };
+enum MsgStatus : uint8_t { MS_SENDING = 0, MS_SENT_FLOOD = 1, MS_SENT_DIRECT = 2, MS_DELIVERED = 3, MS_FAILED = 4, MS_HEARD = 5 };
+
 struct MSMessage {
-  uint8_t  kind;          // 0 = DM in, 1 = DM out, 2 = channel in, 3 = channel out
-  uint8_t  status;        // out only: 0 sending, 1 sent (flood), 2 sent (direct), 3 delivered, 4 failed
-  int8_t   snr4;          // in only: SNR x4
+  uint32_t id;            // increasing, survives reboots
+  uint8_t  kind;          // MsgKind
+  uint8_t  status;        // MsgStatus (outgoing)
+  uint8_t  attempt;       // DM: 0..2
+  uint8_t  flags;         // bit0 deleted
+  int8_t   snr4;          // incoming: SNR x4
   uint8_t  hops;
-  uint8_t  key[6];        // DM: contact public key prefix; channel: key[0] = channel index
+  uint8_t  key[6];        // DM/room/CLI: contact key prefix; channel: key[0] = channel index
   char     peer[32];      // contact or channel name
+  char     sender[24];    // channel: who wrote it
   char     text[164];
-  uint32_t ts;            // RTC time
-  uint32_t ack;           // out DM: expected ACK
-  uint32_t sent_ms;
-  uint32_t timeout_ms;
+  uint32_t ts;            // RTC (UTC) when sent/received
+  uint32_t sender_ts;     // incoming DM: sender's timestamp (dedupe)
+  uint32_t ack;           // outgoing DM: expected ACK
+  uint32_t sent_ms;       // outgoing: millis() of the last attempt
+  uint32_t timeout_ms;    // outgoing: firmware estimate +20 %; delivered: round trip
+};
+
+struct MSConv {
+  uint8_t kind;           // 0 = direct (contact), 1 = channel, 2 = room
+  uint8_t key[6];
+  char name[32];
+  char last[80];
+  uint32_t ts;
+  uint32_t last_id;
+  int unread;
+  uint8_t last_status;    // of the last outgoing message (for the tick)
+  bool last_mine;
 };
 
 class UITask : public AbstractUITask {
@@ -41,24 +62,42 @@ public:
   void onQueueSizeChanged(int msgcount) override;
   void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onACKRecv(uint32_t ack_crc) override;
+  void onControlDataRecv(const mesh::Packet* pkt) override;
+  void onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, uint8_t flags, const uint8_t* path_snrs, const uint8_t* path_hashes, uint8_t path_len) override;
 
-  // used by the UI module
+  // used by the UI
   SensorManager* sensors() const { return _sensors; }
   NodePrefs* prefs() const { return _prefs; }
   mesh::MainBoard* board() const { return _board; }
   bool bleOn() const { return isBluetoothEnabled(); }
-  bool appConnected() const;   // the phone app over Bluetooth (the uplink tap also counts as an interface)
+  bool appConnected() const;
   void setBle(bool on) { if (on) enableBluetooth(); else disableBluetooth(); }
 
   int  messageCount() const { return _msg_count; }
   const MSMessage* message(int i) const;    // 0 = oldest
-  int  unread() const { return _unread; }
-  void markRead() { _unread = 0; }
   uint32_t changeSeq() const { return _seq; }
   uint32_t lastRxMillis() const { return _last_rx_ms; }
 
+  // conversations (newest first); unread counts from saved read markers
+  int  conversations(MSConv* out, int max, bool include_empty_channels);
+  int  unread() const;                                   // all conversations
+  int  unreadFor(uint8_t conv_kind, const uint8_t* key) const;
+  void markRead(uint8_t conv_kind, const uint8_t* key);
+  void markAllRead();
+  void deleteConversation(uint8_t conv_kind, const uint8_t* key);
+
   bool sendDM(const uint8_t* key_prefix, const char* text);
   bool sendChannel(int channel_idx, const char* text);
+  bool sendCLI(const uint8_t* key_prefix, const char* cmd);   // repeater/room admin command (reply arrives as MK_CLI_IN)
+  bool resend(uint32_t msg_id);
+
+  // last trace / discovery results for the tools screens
+  struct TraceResult { uint32_t tag; uint8_t len; uint8_t hashes[16]; int8_t snrs[17]; uint32_t at_ms; };
+  struct Discovered { uint8_t prefix[8]; uint8_t type; int8_t snr_out4; int8_t snr_in4; uint32_t at_ms; };
+  const TraceResult& lastTrace() const { return _trace; }
+  int  discovered(Discovered* out, int max) const;
+  bool startDiscovery();
+  bool startTrace(const uint8_t* path, uint8_t len);
 
 private:
   DisplayDriver* _display = nullptr;
@@ -66,10 +105,26 @@ private:
   NodePrefs* _prefs = nullptr;
   MSMessage* _msgs = nullptr;
   int _msg_head = 0, _msg_count = 0;
-  int _unread = 0;
+  uint32_t _next_id = 1;
   uint32_t _seq = 1;
   uint32_t _last_rx_ms = 0;
 
+  struct ReadMark { uint8_t kind; uint8_t key[6]; uint32_t last_read_id; };
+  ReadMark* _reads = nullptr; int _nreads = 0;   // 64, PSRAM
+
+  TraceResult _trace = {};
+  Discovered* _disc = nullptr; int _ndisc = 0; uint32_t _disc_tag = 0;   // 24, PSRAM
+
   MSMessage* pushMessage();
+  MSMessage* findById(uint32_t id);
+  void persistAdd(const MSMessage& m);
+  void persistUpdate(const MSMessage& m);
+  void loadStore();
+  void saveReads();
+  void loadReads();
+  uint32_t readMark(uint8_t kind, const uint8_t* key) const;
   void checkTimeouts();
+  bool sendAttempt(MSMessage* m);
+  static uint8_t convKindOf(uint8_t msg_kind);
+  static bool convMatch(const MSMessage* m, uint8_t conv_kind, const uint8_t* key);
 };

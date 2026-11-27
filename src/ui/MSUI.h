@@ -2,17 +2,19 @@
 #include <stdint.h>
 
 class UITask;
+struct MSMessage;
 class MSDisplay;
 class MSTouch;
 class MSImu;
 
 namespace MSUI {
   enum Event { EV_MESSAGE, EV_NODES };
-  enum Page { P_HOME, P_CHATS, P_THREAD, P_NODES, P_MAP, P_MORE, P_INFO, P_WIFI, P_SONAR, P_COUNT };
+  enum Page { P_HOME, P_CHATS, P_THREAD, P_NODES, P_MAP, P_MORE, P_INFO, P_WIFI, P_SONAR, P_NEWCHAT, P_CONTACT, P_TOOLS, P_RFMON, P_RADIO, P_DISCOVER, P_COUNT };
 
   void begin(UITask* task, MSDisplay* display);
   void loop();
   void onEvent(Event e);
+  void onIncoming(const MSMessage* m);   // new message: banner, wake the screen
 
   // debug console hooks
   void injectTap(int x, int y, uint32_t hold_ms);   // x,y in the current (rotated) UI frame

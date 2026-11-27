@@ -1,0 +1,79 @@
+// Shared internals of the MeshSonar UI (MSUI.cpp and the screen modules MSUIChat, MSUINodes, MSUITools).
+#pragma once
+#include "MSUI.h"
+#include "UITask.h"
+#include "MSDisplay.h"
+#include <lvgl.h>
+#include <target.h>
+
+extern MyMesh the_mesh;
+
+LV_FONT_DECLARE(ms_font_11);
+LV_FONT_DECLARE(ms_font_13);
+LV_FONT_DECLARE(ms_font_15b);
+LV_FONT_DECLARE(ms_font_22c);
+LV_FONT_DECLARE(ms_font_52c);
+
+namespace MSUI {
+
+// MeshSonar app palette (theme.dart, dark)
+static const uint32_t C_BG = 0x0A1620, C_SURF = 0x0F1E2A, C_SURF_HI = 0x152836, C_SURF_HST = 0x1D3343;
+static const uint32_t C_OUTLINE_V = 0x263E4E, C_TEXT = 0xE8F1F4, C_MUTED = 0x9FB6C2;
+static const uint32_t C_ACCENT = 0x3EE0CF, C_ON_ACCENT = 0x00201C, C_ACCENT_CT = 0x0E4B47, C_ON_ACCENT_CT = 0xA8F5EB;
+static const uint32_t C_DANGER = 0xFF6B5B, C_BEACON = 0xFFB547;
+static const uint32_t NONE = 0xFFFFFFFF;
+
+extern UITask* T;
+extern MSDisplay* D;
+extern int SW, SH;
+inline int CH() { return SH - 18 - 36; }   // page height with nav bar
+inline int FH() { return SH - 18; }        // full page height
+inline bool portrait() { return SH > SW; }
+extern lv_obj_t* scr;
+extern lv_obj_t* pages[P_COUNT];
+extern Page cur_page;
+extern bool list_dirty;
+extern uint32_t last_activity;
+
+lv_color_t C(uint32_t hex);
+lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius = 0);
+lv_obj_t* card(lv_obj_t* parent, int w, int h);
+lv_obj_t* label(lv_obj_t* parent, const lv_font_t* f, uint32_t color, const char* txt);
+void flex(lv_obj_t* o, lv_flex_flow_t flow, int gap, lv_flex_align_t main = LV_FLEX_ALIGN_START, lv_flex_align_t cross = LV_FLEX_ALIGN_CENTER);
+void pressable(lv_obj_t* o);
+lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const char* txt, lv_event_cb_t cb, void* ud);
+void fmt_age(char* out, size_t n, uint32_t then);
+void fmt_clock(char* out, size_t n, uint32_t t);
+lv_obj_t* make_page(bool full);
+lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void* back_ud, lv_obj_t** title_out, lv_obj_t** sub_out);
+lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h);
+lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right);
+void nav_cb(lv_event_t* e);
+void refresh_page(Page p, bool lists);
+bool my_position(double& lat, double& lon);
+const char* type_name(uint8_t t);
+void hex6(const uint8_t* k, char* out);   // "A1B2C3D4E5F6"
+
+// text entry on the screen keyboard; done() gets the text (never called on cancel)
+void promptText(const char* title, const char* initial, void (*done)(const char* text));
+// a short banner at the top of the screen; tap opens the conversation when kind >= 0
+void toast(const char* title, const char* text, int kind = -1, const uint8_t* key = nullptr, const char* name = nullptr);
+
+// screens in the modules
+void build_chats(); void refresh_chats();
+void build_thread(); void refresh_thread();
+void build_newchat(); void refresh_newchat();
+void open_thread(int kind, const uint8_t* key, const char* name);
+void thread_compose_open();
+void build_nodes(); void refresh_nodes();
+void build_contact(); void refresh_contact();
+void open_contact(const uint8_t* pubkey_prefix);
+void build_tools(); void refresh_tools();
+void build_rfmon(); void refresh_rfmon();
+void build_radio(); void refresh_radio();
+void build_discover(); void refresh_discover();
+// compose overlay (MSUI.cpp) used by the thread
+void compose_open_for_thread(const char* to_name);
+// the thread module sends what was typed
+void thread_send_text(const char* text);
+}

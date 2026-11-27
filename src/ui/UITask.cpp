@@ -3,14 +3,26 @@
 #include "MSConsole.h"
 #include "MSUplink.h"
 #include <helpers/esp32/SerialBLEInterface.h>
-extern SerialBLEInterface bluetooth_interface;
+#include <helpers/TxtDataHelpers.h>
+#include <helpers/AdvertDataHelpers.h>
+#include <SPIFFS.h>
 #include <target.h>
 #include <esp_heap_caps.h>
 
+extern SerialBLEInterface bluetooth_interface;
 extern MyMesh the_mesh;
 
-#define MS_MAX_MESSAGES 64
+#ifndef CTL_TYPE_NODE_DISCOVER_REQ
+  #define CTL_TYPE_NODE_DISCOVER_REQ  0x80
+  #define CTL_TYPE_NODE_DISCOVER_RESP 0x90
+#endif
 
+#define MS_MAX_MESSAGES 300
+static const char* MSG_PATH = "/msgs.bin";
+static const char* READ_PATH = "/msread.bin";
+static const size_t MSG_FILE_MAX = 420 * 1024;
+
+// ------------------------------------------------------------------ start-up
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
   heap_caps_malloc_extmem_enable(1024);
@@ -19,15 +31,23 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _prefs = node_prefs;
   _msgs = (MSMessage*) heap_caps_calloc(MS_MAX_MESSAGES, sizeof(MSMessage), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (_msgs == nullptr) _msgs = (MSMessage*) calloc(MS_MAX_MESSAGES, sizeof(MSMessage));
+  _reads = (ReadMark*) heap_caps_calloc(64, sizeof(ReadMark), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  _disc = (Discovered*) heap_caps_calloc(24, sizeof(Discovered), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
   setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);   // device clock is UTC; screens show Eastern time
   tzset();
+
+  loadStore();
+  loadReads();
 
   MSUI::begin(this, (MSDisplay*) display);
   MSConsole::begin(this);
   MSUplink::begin(_interfaceManager);
 }
 
+bool UITask::appConnected() const { return bluetooth_interface.isConnected(); }
+
+// ------------------------------------------------------------------ message ring + persistence
 const MSMessage* UITask::message(int i) const {
   if (i < 0 || i >= _msg_count) return nullptr;
   int start = (_msg_head - _msg_count + MS_MAX_MESSAGES) % MS_MAX_MESSAGES;
@@ -39,40 +59,249 @@ MSMessage* UITask::pushMessage() {
   memset(m, 0, sizeof(*m));
   _msg_head = (_msg_head + 1) % MS_MAX_MESSAGES;
   if (_msg_count < MS_MAX_MESSAGES) _msg_count++;
+  m->id = _next_id++;
   _seq++;
   return m;
 }
 
+MSMessage* UITask::findById(uint32_t id) {
+  for (int i = _msg_count - 1; i >= 0; i--) { MSMessage* m = (MSMessage*) message(i); if (m->id == id) return m; }
+  return nullptr;
+}
+
+void UITask::persistAdd(const MSMessage& m) {
+  File f = SPIFFS.open(MSG_PATH, FILE_APPEND);
+  if (!f) return;
+  if (f.size() > MSG_FILE_MAX) {   // compact: rewrite the ring (newest MS_MAX_MESSAGES) as one fresh file
+    f.close();
+    File g = SPIFFS.open("/msgs.tmp", FILE_WRITE);
+    if (g) {
+      for (int i = 0; i < _msg_count; i++) { const MSMessage* x = message(i); if (x->id == m.id) continue; g.write('M'); g.write((const uint8_t*)x, sizeof(MSMessage)); }
+      g.close();
+      SPIFFS.remove(MSG_PATH);
+      SPIFFS.rename("/msgs.tmp", MSG_PATH);
+    }
+    f = SPIFFS.open(MSG_PATH, FILE_APPEND);
+    if (!f) return;
+  }
+  f.write('M');
+  f.write((const uint8_t*)&m, sizeof(MSMessage));
+  f.close();
+}
+
+void UITask::persistUpdate(const MSMessage& m) {
+  File f = SPIFFS.open(MSG_PATH, FILE_APPEND);
+  if (!f) return;
+  uint8_t u[16];
+  u[0] = 'U';
+  memcpy(u + 1, &m.id, 4);
+  u[5] = m.status; u[6] = m.attempt; u[7] = m.flags;
+  memcpy(u + 8, &m.timeout_ms, 4);
+  memcpy(u + 12, &m.ack, 4);
+  f.write(u, 16);
+  f.close();
+}
+
+void UITask::loadStore() {
+  File f = SPIFFS.open(MSG_PATH, FILE_READ);
+  if (!f) return;
+  MSMessage tmp;
+  uint32_t max_id = 0;
+  while (f.available()) {
+    int t = f.read();
+    if (t == 'M') {
+      if (f.read((uint8_t*)&tmp, sizeof(tmp)) != sizeof(tmp)) break;
+      MSMessage* m = &_msgs[_msg_head];
+      *m = tmp;
+      _msg_head = (_msg_head + 1) % MS_MAX_MESSAGES;
+      if (_msg_count < MS_MAX_MESSAGES) _msg_count++;
+      if (tmp.id > max_id) max_id = tmp.id;
+    } else if (t == 'U') {
+      uint8_t u[15];
+      if (f.read(u, 15) != 15) break;
+      uint32_t id; memcpy(&id, u, 4);
+      MSMessage* m = findById(id);
+      if (m) { m->status = u[4]; m->attempt = u[5]; m->flags = u[6]; memcpy(&m->timeout_ms, u + 7, 4); memcpy(&m->ack, u + 11, 4); }
+    } else break;   // unknown byte: the tail is damaged, keep what was read
+  }
+  f.close();
+  _next_id = max_id + 1;
+  // anything still "sending" at power-off did not finish
+  for (int i = 0; i < _msg_count; i++) {
+    MSMessage* m = (MSMessage*) message(i);
+    if (m->kind == MK_DM_OUT && (m->status == MS_SENDING || m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT)) m->status = MS_FAILED;
+  }
+}
+
+// ------------------------------------------------------------------ conversations and read markers
+uint8_t UITask::convKindOf(uint8_t k) {
+  switch (k) { case MK_CH_IN: case MK_CH_OUT: return 1; case MK_DM_IN: case MK_DM_OUT: case MK_ROOM_IN: return 0; default: return 255; }
+}
+
+bool UITask::convMatch(const MSMessage* m, uint8_t ck, const uint8_t* key) {
+  if (m->flags & 1) return false;
+  uint8_t k = convKindOf(m->kind);
+  if (k != ck) return false;
+  return ck == 1 ? m->key[0] == key[0] : memcmp(m->key, key, 6) == 0;
+}
+
+uint32_t UITask::readMark(uint8_t kind, const uint8_t* key) const {
+  for (int i = 0; i < _nreads; i++)
+    if (_reads[i].kind == kind && (kind == 1 ? _reads[i].key[0] == key[0] : memcmp(_reads[i].key, key, 6) == 0)) return _reads[i].last_read_id;
+  return 0;
+}
+
+void UITask::markRead(uint8_t kind, const uint8_t* key) {
+  uint32_t top = 0;
+  for (int i = 0; i < _msg_count; i++) { const MSMessage* m = message(i); if (convMatch(m, kind, key) && m->id > top) top = m->id; }
+  int slot = -1;
+  for (int i = 0; i < _nreads; i++)
+    if (_reads[i].kind == kind && (kind == 1 ? _reads[i].key[0] == key[0] : memcmp(_reads[i].key, key, 6) == 0)) slot = i;
+  if (slot < 0) {
+    if (_nreads == 64) { memmove(&_reads[0], &_reads[1], sizeof(ReadMark) * 63); _nreads--; }
+    slot = _nreads++;
+    _reads[slot].kind = kind; memset(_reads[slot].key, 0, 6);
+    if (kind == 1) _reads[slot].key[0] = key[0]; else memcpy(_reads[slot].key, key, 6);
+  }
+  if (_reads[slot].last_read_id == top) return;
+  _reads[slot].last_read_id = top;
+  saveReads();
+  _seq++;
+}
+
+void UITask::markAllRead() {
+  MSConv c[40];
+  int n = conversations(c, 40, false);
+  for (int i = 0; i < n; i++) markRead(c[i].kind, c[i].key);
+}
+
+void UITask::saveReads() {
+  File f = SPIFFS.open(READ_PATH, FILE_WRITE);
+  if (!f) return;
+  f.write((const uint8_t*)&_nreads, sizeof(_nreads));
+  f.write((const uint8_t*)_reads, sizeof(ReadMark) * _nreads);
+  f.close();
+}
+
+void UITask::loadReads() {
+  File f = SPIFFS.open(READ_PATH, FILE_READ);
+  if (!f) return;
+  int n = 0;
+  if (f.read((uint8_t*)&n, sizeof(n)) == sizeof(n) && n >= 0 && n <= 64) {
+    if ((int)f.read((uint8_t*)_reads, sizeof(ReadMark) * n) == (int)(sizeof(ReadMark) * n)) _nreads = n;
+  }
+  f.close();
+}
+
+int UITask::unreadFor(uint8_t kind, const uint8_t* key) const {
+  uint32_t mark = readMark(kind, key);
+  int n = 0;
+  for (int i = 0; i < _msg_count; i++) {
+    const MSMessage* m = message(i);
+    if ((m->kind == MK_DM_IN || m->kind == MK_CH_IN || m->kind == MK_ROOM_IN) && m->id > mark && convMatch(m, kind, key)) n++;
+  }
+  return n;
+}
+
+int UITask::unread() const {
+  int n = 0;
+  for (int i = 0; i < _msg_count; i++) {
+    const MSMessage* m = message(i);
+    if (m->flags & 1) continue;
+    if (m->kind != MK_DM_IN && m->kind != MK_CH_IN && m->kind != MK_ROOM_IN) continue;
+    uint8_t ck = convKindOf(m->kind);
+    if (m->id > readMark(ck, m->key)) n++;
+  }
+  return n;
+}
+
+int UITask::conversations(MSConv* out, int max, bool include_empty_channels) {
+  int n = 0;
+  for (int i = _msg_count - 1; i >= 0 && n < max; i--) {
+    const MSMessage* m = message(i);
+    if (m->flags & 1) continue;
+    uint8_t ck = convKindOf(m->kind);
+    if (ck == 255) continue;
+    bool seen = false;
+    for (int j = 0; j < n; j++)
+      if (out[j].kind == ck && (ck == 1 ? out[j].key[0] == m->key[0] : memcmp(out[j].key, m->key, 6) == 0)) { seen = true; break; }
+    if (seen) continue;
+    MSConv& c = out[n++];
+    c.kind = ck; memcpy(c.key, m->key, 6);
+    strncpy(c.name, m->peer, 31); c.name[31] = 0;
+    if (ck == 0) { ContactInfo* ci = the_mesh.lookupContactByPubKey(m->key, 6); if (ci) { strncpy(c.name, ci->name, 31); if (ci->type == ADV_TYPE_ROOM) c.kind = 0; } }
+    bool mine = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT;
+    if (m->kind == MK_CH_IN && m->sender[0]) snprintf(c.last, sizeof(c.last), "%s: %s", m->sender, m->text);
+    else snprintf(c.last, sizeof(c.last), "%s%s", mine ? "You: " : "", m->text);
+    c.ts = m->ts; c.last_id = m->id; c.last_mine = mine; c.last_status = m->status;
+    c.unread = unreadFor(ck, m->key);
+  }
+  if (include_empty_channels) {
+    for (int i = 0; i < MAX_GROUP_CHANNELS && n < max; i++) {
+      ChannelDetails d;
+      if (!the_mesh.getChannel(i, d) || d.name[0] == 0) continue;
+      bool seen = false;
+      for (int j = 0; j < n; j++) if (out[j].kind == 1 && out[j].key[0] == i) seen = true;
+      if (seen) continue;
+      MSConv& c = out[n++];
+      memset(&c, 0, sizeof(c));
+      c.kind = 1; c.key[0] = i; strncpy(c.name, d.name, 31);
+      snprintf(c.last, sizeof(c.last), "No messages yet");
+    }
+  }
+  return n;
+}
+
+void UITask::deleteConversation(uint8_t kind, const uint8_t* key) {
+  for (int i = 0; i < _msg_count; i++) {
+    MSMessage* m = (MSMessage*) message(i);
+    if (convMatch(m, kind, key)) { m->flags |= 1; persistUpdate(*m); }
+  }
+  _seq++;
+}
+
+// ------------------------------------------------------------------ incoming
 void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) {
+  // the sender retries until it hears our ACK, and MeshCore delivers each retry again: drop repeats
+  for (int i = _msg_count - 1, k = 0; i >= 0 && k < 80; i--, k++) {
+    const MSMessage* o = message(i);
+    if ((o->kind == MK_DM_IN || o->kind == MK_ROOM_IN || o->kind == MK_CLI_IN) && o->sender_ts == sender_timestamp &&
+        memcmp(o->key, from.id.pub_key, 6) == 0 && strncmp(o->text, text, sizeof(o->text) - 1) == 0) return;
+  }
   MSMessage* m = pushMessage();
-  m->kind = 0;
+  if (txt_type == TXT_TYPE_CLI_DATA) m->kind = MK_CLI_IN;
+  else if (txt_type == TXT_TYPE_SIGNED_PLAIN || from.type == ADV_TYPE_ROOM) m->kind = MK_ROOM_IN;
+  else m->kind = MK_DM_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
   m->hops = pkt ? pkt->getPathHashCount() : 0;
   memcpy(m->key, from.id.pub_key, 6);
   strncpy(m->peer, from.name, sizeof(m->peer) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
   m->ts = rtc_clock.getCurrentTime();
-  _unread++;
+  m->sender_ts = sender_timestamp;
+  persistAdd(*m);
   _last_rx_ms = millis();
+  if (m->kind != MK_CLI_IN) MSUI::onIncoming(m);
   MSUI::onEvent(MSUI::EV_MESSAGE);
 }
 
 void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const char* text) {
   MSMessage* m = pushMessage();
-  m->kind = 2;
+  m->kind = MK_CH_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
   m->hops = pkt ? pkt->getPathHashCount() : 0;
-  // find the channel index so a reply goes to the same channel
-  m->key[0] = 0;
-  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
-    ChannelDetails d;
-    if (the_mesh.getChannel(i, d) && memcmp(d.channel.hash, ch.channel.hash, sizeof(d.channel.hash)) == 0) { m->key[0] = i; break; }
-  }
+  int idx = the_mesh.findChannelIdx(ch.channel);
+  m->key[0] = idx < 0 ? 0 : idx;
   strncpy(m->peer, ch.name, sizeof(m->peer) - 1);
-  strncpy(m->text, text, sizeof(m->text) - 1);
+  const char* sep = strstr(text, ": ");   // channel text is "Name: message"
+  if (sep && sep - text < (int)sizeof(m->sender)) {
+    memcpy(m->sender, text, sep - text); m->sender[sep - text] = 0;
+    strncpy(m->text, sep + 2, sizeof(m->text) - 1);
+  } else strncpy(m->text, text, sizeof(m->text) - 1);
   m->ts = rtc_clock.getCurrentTime();
-  _unread++;
+  persistAdd(*m);
   _last_rx_ms = millis();
+  MSUI::onIncoming(m);
   MSUI::onEvent(MSUI::EV_MESSAGE);
 }
 
@@ -85,11 +314,12 @@ void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path
 }
 
 void UITask::onACKRecv(uint32_t ack_crc) {
-  for (int i = 0; i < _msg_count; i++) {
+  for (int i = _msg_count - 1; i >= 0; i--) {
     MSMessage* m = (MSMessage*) message(i);
-    if (m->kind == 1 && m->ack == ack_crc && m->status < 3) {
-      m->status = 3;
-      m->timeout_ms = millis() - m->sent_ms;   // keep the round trip for the bubble
+    if (m->kind == MK_DM_OUT && m->ack == ack_crc && m->status != MS_DELIVERED) {
+      m->status = MS_DELIVERED;
+      m->timeout_ms = millis() - m->sent_ms;   // round trip for the bubble
+      persistUpdate(*m);
       _seq++;
       MSUI::onEvent(MSUI::EV_MESSAGE);
       return;
@@ -97,58 +327,161 @@ void UITask::onACKRecv(uint32_t ack_crc) {
   }
 }
 
+void UITask::onControlDataRecv(const mesh::Packet* pkt) {
+  if (pkt->payload_len < 14 || (pkt->payload[0] & 0xF0) != CTL_TYPE_NODE_DISCOVER_RESP) return;
+  if (memcmp(&pkt->payload[2], &_disc_tag, 4) != 0) return;
+  for (int i = 0; i < _ndisc; i++) if (memcmp(_disc[i].prefix, &pkt->payload[6], 8) == 0) return;
+  if (_ndisc >= 24) return;
+  Discovered& d = _disc[_ndisc++];
+  memcpy(d.prefix, &pkt->payload[6], 8);
+  d.type = pkt->payload[0] & 0x0F;
+  d.snr_out4 = (int8_t)pkt->payload[1];
+  d.snr_in4 = (int8_t)(pkt->getSNR() * 4);
+  d.at_ms = millis();
+  _seq++;
+  MSUI::onEvent(MSUI::EV_NODES);
+}
+
+void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, uint8_t flags, const uint8_t* path_snrs, const uint8_t* path_hashes, uint8_t path_len) {
+  (void)auth_code; (void)flags;
+  if (tag != _trace.tag) return;
+  _trace.len = path_len > 16 ? 16 : path_len;
+  memcpy(_trace.hashes, path_hashes, _trace.len);
+  for (int i = 0; i < _trace.len; i++) _trace.snrs[i] = (int8_t)path_snrs[i];
+  _trace.snrs[_trace.len] = (int8_t)(pkt->getSNR() * 4);
+  _trace.at_ms = millis();
+  _seq++;
+  MSUI::onEvent(MSUI::EV_NODES);
+}
+
+// ------------------------------------------------------------------ outgoing
+bool UITask::sendAttempt(MSMessage* m) {
+  ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
+  if (c == nullptr) { m->status = MS_FAILED; return false; }
+  if (m->attempt >= 2) the_mesh.resetPathTo(*c);   // last try: forget the stored route and flood, like the official app
+  uint32_t expected_ack = 0, est_timeout = 0;
+  int rc = the_mesh.sendMessage(*c, m->ts, m->attempt, m->text, expected_ack, est_timeout);
+  m->ack = expected_ack;
+  m->sent_ms = millis();
+  m->timeout_ms = est_timeout + est_timeout / 5;   // firmware estimate plus 20 %
+  if (rc == MSG_SEND_FAILED) m->status = MS_FAILED;
+  else m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+  return rc != MSG_SEND_FAILED;
+}
+
 bool UITask::sendDM(const uint8_t* key_prefix, const char* text) {
   ContactInfo* c = the_mesh.lookupContactByPubKey(key_prefix, 6);
   if (c == nullptr || text == nullptr || *text == 0) return false;
   MSMessage* m = pushMessage();
-  m->kind = 1;
+  m->kind = MK_DM_OUT;
   memcpy(m->key, key_prefix, 6);
   strncpy(m->peer, c->name, sizeof(m->peer) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
   m->ts = rtc_clock.getCurrentTimeUnique();
-  uint32_t expected_ack = 0, est_timeout = 0;
-  int rc = the_mesh.sendMessage(*c, m->ts, 0, m->text, expected_ack, est_timeout);
-  m->ack = expected_ack;
-  m->sent_ms = millis();
-  m->timeout_ms = est_timeout + est_timeout / 5;   // firmware estimate plus 20 %
-  if (rc == MSG_SEND_FAILED) m->status = 4;
-  else m->status = (rc == MSG_SEND_SENT_FLOOD) ? 1 : 2;
+  bool ok = sendAttempt(m);
+  persistAdd(*m);
+  markRead(0, key_prefix);   // writing in a conversation reads it
   MSUI::onEvent(MSUI::EV_MESSAGE);
-  return rc != MSG_SEND_FAILED;
+  return ok;
+}
+
+bool UITask::resend(uint32_t id) {
+  MSMessage* m = findById(id);
+  if (!m || m->kind != MK_DM_OUT) return false;
+  m->attempt = 0;
+  m->ts = rtc_clock.getCurrentTimeUnique();
+  bool ok = sendAttempt(m);
+  persistUpdate(*m);
+  _seq++;
+  return ok;
 }
 
 bool UITask::sendChannel(int channel_idx, const char* text) {
   ChannelDetails d;
   if (!the_mesh.getChannel(channel_idx, d) || text == nullptr || *text == 0) return false;
   MSMessage* m = pushMessage();
-  m->kind = 3;
+  m->kind = MK_CH_OUT;
   m->key[0] = channel_idx;
   strncpy(m->peer, d.name, sizeof(m->peer) - 1);
+  strncpy(m->sender, _prefs->node_name, sizeof(m->sender) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
   m->ts = rtc_clock.getCurrentTimeUnique();
   bool ok = the_mesh.sendGroupMessage(m->ts, d.channel, _prefs->node_name, m->text, strlen(m->text));
-  m->status = ok ? 1 : 4;
+  m->status = ok ? MS_SENT_FLOOD : MS_FAILED;
   m->sent_ms = millis();
+  persistAdd(*m);
+  uint8_t k[6] = { (uint8_t)channel_idx, 0, 0, 0, 0, 0 };
+  markRead(1, k);
   MSUI::onEvent(MSUI::EV_MESSAGE);
   return ok;
+}
+
+bool UITask::sendCLI(const uint8_t* key_prefix, const char* cmd) {
+  ContactInfo* c = the_mesh.lookupContactByPubKey(key_prefix, 6);
+  if (c == nullptr || !cmd || !*cmd) return false;
+  MSMessage* m = pushMessage();
+  m->kind = MK_CLI_OUT;
+  memcpy(m->key, key_prefix, 6);
+  strncpy(m->peer, c->name, sizeof(m->peer) - 1);
+  strncpy(m->text, cmd, sizeof(m->text) - 1);
+  m->ts = rtc_clock.getCurrentTimeUnique();
+  uint32_t est = 0;
+  int rc = the_mesh.sendCommandData(*c, m->ts, 0, TXT_TYPE_CLI_DATA, m->text, est);
+  m->status = rc == MSG_SEND_FAILED ? MS_FAILED : MS_SENT_FLOOD;
+  persistAdd(*m);
+  _seq++;
+  return rc != MSG_SEND_FAILED;
 }
 
 void UITask::checkTimeouts() {
   uint32_t now = millis();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
-    if (m->kind == 1 && (m->status == 1 || m->status == 2) && m->timeout_ms > 0 && now - m->sent_ms > m->timeout_ms) {
-      m->status = 4;
-      _seq++;
-      MSUI::onEvent(MSUI::EV_MESSAGE);
-    }
+    if (m->kind != MK_DM_OUT || (m->status != MS_SENT_FLOOD && m->status != MS_SENT_DIRECT) || m->timeout_ms == 0) continue;
+    if (now - m->sent_ms <= m->timeout_ms) continue;
+    if (m->attempt < 2) { m->attempt++; sendAttempt(m); }   // retry: same text and timestamp, next attempt number
+    else m->status = MS_FAILED;
+    persistUpdate(*m);
+    _seq++;
+    MSUI::onEvent(MSUI::EV_MESSAGE);
   }
 }
 
-void UITask::notify(UIEventType t) {
-  (void)t;
+// ------------------------------------------------------------------ discovery and trace
+bool UITask::startDiscovery() {
+  uint8_t cmd[6];
+  cmd[0] = CTL_TYPE_NODE_DISCOVER_REQ | 1;   // discover request, key prefix only
+  cmd[1] = 0xFF;                              // every node type
+  the_mesh.getRNG()->random((uint8_t*)&_disc_tag, 4);
+  memcpy(&cmd[2], &_disc_tag, 4);
+  _ndisc = 0;
+  mesh::Packet* req = the_mesh.createControlData(cmd, sizeof(cmd));
+  if (!req) return false;
+  the_mesh.sendZeroHop(req);
   _seq++;
+  return true;
 }
+
+int UITask::discovered(Discovered* out, int max) const {
+  int n = _ndisc < max ? _ndisc : max;
+  memcpy(out, _disc, n * sizeof(Discovered));
+  return n;
+}
+
+bool UITask::startTrace(const uint8_t* path, uint8_t len) {
+  if (len == 0 || len > 16) return false;
+  uint32_t auth = 0;
+  the_mesh.getRNG()->random((uint8_t*)&_trace.tag, 4);
+  _trace.len = 0; _trace.at_ms = 0;
+  mesh::Packet* pkt = the_mesh.createTrace(_trace.tag, auth, 0);
+  if (!pkt) return false;
+  the_mesh.sendDirect(pkt, path, len);
+  _seq++;
+  return true;
+}
+
+// ------------------------------------------------------------------ loop
+void UITask::notify(UIEventType t) { (void)t; _seq++; }
 
 void UITask::loop() {
   static uint32_t next_check = 0;
@@ -157,5 +490,3 @@ void UITask::loop() {
   MSUplink::loop();
   MSUI::loop();
 }
-
-bool UITask::appConnected() const { return bluetooth_interface.isConnected(); }

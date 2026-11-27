@@ -1,5 +1,6 @@
 #include "MSUplink.h"
 #include "MSWifi.h"
+#include "MSCmd.h"
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/BaseSerialInterface.h>
 #include <target.h>
@@ -116,8 +117,17 @@ static void fill_position(Rec& r) {
   if (lp && lp->isValid()) { r.lat = lp->getLatitude(); r.lon = lp->getLongitude(); }
 }
 
+static RfPkt* rf_ring = nullptr; static volatile uint32_t rf_n = 0;   // PSRAM
+
 // called from MeshCore's loop through the tap interface
 static void on_rx_frame(const uint8_t* f, size_t len) {
+  if (rf_ring) {   // RF monitor ring (newest 48 packets heard)
+    RfPkt& p = rf_ring[rf_n % 48];
+    p.ts = rtc_clock.getCurrentTime(); p.ms = millis(); p.snr4 = (int8_t)f[1]; p.rssi = (int8_t)f[2];
+    p.len = len - 3 > 255 ? 255 : len - 3;
+    memcpy(p.raw, f + 3, p.len < sizeof(p.raw) ? p.len : sizeof(p.raw));
+    rf_n++;
+  }
   if (!cap_on || !queue) return;
   size_t rawlen = len - 3;
   if (rawlen == 0 || rawlen > sizeof(((Rec*)0)->raw)) return;
@@ -150,18 +160,22 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
   portEXIT_CRITICAL(&q_mux);
 }
 
+bool tap_debug = false;
 class MSTap : public BaseSerialInterface {
 public:
   void enable() override { }
   void disable() override { }
-  bool isEnabled() const override { return cap_on; }
+  // always enabled: the touch UI sends companion commands through here (MSCmd) and reads their replies
+  bool isEnabled() const override { return true; }
   bool isConnected() const override { return cap_on; }
   bool isWriteBusy() const override { return false; }
   size_t writeFrame(const uint8_t src[], size_t len) override {
+    if (tap_debug) Serial.printf("TAP frame 0x%02X len %u\n", src[0], (unsigned)len);
     if (len > 3 && src[0] == 0x88) on_rx_frame(src, len);   // PUSH_CODE_LOG_RX_DATA: snr*4, rssi, raw packet
+    else MSCmd::onFrame(src, len);
     return len;
   }
-  size_t checkRecvFrame(uint8_t dest[]) override { (void)dest; return 0; }
+  size_t checkRecvFrame(uint8_t dest[]) override { return MSCmd::takeFrame(dest); }
 };
 static MSTap tap;
 
@@ -507,6 +521,7 @@ void begin(MultiSerialInterface* mux) {
   queue = (Rec*) heap_caps_calloc(QMAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   pend = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   flushbuf = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  rf_ring = (RfPkt*) heap_caps_calloc(48, sizeof(RfPkt), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Preferences p;
   if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; backlog_max_s = p.getUInt("bkmax", 3300); p.end(); }   // +100: skip any unsaved tail
   boot_seq = next_seq;
@@ -553,6 +568,13 @@ void setLiveWindow(uint32_t s) { live_window_s = s; bk_next_pass = 0; }
 void setBacklogMax(uint32_t s) { backlog_max_s = s; bk_next_pass = 0; Preferences p; if (p.begin("msup", false)) { p.putUInt("bkmax", s); p.end(); } }
 uint32_t backlogMax() { return backlog_max_s; }
 uint32_t backlogSent() { return backlog_sent; }
+int recentPackets(RfPkt* out, int max) {
+  if (!rf_ring) return 0;
+  int n = rf_n < 48 ? rf_n : 48; if (n > max) n = max;
+  for (int i = 0; i < n; i++) out[i] = rf_ring[(rf_n - 1 - i) % 48];   // newest first
+  return n;
+}
+uint32_t packetsSeen() { return rf_n; }
 bool captureOn() { return cap_on; }
 void setCapture(bool on) { cap_on = on; save_prefs(); }
 bool shareOn() { return share_on; }
@@ -592,3 +614,5 @@ int uniqueLastHops(int window_s) {
 }
 
 }  // namespace MSUplink
+
+namespace MSUplink { void setTapDebug(bool on) { tap_debug = on; } }

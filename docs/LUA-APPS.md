@@ -51,9 +51,10 @@ Available: the base library (without `dofile`, `loadfile`), `string` (without `s
 `collectgarbage` accepts only `"collect"`, `"count"`, `"step"` and `"isrunning"`. Not available: `io`, `os`,
 `package`/`require`, `debug`.
 
-Pattern functions (`string.find`, `match`, `gmatch`, `gsub`) run in C where the budget cannot stop them, so they refuse
-a text and pattern whose worst case could block the radio for long (for example `.-x` on a text over about 3000
-characters). Split long text with patterns that end in the repeat (`[^\n]+`), or decode JSON with `json.decode`.
+Pattern functions (`string.find`, `match`, `gmatch`, `gsub`) run in C; the radio's copy of Lua's string library
+(`src/lua/ms_lstrlib.c`) checks the same time budget on every pattern step, so any pattern on any text runs normally,
+and only a truly runaway match (for example `.-.-.-x` on thousands of characters) is stopped like a runaway loop.
+`json.decode` / `json.encode` check the budget too.
 
 ## API
 
@@ -149,6 +150,8 @@ timer.every(5000, function() home.set(mesh.packets_seen() .. " packets heard") e
 
 - Memory: each app's arena is taken from PSRAM when it opens and needs that much plus 24 KB free; with Wi-Fi, TLS
   and the map cache running, PSRAM free is about 150-220 KB, so the 96 KB maximum may not always fit. The app says so.
+- Web requests run in their own task at the idle task's priority (the TLS handshake is seconds of crypto at 80 MHz
+  and must not starve core 0's idle task, which the task watchdog watches); the UI loop only checks for the reply.
 - A web request needs about 13 KB of internal RAM free (a 4.5 KB task while it runs) and 48 KB of PSRAM beyond the
   reply; when the radio is short (Bluetooth, Wi-Fi, MeshSonar upload all running) `http.get` returns `false` with why.
 - Native test of the host (sandbox, budget, memory cap, every app): `sh tools/lua_host_test/run.sh`.

@@ -228,6 +228,17 @@ bool callRef(int ref, Pusher push, void* ctx) {
 int ref(lua_State* L, int idx) { lua_pushvalue(L, idx); return luaL_ref(L, LUA_REGISTRYINDEX); }
 void unref(lua_State* L, int r) { if (L && r != LUA_NOREF && r != LUA_REFNIL) luaL_unref(L, LUA_REGISTRYINDEX, r); }
 
+// C-side work the count hook cannot see (pattern matching in ms_lstrlib.c, JSON) calls this once per step; every
+// 256 steps it checks the same time budget and the stack, and stops the app the same way the hook does.
+static uint32_t c_steps = 0;
+void budget_step(lua_State* L) {
+  if ((++c_steps & 255) != 0 || !S || !S->L) return;
+  size_t f = stack_free_now();
+  if (f < S->stack_min) S->stack_min = f;
+  if (f < STACK_STOP) { S->stack_hit = true; luaL_error(L, "calls nested too deeply for the radio's stack"); }
+  if (S->depth > 0 && (S->killed || millis() - S->t0 > S->limit)) { S->killed = true; luaL_error(L, KILL_MSG, (int)S->limit); }
+}
+
 // pcall / xpcall / coroutine.resume would catch the time-out error and let a loop go on for ever, so after a time-out
 // the wrappers raise it again as soon as the protected call returns
 static int rethrow_k(lua_State* L, int status, lua_KContext ctx) {
@@ -245,44 +256,6 @@ static int guarded(lua_State* L) {
 static void wrap_guarded(lua_State* L, int tbl, const char* name) {
   lua_getfield(L, tbl, name);
   lua_pushcclosure(L, guarded, 1);
-  lua_setfield(L, tbl, name);
-}
-
-// string patterns run in C where the hook cannot stop them: refuse texts long enough to block the radio
-static int pattern_cost_guard(lua_State* L, bool find) {
-  size_t n, pl;
-  luaL_checklstring(L, 1, &n);
-  const char* p = luaL_checklstring(L, 2, &pl);
-  if (find && lua_toboolean(L, 4)) return 0;   // plain find
-  bool anchored = pl > 0 && p[0] == '^';
-  int q = 0;
-  for (size_t i = 0; i < pl; i++) {
-    char c = p[i];
-    if (c == '%') { i++; continue; }
-    if (c == '[') { i++; if (i < pl && p[i] == '^') i++; if (i < pl && p[i] == ']') i++; while (i < pl && p[i] != ']') { if (p[i] == '%') i++; i++; } continue; }
-    if (c == '*' || c == '+' || c == '-' || c == '?') {
-      bool last = (i + 1 >= pl) || (i + 2 == pl && (p[i + 1] == '$' || p[i + 1] == ')')) || (i + 1 < pl && p[i + 1] == ')' && i + 2 >= pl);
-      if (!last) q++;
-    }
-  }
-  double cost = anchored ? 1 : (double)n;
-  for (int k = 0; k < q; k++) cost *= (double)n;
-  if (cost > 1e7) return luaL_error(L, "pattern too slow for a %d-character text: use a shorter text or a simpler pattern", (int)n);
-  return 0;
-}
-static int pat_call(lua_State* L, bool find) {
-  pattern_cost_guard(L, find);
-  int n = lua_gettop(L);
-  lua_pushvalue(L, lua_upvalueindex(1));
-  lua_insert(L, 1);
-  lua_call(L, n, LUA_MULTRET);
-  return lua_gettop(L);
-}
-static int pat_find(lua_State* L) { return pat_call(L, true); }
-static int pat_other(lua_State* L) { return pat_call(L, false); }
-static void wrap_pattern(lua_State* L, int tbl, const char* name, bool find) {
-  lua_getfield(L, tbl, name);
-  lua_pushcclosure(L, find ? pat_find : pat_other, 1);
   lua_setfield(L, tbl, name);
 }
 
@@ -689,8 +662,7 @@ static int setup(lua_State* L) {
   lua_getfield(L, g, "string");
   { int st = lua_gettop(L);
     lua_pushnil(L); lua_setfield(L, st, "dump");
-    wrap_pattern(L, st, "find", true); wrap_pattern(L, st, "match", false);
-    wrap_pattern(L, st, "gmatch", false); wrap_pattern(L, st, "gsub", false); }
+  }
   lua_pop(L, 1);
 
   static const luaL_Reg app_f[] = { { "exit", app_exit }, { "memory", app_memory }, { nullptr, nullptr } };
@@ -830,3 +802,5 @@ void tick() {
 
 }  // namespace Host
 }  // namespace MSApps
+
+extern "C" void ms_lua_match_step(lua_State* L) { MSApps::Host::budget_step(L); }

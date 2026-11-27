@@ -35,16 +35,16 @@
   {
    "id": "nodes",
    "name": "Nodes Heard",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "icon": "NH",
    "description": "Contacts by when they were last heard",
    "permissions": {
     "http": false
    },
-   "memory_kb": 64,
+   "memory_kb": 80,
    "url": "nodes/main.lua",
    "size": 2227,
-   "sha256": "e7afcb4e6f3ea473033dc8fe03003884987e743d9f201a7a79a17723e99388fc",
+   "sha256": "c9d377757341f8d399e4a4ccf54764eae4f5eb3cd98b622716e523797b22199a",
    "min_firmware": "0.1.0"
   },
   {
@@ -65,7 +65,7 @@
   {
    "id": "rfmon",
    "name": "RF Monitor",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "icon": "RF",
    "description": "Every packet this radio hears, newest first",
    "permissions": {
@@ -74,7 +74,7 @@
    "memory_kb": 64,
    "url": "rfmon/main.lua",
    "size": 2721,
-   "sha256": "70448a3f54a2411eeb8af3c17f51fa290089eb7c0760a118ac87fbf0e728a131",
+   "sha256": "fdd6f2e1c57d8840148554eb9461a377366c034fedea63a2432cebd2e49e3755",
    "min_firmware": "0.1.0"
   }
  ]

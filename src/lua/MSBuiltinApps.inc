@@ -233,7 +233,7 @@ timer.every(60000, function()        -- retry sooner while there is no Wi-Fi
 end)
 )MSAPP" },
   { "rfmon",
-    R"MSAPP({"name":"RF Monitor","version":"1.0.0","icon":"RF","description":"Every packet this radio hears, newest first","permissions":{"http":false},"memory_kb":64,"src":"builtin"})MSAPP",
+    R"MSAPP({"name":"RF Monitor","version":"1.0.1","icon":"RF","description":"Every packet this radio hears, newest first","permissions":{"http":false},"memory_kb":64,"src":"builtin"})MSAPP",
     R"MSAPP(-- RF Monitor: the packets this radio hears (newest first) with signal, route and hops, and a count by kind.
 -- Needs "Log what this radio hears" (More > MeshSonar), which keeps the recent-packet ring filled.
 
@@ -271,7 +271,7 @@ end
 
 function refresh()
   if paused then return end
-  local pk = mesh.packets(40)
+  local pk = mesh.packets(30)
   local by = {}
   local items = {}
   shown = {}

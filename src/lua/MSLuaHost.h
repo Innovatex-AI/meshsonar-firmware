@@ -24,6 +24,7 @@ namespace Host {
   bool busy();                         // inside a call into the app right now
   void requestStop();                  // the app asked to close (app.exit), done at the next tick
   void log(const char* line);          // print() output
+  void budget_step(lua_State* L);      // C-side loops (patterns, JSON) call this per step: raises when over budget
 
   // set by MSApps.cpp for the host
   bool start(const char* id, const char* src, size_t n, size_t arena_bytes, bool http_allowed, char* err, size_t errcap);

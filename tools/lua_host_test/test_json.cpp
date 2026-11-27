@@ -1,8 +1,12 @@
 #include "MSJson.h"
+#include "MSLuaHost.h"
 #include <stdio.h>
 #include <string.h>
 #include <string>
 using namespace MSJson;
+namespace MSApps { namespace Host { void budget_step(lua_State*) {} } }
+uint32_t g_ms_offset = 0;
+extern "C" void ms_lua_match_step(lua_State*) {}
 int main(int argc, char** argv) {
   FILE* f = fopen(argv[1], "rb"); std::string s; char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f);
   const char* js = s.c_str(); const char* e = js + s.size();

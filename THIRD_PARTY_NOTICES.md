@@ -179,4 +179,6 @@ section. MeshCore (MIT), LVGL (MIT), LovyanGFX (FreeBSD) and the Barlow fonts (S
 - Where: `lib/lua54/src/`, the release's `src/` folder unmodified. `lib/lua54/library.json` builds the core and the
   base, string, table, math, utf8 and coroutine libraries only (no `lua.c`, `luac.c`, io, os, package or debug
   library), with `LUAI_MAXCCALLS=24` (real apps need about 14 levels; the host also checks the real stack pointer).
+- Modified file: `src/lua/ms_lstrlib.c` is Lua's `lstrlib.c` with one marked line added (a time-budget call in the
+  pattern matcher, plus its declaration); `library.json` leaves the release's own `lstrlib.c` out of the build.
 - Used by: `src/lua/` (app host) and `src/ui/MSUIApps.cpp` (app screens).

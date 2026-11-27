@@ -1,1 +1,1 @@
-{"name":"RF Monitor","version":"1.0.0","icon":"RF","description":"Every packet this radio hears, newest first","permissions":{"http":false},"memory_kb":64,"src":"builtin"}
+{"name":"RF Monitor","version":"1.0.1","icon":"RF","description":"Every packet this radio hears, newest first","permissions":{"http":false},"memory_kb":64,"src":"builtin"}

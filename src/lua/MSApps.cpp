@@ -340,7 +340,9 @@ bool start(const char* url, size_t max_bytes, int tag, char* err, size_t errcap)
   R->max = max_bytes; R->len = 0; R->too_big = false; R->status = 0; R->err[0] = 0;
   R->tag = tag; R->cancelled = false;
   R->state = 1;
-  if (xTaskCreatePinnedToCore(task, "msappweb", TASK_STACK, nullptr, 1, nullptr, 0) != pdPASS) {
+  // Priority 0 (the idle task's): the TLS handshake is seconds of crypto at 80 MHz, and at any higher priority it
+  // starves core 0's idle task, which the task watchdog watches (5 s, then reset). At 0 they share the core.
+  if (xTaskCreatePinnedToCore(task, "msappweb", TASK_STACK, nullptr, tskIDLE_PRIORITY, nullptr, 0) != pdPASS) {
     R->state = 0; heap_caps_free(R->body); R->body = nullptr;
     snprintf(err, errcap, "Not enough memory to start the request");
     return false;

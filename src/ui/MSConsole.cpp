@@ -5,6 +5,7 @@
 #include "MSUplink.h"
 #include "MSWifi.h"
 #include "MSWebCon.h"
+#include "MSRf.h"
 #include "UITask.h"
 #include "MSUIPriv.h"
 #include "MSBuzzer.h"
@@ -115,6 +116,10 @@ static void run(char* cmd) {
     Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),
       (unsigned long)st.heard_total, (unsigned long)st.sent_total, (unsigned long)st.pending_old, (unsigned long)MSUplink::backlogSent(),
       (unsigned long)st.logged, (unsigned long)(st.log_bytes / 1024));
+  } else if (strcmp(cmd, "scan") == 0) {
+    MSRf::consoleScan(arg);
+  } else if (strcmp(cmd, "probe") == 0) {
+    MSRf::consoleProbe(arg);
   } else if (strcmp(cmd, "cal") == 0) {
     MSUI::startCalibration();
     Serial.println("OK calibration started");

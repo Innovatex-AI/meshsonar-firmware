@@ -46,7 +46,7 @@ struct Rec {
   uint16_t ms;
   int32_t lat, lon;      // 1e-6 degrees, 0 = no fix
   int8_t snr4, rssi;
-  uint8_t kind;          // 0 = packet, 1 = GPS point
+  uint8_t kind;          // 0 = packet, 1 = GPS point, 2 = signal probe (local only, see logProbe)
   uint8_t shared;        // sharing was on when it was heard: it must reach MeshSonar (live or backlog)
   uint8_t len;
   uint8_t raw[184];
@@ -620,3 +620,20 @@ int uniqueLastHops(int window_s) {
 }  // namespace MSUplink
 
 namespace MSUplink { void setTapDebug(bool on) { tap_debug = on; } }
+
+namespace MSUplink {
+// kind 2 never enters the live queue and the backlog reader only sends kind 0, so probe records stay on the radio
+bool logProbe(const uint8_t* data, uint8_t len, int8_t best_snr4, int8_t best_rssi) {
+  if (!cap_on || !pend || len > sizeof(((Rec*)0)->raw)) return false;
+  Rec r = {};
+  fill_position(r);
+  r.ts = rtc_clock.getCurrentTime(); r.ms = millis() % 1000;
+  r.kind = 2; r.shared = 0; r.snr4 = best_snr4; r.rssi = best_rssi; r.len = len;
+  memcpy(r.raw, data, len);
+  bool ok = false;
+  portENTER_CRITICAL(&q_mux);
+  if (pend_n < PEND_MAX) { r.seq = next_seq++; pend[pend_n++] = r; ok = true; }
+  portEXIT_CRITICAL(&q_mux);
+  return ok;
+}
+}  // namespace MSUplink

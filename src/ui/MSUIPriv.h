@@ -88,6 +88,7 @@ void build_link(); void refresh_link(bool lists);
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
+void set_screen_timeout(uint32_t ms);   // sets and saves (web console)
 extern bool channel_banners;
 void settings_load();
 void apply_time_zone();

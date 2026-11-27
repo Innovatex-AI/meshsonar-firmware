@@ -100,6 +100,7 @@ void clock_watch(uint32_t now) {
   if (gps_since && now - gps_since > 10000 && t >= T2025 && clk_src != CS_GPS) clk_src = CS_GPS;
   ntp_was = ntp; last_ms = now ? now : 1; last_t = t;
 }
+void set_screen_timeout(uint32_t ms) { screen_timeout_ms = ms; save_settings(); }
 
 void apply_time_zone() { setenv("TZ", TZ_RULES[tz_idx], 1); tzset(); }
 

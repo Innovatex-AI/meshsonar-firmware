@@ -5,6 +5,9 @@
 #include "MSUplink.h"
 #include "MSWifi.h"
 #include "UITask.h"
+#include "MSUIPriv.h"
+#include "MSBuzzer.h"
+#include "MSKeyboard.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
@@ -102,6 +105,32 @@ static void run(char* cmd) {
       (unsigned long)(millis() / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
       the_mesh.getNumContacts(), T->messageCount(), (unsigned)T->board()->getBattMilliVolts());
+  } else if (strcmp(cmd, "beep") == 0) {
+    // beep <dm|channel|mention|ack|fail|lowbatt> plays that notification (sound and/or flash, ignores quiet hours)
+    // beep <hz> <ms> plays a raw tone at medium volume; beep stop
+    static const char* EV[MSUI::NE_COUNT] = { "dm", "channel", "mention", "ack", "fail", "lowbatt" };
+    int ev = -1;
+    if (arg) for (int i = 0; i < MSUI::NE_COUNT; i++) if (strcmp(arg, EV[i]) == 0) ev = i;
+    if (ev >= 0) { MSUI::notify_test(ev); Serial.printf("OK beep %s (%s) buzzer_pin=%d quiet_now=%d\n", arg, MSUI::notify_event_name(ev), MSBuzzer::pin(), MSUI::notify_quiet_now()); }
+    else if (arg && strcmp(arg, "stop") == 0) { MSBuzzer::stop(); Serial.println("OK beep stop"); }
+    else if (arg && isdigit((unsigned char)arg[0])) { int hz = 0, ms = 200; sscanf(arg, "%d %d", &hz, &ms); MSBuzzer::tone(hz, ms, 2); Serial.printf("OK tone %d Hz %d ms pin=%d\n", hz, ms, MSBuzzer::pin()); }
+    else Serial.println("ERR beep dm|channel|mention|ack|fail|lowbatt|stop|<hz> <ms>");
+  } else if (strcmp(cmd, "kbd") == 0) {
+    // kbd: CardKB status; kbd scan; kbd 0x0D (inject one key code); kbd type <text> (inject text)
+    if (arg && strcmp(arg, "scan") == 0) MSKbd::rescan();
+    else if (arg && strncmp(arg, "type ", 5) == 0) { for (const char* c = arg + 5; *c; c++) MSUI::keyInput((uint8_t)*c); }
+    else if (arg && *arg) { unsigned k = strtoul(arg, nullptr, 0); Serial.printf("KEY 0x%02X used=%d\n", k, MSUI::keyInput((uint8_t)k)); }
+    Serial.printf("KBD cardkb=%s bus=%s keys=%lu last=0x%02X bt_keyboard=not supported with the phone link\n", MSKbd::present() ? "yes" : "no",
+                  MSKbd::busName(), (unsigned long)MSKbd::keyCount(), MSKbd::lastKey());
+  } else if (strcmp(cmd, "clock") == 0) {
+    uint32_t t = rtc_clock.getCurrentTime();
+    Serial.printf("CLOCK utc=%lu set=%d source=%s\n", (unsigned long)t, MSUI::clock_set(), MSUI::clock_source());
+  } else if (strcmp(cmd, "batt") == 0) {
+    int mv = T->board()->getBattMilliVolts();
+    Serial.printf("BATT %d mV %d %% (empty %u mV, full %u mV)\n", mv, MSUI::batt_percent(mv), MSUI::batt_empty_mv, MSUI::batt_full_mv);
+  } else if (strcmp(cmd, "font") == 0 && arg) {
+    MSUI::font_large = strcmp(arg, "large") == 0; MSUI::fonts_apply(MSUI::font_large); MSUI::request_rebuild();
+    Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");
   } else {
     Serial.println("ERR unknown command");
   }

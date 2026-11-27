@@ -15,6 +15,8 @@ namespace MSUI {
   void loop();
   void onEvent(Event e);
   void onIncoming(const MSMessage* m);   // new message: banner, wake the screen
+  void onDelivery(bool delivered);       // a DM of ours was delivered (ACK) or finally failed: sound / flash
+  bool keyInput(uint8_t key);            // hardware keyboard key (CardKB codes); true when used
 
   // debug console hooks
   void injectTap(int x, int y, uint32_t hold_ms);   // x,y in the current (rotated) UI frame

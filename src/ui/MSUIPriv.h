@@ -96,6 +96,30 @@ bool toggle_chat_mute(int kind, const uint8_t* key);   // returns the new state
 bool lock_active();
 void lock_on_sleep();
 void lock_show();
+// device settings (MSUISettings.cpp)
+extern uint16_t batt_empty_mv, batt_full_mv;   // battery % scale (calibration)
+int  batt_percent(int mv);
+extern bool screensaver_on;                    // dim clock screen instead of turning the screen off
+extern uint8_t btn_double_action;              // IO button double tap: 0 none, 1 screen off, 2 send advert
+extern bool font_large;
+void fonts_apply(bool large);                  // swaps the ms_font_11/13/15b glyph sets (rebuild the UI after)
+bool clock_set();                              // RTC year >= 2025
+const char* clock_source();                    // "GPS", "Internet (NTP)", "Phone app", "Mesh contacts", "Not set"
+void clock_watch(uint32_t now);                // notices when the clock is set and by what
+bool lock_key(uint8_t key);                    // hardware keyboard on the lock pad
+// notifications (MSUINotify.cpp)
+enum NotifyEvent { NE_DM, NE_CHANNEL, NE_MENTION, NE_DELIVERED, NE_FAILED, NE_LOWBATT, NE_COUNT };
+void notify_load();
+void notify_event(NotifyEvent ev);             // sound and/or screen flash, unless off or in quiet hours
+bool notify_quiet_now();
+bool notify_is_mention(const char* text);      // "@[my name]" in the text
+void notify_loop(uint32_t now);                // low battery watch, flash animation
+const char* notify_event_name(int ev);
+void notify_test(int ev);                      // plays an event regardless of quiet hours (console, test row)
+// MSUI.cpp services for the device modules
+void ui_wake();
+void ui_sleep();
+void request_rebuild();                        // rebuild every screen on the next loop (font size change)
 // compose with text already in the field (reply)
 void compose_open_with(const char* to_name, const char* initial);
 // compose overlay (MSUI.cpp) used by the thread

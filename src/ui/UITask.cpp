@@ -327,6 +327,7 @@ void UITask::onACKRecv(uint32_t ack_crc) {
       persistUpdate(*m);
       _seq++;
       MSUI::onEvent(MSUI::EV_MESSAGE);
+      MSUI::onDelivery(true);
       return;
     }
   }
@@ -449,6 +450,7 @@ void UITask::checkTimeouts() {
     persistUpdate(*m);
     _seq++;
     MSUI::onEvent(MSUI::EV_MESSAGE);
+    if (m->status == MS_FAILED) MSUI::onDelivery(false);
   }
 }
 

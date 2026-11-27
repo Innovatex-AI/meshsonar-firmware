@@ -1037,11 +1037,9 @@ extern const lv_font_t lv_font_montserrat_14;
  *----------------*/
 
 /*Initialize a public general font descriptor*/
-#if LVGL_VERSION_MAJOR >= 8
-const lv_font_t ms_font_13 = {
-#else
+/* MeshSonar: writable (not const) so Settings > Font size can swap in the Large glyph set at run time
+ * (MSUISettings.cpp fonts_apply copies ms_font_13_l over it); the glyph data stays in flash. */
 lv_font_t ms_font_13 = {
-#endif
     .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,    /*Function pointer to get glyph's data*/
     .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,    /*Function pointer to get glyph's bitmap*/
     .line_height = 14,          /*The maximum line height required by the font*/

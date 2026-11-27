@@ -8,6 +8,7 @@
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include "MSOta.h"
+#include "MSKeyboard.h"
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
 #include <src/core/lv_obj_draw_private.h>
@@ -143,10 +144,35 @@ void fmt_clock(char* out, size_t n, uint32_t t) {
   snprintf(out, n, "%02d:%02d", lt.tm_hour, lt.tm_min);
 }
 
-static int batt_pct() {
-  int mv = T->board()->getBattMilliVolts();
-  int p = (mv - 3300) * 100 / (4150 - 3300);
-  return p < 0 ? 0 : (p > 100 ? 100 : p);
+static int batt_pct() { return batt_percent(T->board()->getBattMilliVolts()); }   // scale: Settings > Battery
+
+// screen saver (Settings > When the screen times out: Dim clock): clock and unread on a dim screen instead of off
+static lv_obj_t *ss_ov = nullptr, *ss_time, *ss_info;
+static uint8_t ss_bright = 0;
+static void saver_update() {
+  if (!ss_ov) return;
+  char b[8]; fmt_clock(b, sizeof(b), rtc_clock.getCurrentTime());
+  lv_label_set_text(ss_time, b);
+  int u = T->unread();
+  if (u) lv_label_set_text_fmt(ss_info, LV_SYMBOL_ENVELOPE "  %d unread  ·  %d %%", u, batt_pct());
+  else lv_label_set_text_fmt(ss_info, "No new messages  ·  %d %%", batt_pct());
+}
+static void saver_show() {
+  if (ss_ov) lv_obj_delete(ss_ov);
+  ss_ov = box(lv_layer_top(), SW, SH, 0x000000);
+  ss_time = label(ss_ov, &ms_font_52c, C_MUTED, "--:--");
+  lv_obj_align(ss_time, LV_ALIGN_CENTER, 0, -14);
+  ss_info = label(ss_ov, &ms_font_13, C_MUTED, "");
+  lv_obj_align(ss_info, LV_ALIGN_CENTER, 0, 30);
+  saver_update();
+  lv_obj_align(ss_info, LV_ALIGN_CENTER, 0, 30);
+  ss_bright = D->getBrightness();
+  D->setBrightness(12);
+}
+static void saver_hide() {
+  if (!ss_ov) return;
+  lv_obj_delete(ss_ov); ss_ov = nullptr;
+  D->setBrightness(ss_bright ? ss_bright : 192);
 }
 
 static void wake() {
@@ -154,18 +180,21 @@ static void wake() {
   if (screen_off) {
     screen_off = false;
     setCpuFrequencyMhz(240);
-    D->turnOn();
+    if (ss_ov) saver_hide(); else D->turnOn();
     lock_show();
     lv_obj_invalidate(lv_screen_active());
   }
 }
 
-static void sleep_screen() {
+static void sleep_screen(bool force_off = false) {
   screen_off = true;
   lock_on_sleep();
+  if (screensaver_on && !force_off && !calibrating) { saver_show(); return; }   // stays at full CPU speed while it draws
   D->turnOff();
   setCpuFrequencyMhz(80);   // MeshCore's normal V4 speed; the UI is idle
 }
+void ui_wake() { wake(); }
+void ui_sleep() { sleep_screen(true); }
 
 // ------------------------------------------------------------------ LVGL glue
 static void flush_cb(lv_display_t* d, const lv_area_t* area, uint8_t* px) {
@@ -370,8 +399,11 @@ void toast(const char* title, const char* text, int kind, const uint8_t* key, co
 
 void onIncoming(const MSMessage* m) {
   int ck0 = (m->kind == MK_CH_IN) ? 1 : 0;
-  if (chat_muted(ck0, m->key)) return;                       // muted: counted as unread, no banner, screen stays as it is
-  if (ck0 == 1 && !channel_banners) return;
+  if (chat_muted(ck0, m->key)) return;                       // muted: counted as unread, no banner, no sound, screen stays as it is
+  bool mention = ck0 == 1 && notify_is_mention(m->text);
+  notify_event(ck0 == 1 ? (mention ? NE_MENTION : NE_CHANNEL) : NE_DM);
+  if (ck0 == 1 && !channel_banners && !mention) return;
+  if (screen_off && notify_quiet_now()) return;               // quiet hours: a dark screen stays dark
   wake();
   if (lock_active()) { toast("New message", "Unlock to read it", -1); return; }
   // no banner for the conversation that is open on screen
@@ -643,7 +675,11 @@ static void compose_open(lv_event_t* e) {
   (void)e;
   if (k_mode == 1) lv_label_set_text_fmt(k_to, "Password for %s", k_ssid);
   else if (k_mode == 2) lv_label_set_text(k_to, k_title);
+  else if (!clock_set()) lv_label_set_text_fmt(k_to, "To %s\n" LV_SYMBOL_WARNING " Clock not set: wrong send time", k_toname);
   else lv_label_set_text_fmt(k_to, "To %s", k_toname);
+  bool clk_warn = k_mode == 0 && !clock_set();   // the message would carry a 1970/2024 time stamp
+  lv_obj_set_style_text_color(k_to, C(clk_warn ? C_BEACON : C_MUTED), 0);
+  lv_obj_set_pos(k_to, 50, clk_warn ? 3 : 10);
   lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
   if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : (k_mode == 2 ? "" : "Message"));
@@ -995,7 +1031,7 @@ static void more_cb(lv_event_t* e) {
     case 0: the_mesh.advert(); break;
     case 1: T->setBle(!T->bleOn()); break;
     case 2: { uint8_t b = D->getBrightness(); b = b >= 250 ? 40 : (b < 110 ? 120 : (b < 190 ? 200 : 255)); D->setBrightness(b); break; }
-    case 3: sleep_screen(); return;
+    case 3: sleep_screen(true); return;
     case 4: showPage(P_INFO); return;
     case 5: T->prefs()->gps_enabled = !T->prefs()->gps_enabled; the_mesh.applyGpsPrefs(); the_mesh.savePrefs(); break;
     case 6: if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
@@ -1337,6 +1373,7 @@ void refresh_page(Page p, bool lists) {
 }
 
 void onEvent(Event e) { if (e == EV_MESSAGE) last_activity = millis(); list_dirty = true; }
+void onDelivery(bool delivered) { notify_event(delivered ? NE_DELIVERED : NE_FAILED); }
 
 // ------------------------------------------------------------------ build / rebuild (rotation)
 static void build_ui() {
@@ -1528,28 +1565,85 @@ static Page parent_of(Page p) {
     case P_CONTACT: return P_NODES;
     case P_RFMON: case P_DISCOVER: case P_GPS: case P_SENSORS: case P_TERMINAL: return P_TOOLS;
     case P_INFO: case P_WIFI: case P_SONAR: case P_TOOLS: case P_RADIO: case P_SETTINGS: return P_MORE;
+    case P_NOTIFY: return P_SETTINGS;
     default: return P_HOME;
   }
+}
+static void button_back() {
+  if (!lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN)) compose_close();
+  else showPage(parent_of(cur_page));
+}
+// double tap (Settings > IO button double tap): when an action is set, a single tap waits 350 ms for a second one
+static uint32_t btn_tap_pending = 0;
+static void button_double() {
+  if (btn_double_action == 1) sleep_screen(true);
+  else if (btn_double_action == 2) { the_mesh.advert(); toast("Advert", "Sent", -1); }
 }
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
   if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
-    held = true;
+    held = true; btn_tap_pending = 0;
     if (!lock_active()) { compose_close(); showPage(P_HOME); }
   } else if (!pressed && down) {
     down = false;
     if (!held && !woke && now - t0 > 30 && !lock_active()) {
-      if (!lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN)) compose_close();
-      else showPage(parent_of(cur_page));
+      if (btn_double_action == 0) button_back();
+      else if (btn_tap_pending) { btn_tap_pending = 0; button_double(); }
+      else btn_tap_pending = now ? now : 1;
     }
   }
+  if (btn_tap_pending && !down && now - btn_tap_pending > 350) { btn_tap_pending = 0; if (!lock_active() && !screen_off) button_back(); }
 }
+
+// hardware keyboard (CardKB codes: Enter 0x0D, Esc 0x1B, Backspace 0x08, Delete 0x7F, arrows 0xB4 left 0xB5 up
+// 0xB6 down 0xB7 right). Typing into the compose / prompt field; Enter = send or OK, Esc = cancel (or back).
+bool keyInput(uint8_t c) {
+  last_activity = millis();
+  if (screen_off) { wake(); return true; }
+  if (calibrating) return false;
+  if (yn_ov) { if (c == 0x0D) yn_close(true); else if (c == 0x1B) yn_close(false); return true; }
+  if (lock_active()) return lock_key(c);
+  bool open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
+  if (!open) {
+    if (c == 0x1B) { showPage(parent_of(cur_page)); return true; }
+    if (cur_page == P_THREAD && c >= 0x20 && c < 0x7F) { thread_compose_open(); open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
+    if (!open) return false;
+  }
+  switch (c) {
+    case 0x0D: compose_send(); break;
+    case 0x1B: compose_cancel_cb(nullptr); break;
+    case 0x08: lv_textarea_delete_char(k_ta); break;
+    case 0x7F: lv_textarea_delete_char_forward(k_ta); break;
+    case 0xB4: lv_textarea_cursor_left(k_ta); break;
+    case 0xB7: lv_textarea_cursor_right(k_ta); break;
+    case 0xB5: lv_textarea_cursor_up(k_ta); break;
+    case 0xB6: lv_textarea_cursor_down(k_ta); break;
+    default:
+      if (c >= 0x20 && c < 0x7F) lv_textarea_add_char(k_ta, c);
+      else return false;
+  }
+  return true;
+}
+
+static bool rebuild_pending = false;
+void request_rebuild() { rebuild_pending = true; }
 
 void loop() {
   uint32_t now = millis();
   button_poll(now);
+  MSKbd::poll(now);
+  notify_loop(now);
+  clock_watch(now);
+  if (rebuild_pending) {   // font size changed: rebuild every screen (never from inside an LVGL event)
+    rebuild_pending = false;
+    bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
+    char draft[160] = "";
+    if (kb_open) strncpy(draft, lv_textarea_get_text(k_ta), sizeof(draft) - 1);
+    build_ui();
+    if (kb_open) { lv_textarea_set_text(k_ta, draft); compose_open(nullptr); }
+  }
   if (yn_until && now > yn_until) yn_close(false);
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open) sleep_screen();
@@ -1559,7 +1653,7 @@ void loop() {
   MSOta::loop();
   if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
   if (MSWeb::takePackChanged()) { PACK.open(); for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; list_dirty = true; }
-  if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); }
+  if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;

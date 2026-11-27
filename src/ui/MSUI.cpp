@@ -617,7 +617,38 @@ static void refresh_thread() {
   lv_obj_scroll_to_y(t_list, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
-// ------------------------------------------------------------------ compose overlay (on-screen keyboard)
+// ------------------------------------------------------------------ compose (keyboard sized for a 2.4" screen)
+// Landscape: full-width QWERTY, 10 columns, no arrow/enter keys, popover preview of the key under the finger.
+// Portrait: keys would be under 4 mm wide, so portrait shows big quick replies and asks to turn the radio sideways;
+// turning it rebuilds this overlay with the keyboard and keeps the draft.
+#define KW(n) ((lv_buttonmatrix_ctrl_t)(n))
+static const lv_buttonmatrix_ctrl_t K_LET = (lv_buttonmatrix_ctrl_t)(2 | LV_BUTTONMATRIX_CTRL_POPOVER);
+static const lv_buttonmatrix_ctrl_t K_FN3 = (lv_buttonmatrix_ctrl_t)(3 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED);
+
+static const char* const KM_LOWER[] = {
+  "q","w","e","r","t","y","u","i","o","p","\n",
+  "a","s","d","f","g","h","j","k","l","\n",
+  "ABC","z","x","c","v","b","n","m",LV_SYMBOL_BACKSPACE,"\n",
+  "1#",","," ",".",LV_SYMBOL_OK,"" };
+static const char* const KM_UPPER[] = {
+  "Q","W","E","R","T","Y","U","I","O","P","\n",
+  "A","S","D","F","G","H","J","K","L","\n",
+  "abc","Z","X","C","V","B","N","M",LV_SYMBOL_BACKSPACE,"\n",
+  "1#",","," ",".",LV_SYMBOL_OK,"" };
+static const char* const KM_SPECIAL[] = {
+  "1","2","3","4","5","6","7","8","9","0","\n",
+  "-","/",":",";","(",")","@","&","\"","\n",
+  "abc","?","!","'","#","+","=","%",LV_SYMBOL_BACKSPACE,"\n",
+  "abc",","," ",".",LV_SYMBOL_OK,"" };
+static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
+  K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
+  K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
+  K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
+  K_FN3,K_LET,KW(9),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED) };
+
+static const char* QUICK[] = { "OK", "Yes", "No", "On my way", "Copy", "Where are you?", "Be right there", "Heading home", "Call me", "All good here" };
+static lv_obj_t* k_hint = nullptr;
+
 static void compose_close() { lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
 
 static void compose_send() {
@@ -628,48 +659,125 @@ static void compose_send() {
   refresh_thread();
 }
 
+static void auto_shift() {
+  if (!k_kb) return;
+  const char* t = lv_textarea_get_text(k_ta);
+  size_t n = strlen(t);
+  bool start = n == 0 || (n >= 2 && t[n - 1] == ' ' && (t[n - 2] == '.' || t[n - 2] == '?' || t[n - 2] == '!'));
+  lv_keyboard_mode_t m = lv_keyboard_get_mode(k_kb);
+  if (start && m == LV_KEYBOARD_MODE_TEXT_LOWER) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER);
+  else if (!start && m == LV_KEYBOARD_MODE_TEXT_UPPER && n > 0 && t[n - 1] >= 'A' && t[n - 1] <= 'Z') {
+    static size_t caps_len = 0;   // one capital per shift unless the user tapped ABC themselves
+    if (n != caps_len) { caps_len = n; lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER); }
+  }
+}
+
 static void kb_cb(lv_event_t* e) {
   lv_event_code_t code = lv_event_get_code(e);
   if (code == LV_EVENT_READY) compose_send();
   else if (code == LV_EVENT_CANCEL) compose_close();
+  else if (code == LV_EVENT_VALUE_CHANGED) { last_activity = millis(); auto_shift(); }
 }
+
+static void quick_cb(lv_event_t* e) {
+  const char* q = (const char*) lv_event_get_user_data(e);
+  const char* cur = lv_textarea_get_text(k_ta);
+  if (cur && *cur && cur[strlen(cur) - 1] != ' ') lv_textarea_add_char(k_ta, ' ');
+  lv_textarea_add_text(k_ta, q);
+  auto_shift();
+}
+
+static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); }
+static void compose_send_cb(lv_event_t* e) { (void)e; compose_send(); }
 
 static void compose_open(lv_event_t* e) {
   (void)e;
   lv_label_set_text_fmt(k_to, "To %s", t_name);
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(k_overlay);
+  auto_shift();
 }
 
 static void build_compose() {
   k_overlay = box(scr, SW, SH, C_BG);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_CLICKABLE);
+  k_kb = nullptr; k_hint = nullptr;
+
+  // top bar: close, recipient, send
+  lv_obj_t* close = button(k_overlay, 40, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, compose_cancel_cb, nullptr);
+  lv_obj_set_pos(close, 4, 3);
   k_to = label(k_overlay, &ms_font_11, C_MUTED, "To");
-  lv_obj_set_pos(k_to, 8, 4);
+  lv_obj_set_pos(k_to, 50, 10);
+  lv_obj_t* send = button(k_overlay, 64, 30, C_ACCENT, C_ON_ACCENT, "Send", compose_send_cb, nullptr);
+  lv_obj_set_pos(send, SW - 68, 3);
+
   k_ta = lv_textarea_create(k_overlay);
-  int ta_h = portrait() ? 90 : 40;
-  lv_obj_set_size(k_ta, SW - 12, ta_h);
-  lv_obj_set_pos(k_ta, 6, 20);
+  lv_obj_set_pos(k_ta, 4, 36);
   lv_textarea_set_max_length(k_ta, 150);
   lv_textarea_set_placeholder_text(k_ta, "Message");
   lv_obj_set_style_text_font(k_ta, &ms_font_13, 0);
   lv_obj_set_style_bg_color(k_ta, C(C_SURF_HI), 0);
   lv_obj_set_style_text_color(k_ta, C(C_TEXT), 0);
   lv_obj_set_style_border_color(k_ta, C(C_ACCENT), 0);
-  lv_obj_set_style_pad_all(k_ta, 6, 0);
-  k_kb = lv_keyboard_create(k_overlay);
-  lv_obj_set_size(k_kb, SW, SH - ta_h - 24);
-  lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
-  lv_keyboard_set_textarea(k_kb, k_ta);
-  lv_obj_set_style_bg_color(k_kb, C(C_SURF), 0);
-  lv_obj_set_style_text_font(k_kb, &ms_font_13, 0);
-  lv_obj_set_style_bg_color(k_kb, C(C_SURF_HST), LV_PART_ITEMS);
-  lv_obj_set_style_text_color(k_kb, C(C_TEXT), LV_PART_ITEMS);
-  lv_obj_set_style_border_width(k_kb, 0, LV_PART_ITEMS);
-  lv_obj_set_style_pad_all(k_kb, 3, 0);
-  lv_obj_set_style_pad_gap(k_kb, 3, 0);
-  lv_obj_add_event_cb(k_kb, kb_cb, LV_EVENT_ALL, nullptr);
+  lv_obj_set_style_border_width(k_ta, 1, 0);
+  lv_obj_set_style_pad_all(k_ta, 5, 0);
+
+  // quick replies: one tap adds the phrase
+  int qy = portrait() ? 36 + 64 + 4 : 36 + 30 + 3;
+  lv_obj_t* qrow = box(k_overlay, SW, portrait() ? LV_SIZE_CONTENT : 30, NONE);
+  lv_obj_set_pos(qrow, 0, qy);
+  if (portrait()) {
+    lv_textarea_set_one_line(k_ta, false);
+    lv_obj_set_size(k_ta, SW - 8, 64);
+    lv_obj_set_size(qrow, SW, SH - qy - 26);
+    lv_obj_add_flag(qrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(qrow, LV_DIR_VER);
+    flex(qrow, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(qrow, 4, 0);
+    for (unsigned i = 0; i < sizeof(QUICK) / sizeof(QUICK[0]); i++) {
+      lv_obj_t* b = button(qrow, (SW - 14) / 2, 40, C_SURF_HI, C_TEXT, QUICK[i], quick_cb, (void*)QUICK[i]);
+      (void)b;
+    }
+    k_hint = label(k_overlay, &ms_font_11, C_MUTED, LV_SYMBOL_REFRESH "  Turn the radio sideways for the keyboard");
+    lv_obj_align(k_hint, LV_ALIGN_BOTTOM_MID, 0, -6);
+  } else {
+    lv_textarea_set_one_line(k_ta, true);
+    lv_obj_set_size(k_ta, SW - 8, 30);
+    lv_obj_add_flag(qrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(qrow, LV_DIR_HOR);
+    lv_obj_set_scrollbar_mode(qrow, LV_SCROLLBAR_MODE_OFF);
+    flex(qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(qrow, 4, 0);
+    for (unsigned i = 0; i < sizeof(QUICK) / sizeof(QUICK[0]); i++) {
+      lv_obj_t* b = button(qrow, LV_SIZE_CONTENT, 26, C_ACCENT_CT, C_ON_ACCENT_CT, QUICK[i], quick_cb, (void*)QUICK[i]);
+      lv_obj_set_style_pad_hor(b, 10, 0);
+      lv_obj_set_style_radius(b, 13, 0);
+    }
+    int ky = qy + 30 + 2;
+    k_kb = lv_keyboard_create(k_overlay);
+    lv_obj_set_size(k_kb, SW, SH - ky);
+    lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER, KM_LOWER, KC_ROWS);
+    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER, KM_UPPER, KC_ROWS);
+    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_SPECIAL, KM_SPECIAL, KC_ROWS);
+    lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
+    lv_keyboard_set_popovers(k_kb, true);
+    lv_keyboard_set_textarea(k_kb, k_ta);
+    lv_obj_set_style_bg_color(k_kb, C(C_SURF), 0);
+    lv_obj_set_style_pad_all(k_kb, 2, 0);
+    lv_obj_set_style_pad_gap(k_kb, 3, 0);
+    lv_obj_set_style_text_font(k_kb, &ms_font_15b, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(k_kb, C(C_SURF_HST), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(k_kb, C(C_ACCENT), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(k_kb, C(C_TEXT), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(k_kb, C(C_SURF_HI), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(k_kb, C(C_MUTED), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_border_width(k_kb, 0, LV_PART_ITEMS);
+    lv_obj_set_style_radius(k_kb, 5, LV_PART_ITEMS);
+    lv_obj_set_style_shadow_width(k_kb, 0, LV_PART_ITEMS);
+    lv_obj_add_event_cb(k_kb, kb_cb, LV_EVENT_ALL, nullptr);
+  }
 }
 
 // ------------------------------------------------------------------ nodes

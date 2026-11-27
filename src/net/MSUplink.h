@@ -47,4 +47,9 @@ namespace MSUplink {
   // packets per hour for the last 24 hours, oldest first (from the log)
   void hourly(uint16_t out[24]);
   int  uniqueLastHops(int window_s);   // distinct last-hop repeaters (1-byte hash) heard in the window
+
+  // Signal probe result (MSUIRf): kept in /mslog.bin as record kind 2 with time and GPS position. Local only: the MeshSonar
+  // ingest has no probe message (it takes packets/status/neighbors), so these are never published. Returns false when
+  // logging ("Log what this radio hears") is off or the write buffer is full.
+  bool logProbe(const uint8_t* data, uint8_t len, int8_t best_snr4, int8_t best_rssi);
 }

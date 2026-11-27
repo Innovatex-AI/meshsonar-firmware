@@ -8,6 +8,7 @@
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include "MSOta.h"
+#include "MSRf.h"
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
 #include <src/core/lv_obj_draw_private.h>
@@ -1525,6 +1526,7 @@ static Page parent_of(Page p) {
     case P_THREAD: case P_NEWCHAT: return P_CHATS;
     case P_CONTACT: return P_NODES;
     case P_RFMON: case P_DISCOVER: case P_GPS: case P_SENSORS: case P_TERMINAL: return P_TOOLS;
+    case P_SPECTRUM: case P_PROBE: return P_TOOLS;
     case P_INFO: case P_WIFI: case P_SONAR: case P_TOOLS: case P_RADIO: case P_SETTINGS: return P_MORE;
     default: return P_HOME;
   }
@@ -1558,6 +1560,7 @@ void loop() {
   if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
   if (MSWeb::takePackChanged()) { PACK.open(); for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; list_dirty = true; }
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); }
+  MSRf::loop();                                   // spectrum scan bursts and signal probes (MSUIRf.cpp)
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;

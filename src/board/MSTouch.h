@@ -8,7 +8,7 @@
 struct MSTouchCal {
   uint8_t valid = 0;
   uint8_t swap = 1;                 // screen X follows raw Y
-  float ax = 1, bx = 0, ay = -1, by = 239;   // screen = a * raw + b
+  float ax = -0.967f, bx = 316.1f, ay = 1.065f, by = -17.9f;   // screen = a * raw + b (measured on Andy's V4 kit, 2026-11-27)
 };
 
 class MSTouch {

@@ -76,6 +76,16 @@ void build_settings(); void refresh_settings();
 void build_gps(); void refresh_gps();
 void build_sensors(); void refresh_sensors();
 void build_terminal(); void refresh_terminal();
+void build_spectrum(); void refresh_spectrum(bool lists);
+void build_probe(); void refresh_probe(bool lists);
+void build_notify(); void refresh_notify(bool lists);
+void build_apps(); void refresh_apps(bool lists);
+void build_app(); void refresh_app(bool lists);
+void build_update(); void refresh_update(bool lists);
+void build_webcon(); void refresh_webcon(bool lists);
+void build_link(); void refresh_link(bool lists);
+// modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
+void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
 extern bool channel_banners;

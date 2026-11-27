@@ -27,6 +27,9 @@ static void tl_cb(lv_event_t* e) {
     case 8: showPage(P_TERMINAL); break;
     case 9: showPage(P_GPS); break;
     case 10: showPage(P_SENSORS); break;
+    case 11: showPage(P_SPECTRUM); break;
+    case 12: showPage(P_PROBE); break;
+    case 13: showPage(P_APPS); break;
   }
 }
 
@@ -43,10 +46,11 @@ void build_tools() {
   lv_obj_t* grid = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int cols = portrait() ? 2 : 4, w = (SW - 12 - (cols - 1) * 6) / cols;
-  static const char* names[11] = { LV_SYMBOL_LOOP "\nDiscover", LV_SYMBOL_AUDIO "\nRF monitor", LV_SYMBOL_UPLOAD "\nAdvert here", LV_SYMBOL_SHUFFLE "\nAdvert flood",
+  static const char* names[14] = { LV_SYMBOL_LOOP "\nDiscover", LV_SYMBOL_AUDIO "\nRF monitor", LV_SYMBOL_UPLOAD "\nAdvert here", LV_SYMBOL_SHUFFLE "\nAdvert flood",
                                   LV_SYMBOL_SETTINGS "\nRadio", LV_SYMBOL_BARS "\nRadio stats", LV_SYMBOL_LIST "\nContacts", LV_SYMBOL_UPLOAD "\nMeshSonar",
-                                  LV_SYMBOL_KEYBOARD "\nTerminal", LV_SYMBOL_GPS "\nGPS", LV_SYMBOL_CHARGE "\nSensors" };
-  for (int i = 0; i < 11; i++) {
+                                  LV_SYMBOL_KEYBOARD "\nTerminal", LV_SYMBOL_GPS "\nGPS", LV_SYMBOL_CHARGE "\nSensors",
+                                  LV_SYMBOL_BARS "\nSpectrum", LV_SYMBOL_GPS "\nSignal probe", LV_SYMBOL_DIRECTORY "\nApps" };
+  for (int i = 0; i < 14; i++) {
     lv_obj_t* b = card(grid, w, 58);
     pressable(b);
     lv_obj_add_event_cb(b, tl_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);

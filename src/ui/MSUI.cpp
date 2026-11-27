@@ -7,6 +7,7 @@
 #include "MSMapPack.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
+#include "MSOta.h"
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
 #include <src/core/lv_obj_draw_private.h>
@@ -254,7 +255,7 @@ void refresh_page(Page p, bool lists);
 void showPage(Page p) {
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_TERMINAL);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_TERMINAL || p == P_SPECTRUM || p == P_PROBE || p == P_NOTIFY || p == P_APPS || p == P_APP || p == P_UPDATE || p == P_WEBCON || p == P_LINK);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == p ? C_ACCENT : C_MUTED), 0);
@@ -263,7 +264,7 @@ void showPage(Page p) {
 }
 
 bool pageByName(const char* n) {
-  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "terminal" };
+  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "terminal", "spectrum", "probe", "notify", "apps", "app", "update", "webcon", "link" };
   for (int i = 0; i < P_COUNT; i++) if (strcmp(n, names[i]) == 0) { showPage((Page)i); return true; }
   return false;
 }
@@ -655,6 +656,37 @@ static void compose_open(lv_event_t* e) {
   auto_shift();
 }
 
+// ------------------------------------------------------------------ yes/no dialog
+static lv_obj_t* yn_ov = nullptr; static void (*yn_cb)(bool, void*) = nullptr; static void* yn_ud = nullptr; static uint32_t yn_until = 0;
+static void yn_close(bool yes) {
+  if (yn_ov) { lv_obj_delete(yn_ov); yn_ov = nullptr; }
+  yn_until = 0;
+  void (*cb)(bool, void*) = yn_cb; void* ud = yn_ud; yn_cb = nullptr;
+  if (cb) cb(yes, ud);
+}
+static void yn_btn(lv_event_t* e) { yn_close(lv_event_get_user_data(e) != nullptr); }
+void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool, void*), void* ud, uint32_t timeout_ms) {
+  if (yn_ov) yn_close(false);
+  wake();
+  yn_cb = cb; yn_ud = ud; yn_until = timeout_ms ? millis() + timeout_ms : 0;
+  yn_ov = box(lv_layer_top(), SW, SH, NONE);
+  lv_obj_set_style_bg_color(yn_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(yn_ov, LV_OPA_70, 0);
+  lv_obj_add_flag(yn_ov, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* c = box(yn_ov, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
+  lv_obj_center(c);
+  lv_obj_set_style_pad_all(c, 12, 0);
+  flex(c, LV_FLEX_FLOW_COLUMN, 8, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  label(c, &ms_font_15b, C_TEXT, title);
+  lv_obj_t* t = label(c, &ms_font_13, C_MUTED, text);
+  lv_obj_set_width(t, SW - 64); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+  lv_obj_t* row = box(c, SW - 64, 38, NONE);
+  int bw = (SW - 72) / 2;
+  lv_obj_t* nb = button(row, bw, 36, C_SURF_HST, C_TEXT, no, yn_btn, nullptr);
+  lv_obj_align(nb, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* yb = button(row, bw, 36, C_ACCENT, C_ON_ACCENT, yes, yn_btn, (void*)1);
+  lv_obj_align(yb, LV_ALIGN_RIGHT_MID, 0, 0);
+}
+
 void compose_open_with(const char* to_name, const char* initial) {
   k_mode = 0;
   strncpy(k_toname, to_name ? to_name : "", sizeof(k_toname) - 1);
@@ -971,6 +1003,8 @@ static void more_cb(lv_event_t* e) {
     case 8: if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); return;
     case 9: showPage(P_TOOLS); return;
     case 10: showPage(P_RADIO); return;
+    case 11: showPage(P_UPDATE); return;
+    case 12: showPage(P_WEBCON); return;
   }
   refresh_page(P_MORE, false);
 }
@@ -990,11 +1024,12 @@ static void build_more() {
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int cols = portrait() ? 2 : 4;
   int w = (SW - 12 - (cols - 1) * 6) / cols;
-  static const char* names[12] = { LV_SYMBOL_SETTINGS "\nSettings", LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
+  static const char* names[14] = { LV_SYMBOL_SETTINGS "\nSettings", LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
                                   LV_SYMBOL_POWER "\nScreen off", LV_SYMBOL_LIST "\nDevice info", LV_SYMBOL_GPS "\nGPS",
                                   LV_SYMBOL_REFRESH "\nRotation", LV_SYMBOL_EDIT "\nCalibrate", LV_SYMBOL_WIFI "\nWi-Fi",
-                                  LV_SYMBOL_SHUFFLE "\nTools", LV_SYMBOL_SETTINGS "\nRadio" };
-  for (int i = 0; i < 12; i++) {
+                                  LV_SYMBOL_SHUFFLE "\nTools", LV_SYMBOL_SETTINGS "\nRadio",
+                                  LV_SYMBOL_DOWNLOAD "\nUpdates", LV_SYMBOL_HOME "\nWeb console" };
+  for (int i = 0; i < 14; i++) {
     lv_obj_t* b = card(grid, w, 62);
     pressable(b);
     lv_obj_add_event_cb(b, more_cb, LV_EVENT_CLICKED, (void*)(intptr_t)(i - 1));
@@ -1287,6 +1322,14 @@ void refresh_page(Page p, bool lists) {
     case P_GPS: refresh_gps(); break;
     case P_SENSORS: refresh_sensors(); break;
     case P_TERMINAL: refresh_terminal(); break;
+    case P_SPECTRUM: refresh_spectrum(lists); break;
+    case P_PROBE: refresh_probe(lists); break;
+    case P_NOTIFY: refresh_notify(lists); break;
+    case P_APPS: refresh_apps(lists); break;
+    case P_APP: refresh_app(lists); break;
+    case P_UPDATE: refresh_update(lists); break;
+    case P_WEBCON: refresh_webcon(lists); break;
+    case P_LINK: refresh_link(lists); break;
     default: break;
   }
 }
@@ -1306,6 +1349,7 @@ static void build_ui() {
   build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi(); build_sonar();
   build_newchat(); build_contact(); build_tools(); build_rfmon(); build_radio(); build_discover();
   build_settings(); build_gps(); build_sensors(); build_terminal();
+  build_spectrum(); build_probe(); build_notify(); build_apps(); build_app(); build_update(); build_webcon(); build_link();
   build_compose();
   showPage(cur_page);
   update_status();
@@ -1504,11 +1548,13 @@ static void button_poll(uint32_t now) {
 void loop() {
   uint32_t now = millis();
   button_poll(now);
+  if (yn_until && now > yn_until) yn_close(false);
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open) sleep_screen();
   imu_poll();
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MSWifi::loop();
+  MSOta::loop();
   if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
   if (MSWeb::takePackChanged()) { PACK.open(); for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; list_dirty = true; }
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); }

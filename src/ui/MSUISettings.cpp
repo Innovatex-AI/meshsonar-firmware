@@ -143,7 +143,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[16];
+static lv_obj_t* st_val[24];
 static void st_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
 
 static void pin_new_done(const char* t) {
@@ -193,6 +193,8 @@ static void st_cb(lv_event_t* e) {
     case 13: channel_banners = !channel_banners; save_settings(); break;
     case 14: startCalibration(); return;
     case 15: promptText("Type reboot to restart the radio", "", reboot_done); return;
+    case 16: showPage(P_NOTIFY); return;
+    case 17: showPage(P_LINK); return;
   }
   refresh_page(P_SETTINGS, false);
 }
@@ -230,8 +232,11 @@ void build_settings() {
   row(body, 12, "Extra ACKs for DMs");
   section(body, "NOTIFICATIONS");
   row(body, 13, "Channel message banners");
+  row(body, 16, "Sounds and quiet hours");
   lv_obj_t* mn = label(body, &ms_font_11, C_MUTED, "To silence one chat, open it and tap the bell.");
   lv_obj_set_width(mn, SW - 12); lv_label_set_long_mode(mn, LV_LABEL_LONG_WRAP);
+  section(body, "MESHSONAR");
+  row(body, 17, "MeshSonar account");
   section(body, "SYSTEM");
   row(body, 15, "Restart the radio");
   st_about = label(body, &ms_font_11, C_MUTED, "");
@@ -259,6 +264,8 @@ void refresh_settings() {
   lv_label_set_text(st_val[13], channel_banners ? "On" : "Off");
   lv_label_set_text(st_val[14], LV_SYMBOL_RIGHT);
   lv_label_set_text(st_val[15], LV_SYMBOL_RIGHT);
+  lv_label_set_text(st_val[16], LV_SYMBOL_RIGHT);
+  lv_label_set_text(st_val[17], LV_SYMBOL_RIGHT);
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   lv_label_set_text_fmt(st_about, "MeshSonar firmware %s · built on MeshCore %s (MIT licence)\nNode key %s...\nHeltec V4 + Expansion Kit (touch)",
                         MS_FW_VERSION, FIRMWARE_VERSION, key);

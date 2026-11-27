@@ -6,6 +6,7 @@
 #include <WebServer.h>
 #include <esp_partition.h>
 #include <esp_random.h>
+#include "MSOta.h"
 
 namespace MSWeb {
 
@@ -122,6 +123,7 @@ void begin() {
   server = new WebServer(80);
   server->on("/", HTTP_GET, handle_root);
   server->on("/maps", HTTP_POST, handle_maps_done, handle_maps_upload);
+  MSOta::registerRoutes(*server);
   server->onNotFound([]() { server->send(404, "text/plain", "Not found"); });
   server->begin();
   xTaskCreatePinnedToCore(web_task, "msweb", 4096, nullptr, 1, &task, 0);

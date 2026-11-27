@@ -3,15 +3,25 @@
 // MeshCore saves them itself; display, lock and notification settings are ours and live in NVS "msui".
 #include "MSUIPriv.h"
 #include "MSCmd.h"
+#include "MSKeyboard.h"
+#include "MSWifi.h"
 #include <Preferences.h>
 #include <SHA256.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <time.h>
 
+LV_FONT_DECLARE(ms_font_11_l);   // Large text set (Settings > Text size), global like the other fonts
+LV_FONT_DECLARE(ms_font_13_l);
+LV_FONT_DECLARE(ms_font_15b_l);
+
 namespace MSUI {
 
 uint32_t screen_timeout_ms = 120000;
 bool channel_banners = true;
+uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
+bool screensaver_on = false;
+uint8_t btn_double_action = 0;
+bool font_large = false;
 static int tz_idx = 0;
 static uint8_t lock_hash[8]; static bool lock_set = false; static bool locked = false;
 
@@ -27,7 +37,68 @@ static void save_settings() {
   if (!p.begin("msui", false)) return;
   p.putUInt("scrto", screen_timeout_ms); p.putBool("chbn", channel_banners); p.putUChar("tz", tz_idx);
   p.putBool("lset", lock_set); p.putBytes("lhash", lock_hash, 8);
+  p.putUShort("bempty", batt_empty_mv); p.putUShort("bfull", batt_full_mv);
+  p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("fontl", font_large);
   p.end();
+}
+
+// ------------------------------------------------------------------ font size
+// The Large set is the same Barlow faces two or three pixels bigger (lv_font_conv, see src/fonts headers). Every screen
+// uses &ms_font_11 / 13 / 15b, so the glyph sets are swapped inside those font objects and the screens rebuilt.
+void fonts_apply(bool large) {
+  static lv_font_t n11, n13, n15; static bool saved = false;
+  if (!saved) { n11 = ms_font_11; n13 = ms_font_13; n15 = ms_font_15b; saved = true; }
+  lv_font_t* f11 = (lv_font_t*)&ms_font_11; lv_font_t* f13 = (lv_font_t*)&ms_font_13; lv_font_t* f15 = (lv_font_t*)&ms_font_15b;
+  *f11 = large ? ms_font_11_l : n11;
+  *f13 = large ? ms_font_13_l : n13;
+  *f15 = large ? ms_font_15b_l : n15;
+}
+
+// ------------------------------------------------------------------ battery scale
+int batt_percent(int mv) {
+  int lo = batt_empty_mv, hi = batt_full_mv;
+  if (hi <= lo + 100) { lo = 3300; hi = 4150; }
+  int p = (mv - lo) * 100 / (hi - lo);
+  return p < 0 ? 0 : (p > 100 ? 100 : p);
+}
+
+// ------------------------------------------------------------------ clock: is it set, and what set it
+// MeshCore and our Wi-Fi code set the RTC directly, so the source is worked out from what changed when the clock moved:
+// a jump while internet time just synced = NTP, a GPS fix held for 10 s = GPS (MeshCore's GPS code syncs the clock
+// once the fix is valid), a jump while the phone app is connected = phone app (CMD_SET_DEVICE_TIME). A clock already
+// valid at start is an estimate (kept across a restart, or MeshCore's guess from the newest contact).
+static const uint32_t T2025 = 1735689600UL;   // 2025-01-01 00:00 UTC
+enum { CS_NONE, CS_EST, CS_GPS, CS_NTP, CS_APP, CS_MESH };
+static uint8_t clk_src = CS_NONE;
+bool clock_set() { return rtc_clock.getCurrentTime() >= T2025; }
+const char* clock_source() {
+  if (!clock_set()) return "Not set";
+  switch (clk_src) {
+    case CS_GPS: return "GPS"; case CS_NTP: return "Internet (NTP)"; case CS_APP: return "Phone app";
+    case CS_MESH: return "Mesh"; default: return "Estimated";
+  }
+}
+void clock_watch(uint32_t now) {
+  static uint32_t last_ms = 0, last_t = 0, gps_since = 0; static bool ntp_was = false;
+  if (last_ms && now - last_ms < 1000) return;
+  uint32_t t = rtc_clock.getCurrentTime();
+  bool ntp = MSWifi::timeSynced();
+  LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
+  bool gps = lp && T->prefs()->gps_enabled && lp->isValid();
+  if (gps) { if (!gps_since) gps_since = now ? now : 1; } else gps_since = 0;
+  if (!last_ms) { if (t >= T2025) clk_src = CS_EST; }
+  else {
+    int32_t drift = (int32_t)(t - (last_t + (now - last_ms) / 1000));
+    if (drift > 5 || drift < -5) {
+      if (ntp && !ntp_was) clk_src = CS_NTP;
+      else if (gps) clk_src = CS_GPS;
+      else if (T && T->appConnected()) clk_src = CS_APP;
+      else clk_src = CS_MESH;
+      Serial.printf("CLOCK set by %s (moved %ld s)\n", clock_source(), (long)drift);
+    } else if (ntp && !ntp_was && t >= T2025) clk_src = CS_NTP;
+  }
+  if (gps_since && now - gps_since > 10000 && t >= T2025 && clk_src != CS_GPS) clk_src = CS_GPS;
+  ntp_was = ntp; last_ms = now ? now : 1; last_t = t;
 }
 
 void apply_time_zone() { setenv("TZ", TZ_RULES[tz_idx], 1); tzset(); }
@@ -40,9 +111,15 @@ void settings_load() {
     tz_idx = p.getUChar("tz", 0) % 8;
     lock_set = p.getBool("lset", false);
     if (p.getBytesLength("lhash") == 8) p.getBytes("lhash", lock_hash, 8);
+    batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", 4150);
+    screensaver_on = p.getBool("saver", false);
+    btn_double_action = p.getUChar("btn2", 0) % 3;
+    font_large = p.getBool("fontl", false);
     p.end();
   }
   apply_time_zone();
+  fonts_apply(font_large);
+  notify_load();
 }
 
 // ------------------------------------------------------------------ per-chat mute (NVS "msmute", up to 32 chats)
@@ -96,8 +173,7 @@ static void lk_update() {
   char d[20] = ""; for (int i = 0; i < lk_len; i++) strcat(d, "* ");
   lv_label_set_text(lk_dots, lk_len ? d : " ");
 }
-static void lk_key(lv_event_t* e) {
-  int k = (int)(intptr_t) lv_event_get_user_data(e);
+static void lk_press(int k) {
   last_activity = millis();
   if (lk_wait_until && millis() < lk_wait_until) { lv_label_set_text_fmt(lk_msg, "Wait %lu s", (unsigned long)((lk_wait_until - millis()) / 1000 + 1)); return; }
   if (k >= 0 && k <= 9) { if (lk_len < 8) lk_buf[lk_len++] = '0' + k; }
@@ -111,6 +187,14 @@ static void lk_key(lv_event_t* e) {
     else lv_label_set_text(lk_msg, "Wrong PIN");
   }
   lk_update();
+}
+static void lk_key(lv_event_t* e) { lk_press((int)(intptr_t) lv_event_get_user_data(e)); }
+bool lock_key(uint8_t c) {
+  if (!locked || !lk_ov) return false;
+  if (c >= '0' && c <= '9') lk_press(c - '0');
+  else if (c == 0x08 || c == 0x7F) lk_press(10);
+  else if (c == 0x0D) lk_press(11);
+  return true;
 }
 
 void lock_show() {
@@ -143,7 +227,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[24];
+static lv_obj_t* st_val[32];
 static void st_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
 
 static void pin_new_done(const char* t) {
@@ -166,6 +250,41 @@ static void ble_pin_done(const char* t) {
   toast("Bluetooth PIN", "Saved. Phones pair with it after the next restart.", -1);
 }
 static void reboot_done(const char* t) { if (strcmp(t, "reboot") == 0) MSCmd::reboot(); }
+static void batt_empty_done(const char* t) {
+  int mv = atoi(t);
+  if (mv < 2900 || mv > 3700 || mv > batt_full_mv - 300) { toast("Battery", "Empty must be 2900 to 3700 mV, and 300 below full", -1); return; }
+  batt_empty_mv = mv; save_settings(); refresh_page(P_SETTINGS, false);
+}
+static void batt_full_done(const char* t) {
+  int mv = atoi(t);
+  if (mv < 3800 || mv > 4450 || mv < batt_empty_mv + 300) { toast("Battery", "Full must be 3800 to 4450 mV, and 300 above empty", -1); return; }
+  batt_full_mv = mv; save_settings(); refresh_page(P_SETTINGS, false);
+}
+static void batt_cal_full(bool yes, void* ud) {
+  (void)ud;
+  if (!yes) return;
+  int mv = T->board()->getBattMilliVolts();
+  if (mv < 3800 || mv > 4450) { toast("Battery", "Reading is not a full battery: nothing changed", -1); return; }
+  batt_full_mv = mv; if (batt_empty_mv > mv - 300) batt_empty_mv = mv - 300;
+  save_settings();
+  char b[48]; snprintf(b, sizeof(b), "Full is now %.2f V (100 %%)", mv / 1000.0f);
+  toast("Battery calibrated", b, -1);
+  refresh_page(P_SETTINGS, false);
+}
+static bool fem_adjustable() {
+#ifdef HELTEC_LORA_V4
+  return board.loRaFEMControl.isLnaCanControl();
+#else
+  return false;
+#endif
+}
+static bool fem_on() {
+#ifdef HELTEC_LORA_V4
+  return board.loRaFEMControl.isLNAEnabled();
+#else
+  return false;
+#endif
+}
 
 static uint8_t next_mode(uint8_t m) { return m == 2 ? 0 : (m == 0 ? 1 : 2); }   // allowed contacts -> everyone -> no one
 static void send_other(NodePrefs* p) {
@@ -195,6 +314,26 @@ static void st_cb(lv_event_t* e) {
     case 15: promptText("Type reboot to restart the radio", "", reboot_done); return;
     case 16: showPage(P_NOTIFY); return;
     case 17: showPage(P_LINK); return;
+    case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
+    case 19: screensaver_on = !screensaver_on; save_settings(); break;
+    case 20:
+      if (clock_set()) { char b[64]; snprintf(b, sizeof(b), "Set by: %s", clock_source()); toast("Clock", b, -1); }
+      else toast("Clock not set", "Join Wi-Fi, get a GPS fix, or connect the phone app", -1);
+      return;
+    case 21: { char b[8]; snprintf(b, sizeof(b), "%u", batt_empty_mv); promptText("Empty battery voltage, mV (2900-3700)", b, batt_empty_done); return; }
+    case 22: { char b[8]; snprintf(b, sizeof(b), "%u", batt_full_mv); promptText("Full battery voltage, mV (3800-4450)", b, batt_full_done); return; }
+    case 23: {
+      static char q[120];
+      snprintf(q, sizeof(q), "Use the battery reading now (%.2f V) as 100 %%? Charge to full and unplug USB first.", T->board()->getBattMilliVolts() / 1000.0f);
+      askYesNo("Battery is full", q, "Calibrate", "Cancel", batt_cal_full, nullptr);
+      return;
+    }
+    case 24: MSCmd::localCli(p->rx_boosted_gain ? "set radio.rxgain off" : "set radio.rxgain on"); toast("Receive gain", "Sent to the radio", -1); break;
+    case 25:
+      if (!fem_adjustable()) { toast("Front-end amplifier", "This radio's front end has no adjustable receive amplifier", -1); return; }
+      MSCmd::localCli(fem_on() ? "set radio.fem.rxgain off" : "set radio.fem.rxgain on"); toast("Front-end amplifier", "Sent to the radio", -1); break;
+    case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
+    case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
 }
@@ -223,7 +362,8 @@ void build_settings() {
   lv_obj_set_style_pad_row(body, 4, 0);
   section(body, "SCREEN");
   row(body, 0, "Brightness"); row(body, 1, "Screen turns off after"); row(body, 2, "Rotation");
-  row(body, 3, "Time zone"); row(body, 4, "Lock screen PIN"); row(body, 14, "Calibrate touch");
+  row(body, 3, "Time zone"); row(body, 20, "Clock"); row(body, 4, "Lock screen PIN"); row(body, 14, "Calibrate touch");
+  row(body, 18, "Text size"); row(body, 19, "Idle screen");
   section(body, "BLUETOOTH");
   row(body, 5, "Bluetooth"); row(body, 6, "Pairing PIN");
   section(body, "SHARING AND CONTACTS");
@@ -235,6 +375,14 @@ void build_settings() {
   row(body, 16, "Sounds and quiet hours");
   lv_obj_t* mn = label(body, &ms_font_11, C_MUTED, "To silence one chat, open it and tap the bell.");
   lv_obj_set_width(mn, SW - 12); lv_label_set_long_mode(mn, LV_LABEL_LONG_WRAP);
+  section(body, "BATTERY");
+  row(body, 21, "Empty at"); row(body, 22, "Full at"); row(body, 23, "Calibrate full");
+  section(body, "RADIO RECEIVE");
+  row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier");
+  section(body, "BUTTONS AND KEYBOARDS");
+  row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
+  lv_obj_t* bk = label(body, &ms_font_11, C_MUTED, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
+  lv_obj_set_width(bk, SW - 12); lv_label_set_long_mode(bk, LV_LABEL_LONG_WRAP);
   section(body, "MESHSONAR");
   row(body, 17, "MeshSonar account");
   section(body, "SYSTEM");
@@ -266,6 +414,24 @@ void refresh_settings() {
   lv_label_set_text(st_val[15], LV_SYMBOL_RIGHT);
   lv_label_set_text(st_val[16], LV_SYMBOL_RIGHT);
   lv_label_set_text(st_val[17], LV_SYMBOL_RIGHT);
+  lv_label_set_text(st_val[18], font_large ? "Large" : "Normal");
+  lv_label_set_text(st_val[19], screensaver_on ? "Dim clock" : "Turns off");
+  if (clock_set()) {
+    char c[8]; fmt_clock(c, sizeof(c), rtc_clock.getCurrentTime());
+    lv_label_set_text_fmt(st_val[20], "%s · %s", c, clock_source());
+    lv_obj_set_style_text_color(st_val[20], C(C_ACCENT), 0);
+  } else {
+    lv_label_set_text(st_val[20], LV_SYMBOL_WARNING " Not set");
+    lv_obj_set_style_text_color(st_val[20], C(C_DANGER), 0);
+  }
+  lv_label_set_text_fmt(st_val[21], "%.2f V", batt_empty_mv / 1000.0f);
+  lv_label_set_text_fmt(st_val[22], "%.2f V", batt_full_mv / 1000.0f);
+  { int mv = T->board()->getBattMilliVolts(); lv_label_set_text_fmt(st_val[23], "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv)); }
+  lv_label_set_text(st_val[24], p->rx_boosted_gain ? "Boosted" : "Power saving");
+  lv_label_set_text(st_val[25], fem_adjustable() ? (fem_on() ? "On" : "Off") : "Fixed");
+  static const char* DBL[3] = { "Nothing", "Screen off", "Send advert" };
+  lv_label_set_text(st_val[26], DBL[btn_double_action % 3]);
+  lv_label_set_text(st_val[27], MSKbd::present() ? "Connected" : "Not found");
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   lv_label_set_text_fmt(st_about, "MeshSonar firmware %s · built on MeshCore %s (MIT licence)\nNode key %s...\nHeltec V4 + Expansion Kit (touch)",
                         MS_FW_VERSION, FIRMWARE_VERSION, key);

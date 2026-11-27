@@ -121,6 +121,8 @@ void refresh_chats() {
 static void thread_back(lv_event_t* e) { (void)e; showPage(t_back == P_THREAD ? P_CHATS : t_back); }
 static void thread_info(lv_event_t* e) { (void)e; if (t_kind == 0) open_contact(t_key); }
 static void compose_cb(lv_event_t* e) { (void)e; compose_open_for_thread(t_name); }
+// declared in MSUIPriv.h; the hardware keyboard opens the thread's compose when typing starts (weak: one definition wins)
+__attribute__((weak)) void thread_compose_open() { compose_open_for_thread(t_name); }
 
 static void login_done(const char* pw) {
   ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);

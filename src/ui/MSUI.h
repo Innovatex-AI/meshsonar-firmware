@@ -32,4 +32,5 @@ namespace MSUI {
   void setRotationMap(const uint8_t map[4]);
   int  rotation();
   bool rotationLocked();
+  bool mapConsole(const char* cmd, const char* arg);   // map test commands (MSUIMap.cpp); false = not a map command
 }

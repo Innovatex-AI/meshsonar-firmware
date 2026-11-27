@@ -20,7 +20,13 @@ public:
   uint32_t bytes() const { return _total; }
 
   // 1 = tile present (dsc filled), 0 = tile present but empty land (draw background), -1 = not in pack
+  // (tiles put with putI4 are found here too while they stay in the cache)
   int get(int z, int x, int y, const lv_image_dsc_t** dsc);
+  // a tile from elsewhere (online basemap) in the pack's I4 format: expanded into the RGB565 cache.
+  // Works without a pack: cache slots are then allocated on first use while PSRAM allows (false if none).
+  bool putI4(int z, int x, int y, const uint8_t* i4);
+  bool cached(int z, int x, int y) const;   // in the RGB565 cache right now
+  int  slotCount() const;                   // cache slots allocated
 
 private:
   bool _ok = false;
@@ -34,6 +40,7 @@ private:
   uint8_t* _inbuf = nullptr;
   uint8_t* _i4 = nullptr;
   uint16_t _pal565[16];
+  bool _pal_set = false;
   void* _inflater = nullptr;
 
   struct Slot { uint32_t key; uint32_t used; uint8_t* buf; lv_image_dsc_t dsc; };
@@ -42,4 +49,7 @@ private:
   uint32_t _tick = 0;
 
   int find(uint32_t key) const;
+  bool ensureSlot(int i);
+  int  victim() const;
+  static uint32_t keyOf(int z, int x, int y) { return ((uint32_t)z << 28) | ((uint32_t)x << 14) | (uint32_t)y; }
 };

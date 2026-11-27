@@ -25,6 +25,7 @@ namespace MSUplink {
   uint32_t packetsSeen();
   void setTapDebug(bool on);
   void setRawHook(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));   // every packet heard (raw bytes), for the UI
+  bool addRawListener(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));   // more listeners (up to 4), e.g. map pulses
 
   void begin(MultiSerialInterface* mux);
   void loop();
@@ -32,6 +33,7 @@ namespace MSUplink {
   bool captureOn();             // logging what the radio hears
   void setCapture(bool on);
   bool shareOn();               // live upload to MeshSonar
+  bool mqttConnected();         // uplink session up (cheap, any task)
   void setShare(bool on);
   bool wardriveOn();            // also log a GPS point every 15 s while moving
   void setWardrive(bool on);

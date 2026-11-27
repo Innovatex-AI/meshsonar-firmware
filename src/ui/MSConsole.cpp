@@ -102,6 +102,8 @@ static void run(char* cmd) {
       (unsigned long)(millis() / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
       the_mesh.getNumContacts(), T->messageCount(), (unsigned)T->board()->getBattMilliVolts());
+  } else if (MSUI::mapConsole(cmd, arg)) {
+    // map commands: mapgo, mapz, mapsrc, mapov, mappulse, maptile, mapinfo (MSUIMap.cpp)
   } else {
     Serial.println("ERR unknown command");
   }

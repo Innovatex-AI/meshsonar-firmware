@@ -1,0 +1,26 @@
+// MeshSonar region and live network figures for the Home page, read over Wi-Fi from MeshSonar's public read API
+// (meshcore-insights, /v1): GET https://meshsonar.com/v1/regions picks the region (the smallest region box holding the
+// radio's position, else the region whose code is the uplink's IATA code), then GET /v1/summary?region=<slug>&window=24h
+// gives the figures. HTTPS through esp_http_client with the ESP-IDF certificate bundle. Fetched in a short-lived task
+// every 15 minutes while Wi-Fi is up; the last values are kept in NVS ("msnet") and shown with their age when offline.
+#pragma once
+#include <Arduino.h>
+
+namespace MSNetStats {
+  struct Data {
+    uint32_t version;            // layout version of the saved copy
+    char slug[24], code[8], name[48];
+    float bbox[4];               // west, south, east, north of the region
+    uint32_t fetched_at;         // RTC (UTC) of the last good summary, 0 = never
+    int32_t repeaters24h, companions24h, rooms24h, repeaters_total;
+    int32_t observers_online, packets24h, packets_hour, messages24h;
+  };
+
+  void loop();                                  // main loop: schedules fetches, stores results
+  void setPosition(bool valid, double lat, double lon);
+  void refreshNow();                            // fetch on the next loop (Wi-Fi permitting)
+  void forgetRegion();                          // pick the region again on the next fetch
+  const Data& data();                           // last good values (fetched_at == 0: none yet)
+  const char* stateText();                      // "Updated", "Waiting for Wi-Fi", "Can't reach MeshSonar"...
+  bool busy();
+}

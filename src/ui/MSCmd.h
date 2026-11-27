@@ -54,6 +54,15 @@ namespace MSCmd {
   // sharing and contact options (CMD_SET_OTHER_PARAMS): telemetry modes 0 deny, 1 contacts with permission, 2 everyone
   void setOther(uint8_t manual_add, uint8_t tm_base, uint8_t tm_loc, uint8_t tm_env, uint8_t loc_policy, uint8_t multi_acks);
   void reboot();
+  // contact cards (chat extras)
+  void exportContact(const uint8_t* pub);           // CMD_EXPORT_CONTACT: the contact's signed advert; pub = nullptr exports this radio
+  void importContact(const uint8_t* advert, int len); // CMD_IMPORT_CONTACT: add a contact from a signed advert packet
+  void addContactByKey(const uint8_t* pub, uint8_t type, const char* name);   // CMD_ADD_UPDATE_CONTACT, no path (flood)
+  // newest export result: seq changes when a blob or an export error arrives; blob = nullptr / len 0 on error
+  uint32_t exportSeq();
+  const uint8_t* exportBlob(int* len);
+  // newest status reply (kept apart from last(), so a later reply of another kind does not hide it)
+  const Reply* lastStatus();
 
   const Reply& last();        // the newest reply of any kind
   const Reply* lastRadio();   // newest radio stats, or null

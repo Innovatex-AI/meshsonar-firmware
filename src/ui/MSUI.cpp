@@ -1037,6 +1037,8 @@ static void build_more() {
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(l, LV_ALIGN_CENTER, 0, -5);
     lv_obj_t* st = label(b, &ms_font_11, C_MUTED, "");
+    lv_obj_set_width(st, w - 8); lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(st, LV_ALIGN_BOTTOM_MID, 0, -3);
     if (i == 2) mo_ble_lbl = st;
     if (i == 3) mo_bright_lbl = st;

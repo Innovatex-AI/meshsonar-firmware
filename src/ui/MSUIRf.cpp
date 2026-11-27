@@ -10,13 +10,15 @@
 //   per step:       radio.standby(STDBY_XOSC); radio.setFrequency(f, true); radio.setRx(0xFFFFFF); wait; radio.getRSSI(false)
 //                   (GetRssiInst, max of 4 readings). Nothing here can transmit: no TX command is ever issued.
 //   after a burst:  radio.standby(); radio.setFrequency(mesh_freq, skip_cal); radio.startReceive() (CustomSX1262's own
-//                   override: MeshCore's IRQ flags, packet params, RX continuous); verified by freqMHz == mesh_freq and
-//                   GetStatus chip mode == RX. A failed check retries once, then stops the scan with a full restore.
+//                   override: MeshCore's IRQ flags, packet params, RX continuous); verified by freqMHz == mesh_freq,
+//                   both calls returning OK, and the chip mode read in raw SPI (wait_rx: RX within 15 ms). A status that
+//                   reads as another mode retries once, then stops the scan with a full restore; a status that cannot be
+//                   read at all is counted ("unreadable") and the next mesh packet is the proof (see read_mode).
 //   on stop:        radio.standby(); radio.calibrateImage(mesh_freq) (as SX1262::setFrequency did at boot);
 //                   radio.setFrequency(mesh_freq, true); registers written back if they differ; radio.startReceive();
 //                   every saved value read back and compared, and radio_driver.getPacketsRecv() watched until MeshCore
 //                   receives a packet again.
-// A burst lasts at most ~12 ms with at least 25 ms of normal mesh receive between bursts, and the scan stops itself after
+// A burst lasts ~8 ms of steps plus ~5-6 ms for the restore (the TCXO restarts when startReceive leaves STDBY_RC), with at least 25 ms of normal mesh receive between bursts, and the scan stops itself after
 // its run time (60 s from the screen), when the page closes, or on any restore error.
 #include "MSUIPriv.h"
 #include "MSRf.h"
@@ -35,7 +37,7 @@ using MSUI::T;
 // ================================================================== spectrum engine
 static const int MAXBINS = 1024;
 static const int16_t NOVAL = INT16_MIN;
-static const uint32_t BURST_US = 12000, BURST_GAP_MS = 25, SETTLE_US = 700;
+static const uint32_t BURST_US = 8000, BURST_GAP_MS = 25, SETTLE_US = 700;   // BURST_US: time for steps; the restore adds ~5-6 ms (TCXO start)
 static const uint16_t BUSY_IRQ = RADIOLIB_SX126X_IRQ_RX_DONE | RADIOLIB_SX126X_IRQ_HEADER_VALID | RADIOLIB_SX126X_IRQ_SYNC_WORD_VALID;
 
 static int16_t* s_cur = nullptr;   // half-dB, last sweep (PSRAM)
@@ -50,6 +52,8 @@ static char s_note[160] = "";                 // last restore result, for the sc
 static bool s_restore_ok = true;
 static uint32_t s_restored_at = 0, s_rx_at_restore = 0, s_rx_ok_after_ms = 0;
 static bool s_rx_watch = false;
+static int s_diag = 1;                        // console diagnostics: 0 off, 1 bursts, 2 bursts and every step ("scan diag N")
+static uint32_t s_unverified = 0;             // restores where no status byte could be read (see read_mode)
 
 struct Snap { float freq, bw; uint8_t sf, cr; uint8_t sync[2]; uint8_t rxgain, patch; bool valid; };
 static Snap snap = {};
@@ -73,7 +77,77 @@ static void take_snap() {
   snap.valid = true;
 }
 
-static bool chip_in_rx() { return (radio.getStatus() & 0x70) == RADIOLIB_SX126X_STATUS_MODE_RX; }
+// ---- chip mode check
+// The first build checked RX with RadioLib's SX126x::getStatus() and on the V4 that returned 0x00 after every restore,
+// although MeshCore then received normally (probe heard 3 repeaters). 0x00 is not a valid SX126x status byte (chip mode
+// 0 is "unused"), so it was a failed read, not a radio left out of receive. The mode is now read three independent ways
+// in raw SPI transactions (BUSY waited for first) and decoded from every byte position the datasheet says carries the
+// status: GetStatus (0xC0 + 2 NOPs: bytes 1 and 2), ReadRegister 0x0740 (0x1D, addr, NOP: bytes 1-3) and GetIrqStatus
+// (0x12 + 3 NOPs: byte 1). RadioLib's own getStatus() is kept in the diagnostics for comparison.
+struct ModeRead { uint8_t lib, gs[3], rr[5], ir[4]; uint8_t busy; int mode; };
+static const char* MODE_NAME[8] = { "unused", "rfu", "STBY_RC", "STBY_XOSC", "FS", "RX", "TX", "rfu7" };
+
+static void raw_xfer(const uint8_t* out, uint8_t* in, int n) {
+  Module* m = radio.mod;
+  uint32_t t = millis();
+  while (m->hal->digitalRead(m->gpioPin) && millis() - t < 20) m->hal->yield();   // BUSY low before the transfer
+  uint8_t o[8]; memcpy(o, out, n);
+  m->hal->spiBeginTransaction();
+  m->hal->digitalWrite(m->csPin, m->hal->GpioLevelLow);
+  m->hal->spiTransfer(o, n, in);
+  m->hal->digitalWrite(m->csPin, m->hal->GpioLevelHigh);
+  m->hal->spiEndTransaction();
+  t = millis();
+  delayMicroseconds(2);
+  while (m->hal->digitalRead(m->gpioPin) && millis() - t < 20) m->hal->yield();   // and after it
+}
+
+// a status byte: bit 7 reserved 0, bits 6:4 chip mode 2..6; 0x00 / 0xFF are a bus that did not answer
+static int status_mode(uint8_t s) {
+  if (s == 0x00 || s == 0xFF || (s & 0x80)) return -1;
+  int m = (s >> 4) & 7;
+  return (m >= 2 && m <= 6) ? m : -1;
+}
+
+static int read_mode(ModeRead* r) {
+  ModeRead x;
+  Module* m = radio.mod;
+  x.busy = m->hal->digitalRead(m->gpioPin) ? 1 : 0;
+  x.lib = radio.getStatus();
+  static const uint8_t GS[3] = { 0xC0, 0x00, 0x00 };
+  static const uint8_t RR[5] = { 0x1D, 0x07, 0x40, 0x00, 0x00 };
+  static const uint8_t IR[4] = { 0x12, 0x00, 0x00, 0x00 };
+  raw_xfer(GS, x.gs, 3);
+  raw_xfer(RR, x.rr, 5);
+  raw_xfer(IR, x.ir, 4);
+  const uint8_t cand[6] = { x.gs[1], x.gs[2], x.rr[1], x.rr[2], x.rr[3], x.ir[1] };
+  x.mode = -1;
+  for (int i = 0; i < 6; i++) { int md = status_mode(cand[i]); if (md == 5) { x.mode = 5; break; } if (md >= 0 && x.mode < 0) x.mode = md; }
+  if (x.mode < 0) x.mode = status_mode(x.lib);
+  if (r) *r = x;
+  return x.mode;
+}
+
+static void print_mode(const char* tag, const ModeRead& r) {
+  Serial.printf("SCANDIAG %s mode=%s lib_getStatus=%02X busy=%u GetStatus=%02X %02X %02X ReadReg0740=%02X %02X %02X %02X %02X GetIrq=%02X %02X %02X %02X\n",
+                tag, r.mode < 0 ? "unreadable" : MODE_NAME[r.mode], r.lib, r.busy, r.gs[0], r.gs[1], r.gs[2], r.rr[0], r.rr[1], r.rr[2], r.rr[3], r.rr[4],
+                r.ir[0], r.ir[1], r.ir[2], r.ir[3]);
+}
+
+// waits up to 15 ms for RX (the chip starts the TCXO when it leaves STDBY_RC): 1 = RX seen, 0 = readable, other mode,
+// -1 = no status byte readable at all
+static int wait_rx(ModeRead* last, uint32_t* took_us) {
+  uint32_t t0 = micros(); int md = -1; ModeRead r = {};
+  do {
+    md = read_mode(&r);
+    if (md == 5) break;
+    delayMicroseconds(300);
+  } while (micros() - t0 < 15000);
+  if (last) *last = r;
+  if (took_us) *took_us = micros() - t0;
+  return md == 5 ? 1 : md < 0 ? -1 : 0;
+}
+
 
 // mesh idle-receiving and no packet on the way in
 static bool radio_quiet(uint32_t now) {
@@ -90,11 +164,17 @@ static bool radio_quiet(uint32_t now) {
   return true;
 }
 
-static bool restore_quick() {
+struct Restore { int e1, e2, rx; uint32_t us, rx_us; ModeRead mr; };
+// true unless something positively shows the radio is not receiving on the mesh frequency
+static bool restore_quick(Restore* rs) {
+  uint32_t t0 = micros();
   radio.standby();
-  int e1 = radio.setFrequency(snap.freq, !s_cal_each);   // far scans recalibrate the image band on the way back
-  int e2 = radio.startReceive();                         // CustomSX1262::startReceive: MeshCore's receive set-up
-  return e1 == RADIOLIB_ERR_NONE && e2 == RADIOLIB_ERR_NONE && radio.freqMHz == snap.freq && chip_in_rx();
+  rs->e1 = radio.setFrequency(snap.freq, !s_cal_each);   // far scans recalibrate the image band on the way back
+  rs->e2 = radio.startReceive();                         // CustomSX1262::startReceive: MeshCore's receive set-up
+  rs->rx = wait_rx(&rs->mr, &rs->rx_us);
+  rs->us = micros() - t0;
+  if (rs->rx < 0) s_unverified++;
+  return rs->e1 == RADIOLIB_ERR_NONE && rs->e2 == RADIOLIB_ERR_NONE && radio.freqMHz == snap.freq && rs->rx != 0;
 }
 
 static void restore_full() {
@@ -114,25 +194,30 @@ static void restore_full() {
   radio.readRegister(RADIOLIB_SX126X_REG_LORA_SYNC_WORD_MSB, sync, 2);
   radio.readRegister(RADIOLIB_SX126X_REG_RX_GAIN, &g, 1);
   radio.readRegister(0x08B5, &p, 1);
-  bool rx = chip_in_rx();
-  bool ok = e == RADIOLIB_ERR_NONE && rx && radio.freqMHz == snap.freq && radio.bandwidthKhz == snap.bw && radio.spreadingFactor == snap.sf &&
+  ModeRead mr; uint32_t rx_us = 0;
+  int rxs = wait_rx(&mr, &rx_us);
+  bool rx = rxs == 1;
+  bool ok = e == RADIOLIB_ERR_NONE && rxs != 0 && radio.freqMHz == snap.freq && radio.bandwidthKhz == snap.bw && radio.spreadingFactor == snap.sf &&
             radio.codingRate == snap.cr && memcmp(sync, snap.sync, 2) == 0 && g == snap.rxgain && p == snap.patch;
   s_restore_ok = ok;
   snprintf(s_note, sizeof(s_note), "%s: %.3f MHz, BW %g kHz, SF%u, sync %02X%02X, RX gain %02X, %s%s",
            ok ? "Radio restored and checked" : "RADIO RESTORE CHECK FAILED", radio.freqMHz, radio.bandwidthKhz, radio.spreadingFactor,
-           sync[0], sync[1], g, rx ? "receiving" : "NOT receiving", fixed ? " (registers rewritten)" : "");
+           sync[0], sync[1], g, rx ? "receiving (chip status RX)" : rxs < 0 ? "status unreadable, confirmed by the next mesh packet" : "NOT receiving",
+           fixed ? " (registers rewritten)" : "");
   s_restored_at = millis();
   s_rx_at_restore = radio_driver.getPacketsRecv();
   s_rx_watch = true; s_rx_ok_after_ms = 0;
   s_full_pending = false;
   s_seq++;
-  Serial.printf("SCAN restore %s freq=%.3f bw=%g sf=%u cr=%u sync=%02X%02X rxgain=%02X patch=%02X mode=%s err=%d\n", ok ? "OK" : "FAIL",
-                radio.freqMHz, radio.bandwidthKhz, radio.spreadingFactor, radio.codingRate, sync[0], sync[1], g, p, rx ? "RX" : "not-RX", e);
+  Serial.printf("SCAN restore %s freq=%.3f bw=%g sf=%u cr=%u sync=%02X%02X rxgain=%02X patch=%02X mode=%s rx_after=%luus err=%d unverified_bursts=%lu\n",
+                ok ? (rx ? "OK" : "OK-UNVERIFIED") : "FAIL", radio.freqMHz, radio.bandwidthKhz, radio.spreadingFactor, radio.codingRate, sync[0], sync[1], g, p,
+                mr.mode < 0 ? "unreadable" : MODE_NAME[mr.mode], (unsigned long)rx_us, e, (unsigned long)s_unverified);
+  print_mode("restore", mr);
 }
 
 static void print_summary() {
-  Serial.printf("SCAN done %.3f-%.3f step %.3f bins=%d sweeps=%lu bursts=%lu waits=%lu max_burst=%luus\n", s_f0, s_f1, s_step, s_n,
-                (unsigned long)s_sweeps, (unsigned long)s_bursts, (unsigned long)s_waits, (unsigned long)s_max_burst_us);
+  Serial.printf("SCAN done %.3f-%.3f step %.3f bins=%d sweeps=%lu bursts=%lu waits=%lu max_burst=%luus status_unreadable_bursts=%lu\n", s_f0, s_f1, s_step, s_n,
+                (unsigned long)s_sweeps, (unsigned long)s_bursts, (unsigned long)s_waits, (unsigned long)s_max_burst_us, (unsigned long)s_unverified);
   int shown[10]; int ns = 0;   // the ten strongest bins (peak hold)
   for (int k = 0; k < 10; k++) {
     int b = -1;
@@ -169,7 +254,8 @@ bool scanStart(float f0, float f1, float step, uint32_t run_ms, bool from_consol
   if (s_on) scanStop("restarted");
   s_f0 = f0; s_f1 = f0 + (n - 1) * step; s_step = step; s_n = n; s_idx = 0;
   for (int i = 0; i < n; i++) { s_cur[i] = NOVAL; s_peak[i] = NOVAL; }
-  s_sweeps = s_bursts = s_waits = s_max_burst_us = 0;
+  s_sweeps = s_bursts = s_waits = s_max_burst_us = 0; s_unverified = 0;
+  if (from_console) { ModeRead r; read_mode(&r); print_mode("idle (MeshCore receiving, before the scan)", r); }
   float mid = (s_f0 + s_f1) / 2;
   s_cal_each = fabsf(mid - radio.freqMHz) >= 20.0f || (s_f1 - s_f0) > 40.0f;
   s_need_cal = true;
@@ -184,17 +270,24 @@ bool scanStart(float f0, float f1, float step, uint32_t run_ms, bool from_consol
 
 static void burst(uint32_t now) {
   uint32_t t0 = micros();
+  bool dlog = s_console && (s_diag >= 2 || (s_diag >= 1 && (s_bursts < 3 || s_bursts % 25 == 0)));
+  uint32_t irq_pre = radio.getIrqFlags();
   radio.standby(RADIOLIB_SX126X_STANDBY_XOSC);   // RX -> STDBY_XOSC keeps the TCXO running
   take_snap();                                    // the radio is on the mesh settings here (checked after every burst)
   radio.setDioIrqParams(RADIOLIB_SX126X_IRQ_NONE, RADIOLIB_SX126X_IRQ_NONE);
+  uint32_t t_cal = 0;
   if (s_need_cal || s_cal_each) {
+    uint32_t c0 = micros();
     radio.standby();                              // image calibration runs from STDBY_RC
     radio.calibrateImageRejection(s_f0, s_f1);
     radio.standby(RADIOLIB_SX126X_STANDBY_XOSC);
     delayMicroseconds(radio.tcxoDelay + 300);     // TCXO start-up after RC
     s_need_cal = false;
+    t_cal = micros() - c0;
   }
-  while (s_idx < s_n && micros() - t0 < BURST_US) {
+  uint32_t ts0 = micros(); int steps = 0, first = s_idx;
+  while (s_idx < s_n && micros() - ts0 < BURST_US) {
+    uint32_t st0 = micros();
     float f = s_f0 + s_idx * s_step;
     radio.standby(RADIOLIB_SX126X_STANDBY_XOSC);
     radio.setFrequency(f, true);
@@ -205,17 +298,29 @@ static void burst(uint32_t now) {
     int16_t h = (int16_t)lroundf(mx * 2);
     s_cur[s_idx] = h;
     if (s_peak[s_idx] == NOVAL || h > s_peak[s_idx]) s_peak[s_idx] = h;
-    s_idx++;
+    if (dlog && s_diag >= 2) Serial.printf("SCANSTEP %.3f %.1f dBm %luus\n", f, mx, (unsigned long)(micros() - st0));
+    s_idx++; steps++;
   }
-  bool ok = restore_quick();
-  if (!ok) ok = restore_quick();
+  uint32_t t_steps = micros() - ts0;
+  Restore r1 = {}, r2 = {};
+  bool ok = restore_quick(&r1), retried = false;
+  if (!ok) { retried = true; ok = restore_quick(&r2); }
   uint32_t dt = micros() - t0;
   if (dt > s_max_burst_us) s_max_burst_us = dt;
   s_bursts++; s_last_burst = now;
   if (s_idx >= s_n) { s_idx = 0; s_sweeps++; }
   s_seq++;
+  const Restore& rl = retried ? r2 : r1;
+  if (dlog || !ok || retried || rl.rx < 0) {
+    if (dlog || !ok || retried || s_unverified <= 3)
+      Serial.printf("SCANDIAG burst %lu steps %d (%.3f-%.3f) irq_before=%04X cal=%luus steps=%luus restore=%luus rx_after=%luus setFreq=%d startReceive=%d rx=%s%s total=%luus\n",
+                    (unsigned long)s_bursts, steps, s_f0 + first * s_step, s_f0 + (first + steps - 1) * s_step, (unsigned)irq_pre, (unsigned long)t_cal,
+                    (unsigned long)t_steps, (unsigned long)rl.us, (unsigned long)rl.rx_us, rl.e1, rl.e2,
+                    rl.rx == 1 ? "RX" : rl.rx < 0 ? "unreadable" : "NOT-RX", retried ? " (retried)" : "", (unsigned long)dt);
+    if (dlog || !ok || (rl.rx < 0 && s_unverified <= 3)) print_mode("after burst", rl.mr);
+  }
   if (!ok) {
-    Serial.printf("SCAN ERROR radio did not return to receive (freq %.3f, status 0x%02X)\n", radio.freqMHz, radio.getStatus());
+    Serial.printf("SCAN ERROR radio did not return to receive (freq %.3f, mode %s)\n", radio.freqMHz, rl.mr.mode < 0 ? "unreadable" : MODE_NAME[rl.mr.mode]);
     s_on = false;
     restore_full();
     if (s_console) print_summary();
@@ -482,12 +587,14 @@ void loop() {
 
 // ================================================================== console
 void consoleScan(char* arg) {
-  if (!arg || !*arg) { Serial.println("ERR scan <from MHz> <to MHz> <step MHz> [seconds] | scan stop | scan dump | scan status"); return; }
+  if (!arg || !*arg) { Serial.println("ERR scan <from MHz> <to MHz> <step MHz> [seconds] | scan stop | scan dump | scan status | scan mode | scan diag 0|1|2"); return; }
   if (strcmp(arg, "stop") == 0) { if (s_on) scanStop("console"); else Serial.println("OK scan not running"); return; }
+  if (strncmp(arg, "diag", 4) == 0) { s_diag = atoi(arg + 4); if (s_diag < 0) s_diag = 0; if (s_diag > 2) s_diag = 2; Serial.printf("OK scan diag %d\n", s_diag); return; }
+  if (strcmp(arg, "mode") == 0) { ModeRead r; read_mode(&r); print_mode("now", r); return; }
   if (strcmp(arg, "status") == 0) {
     Serial.printf("SCAN %s %.3f-%.3f step %.3f bins=%d sweeps=%lu bursts=%lu waits=%lu max_burst=%luus radio=%.3f MHz mode=%s budget=%d%%\n",
                   s_on ? "running" : "idle", s_f0, s_f1, s_step, s_n, (unsigned long)s_sweeps, (unsigned long)s_bursts, (unsigned long)s_waits,
-                  (unsigned long)s_max_burst_us, radio.freqMHz, chip_in_rx() ? "RX" : "not-RX", txBudgetPct());
+                  (unsigned long)s_max_burst_us, radio.freqMHz, [] { int m = read_mode(nullptr); return m < 0 ? "unreadable" : MODE_NAME[m]; }(), txBudgetPct());
     if (s_note[0]) Serial.printf("SCAN last restore: %s\n", s_note);
     if (s_restored_at) Serial.printf("SCAN mesh packets since the restore: %lu\n", (unsigned long)(radio_driver.getPacketsRecv() - s_rx_at_restore));
     return;

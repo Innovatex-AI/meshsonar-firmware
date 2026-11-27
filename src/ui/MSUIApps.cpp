@@ -22,7 +22,7 @@ struct Widget {
   char* text;                  // label and button text, bar and chart caption, list "empty" text
   float value, max;            // bar
   int32_t* vals; uint16_t nvals, h; float vmax;   // chart (values x10); chart and list height
-  int32_t none;                // the chart's one empty point when it has no values (charts always use our arrays)
+  int32_t none[2];             // empty points when the chart has no values (LVGL 9.2 bar charts divide by count-1: never fewer than 2)
   WItem* items; uint16_t nitems;
   lv_obj_t *obj, *a, *b;       // drawn objects (null until drawn)
   lv_chart_series_t* ser;
@@ -126,9 +126,9 @@ static void chart_apply(Widget& w) {
   float mx = w.vmax, mn = 0;
   if (mx <= 0) { mx = 1; for (int i = 0; i < w.nvals; i++) if (w.vals[i] / 10.0f > mx) mx = w.vals[i] / 10.0f; }
   for (int i = 0; i < w.nvals; i++) if (w.vals[i] / 10.0f < mn) mn = w.vals[i] / 10.0f;
-  w.none = LV_CHART_POINT_NONE;
-  lv_chart_set_ext_y_array(w.a, w.ser, w.nvals ? w.vals : &w.none);   // array first: with an array set, the count never reallocates
-  lv_chart_set_point_count(w.a, w.nvals ? w.nvals : 1);
+  w.none[0] = w.none[1] = LV_CHART_POINT_NONE;
+  lv_chart_set_ext_y_array(w.a, w.ser, w.nvals ? w.vals : w.none);   // array first: with an array set, the count never reallocates
+  lv_chart_set_point_count(w.a, w.nvals >= 2 ? w.nvals : 2);   // values are padded to 2 (see chart_values)
   lv_chart_set_range(w.a, LV_CHART_AXIS_PRIMARY_Y, (int32_t)(mn * 10), (int32_t)(mx * 10));
   lv_chart_refresh(w.a);
 }
@@ -374,7 +374,7 @@ static void chart_values(lua_State* L, Widget& w, int arg) {
   luaL_checktype(L, arg, LUA_TTABLE);
   int n = (int) lua_rawlen(L, arg);
   if (n > 120) n = 120;
-  int32_t* v = n ? (int32_t*) Host::alloc(sizeof(int32_t) * n) : nullptr;
+  int32_t* v = n ? (int32_t*) Host::alloc(sizeof(int32_t) * (n < 2 ? 2 : n)) : nullptr;   // one value: a second, empty point follows
   if (n && !v) luaL_error(L, "not enough memory");
   for (int i = 0; i < n; i++) {
     lua_rawgeti(L, arg, i + 1);
@@ -382,10 +382,11 @@ static void chart_values(lua_State* L, Widget& w, int arg) {
     lua_pop(L, 1);
     v[i] = (int32_t)(d * 10);
   }
+  if (n == 1) v[1] = LV_CHART_POINT_NONE;
   if (w.obj && w.a && w.ser) {   // the chart must not read the old array after it is freed
-    w.none = LV_CHART_POINT_NONE;
-    lv_chart_set_ext_y_array(w.a, w.ser, n ? v : &w.none);
-    lv_chart_set_point_count(w.a, n ? n : 1);
+    w.none[0] = w.none[1] = LV_CHART_POINT_NONE;
+    lv_chart_set_ext_y_array(w.a, w.ser, n ? v : w.none);
+    lv_chart_set_point_count(w.a, n >= 2 ? n : 2);
   }
   Host::dealloc(w.vals);
   w.vals = v; w.nvals = n;

@@ -24,6 +24,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <time.h>
+#include "lua/MSApps.h"
 
 using namespace MSWebCon;
 
@@ -657,6 +658,7 @@ void begin() {
   server->on("/api/wifi/forget", HTTP_POST, handle_forget);
   server->on("/maps", HTTP_POST, handle_maps_done, handle_maps_upload);
   MSOta::registerRoutes(*server);
+  MSApps::registerRoutes(*server);
   server->onNotFound([]() { send_err(404, "Not found"); });
   xTaskCreatePinnedToCore(web_task, "msweb", 4096, nullptr, 1, &task, 0);
   Serial.printf("WEB server on port 80, code %s, console %s\n", session_code, on ? "on" : "off");

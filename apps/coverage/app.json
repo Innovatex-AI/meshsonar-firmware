@@ -1,0 +1,1 @@
+{"name":"Coverage","version":"1.0.0","icon":"CV","description":"Best signal of the packets heard, over time","permissions":{"http":false},"memory_kb":64,"src":"builtin"}

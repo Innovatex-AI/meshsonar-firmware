@@ -13,6 +13,7 @@
 #include "MSUIPriv.h"
 #include "MSBuzzer.h"
 #include "MSKeyboard.h"
+#include "lua/MSApps.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
@@ -180,6 +181,8 @@ static void run(char* cmd) {
     Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");
   } else if (MSUI::mapConsole(cmd, arg)) {
     // map commands: mapgo, mapz, mapsrc, mapov, mappulse, maptile, mapinfo (MSUIMap.cpp)
+  } else if (strcmp(cmd, "app") == 0) {
+    MSApps::console(arg);
   } else if (!MSUI::consoleExtra(cmd, arg)) {   // Home and chat extras (MSUIHome.cpp, MSUIChatExtras.cpp)
     Serial.println("ERR unknown command");
   }

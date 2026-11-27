@@ -69,7 +69,7 @@ python tools/devconsole.py PORT cmd stats
 
 Every component in the binary, with versions: `THIRD_PARTY_NOTICES.md` (including the LGPL-2.1 notes for the
 Arduino-ESP32 core, MicroNMEA and Arduino_LPS22HB, which come with the platform and MeshCore).
-MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1.
+MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1. Lua 5.4.9: MIT (`lib/lua54/LICENSE`).
 No GPL code. No wadamesh code: wadamesh was used only as a feature checklist.
 
 ## MeshSonar account link

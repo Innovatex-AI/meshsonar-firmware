@@ -355,7 +355,7 @@ void refresh_home() {
   if (h_name) {
     lv_label_set_text(h_name, pr->node_name);
     snprintf(buf, sizeof(buf), "%.3f MHz · SF%d · BW%g · CR%d · %d dBm", pr->freq, pr->sf, pr->bw, pr->cr, pr->tx_power_dbm);
-    lv_label_set_text(h_preset, buf);
+    app_home_preset(h_preset, buf);   // alternates with the running Lua app's home line
     snprintf(buf, sizeof(buf), "Wi-Fi: %s", MSWifi::enabled() ? MSWifi::stateText() : "off");
     lv_label_set_text(h_wifi, buf);
     if (T->appConnected()) lv_label_set_text(h_chip_lbl, LV_SYMBOL_BLUETOOTH " App connected");

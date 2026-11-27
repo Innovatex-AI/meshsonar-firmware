@@ -16,7 +16,10 @@ static Page t_back = P_CHATS;
 static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login, *t_bell, *t_extra, *t_field_lbl;
 static lv_obj_t *c_list, *c_chip[5];
 static int c_filter = 0;          // 0 all, 1 unread, 2 unread and not replied, 3 direct, 4 channels
-static MSConv* convs = (MSConv*) heap_caps_calloc(40, sizeof(MSConv), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);   // PSRAM: internal RAM is kept for Wi-Fi/TLS
+// PSRAM, allocated on first use (Arduino adds PSRAM to the heap after static constructors run)
+static MSConv* convs_buf = nullptr;
+static MSConv* conv_table() { if (!convs_buf) convs_buf = (MSConv*) heap_caps_calloc(40, sizeof(MSConv), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); return convs_buf; }
+#define convs (conv_table())
 static int conv_n = 0;
 static lv_obj_t* nc_list;
 

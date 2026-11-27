@@ -75,7 +75,10 @@ static uint32_t sent_times[64]; static int sent_idx = 0;        // for "sent in 
 static uint32_t sent_hour_count = 0, sent_hour_start = 0;
 static uint32_t heard_hour_count = 0, heard_hour_start = 0;
 struct HopSeen { uint32_t ts; uint8_t hop; };
-static HopSeen* hops_seen = (HopSeen*) heap_caps_calloc(256, sizeof(HopSeen), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);   // PSRAM
+// PSRAM, allocated on first use (Arduino adds PSRAM to the heap after static constructors run)
+static HopSeen* hops_buf = nullptr;
+static HopSeen* hop_table() { if (!hops_buf) hops_buf = (HopSeen*) heap_caps_calloc(256, sizeof(HopSeen), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); return hops_buf; }
+#define hops_seen (hop_table())
 static int hops_idx = 0;
 
 // log file batching (written from loop(), never from the radio callback)

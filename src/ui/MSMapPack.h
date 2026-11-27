@@ -44,7 +44,7 @@ private:
   void* _inflater = nullptr;
 
   struct Slot { uint32_t key; uint32_t used; uint8_t* buf; lv_image_dsc_t dsc; };
-  static const int SLOTS = 9;
+  static const int SLOTS = 6;   // the screen shows at most 3 x 2 tiles of 256 px (320x240 either way up)
   Slot _slots[SLOTS];
   uint32_t _tick = 0;
 

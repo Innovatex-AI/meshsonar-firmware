@@ -6,6 +6,7 @@
 #include "MSWifi.h"
 #include "MSWebCon.h"
 #include "MSRf.h"
+#include "MSOta.h"
 #include "UITask.h"
 #include "MSUIPriv.h"
 #include "MSBuzzer.h"
@@ -113,6 +114,8 @@ static void run(char* cmd) {
       for (size_t i = 0; i < n && ok; i++) if (arg[i] < '0' || arg[i] > '9') ok = false;
       if (ok) { MSWebCon::setCode(arg); Serial.println("OK access code set"); } else Serial.println("ERR use 4 to 8 digits");
     }
+  } else if (strcmp(cmd, "ota") == 0) {
+    MSOta::console(arg ? arg : "status");
   } else if (strcmp(cmd, "up") == 0) {
     MSUplink::Stats st; MSUplink::getStats(st);
     Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),

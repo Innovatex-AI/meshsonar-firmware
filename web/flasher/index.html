@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script>/* the page uses relative links: /firmware/heltec-v4-touch must become /firmware/heltec-v4-touch/ */
+if (!/\/$|\.html$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
+<title>MeshSonar Firmware Flasher</title>
+<meta name="description" content="Install or update MeshSonar firmware on a Heltec V4 touch radio over USB, from the browser.">
+<style>
+:root{--bg:#0A1620;--surf:#0F1E2A;--surf-hi:#152836;--outline:#263E4E;--text:#E8F1F4;--muted:#9FB6C2;--accent:#3EE0CF;--on-accent:#00201C;--danger:#FF6B5B;--warn:#FFB547}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:0 0 6px}
+a{color:var(--accent)}code{background:var(--surf-hi);padding:1px 5px;border-radius:4px;font-size:14px}
+.muted{color:var(--muted)}
+.card{background:var(--surf);border:1px solid var(--outline);border-radius:12px;padding:18px;margin:16px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-block;border:1px solid var(--outline);border-radius:999px;padding:2px 10px;font-size:13px;color:var(--muted)}
+select{font:inherit;color:var(--text);background:var(--surf-hi);border:1px solid #5D7A8A;border-radius:8px;padding:8px 10px}
+.btn{font:inherit;font-weight:600;border:0;border-radius:8px;padding:12px 20px;cursor:pointer;min-height:44px}
+.btn-primary{background:var(--accent);color:var(--on-accent)}
+.btn-danger{background:transparent;color:var(--danger);border:1px solid var(--danger)}
+.warn{border-left:3px solid var(--warn);padding-left:12px}
+.danger{border-left:3px solid var(--danger);padding-left:12px}
+pre.notes{white-space:pre-wrap;background:var(--surf-hi);border-radius:8px;padding:10px 12px;margin:8px 0 0;font:14px/1.45 ui-monospace,Menlo,monospace}
+ol{padding-left:22px}li{margin:4px 0}
+.sum{font:12px ui-monospace,Menlo,monospace;color:var(--muted);word-break:break-all}
+esp-web-install-button[install-unsupported] .btn{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>MeshSonar firmware</h1>
+<div class="muted">For the Heltec WiFi LoRa 32 V4 with the touch Expansion Kit. Install from this page over USB, in Chrome or Edge on a computer.</div>
+
+<div class="card">
+  <div class="row">
+    <label for="chan" class="muted">Channel</label>
+    <select id="chan"><option value="stable">Stable</option><option value="beta">Beta</option></select>
+    <span class="pill" id="ver">loading...</span>
+  </div>
+  <pre class="notes" id="notes" hidden></pre>
+  <div class="sum" id="sum"></div>
+</div>
+
+<div class="card">
+  <h2>Update (keeps settings)</h2>
+  <p class="muted">Replaces only the firmware. The radio keeps its identity, contacts, channels, messages, settings and maps.
+  When the installer asks <b>"Erase device"</b>, leave it <b>unticked</b> and press Next.</p>
+  <esp-web-install-button id="upd" manifest="stable-update.json">
+    <button slot="activate" class="btn btn-primary">Connect and update</button>
+    <span slot="unsupported" class="warn">This browser cannot talk to USB devices. Use Chrome or Edge on a computer.</span>
+    <span slot="not-allowed" class="warn">The flasher only works over HTTPS.</span>
+  </esp-web-install-button>
+  <p class="muted">Radio already on Wi-Fi? You do not need USB: on the radio open <b>More &gt; Updates</b> and tap <b>Check now</b>.</p>
+</div>
+
+<div class="card">
+  <h2>Fresh install (erases the radio)</h2>
+  <p class="danger">Writes the bootloader, partition table and firmware and <b>erases the whole flash</b>: the radio's identity key,
+  contacts, channels, messages, settings, Wi-Fi networks and maps are deleted, and the radio gets a new identity.
+  Use it for a new radio, a radio coming from other firmware, or one that will not start. To keep the identity,
+  export the private key from the MeshCore app first.</p>
+  <esp-web-install-button id="ins" manifest="stable-install.json">
+    <button slot="activate" class="btn btn-danger">Connect and erase + install</button>
+    <span slot="unsupported" class="warn">This browser cannot talk to USB devices. Use Chrome or Edge on a computer.</span>
+    <span slot="not-allowed" class="warn">The flasher only works over HTTPS.</span>
+  </esp-web-install-button>
+</div>
+
+<div class="card">
+  <h2>How to connect</h2>
+  <ol>
+    <li>Plug the radio into the computer with a USB-C <b>data</b> cable.</li>
+    <li>Press a button above and pick the port named <code>USB JTAG/serial debug unit</code> (Mac: <code>cu.usbmodem...</code>).</li>
+    <li>No port listed? Hold the radio's <b>USER</b> (BOOT) button, tap <b>RST</b>, let go of USER, then try again.</li>
+    <li>Wait for "Installation complete", then press <b>RST</b> on the radio (or unplug and plug it back in).</li>
+  </ol>
+  <p class="muted">Other ways: download the files from the <a id="dir" href="./">release folder</a>, or from a computer on the
+  same Wi-Fi open <code>http://&lt;radio address&gt;/update</code> and send the app file with the code shown on the radio.</p>
+</div>
+
+<p class="muted" style="font-size:13px">Flasher: <a href="https://github.com/esphome/esp-web-tools">ESP Web Tools</a> 10.4.0 (Apache-2.0), served from this site.</p>
+</main>
+<script type="module" src="./ewt/install-button.js"></script>
+<script>
+(function () {
+  var chan = document.getElementById('chan');
+  function show(c) {
+    document.getElementById('upd').setAttribute('manifest', c + '-update.json');
+    document.getElementById('ins').setAttribute('manifest', c + '-install.json');
+    var ver = document.getElementById('ver'), notes = document.getElementById('notes'), sum = document.getElementById('sum');
+    ver.textContent = 'loading...'; notes.hidden = true; sum.textContent = '';
+    fetch(c + '.json', { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (f) {
+      ver.textContent = 'MeshSonar ' + f.version + (f.released ? ' · ' + f.released.slice(0, 10) : '');
+      if (f.notes) { notes.textContent = f.notes; notes.hidden = false; }
+      sum.innerHTML = '';
+      var a = document.createElement('a'); a.href = f.url; a.textContent = f.url.split('/').pop();
+      sum.appendChild(a);
+      sum.appendChild(document.createTextNode(' · ' + Math.round(f.size / 1024) + ' KB · SHA-256 ' + f.sha256));
+    }).catch(function () { ver.textContent = 'No ' + c + ' release yet'; });
+  }
+  chan.onchange = function () { show(chan.value); };
+  if (location.hash === '#beta') chan.value = 'beta';
+  show(chan.value);
+})();
+</script>
+</body>
+</html>

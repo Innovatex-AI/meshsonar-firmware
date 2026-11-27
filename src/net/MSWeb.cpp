@@ -690,3 +690,6 @@ void consoleNewSession(char* tok_out) {
 }
 
 }  // namespace MSWeb
+
+// OTA (MSOta.cpp) asks through this hook whether the request comes from an approved web console browser
+extern "C" bool ms_web_request_approved(WebServer* s) { return s && MSWeb::authorized(*s); }

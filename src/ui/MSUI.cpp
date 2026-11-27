@@ -8,6 +8,7 @@
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include "MSOta.h"
+#include "MSWebCon.h"
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
 #include <src/core/lv_obj_draw_private.h>
@@ -1157,7 +1158,10 @@ static void refresh_wifi() {
   if (MSWifi::connected()) snprintf(st, sizeof(st), "%s · %s · %d dBm%s", MSWifi::stateText(), MSWifi::ip().c_str(), MSWifi::rssi(), MSWifi::timeSynced() ? " · time set" : "");
   else snprintf(st, sizeof(st), "%s", MSWifi::stateText());
   lv_label_set_text(w_state, st);
-  if (MSWifi::connected()) {
+  if (MSWifi::connected() && !MSWebCon::enabled()) {
+    lv_label_set_text(w_web, "The web console is off (More, Web console).");
+    lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
+  } else if (MSWifi::connected()) {
     if (MSWeb::busy()) lv_label_set_text_fmt(w_web, "Receiving map pack... %d %%", MSWeb::progress());
     else lv_label_set_text_fmt(w_web, "Load maps from a computer on this network:\nopen  http://%s  and enter code  %s%s%s",
                                MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
@@ -1555,6 +1559,7 @@ void loop() {
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MSWifi::loop();
   MSOta::loop();
+  MSWeb::serviceUI();                              // web console requests that need UI/mesh data run here
   if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
   if (MSWeb::takePackChanged()) { PACK.open(); for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; list_dirty = true; }
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); }

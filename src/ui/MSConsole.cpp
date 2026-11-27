@@ -4,6 +4,7 @@
 #include "MSImu.h"
 #include "MSUplink.h"
 #include "MSWifi.h"
+#include "MSWebCon.h"
 #include "UITask.h"
 #include <Arduino.h>
 #include <Wire.h>
@@ -86,6 +87,26 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "wifi") == 0 && arg) {
     MSWifi::setEnabled(strcmp(arg, "on") == 0);
     Serial.printf("OK wifi %s\n", arg);
+  } else if (strcmp(cmd, "web") == 0) {
+    if (arg && (strcmp(arg, "on") == 0 || strcmp(arg, "off") == 0)) { MSWebCon::setEnabled(strcmp(arg, "on") == 0); Serial.printf("OK web %s\n", arg); }
+    else MSWeb::consoleStatus();
+  } else if (strcmp(cmd, "webapprove") == 0) {
+    if (arg && strcmp(arg, "new") == 0) { char tok[33]; MSWeb::consoleNewSession(tok); Serial.printf("OK web session cookie mst=%s\n", tok); }
+    else {
+      uint32_t ip; char ua[28];
+      if (!MSWebCon::pending(ip, ua, sizeof(ua))) Serial.println("ERR no browser is waiting for approval");
+      else { bool yes = !(arg && strcmp(arg, "no") == 0); MSWebCon::answer(yes); Serial.printf("OK web %s\n", yes ? "allowed" : "refused"); }
+    }
+  } else if (strcmp(cmd, "webrevoke") == 0 && arg) {
+    if (strcmp(arg, "all") == 0) { MSWebCon::revokeAll(); Serial.println("OK all web sessions revoked"); }
+    else Serial.println(MSWebCon::revoke(atoi(arg)) ? "OK revoked" : "ERR no such session");
+  } else if (strcmp(cmd, "webcode") == 0 && arg) {
+    if (strcmp(arg, "clear") == 0) { MSWebCon::setCode(nullptr); Serial.println("OK access code cleared"); }
+    else {
+      size_t n = strlen(arg); bool ok = n >= 4 && n <= 8;
+      for (size_t i = 0; i < n && ok; i++) if (arg[i] < '0' || arg[i] > '9') ok = false;
+      if (ok) { MSWebCon::setCode(arg); Serial.println("OK access code set"); } else Serial.println("ERR use 4 to 8 digits");
+    }
   } else if (strcmp(cmd, "up") == 0) {
     MSUplink::Stats st; MSUplink::getStats(st);
     Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),

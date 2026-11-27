@@ -30,6 +30,7 @@ namespace MSWifi {
   const char* savedSsid(int i);
 }
 
+class WebServer;
 namespace MSWeb {
   void begin();                // starts the web server task (once Wi-Fi is up)
   const char* code();          // 6-digit code shown on the screen; required to upload
@@ -37,4 +38,9 @@ namespace MSWeb {
   int  progress();             // 0..100 while busy
   bool takePackChanged();      // true once after a pack upload finished (map should reopen the pack)
   const char* lastResult();
+  // web console (MSWeb.cpp, MSUIWebCon.cpp)
+  void serviceUI();                    // UI loop: runs the web task's request for UI/mesh data (thread-safe handoff)
+  bool authorized(WebServer& s);       // for other route owners (OTA): true when the current request has an approved browser's cookie
+  void consoleStatus();                // serial console: URL, sessions, pending approval, recent requests
+  void consoleNewSession(char* tok_out33);   // serial console: make an approved session for curl tests
 }

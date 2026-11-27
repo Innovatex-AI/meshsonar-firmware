@@ -66,6 +66,8 @@ void build_newchat(); void refresh_newchat();
 void open_thread(int kind, const uint8_t* key, const char* name);
 void thread_compose_open();
 void build_nodes(); void refresh_nodes();
+void build_map(); void refresh_map();
+void map_loop(uint32_t now);   // every UI loop: pack reload, map downloads, traffic pulses, follow mode
 void build_contact(); void refresh_contact();
 void open_contact(const uint8_t* pubkey_prefix);
 void build_tools(); void refresh_tools();

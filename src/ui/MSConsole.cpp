@@ -162,6 +162,8 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "font") == 0 && arg) {
     MSUI::font_large = strcmp(arg, "large") == 0; MSUI::fonts_apply(MSUI::font_large); MSUI::request_rebuild();
     Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");
+  } else if (MSUI::mapConsole(cmd, arg)) {
+    // map commands: mapgo, mapz, mapsrc, mapov, mappulse, maptile, mapinfo (MSUIMap.cpp)
   } else if (!MSUI::consoleExtra(cmd, arg)) {   // Home and chat extras (MSUIHome.cpp, MSUIChatExtras.cpp)
     Serial.println("ERR unknown command");
   }

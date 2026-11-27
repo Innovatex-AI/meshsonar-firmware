@@ -35,4 +35,5 @@ namespace MSUI {
   int  rotation();
   bool rotationLocked();
   bool consoleExtra(const char* cmd, const char* arg);   // Home and chat console commands; false = not one of them
+  bool mapConsole(const char* cmd, const char* arg);   // map test commands (MSUIMap.cpp); false = not a map command
 }

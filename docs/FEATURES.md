@@ -163,3 +163,14 @@ Scrolling page of sections; "Choose what Home shows" (bottom of Home) turns each
   contact's conversation; in a repeater's thread the message field sends a command. They are never counted as unread.
   The contact page console still shows them.
 - **Nodes**: the contact list starts with "N of 350 contacts" (MAX_CONTACTS of this build), amber from 90 %.
+
+# MeshSonar firmware features: notes and limits
+
+## Map (src/ui/MSUIMap.cpp, src/ui/MSMvt.cpp, src/net/MSMapNet.cpp)
+
+- **Online tiles are vector tiles, rendered on the radio.** The MeshSonar basemap (`api.meshsonar.com/basemap/t/na-20261108/{z}/{x}/{y}.bin`) serves Mapbox Vector Tiles (protobuf), not PNG, so there is nothing for LVGL's PNG decoder to do. The firmware decodes the MVT itself and draws it in the offline pack's 16-colour palette with the same layers, order and line widths as `tools/mappack.py` (land use, parks, water, rivers, buildings at z14, boundaries, roads).
+- **No place names on online tiles.** The pack builder draws city names with a TrueType font on the computer. The radio has no font rasteriser for map text, so online tiles have no place-name labels. Marker names still show.
+- **Online tiles only from zoom 11.** Basemap tiles below z11 are 70-200 KB each, too big to fetch and render in the PSRAM that is free at run time. Below z11 the map shows the pack (if any) or plain land. Each tile is only fetched when enough PSRAM is free for the download, the 32 KB tile and 12 KB of working memory, keeping 48 KB spare.
+- **No bounding-box query on the server.** MeshSonar's public `public-coverage` and `region-repeaters` endpoints take no bbox. The firmware asks for coverage at H3 resolution 8 with gzip (about 28 KB on the wire for CMH), parses it as a stream, and keeps cells within 80 km of the map centre (up to 2000) and up to 300 repeaters.
+- **Heard-packet pulses need "Log what this radio hears"** (Sonar page, on by default). Raw packets reach the firmware only through the capture tap. Sent, received, delivered (ACK) and channel pulses come from the message store and always work. Adverts from contacts with a position also pulse when the contact list updates.
+- **The download task uses about 6 KB of internal RAM while it runs** (TLS handshake). It is created only when there is something to fetch, closes its TLS session after 4 s idle and ends after 8 s idle; every buffer (download, tile, inflate window, JSON read buffer) is freed after each job. It waits while the uplink is (re)connecting so two TLS handshakes never overlap (it goes ahead if the uplink has been down for 2 minutes). If internal RAM is too low it does not start, and `mapinfo` shows the reason.

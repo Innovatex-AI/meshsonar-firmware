@@ -16,6 +16,15 @@ ColorVal UIColor::popup_bkg     = 0x10F2;
 ColorVal UIColor::popup_txt     = 0xEF9E;
 ColorVal UIColor::corp_blue     = 0x3F19;   // #3EE0CF
 
+#ifndef PIN_TFT_MISO
+  #define PIN_TFT_MISO -1   // V4 kit: write-only bus. Kit V2 (V4-R8): MISO 45, shared with the microSD card
+#endif
+#ifdef MS_HAS_SD
+  #define MS_TFT_BUS_SHARED true
+#else
+  #define MS_TFT_BUS_SHARED false
+#endif
+
 // ST7789 240x320 on its own SPI host (the LoRa radio uses SPI2/FSPI).
 struct MSPanel : public lgfx::LGFX_Device {
   lgfx::Panel_ST7789 panel;
@@ -31,7 +40,7 @@ struct MSPanel : public lgfx::LGFX_Device {
       cfg.freq_read = 16000000;
       cfg.pin_sclk = PIN_TFT_SCL;
       cfg.pin_mosi = PIN_TFT_SDA;
-      cfg.pin_miso = -1;
+      cfg.pin_miso = PIN_TFT_MISO;
       cfg.pin_dc = PIN_TFT_DC;
       cfg.dma_channel = SPI_DMA_CH_AUTO;
       bus.config(cfg);
@@ -51,7 +60,7 @@ struct MSPanel : public lgfx::LGFX_Device {
       cfg.invert = true;
       cfg.rgb_order = false;
       cfg.dlen_16bit = false;
-      cfg.bus_shared = false;
+      cfg.bus_shared = MS_TFT_BUS_SHARED;
       panel.config(cfg);
     }
     {
@@ -133,3 +142,5 @@ void MSDisplay::pushPixels(int x, int y, int w, int h, const uint16_t* px) {
   _panel->writePixels(px, w * h, true);   // LVGL RGB565 is little-endian; the panel wants big-endian
   _panel->endWrite();
 }
+
+void MSDisplay::waitIdle() { if (_panel) _panel->waitDMA(); }

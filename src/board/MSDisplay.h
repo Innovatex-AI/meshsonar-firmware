@@ -42,6 +42,7 @@ public:
   void pushPixels(int x, int y, int w, int h, const uint16_t* px);   // RGB565, LVGL byte order
   void setBrightness(uint8_t level);  // 0..255
   uint8_t getBrightness() const { return _brightness; }
+  void waitIdle();                    // finish any display transfer (the microSD card shares the bus on Kit V2)
 };
 
 #endif

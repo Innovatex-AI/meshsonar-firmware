@@ -259,6 +259,32 @@ def plan(lat, lon, zmin, zmax):
     return out
 
 
+def pack_bytes(entries, blobs, zmin, zmax, lat, lon, default_zoom, name):
+    """The MSMP pack (format 1): 256-byte header, index sorted by key, tile data. entries[i] = (key, length) for blobs[i].
+    Read on the radio by src/ui/MSMapIndex.cpp + MSMapPack.cpp; test/fixtures/make_msmp_fixture.py builds the unit-test
+    fixture with this same function."""
+    order = sorted(range(len(entries)), key=lambda k: entries[k][0])
+    n = len(entries)
+    index_off = 256
+    data_off = index_off + 12 * n
+    index = bytearray()
+    data = bytearray()
+    for k in order:
+        key, ln = entries[k]
+        index += struct.pack("<III", key, data_off + len(data), ln)
+        data += blobs[k]
+    total = data_off + len(data)
+    hdr = bytearray(256)
+    struct.pack_into("<4sHHBBBBIIIiiB", hdr, 0, b"MSMP", 1, 256, zmin, zmax, 1, 0, n, index_off, data_off,
+                     int(lat * 1e6), int(lon * 1e6), default_zoom)
+    nm = name.encode()[:23]
+    hdr[36:36 + len(nm)] = nm
+    struct.pack_into("<I", hdr, 60, total)
+    for i, (r, g, b) in enumerate(PAL):
+        struct.pack_into("<BBBB", hdr, 64 + 4 * i, b, g, r, 0xFF)   # lv_color32_t: blue, green, red, alpha
+    return bytes(hdr) + bytes(index) + bytes(data)
+
+
 def build(args):
     budget = int(args.budget_mb * 1024 * 1024)
     tiles = plan(args.lat, args.lon, args.zmin, args.zmax)
@@ -285,26 +311,8 @@ def build(args):
         if args.preview and z == args.preview_zoom and len(blobs) <= 1:
             img.convert("RGB").save(args.preview)
 
-    order = sorted(range(len(entries)), key=lambda k: entries[k][0])
+    pack = pack_bytes(entries, blobs, args.zmin, max(per_zoom), args.lat, args.lon, args.default_zoom, args.name)
     n = len(entries)
-    index_off = 256
-    data_off = index_off + 12 * n
-    index = bytearray()
-    data = bytearray()
-    for k in order:
-        key, ln = entries[k]
-        index += struct.pack("<III", key, data_off + len(data), ln)
-        data += blobs[k]
-    total = data_off + len(data)
-    hdr = bytearray(256)
-    struct.pack_into("<4sHHBBBBIIIiiB", hdr, 0, b"MSMP", 1, 256, args.zmin, max(per_zoom), 1, 0, n, index_off, data_off,
-                     int(args.lat * 1e6), int(args.lon * 1e6), args.default_zoom)
-    name = args.name.encode()[:23]
-    hdr[36:36 + len(name)] = name
-    struct.pack_into("<I", hdr, 60, total)
-    for i, (r, g, b) in enumerate(PAL):
-        struct.pack_into("<BBBB", hdr, 64 + 4 * i, b, g, r, 0xFF)   # lv_color32_t: blue, green, red, alpha
-    pack = bytes(hdr) + bytes(index) + bytes(data)
     with open(args.out, "wb") as f:
         f.write(pack)
     print(f"wrote {args.out}: {n} tiles, {len(pack)/1048576:.2f} MB, zooms {dict(sorted(per_zoom.items()))}")

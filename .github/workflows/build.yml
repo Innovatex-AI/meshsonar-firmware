@@ -1,0 +1,90 @@
+# MeshSonar Firmware CI: repo checks, native unit tests, and a build of every firmware env.
+# There is no remote yet; this is ready for when the repo is pushed (GitHub Actions, ubuntu-latest).
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 1
+      - name: Fetch MeshCore tags (the pin check needs them)
+        run: git -C core/MeshCore fetch --force --tags --depth=1 origin 'refs/tags/*:refs/tags/*'
+      - name: MeshCore is an unmodified official tag
+        run: EXPECTED_TAG=companion-v1.18.0 scripts/check-core-pin.sh
+      - name: MeshCore companion files equal the pinned tag
+        run: scripts/diff-companion.sh --stat
+      - name: Licences (no GPL text, clean-room string check)
+        run: scripts/check-licences.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Map-pack test fixture matches tools/mappack.py's pack writer
+        run: |
+          pip install pillow httpx mapbox-vector-tile
+          python test/fixtures/make_msmp_fixture.py --check
+
+  native-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-native-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Install zlib headers
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+      - name: Unit tests (pio test -e native)
+        run: pio test -e native
+
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [meshsonar_heltec_v4_touch, meshsonar_heltec_v4_r8_touch, meshsonar_heltec_v4_touch_wifi]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: pio-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build ${{ matrix.env }}
+        run: pio run -e ${{ matrix.env }}
+      - name: Size
+        run: ls -l .pio/build/${{ matrix.env }}/firmware.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.env }}
+          path: |
+            .pio/build/${{ matrix.env }}/firmware.bin
+            .pio/build/${{ matrix.env }}/firmware.elf
+            .pio/build/${{ matrix.env }}/partitions.bin
+            .pio/build/${{ matrix.env }}/bootloader.bin
+          retention-days: 14

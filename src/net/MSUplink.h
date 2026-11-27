@@ -48,6 +48,16 @@ namespace MSUplink {
   void getStats(Stats& s);
   // packets per hour for the last 24 hours, oldest first (from the log)
   void hourly(uint16_t out[24]);
+
+  // MeshSonar account link (ID step 5): the login token names an owner radio; MeshSonar shows the person who proved that
+  // radio an offer on My observers. Saved in NVS ("msup": owner, ownname). Changing it logs in again with a new token.
+  const char* selfKey();                      // this radio's key, 64 upper-case hex
+  const char* ownerKey();                     // "" when not linked
+  const char* ownerName();
+  bool linked();
+  int  setOwner(const char* key_hex, const char* name);   // 0 ok, -1 not 64 hex, -2 this radio's own key
+  void clearOwner();
+  int  tokenText(char* out, size_t n);        // the token claims (JSON) the next login sends
   int  uniqueLastHops(int window_s);   // distinct last-hop repeaters (1-byte hash) heard in the window
 
   // Signal probe result (MSUIRf): kept in /mslog.bin as record kind 2 with time and GPS position. Local only: the MeshSonar

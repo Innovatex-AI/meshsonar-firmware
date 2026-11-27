@@ -2,7 +2,12 @@
 #include "MSUI.h"
 #include "MSConsole.h"
 #include "MSUplink.h"
+#include "MSRetry.h"
+#include "MSTcp.h"
+#include "MSSd.h"
+#ifdef BLE_PIN_CODE
 #include <helpers/esp32/SerialBLEInterface.h>
+#endif
 #include <helpers/TxtDataHelpers.h>
 #include <helpers/AdvertDataHelpers.h>
 #include <SPIFFS.h>
@@ -13,7 +18,9 @@
 static UITask* s_self = nullptr;
 static void raw_rx_hook(const uint8_t* raw, size_t len, int8_t snr4) { if (s_self) s_self->onRawRx(raw, len, snr4); }
 
+#ifdef BLE_PIN_CODE
 extern SerialBLEInterface bluetooth_interface;
+#endif
 extern MyMesh the_mesh;
 
 #ifndef CTL_TYPE_NODE_DISCOVER_REQ
@@ -44,12 +51,18 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   loadStore();
   loadReads();
 
+  MSSd::begin();   // optional card (Kit V2); before the UI so the map can open a pack stored on it
   MSUI::begin(this, (MSDisplay*) display);
   MSConsole::begin(this);
   MSUplink::begin(_interfaceManager);
+  MSTcp::begin(_interfaceManager);
 }
 
-bool UITask::appConnected() const { return bluetooth_interface.isConnected(); }
+#ifdef BLE_PIN_CODE
+bool UITask::appConnected() const { return bluetooth_interface.isConnected() || MSTcp::clientConnected(); }
+#else
+bool UITask::appConnected() const { return MSTcp::clientConnected(); }
+#endif
 
 // ------------------------------------------------------------------ message ring + persistence
 const MSMessage* UITask::message(int i) const {
@@ -376,12 +389,12 @@ void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, ui
 bool UITask::sendAttempt(MSMessage* m) {
   ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
   if (c == nullptr) { m->status = MS_FAILED; return false; }
-  if (m->attempt >= 2) the_mesh.resetPathTo(*c);   // last try: forget the stored route and flood, like the official app
+  if (MSRetry::floodThisAttempt(m->attempt)) the_mesh.resetPathTo(*c);   // last try: forget the stored route and flood, like the official app
   uint32_t expected_ack = 0, est_timeout = 0;
   int rc = the_mesh.sendMessage(*c, m->ts, m->attempt, m->text, expected_ack, est_timeout);
   m->ack = expected_ack;
   m->sent_ms = millis();
-  m->timeout_ms = est_timeout + est_timeout / 5;   // firmware estimate plus 20 %
+  m->timeout_ms = MSRetry::timeoutFor(est_timeout);   // firmware estimate plus 20 %
   if (rc == MSG_SEND_FAILED) m->status = MS_FAILED;
   else m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
   return rc != MSG_SEND_FAILED;
@@ -467,9 +480,11 @@ void UITask::checkTimeouts() {
   uint32_t now = millis();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
-    if (m->kind != MK_DM_OUT || (m->status != MS_SENT_FLOOD && m->status != MS_SENT_DIRECT) || m->timeout_ms == 0) continue;
-    if (now - m->sent_ms <= m->timeout_ms) continue;
-    if (m->attempt < 2) { m->attempt++; sendAttempt(m); }   // retry: same text and timestamp, next attempt number
+    if (m->kind != MK_DM_OUT) continue;
+    bool waiting = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
+    MSRetry::Action a = MSRetry::decide(waiting, m->attempt, now, m->sent_ms, m->timeout_ms);
+    if (a == MSRetry::WAIT) continue;
+    if (a == MSRetry::RETRY) { m->attempt++; sendAttempt(m); }   // retry: same text and timestamp, next attempt number
     else m->status = MS_FAILED;
     persistUpdate(*m);
     _seq++;
@@ -519,6 +534,7 @@ void UITask::loop() {
   if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
   MSConsole::loop();
   MSUplink::loop();
+  MSTcp::loop();
   MSUI::loop();
 }
 

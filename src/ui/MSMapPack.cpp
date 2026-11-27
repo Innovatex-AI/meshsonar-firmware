@@ -4,6 +4,9 @@
 #include <esp_heap_caps.h>
 #include "esp32s3/rom/miniz.h"
 #include "MSMvt.h"
+#include "MSMapIndex.h"
+#include "MSSd.h"
+#include <FS.h>
 
 static const uint32_t TILE_BYTES = 256 * 256 / 2;
 static const uint32_t MAX_COMPRESSED = 40000;
@@ -16,26 +19,47 @@ static void* ps_alloc(size_t n) {
   return p ? p : heap_caps_malloc(n, MALLOC_CAP_8BIT);
 }
 
+static const char* SD_PACK = "/maps/map.msmp";
+
+// reads from the flash 'maps' partition, or from /maps/map.msmp on the microSD card (V4-R8 + Kit V2)
+bool MSMapPack::readAt(uint32_t off, void* buf, uint32_t len) {
+  if (!_sd) return esp_partition_read((const esp_partition_t*)_part, off, buf, len) == ESP_OK;
+  fs::FS* f = MSSd::fs();
+  if (!f) return false;
+  MSSd::lock();
+  File file = f->open(SD_PACK, FILE_READ);
+  bool ok = file && file.seek(off) && file.read((uint8_t*)buf, len) == (int)len;
+  if (file) file.close();
+  MSSd::unlock();
+  return ok;
+}
+
 bool MSMapPack::open() {
   _ok = false;
-  const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "maps");
-  if (!part) return false;
-  _part = part;
   uint8_t h[256];
-  if (esp_partition_read(part, 0, h, sizeof(h)) != ESP_OK) return false;
-  if (memcmp(h, "MSMP", 4) != 0) return false;
-  uint16_t version = h[4] | (h[5] << 8);
-  if (version != 1 || h[10] != 1) return false;   // format 1 = I4 + raw deflate
-  _zmin = h[8]; _zmax = h[9];
-  memcpy(&_count, h + 12, 4);
-  uint32_t index_off; memcpy(&index_off, h + 16, 4);
-  int32_t lat, lon; memcpy(&lat, h + 24, 4); memcpy(&lon, h + 28, 4);
-  _clat = lat / 1e6; _clon = lon / 1e6;
-  _zdef = h[32];
-  memcpy(_name, h + 36, 24); _name[24] = 0;
-  memcpy(&_total, h + 60, 4);
-  memcpy(_palette, h + 64, 64);
-  if (_count <= 0 || _count > 200000 || _total > part->size) return false;
+  MSMapIndex::Header hd;
+  const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "maps");
+  bool found = false;
+  if (part) {
+    _part = part; _sd = false;
+    found = readAt(0, h, sizeof(h)) && MSMapIndex::parseHeader(h, part->size, hd);
+  }
+  if (!found && MSSd::mounted()) {   // no pack in flash: try the card
+    fs::FS* f = MSSd::fs();
+    MSSd::lock();
+    File file = f->open(SD_PACK, FILE_READ);
+    uint32_t size = file ? file.size() : 0;
+    if (file) file.close();
+    MSSd::unlock();
+    _sd = true;
+    found = size >= 256 && readAt(0, h, sizeof(h)) && MSMapIndex::parseHeader(h, size, hd);
+    if (!found) _sd = false;
+  }
+  if (!found || !MSMapIndex::indexFits(hd)) return false;
+  _zmin = hd.zmin; _zmax = hd.zmax; _zdef = hd.zdef; _count = hd.count; _total = hd.total;
+  _clat = hd.lat; _clon = hd.lon;
+  memcpy(_name, hd.name, sizeof(_name));
+  memcpy(_palette, hd.palette, 64);
 
   if (_index) heap_caps_free(_index);
   _index = (uint32_t*) ps_alloc((size_t)_count * 12);
@@ -43,11 +67,8 @@ bool MSMapPack::open() {
   if (!_inflater) _inflater = ps_alloc(sizeof(tinfl_decompressor));
   if (!_i4) _i4 = (uint8_t*) ps_alloc(TILE_BYTES);
   if (!_index || !_inbuf || !_inflater || !_i4) return false;
-  for (int i = 0; i < 16; i++) {   // palette entries are blue, green, red, alpha
-    uint8_t b = _palette[i * 4], g = _palette[i * 4 + 1], r = _palette[i * 4 + 2];
-    _pal565[i] = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
-  }
-  if (esp_partition_read(part, index_off, _index, (size_t)_count * 12) != ESP_OK) return false;
+  MSMapIndex::palette565(_palette, _pal565);
+  if (!readAt(hd.index_off, _index, (size_t)_count * 12)) return false;
   _pal_set = true;
   for (int i = 0; i < SLOTS; i++) {
     _slots[i].key = 0xFFFFFFFF; _slots[i].used = 0;
@@ -144,7 +165,7 @@ int MSMapPack::get(int z, int x, int y, const lv_image_dsc_t** dsc) {
   int vi = victim();
   if (vi < 0) return -1;
   Slot& s = _slots[vi];
-  if (esp_partition_read((const esp_partition_t*)_part, off, _inbuf, len) != ESP_OK) return -1;
+  if (!readAt(off, _inbuf, len)) return -1;
   tinfl_decompressor* d = (tinfl_decompressor*)_inflater;
   tinfl_init(d);
   size_t in_bytes = len, out_bytes = TILE_BYTES;

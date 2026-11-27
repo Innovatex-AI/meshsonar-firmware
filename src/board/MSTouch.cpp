@@ -19,21 +19,34 @@ int MSTouch::scanBus(uint8_t* found, int max) {
   return n;
 }
 
+// Kit V2 (V4-R8): the touch controller is on the board I2C bus (SDA 17, SCL 18) with the sensors, and its reset line is
+// the display's reset (GPIO 21), which the display driver already pulsed: no second reset here, and the shared Wire bus.
 bool MSTouch::begin() {
+#if PIN_TOUCH_INT >= 0
   pinMode(PIN_TOUCH_INT, INPUT_PULLUP);
+#endif
+#ifndef MS_TOUCH_SHARES_LCD_RESET
   pinMode(PIN_TOUCH_RST, OUTPUT);
   digitalWrite(PIN_TOUCH_RST, LOW);
   delay(10);
   digitalWrite(PIN_TOUCH_RST, HIGH);
+#endif
   delay(60);
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  _wire = &Wire;
+  _wire->begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL);   // already started by the sensor code: kept as it is
+#else
   _wire->begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, 400000);
+#endif
 
   uint8_t found[16];
   int n = scanBus(found, 16);
   for (uint8_t cand : CANDIDATE_ADDRS)
     for (int i = 0; i < n; i++)
       if (found[i] == cand) { _addr = cand; _ok = true; }
-  if (!_ok && n > 0) { _addr = found[0]; _ok = true; }
+#ifndef MS_TOUCH_ON_BOARD_I2C
+  if (!_ok && n > 0) { _addr = found[0]; _ok = true; }   // own bus: whatever answers is the touch controller
+#endif
   loadCal();
   return _ok;
 }

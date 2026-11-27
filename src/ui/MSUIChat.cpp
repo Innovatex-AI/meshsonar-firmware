@@ -2,6 +2,7 @@
 // (message a contact, join a #hashtag channel, add a private channel).
 #include "MSUIPriv.h"
 #include "MSCmd.h"
+#include <esp_heap_caps.h>
 #include <SHA256.h>
 #include <helpers/AdvertDataHelpers.h>
 
@@ -15,7 +16,8 @@ static Page t_back = P_CHATS;
 static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login, *t_bell;
 static lv_obj_t *c_list, *c_chip[4];
 static int c_filter = 0;          // 0 all, 1 unread, 2 direct, 3 channels
-static MSConv convs[40]; static int conv_n = 0;
+static MSConv* convs = (MSConv*) heap_caps_calloc(40, sizeof(MSConv), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);   // PSRAM: internal RAM is kept for Wi-Fi/TLS
+static int conv_n = 0;
 static lv_obj_t* nc_list;
 
 bool thread_is_open(int kind, const uint8_t* key) {

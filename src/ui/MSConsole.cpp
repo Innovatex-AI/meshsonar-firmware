@@ -98,9 +98,9 @@ static void run(char* cmd) {
     static const char* reasons[] = { "unknown", "power-on", "external", "software", "panic", "int-wdt", "task-wdt", "wdt", "deep-sleep", "brownout", "sdio", "usb", "jtag" };
     int rr = (int)esp_reset_reason();
     Serial.printf("STATS reset=%s ", rr >= 0 && rr < 13 ? reasons[rr] : "?");
-    Serial.printf("up=%lus heap=%u psram=%u minheap=%u contacts=%d msgs=%d batt=%umV\n",
+    Serial.printf("up=%lus heap=%u psram=%u psram_big=%u minheap=%u contacts=%d msgs=%d batt=%umV\n",
       (unsigned long)(millis() / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
       the_mesh.getNumContacts(), T->messageCount(), (unsigned)T->board()->getBattMilliVolts());
   } else {
     Serial.println("ERR unknown command");

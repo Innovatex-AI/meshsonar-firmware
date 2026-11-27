@@ -8,6 +8,10 @@
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include <lvgl.h>
+#include <src/draw/lv_draw_private.h>
+#include <src/core/lv_obj_draw_private.h>
+#include <src/core/lv_refr_private.h>
+#include <src/display/lv_display_private.h>
 #include <target.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
@@ -1486,19 +1490,44 @@ MSImu* imu() { return &IMU; }
 void setTouchLog(bool on) { touch_log = on; }
 void setImuLog(bool on) { imu_log = on; }
 
+// Renders the active screen in 24-line strips into a small buffer (same method as lv_snapshot, without a full-frame
+// allocation, so it works while TLS and the map cache hold most of the PSRAM).
 void screenshot() {
   lv_refr_now(disp);
   lv_obj_t* target = lv_screen_active();
-  lv_draw_buf_t* snap = lv_snapshot_take(target, LV_COLOR_FORMAT_RGB565);
-  if (!snap) { Serial.println("SHOT ERR"); return; }
-  uint32_t w = snap->header.w, h = snap->header.h, stride = snap->header.stride;
+  lv_area_t full; lv_obj_get_coords(target, &full);
+  int32_t w = lv_area_get_width(&full), h = lv_area_get_height(&full);
+  const int32_t SH_ = 24;
+  lv_draw_buf_t* buf = lv_draw_buf_create(w, SH_, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
+  if (!buf) { Serial.println("SHOT ERR"); return; }
+  uint32_t stride = buf->header.stride;
   Serial.printf("SHOT %u %u %u\n", (unsigned)w, (unsigned)h, (unsigned)stride);
-  const uint8_t* d = snap->data;
-  size_t total = (size_t)stride * h;
-  for (size_t off = 0; off < total; off += 1024) Serial.write(d + off, total - off < 1024 ? total - off : 1024);
+  lv_display_t* disp_old = lv_refr_get_disp_refreshing();
+  lv_display_t* d = lv_obj_get_display(target);
+  for (int32_t y = full.y1; y <= full.y2; y += SH_) {
+    int32_t rows = (full.y2 - y + 1) < SH_ ? (full.y2 - y + 1) : SH_;
+    lv_draw_buf_clear(buf, NULL);
+    lv_area_t a = { full.x1, y, full.x2, y + rows - 1 };
+    lv_layer_t layer; lv_memzero(&layer, sizeof(layer));
+    layer.draw_buf = buf;
+    layer.buf_area = { full.x1, y, full.x1 + w - 1, y + SH_ - 1 };
+    layer.color_format = LV_COLOR_FORMAT_RGB565;
+    layer._clip_area = a; layer.phy_clip_area = a;
+#if LV_DRAW_TRANSFORM_USE_MATRIX
+    lv_matrix_identity(&layer.matrix);
+#endif
+    lv_layer_t* layer_old = d->layer_head;
+    d->layer_head = &layer;
+    lv_refr_set_disp_refreshing(d);
+    lv_obj_redraw(&layer, target);
+    while (layer.draw_task_head) { lv_draw_dispatch_wait_for_request(); lv_draw_dispatch(); }
+    d->layer_head = layer_old;
+    Serial.write(buf->data, (size_t)stride * rows);
+  }
+  lv_refr_set_disp_refreshing(disp_old);
   Serial.flush();
   Serial.println("\nEND");
-  lv_draw_buf_destroy(snap);
+  lv_draw_buf_destroy(buf);
 }
 
 }  // namespace MSUI

@@ -42,5 +42,6 @@ python tools/devconsole.py PORT cmd stats
 
 ## Licences
 
-MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1.
+MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1. Lua 5.4.9: MIT (`lib/lua54/LICENSE`).
+More detail per library: `THIRD_PARTY_NOTICES.md`.
 No GPL code. No wadamesh code: wadamesh was used only as a feature checklist.

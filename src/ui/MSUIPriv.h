@@ -81,6 +81,7 @@ void build_probe(); void refresh_probe(bool lists);
 void build_notify(); void refresh_notify(bool lists);
 void build_apps(); void refresh_apps(bool lists);
 void build_app(); void refresh_app(bool lists);
+void app_home_preset(lv_obj_t* lbl, const char* normal);   // home card line: radio settings, alternating with the running app's line
 void build_update(); void refresh_update(bool lists);
 void build_webcon(); void refresh_webcon(bool lists);
 void build_link(); void refresh_link(bool lists);

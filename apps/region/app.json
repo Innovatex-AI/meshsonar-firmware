@@ -1,0 +1,1 @@
+{"name":"MeshSonar Region","version":"1.0.0","icon":"MS","description":"Your MeshSonar region's figures (needs Wi-Fi)","permissions":{"http":true},"memory_kb":64,"src":"builtin"}

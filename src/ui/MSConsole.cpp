@@ -5,6 +5,7 @@
 #include "MSUplink.h"
 #include "MSWifi.h"
 #include "UITask.h"
+#include "lua/MSApps.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
@@ -102,6 +103,8 @@ static void run(char* cmd) {
       (unsigned long)(millis() / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
       the_mesh.getNumContacts(), T->messageCount(), (unsigned)T->board()->getBattMilliVolts());
+  } else if (strcmp(cmd, "app") == 0) {
+    MSApps::console(arg);
   } else {
     Serial.println("ERR unknown command");
   }

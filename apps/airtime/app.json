@@ -1,0 +1,1 @@
+{"name":"Airtime","version":"1.0.0","icon":"AT","description":"How much of the time this radio transmits and receives","permissions":{"http":false},"memory_kb":48,"src":"builtin"}

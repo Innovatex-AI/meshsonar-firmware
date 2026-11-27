@@ -522,7 +522,7 @@ static void refresh_home() {
   lv_label_set_text(h_name, pr->node_name);
   char buf[96];
   snprintf(buf, sizeof(buf), "%.3f MHz · SF%d · BW%g · CR%d", pr->freq, pr->sf, pr->bw, pr->cr);
-  lv_label_set_text(h_preset, buf);
+  app_home_preset(h_preset, buf);
   if (T->appConnected()) lv_label_set_text(h_chip_lbl, LV_SYMBOL_BLUETOOTH " App connected");
   else if (T->bleOn()) lv_label_set_text_fmt(h_chip_lbl, "BLE PIN %06u", (unsigned)the_mesh.getBLEPin());
   else lv_label_set_text(h_chip_lbl, "Bluetooth off");

@@ -61,6 +61,7 @@ struct Flight { int msg_id; uint32_t seq; uint32_t at; };
 static Flight flight[16]; static int nflight = 0;
 static volatile int ack_ring[32]; static volatile uint32_t ack_w = 0; static uint32_t ack_r = 0;
 static uint32_t live_window_s = 3300;
+static uint32_t boot_seq = 0;   // records logged before this boot cannot be in the (RAM) live queue
 // Oldest backlog the server takes. 3300 s until the ingest with the backlog rule (meshsonar-infra PR #63) is live, because the old
 // ingest refuses older packets as clock errors and 20 of those in 10 minutes quarantine the observer. Console "bkmax 604800" after deploy.
 static uint32_t backlog_max_s = 3300;   // newer than this goes live; console "bklive N" shortens it for testing
@@ -482,7 +483,7 @@ static void bk_step() {
     if (r.len > sizeof(r.raw) || (r.len && f.read(r.raw, r.len) != r.len)) { bk_off = f.size(); break; }
     bk_off += 24 + r.len; scanned++;
     if (r.kind != 0 || !bk_has(r.seq)) continue;
-    if (now - r.ts < live_window_s) continue;            // still the live queue's job
+    if (r.seq >= boot_seq && now - r.ts < live_window_s) continue;   // still the live queue's job (this boot only)
     if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }   // the ingest takes up to 7 days
     if (now - r.ts > backlog_max_s) continue;            // held until the server takes older backlog (stays marked)
     bool flying = false;
@@ -508,6 +509,7 @@ void begin(MultiSerialInterface* mux) {
   flushbuf = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Preferences p;
   if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; backlog_max_s = p.getUInt("bkmax", 3300); p.end(); }   // +100: skip any unsaved tail
+  boot_seq = next_seq;
   bk_load();
   hex_upper(the_mesh.self_id.pub_key, 32, key_hex);
   snprintf(username, sizeof(username), "v1_%s", key_hex);

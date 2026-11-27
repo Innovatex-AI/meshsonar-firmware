@@ -1,0 +1,40 @@
+// MeshSonar uplink and on-device log ("offline analyzer").
+//
+// Capture: a listen-only interface added to MeshCore's MultiSerialInterface receives the companion code's
+// LOG_RX_DATA frames (every packet heard: raw bytes, SNR, RSSI). It reports "connected" only while capture is on,
+// and MeshCore only sends push frames on that flag, so with capture off the radio behaves exactly like stock.
+//
+// Log: every heard packet is appended to /mslog.bin on the radio's flash with time and GPS position (wardrive),
+// so the data is kept with no network. Upload: over Wi-Fi, records less than 1 hour old go live to MeshSonar's
+// broker (MQTT over WSS, Ed25519 token signed with the radio's own key). Older records wait for a backlog route.
+#pragma once
+#include <Arduino.h>
+
+class MultiSerialInterface;
+
+namespace MSUplink {
+  struct Stats {
+    uint32_t heard_total, heard_hour, sent_total, sent_hour, dropped, logged, log_bytes, pending_old;
+    uint32_t gps_points;
+    int8_t best_snr4;
+    bool mqtt_connected;
+  };
+
+  void begin(MultiSerialInterface* mux);
+  void loop();
+
+  bool captureOn();             // logging what the radio hears
+  void setCapture(bool on);
+  bool shareOn();               // live upload to MeshSonar
+  void setShare(bool on);
+  bool wardriveOn();            // also log a GPS point every 15 s while moving
+  void setWardrive(bool on);
+  const char* iata();
+  void setIata(const char* code);
+
+  const char* stateText();
+  void getStats(Stats& s);
+  // packets per hour for the last 24 hours, oldest first (from the log)
+  void hourly(uint16_t out[24]);
+  int  uniqueLastHops(int window_s);   // distinct last-hop repeaters (1-byte hash) heard in the window
+}

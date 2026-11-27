@@ -1,6 +1,9 @@
 #include "UITask.h"
 #include "MSUI.h"
 #include "MSConsole.h"
+#include "MSUplink.h"
+#include <helpers/esp32/SerialBLEInterface.h>
+extern SerialBLEInterface bluetooth_interface;
 #include <target.h>
 #include <esp_heap_caps.h>
 
@@ -20,6 +23,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 
   MSUI::begin(this, (MSDisplay*) display);
   MSConsole::begin(this);
+  MSUplink::begin(_interfaceManager);
 }
 
 const MSMessage* UITask::message(int i) const {
@@ -148,5 +152,8 @@ void UITask::loop() {
   static uint32_t next_check = 0;
   if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
   MSConsole::loop();
+  MSUplink::loop();
   MSUI::loop();
 }
+
+bool UITask::appConnected() const { return bluetooth_interface.isConnected(); }

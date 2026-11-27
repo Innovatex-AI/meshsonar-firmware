@@ -7,6 +7,7 @@
 #include "MSImu.h"
 #include "MSMapPack.h"
 #include "MSWifi.h"
+#include "MSUplink.h"
 #include <lvgl.h>
 #include <target.h>
 #include <esp_heap_caps.h>
@@ -271,7 +272,7 @@ static void refresh_page(Page p, bool lists);
 void showPage(Page p) {
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == p ? C_ACCENT : C_MUTED), 0);
@@ -281,7 +282,7 @@ void showPage(Page p) {
 }
 
 bool pageByName(const char* n) {
-  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi" };
+  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar" };
   for (int i = 0; i < P_COUNT; i++) if (strcmp(n, names[i]) == 0) { showPage((Page)i); return true; }
   return false;
 }
@@ -369,7 +370,7 @@ static void update_status() {
   lv_label_set_text(status_icons, buf);
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   lv_label_set_text(status_ble, T->bleOn() ? LV_SYMBOL_BLUETOOTH : "");
-  lv_obj_set_style_text_color(status_ble, C(T->hasConnection() ? C_ACCENT : C_MUTED), 0);
+  lv_obj_set_style_text_color(status_ble, C(T->appConnected() ? C_ACCENT : C_MUTED), 0);
   lv_obj_align_to(status_ble, status_icons, LV_ALIGN_OUT_LEFT_MID, -6, 0);
   lv_label_set_text(status_wifi, MSWifi::enabled() ? LV_SYMBOL_WIFI : "");
   lv_obj_set_style_text_color(status_wifi, C(MSWifi::connected() ? C_ACCENT : C_MUTED), 0);
@@ -459,7 +460,7 @@ static void refresh_home() {
   char buf[96];
   snprintf(buf, sizeof(buf), "%.3f MHz · SF%d · BW%g · CR%d", pr->freq, pr->sf, pr->bw, pr->cr);
   lv_label_set_text(h_preset, buf);
-  if (T->hasConnection()) lv_label_set_text(h_chip_lbl, LV_SYMBOL_BLUETOOTH " App connected");
+  if (T->appConnected()) lv_label_set_text(h_chip_lbl, LV_SYMBOL_BLUETOOTH " App connected");
   else if (T->bleOn()) lv_label_set_text_fmt(h_chip_lbl, "BLE PIN %06u", (unsigned)the_mesh.getBLEPin());
   else lv_label_set_text(h_chip_lbl, "Bluetooth off");
   lv_label_set_text_fmt(h_unread, "%d", T->unread());
@@ -1104,8 +1105,11 @@ static void build_more() {
   lv_obj_t* list = scroll_list(p, SW, CH());
   lv_obj_set_style_pad_all(list, 6, 0);
   lv_obj_set_style_pad_row(list, 6, 0);
-  lv_obj_t* ms = box(list, SW - 12, 30, C_ACCENT_CT, 8);
-  lv_obj_t* msl = label(ms, &ms_font_11, C_ON_ACCENT_CT, "MeshSonar uplink and wardrive: next build step");
+  lv_obj_t* ms = box(list, SW - 12, 34, C_ACCENT_CT, 8);
+  pressable(ms);
+  lv_obj_set_style_bg_color(ms, C(0x135F59), LV_STATE_PRESSED);
+  lv_obj_add_event_cb(ms, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)P_SONAR);
+  lv_obj_t* msl = label(ms, &ms_font_13, C_ON_ACCENT_CT, LV_SYMBOL_UPLOAD "  MeshSonar: sharing, log, analyzer  " LV_SYMBOL_RIGHT);
   lv_obj_align(msl, LV_ALIGN_LEFT_MID, 10, 0);
   lv_obj_t* grid = box(list, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -1132,7 +1136,7 @@ static void build_more() {
 }
 
 static void refresh_more() {
-  lv_label_set_text(mo_ble_lbl, T->bleOn() ? (T->hasConnection() ? "On · connected" : "On") : "Off");
+  lv_label_set_text(mo_ble_lbl, T->bleOn() ? (T->appConnected() ? "On · connected" : "On") : "Off");
   lv_label_set_text_fmt(mo_bright_lbl, "%d %%", D->getBrightness() * 100 / 255);
   lv_label_set_text(mo_gps_lbl, T->prefs()->gps_enabled ? "On" : "Off");
   lv_label_set_text(mo_rot_lbl, rot_locked ? "Locked" : (IMU.isOk() ? "Auto" : "Auto (no sensor)"));
@@ -1164,7 +1168,7 @@ static void refresh_info() {
     "Uptime: %lu min\nFree heap: %u KB, PSRAM: %u KB\nTouch: %s (I2C 0x%02X), %s\nMotion sensor: %s\nRotation: %d°, %s",
     MS_FW_VERSION, pr->node_name, pk[0], pk[1], pk[2], pk[3], pk[4], pk[5],
     pr->freq, pr->bw, pr->sf, pr->cr,
-    T->bleOn() ? (T->hasConnection() ? "on, connected" : "on") : "off", (unsigned)the_mesh.getBLEPin(),
+    T->bleOn() ? (T->appConnected() ? "on, connected" : "on") : "off", (unsigned)the_mesh.getBLEPin(),
     T->board()->getBattMilliVolts() / 1000.0f, batt_pct(), the_mesh.getNumContacts(), MAX_CONTACTS,
     (unsigned long)(millis() / 60000), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
     (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
@@ -1278,6 +1282,108 @@ static void refresh_wifi() {
   }
 }
 
+// ------------------------------------------------------------------ MeshSonar page: sharing switches and the on-device analyzer
+static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap, *s_note;
+
+static void sonar_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
+static void sonar_toggle(lv_event_t* e) {
+  int i = (int)(intptr_t) lv_event_get_user_data(e);
+  if (i == 0) MSUplink::setCapture(!MSUplink::captureOn());
+  if (i == 1) MSUplink::setShare(!MSUplink::shareOn());
+  if (i == 2) MSUplink::setWardrive(!MSUplink::wardriveOn());
+  refresh_page(P_SONAR, false);
+}
+
+static void build_sonar() {
+  lv_obj_t* p = pages[P_SONAR] = make_page(true);
+  header(p, "MeshSonar", sonar_back, nullptr, nullptr, nullptr);
+  lv_obj_t* body = scroll_list(p, SW, FH() - 34);
+  lv_obj_set_pos(body, 0, 34);
+  lv_obj_set_style_pad_all(body, 6, 0);
+  lv_obj_set_style_pad_row(body, 6, 0);
+  static const char* titles[3] = { "Log what this radio hears", "Share live to MeshSonar", "Wardrive: GPS track" };
+  for (int i = 0; i < 3; i++) {
+    lv_obj_t* c = card(body, SW - 12, 42);
+    pressable(c);
+    lv_obj_add_event_cb(c, sonar_toggle, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    s_sw_lbl[i] = label(c, &ms_font_13, C_TEXT, titles[i]);
+    lv_obj_align(s_sw_lbl[i], LV_ALIGN_TOP_LEFT, 10, 4);
+    s_sw_sub[i] = label(c, &ms_font_11, C_MUTED, "");
+    lv_obj_set_width(s_sw_sub[i], SW - 90); lv_label_set_long_mode(s_sw_sub[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(s_sw_sub[i], LV_ALIGN_BOTTOM_LEFT, 10, -4);
+    lv_obj_t* pill = box(c, 48, 22, C_SURF_HI, 11);
+    lv_obj_align(pill, LV_ALIGN_RIGHT_MID, -8, 0);
+    label(pill, &ms_font_11, C_TEXT, "");
+    lv_obj_center(lv_obj_get_child(pill, 0));
+  }
+  s_state = label(body, &ms_font_11, C_ON_ACCENT_CT, "");
+  lv_obj_set_width(s_state, SW - 12);
+  lv_label_set_long_mode(s_state, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_bg_color(s_state, C(C_ACCENT_CT), 0);
+  lv_obj_set_style_bg_opa(s_state, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(s_state, 8, 0);
+  lv_obj_set_style_pad_all(s_state, 6, 0);
+
+  lv_obj_t* grid = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
+  flex(grid, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  int cols = portrait() ? 2 : 4, w = (SW - 12 - (cols - 1) * 5) / cols;
+  static const char* caps[8] = { "Heard 1 h", "Heard total", "Sent 1 h", "Waiting", "Repeaters 1 h", "Best SNR", "Log", "GPS points" };
+  for (int i = 0; i < 8; i++) {
+    lv_obj_t* t = card(grid, w, 40);
+    lv_obj_t* cl = label(t, &ms_font_11, C_MUTED, caps[i]); lv_obj_align(cl, LV_ALIGN_TOP_LEFT, 7, 2);
+    s_stat[i] = label(t, &ms_font_15b, C_TEXT, "0"); lv_obj_align(s_stat[i], LV_ALIGN_BOTTOM_LEFT, 7, -2);
+  }
+  s_chart_cap = label(body, &ms_font_11, C_MUTED, "Packets heard per hour, last 24 h");
+  lv_obj_t* chart = card(body, SW - 12, 64);
+  int bw = (SW - 12 - 12) / 24;
+  for (int i = 0; i < 24; i++) {
+    s_bars[i] = box(chart, bw - 2, 2, i == 23 ? C_ACCENT : 0x2E5A66, 1);
+    lv_obj_set_pos(s_bars[i], 6 + i * bw, 58);
+  }
+  s_note = label(body, &ms_font_11, C_MUTED, "");
+  lv_obj_set_width(s_note, SW - 12);
+  lv_label_set_long_mode(s_note, LV_LABEL_LONG_WRAP);
+}
+
+static void refresh_sonar() {
+  bool on[3] = { MSUplink::captureOn(), MSUplink::shareOn(), MSUplink::wardriveOn() };
+  const char* subs[3] = { "Kept on the radio, works with no network", MSUplink::stateText(), "Adds a position point every 15 s while GPS has a fix" };
+  for (int i = 0; i < 3; i++) {
+    lv_label_set_text(s_sw_sub[i], subs[i]);
+    lv_obj_t* pill = lv_obj_get_child(lv_obj_get_parent(s_sw_lbl[i]), 2);
+    lv_obj_set_style_bg_color(pill, C(on[i] ? C_ACCENT : C_SURF_HI), 0);
+    lv_obj_t* pl = lv_obj_get_child(pill, 0);
+    lv_label_set_text(pl, on[i] ? "On" : "Off");
+    lv_obj_set_style_text_color(pl, C(on[i] ? C_ON_ACCENT : C_MUTED), 0);
+  }
+  MSUplink::Stats st; MSUplink::getStats(st);
+  if (MSUplink::shareOn() && !MSWifi::connected())
+    lv_label_set_text(s_state, "Sharing is on. The radio uploads when it is on Wi-Fi; until then everything is kept in its log.");
+  else if (MSUplink::shareOn())
+    lv_label_set_text_fmt(s_state, "%s · region %s · as observer %02X%02X%02X%02X", MSUplink::stateText(), MSUplink::iata(),
+                          the_mesh.self_id.pub_key[0], the_mesh.self_id.pub_key[1], the_mesh.self_id.pub_key[2], the_mesh.self_id.pub_key[3]);
+  else lv_label_set_text(s_state, "Sharing is off. Turn it on to send what this radio hears to MeshSonar (raw packets, signal, time).");
+  char v[24];
+  lv_label_set_text_fmt(s_stat[0], "%lu", (unsigned long)st.heard_hour);
+  lv_label_set_text_fmt(s_stat[1], "%lu", (unsigned long)st.heard_total);
+  lv_label_set_text_fmt(s_stat[2], "%lu", (unsigned long)st.sent_hour);
+  lv_label_set_text_fmt(s_stat[3], "%lu", (unsigned long)st.pending_old);
+  lv_label_set_text_fmt(s_stat[4], "%d", MSUplink::uniqueLastHops(3600));
+  if (st.best_snr4 == -128) snprintf(v, sizeof(v), "-"); else snprintf(v, sizeof(v), "%.1f dB", st.best_snr4 / 4.0f);
+  lv_label_set_text(s_stat[5], v);
+  lv_label_set_text_fmt(s_stat[6], "%lu KB", (unsigned long)(st.log_bytes / 1024));
+  lv_label_set_text_fmt(s_stat[7], "%lu", (unsigned long)st.gps_points);
+  uint16_t h[24]; MSUplink::hourly(h);
+  uint16_t mx = 1; for (int i = 0; i < 24; i++) if (h[i] > mx) mx = h[i];
+  for (int i = 0; i < 24; i++) {
+    int bh = 2 + (int)(h[i] * 50L / mx);
+    lv_obj_set_height(s_bars[i], bh);
+    lv_obj_set_y(s_bars[i], 58 - bh + 2);
+  }
+  lv_label_set_text_fmt(s_chart_cap, "Packets heard per hour, last 24 h (peak %u)", mx);
+  lv_label_set_text_fmt(s_note, "Waiting = records older than an hour that the live feed can't take; they stay in the log for the backlog upload. Log keeps about %u KB.", 2400);
+}
+
 // ------------------------------------------------------------------ refresh
 static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP; }
 
@@ -1291,6 +1397,7 @@ static void refresh_page(Page p, bool lists) {
     case P_MORE: refresh_more(); break;
     case P_INFO: refresh_info(); break;
     case P_WIFI: refresh_wifi(); break;
+    case P_SONAR: refresh_sonar(); break;
     default: break;
   }
 }
@@ -1307,7 +1414,7 @@ static void build_ui() {
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < P_COUNT; i++) pages[i] = nullptr;
   build_chrome();
-  build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi();
+  build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi(); build_sonar();
   build_compose();
   showPage(cur_page);
   update_status();

@@ -1,5 +1,6 @@
 #include "MSWifi.h"
 #include <WiFi.h>
+#include <esp_log.h>
 #include <Preferences.h>
 #include <time.h>
 #include <target.h>
@@ -16,6 +17,7 @@ static char state[64] = "Off";
 static uint32_t next_try = 0, connect_started = 0, last_ntp = 0;
 static bool connecting = false, synced = false, scan_running = false, want_scan_join = false;
 static volatile int last_reason = 0;
+static int join_idx = 0;
 
 static void load() {
   Preferences p;
@@ -39,28 +41,40 @@ static int find(const char* s) { for (int i = 0; i < nsaved; i++) if (strcmp(sav
 
 static void start_connect(const char* s, const char* pw) {
   strncpy(cur_ssid, s, 32); cur_ssid[32] = 0;
+  // joining straight after an async scan leaves this driver idle (no events), so clear the scan and reset STA first
+  WiFi.scanDelete();
   WiFi.disconnect(false, false);
-  WiFi.begin(s, pw && *pw ? pw : nullptr);
+  delay(50);
+  wl_status_t r = WiFi.begin(s, pw && *pw ? pw : nullptr);
+  Serial.printf("WIFI begin '%s' -> %d (pass %d chars)\n", s, (int)r, pw ? (int)strlen(pw) : 0);
   connecting = true; connect_started = millis(); last_reason = 0;
   snprintf(state, sizeof(state), "Connecting to %s", s);
 }
 
+static int log_to_serial(const char* fmt, va_list ap) {
+  char b[200]; int n = vsnprintf(b, sizeof(b), fmt, ap); Serial.print(b); return n;
+}
+
 void begin() {
   load();
+  esp_log_set_vprintf(log_to_serial);
+  esp_log_level_set("wifi", ESP_LOG_INFO);
+  esp_log_level_set("*", ESP_LOG_WARN);
+  WiFi.onEvent([](arduino_event_id_t ev, arduino_event_info_t info) { (void)info; Serial.printf("WIFI event %d\n", (int)ev); });
   WiFi.onEvent([](arduino_event_id_t ev, arduino_event_info_t info) {
     last_reason = info.wifi_sta_disconnected.reason;
     Serial.printf("WIFI disconnected reason=%d\n", last_reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.persistent(false);       // our own list in NVS, not the SDK's
   WiFi.setAutoReconnect(false); // reconnects are driven from loop()
-  if (en) { WiFi.mode(WIFI_STA); want_scan_join = true; next_try = millis() + 3000; strcpy(state, "Searching"); }
+  if (en) { WiFi.mode(WIFI_STA); next_try = millis() + 2000; strcpy(state, "Searching"); }
 }
 
 bool enabled() { return en; }
 
 void setEnabled(bool on) {
   en = on; store();
-  if (on) { WiFi.mode(WIFI_STA); want_scan_join = true; next_try = 0; strcpy(state, "Searching"); }
+  if (on) { WiFi.mode(WIFI_STA); next_try = 0; strcpy(state, "Searching"); }
   else { WiFi.disconnect(true, false); WiFi.mode(WIFI_OFF); connecting = false; strcpy(state, "Off"); cur_ssid[0] = 0; }
 }
 
@@ -175,6 +189,8 @@ void loop() {
   }
   if (connecting) {
     wl_status_t st = WiFi.status();
+    static uint32_t last_dbg = 0;
+    if (now - last_dbg > 3000) { last_dbg = now; Serial.printf("WIFI status %d after %lus\n", (int)st, (unsigned long)((millis() - connect_started) / 1000)); }
     if (st == WL_CONNECTED) {
       connecting = false;
       snprintf(state, sizeof(state), "Connected to %s", cur_ssid);
@@ -192,9 +208,9 @@ void loop() {
   } else if (WiFi.status() != WL_CONNECTED) {
     if (strncmp(state, "Connected", 9) == 0) { strcpy(state, "Connection lost"); next_try = now + 5000; }
     if (now > next_try && !scan_running && nsaved > 0) {
-      want_scan_join = true;
-      startScan();
-      next_try = now + 60000;
+      int i = join_idx++ % nsaved;
+      start_connect(saved[i].ssid, saved[i].pass);
+      next_try = now + 30000;
     }
   }
   ntp_check();

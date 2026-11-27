@@ -47,6 +47,7 @@ public:
   NodePrefs* prefs() const { return _prefs; }
   mesh::MainBoard* board() const { return _board; }
   bool bleOn() const { return isBluetoothEnabled(); }
+  bool appConnected() const;   // the phone app over Bluetooth (the uplink tap also counts as an interface)
   void setBle(bool on) { if (on) enableBluetooth(); else disableBluetooth(); }
 
   int  messageCount() const { return _msg_count; }

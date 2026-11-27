@@ -124,7 +124,7 @@ void begin() {
   server->on("/maps", HTTP_POST, handle_maps_done, handle_maps_upload);
   server->onNotFound([]() { server->send(404, "text/plain", "Not found"); });
   server->begin();
-  xTaskCreatePinnedToCore(web_task, "msweb", 6144, nullptr, 1, &task, 0);
+  xTaskCreatePinnedToCore(web_task, "msweb", 4096, nullptr, 1, &task, 0);
   Serial.printf("WEB server on port 80, code %s\n", session_code);
 }
 

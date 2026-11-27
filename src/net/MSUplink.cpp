@@ -120,7 +120,11 @@ static void fill_position(Rec& r) {
 static RfPkt* rf_ring = nullptr; static volatile uint32_t rf_n = 0;   // PSRAM
 
 // called from MeshCore's loop through the tap interface
+static void (*raw_hook)(const uint8_t*, size_t, int8_t) = nullptr;
+void setRawHook(void (*hook)(const uint8_t*, size_t, int8_t)) { raw_hook = hook; }
+
 static void on_rx_frame(const uint8_t* f, size_t len) {
+  if (raw_hook) raw_hook(f + 3, len - 3, (int8_t)f[1]);
   if (rf_ring) {   // RF monitor ring (newest 48 packets heard)
     RfPkt& p = rf_ring[rf_n % 48];
     p.ts = rtc_clock.getCurrentTime(); p.ms = millis(); p.snr4 = (int8_t)f[1]; p.rssi = (int8_t)f[2];

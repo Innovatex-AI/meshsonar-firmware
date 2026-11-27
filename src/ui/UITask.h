@@ -98,6 +98,7 @@ public:
   int  discovered(Discovered* out, int max) const;
   bool startDiscovery();
   bool startTrace(const uint8_t* path, uint8_t len);
+  void onRawRx(const uint8_t* raw, size_t len, int8_t snr4);   // marks our own channel messages "heard" when repeated
 
 private:
   DisplayDriver* _display = nullptr;

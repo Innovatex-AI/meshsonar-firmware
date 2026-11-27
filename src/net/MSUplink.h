@@ -24,6 +24,7 @@ namespace MSUplink {
   int  recentPackets(RfPkt* out, int max);   // newest first (needs "Log what this radio hears" on)
   uint32_t packetsSeen();
   void setTapDebug(bool on);
+  void setRawHook(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));   // every packet heard (raw bytes), for the UI
 
   void begin(MultiSerialInterface* mux);
   void loop();

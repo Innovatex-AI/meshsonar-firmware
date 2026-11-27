@@ -188,6 +188,7 @@ static const char* status_text(const MSMessage* m, char* buf, size_t n) {
     case MS_SENDING: snprintf(buf, n, "%s · sending", clk); break;
     case MS_SENT_FLOOD: snprintf(buf, n, m->kind == MK_CH_OUT ? "%s · sent" : "%s · sent by flood%s", clk, m->attempt ? " (retry)" : ""); break;
     case MS_SENT_DIRECT: snprintf(buf, n, "%s · sent direct%s", clk, m->attempt ? " (retry)" : ""); break;
+    case MS_HEARD: snprintf(buf, n, "%s · heard %d repeat%s", clk, m->hops, m->hops == 1 ? "" : "s"); break;
     case MS_DELIVERED: snprintf(buf, n, "%s · delivered %.1f s", clk, m->timeout_ms / 1000.0f); break;
     default: snprintf(buf, n, "%s · not delivered · tap to resend", clk); break;
   }

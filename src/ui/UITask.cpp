@@ -8,6 +8,10 @@
 #include <SPIFFS.h>
 #include <target.h>
 #include <esp_heap_caps.h>
+#include <Utils.h>
+
+static UITask* s_self = nullptr;
+static void raw_rx_hook(const uint8_t* raw, size_t len, int8_t snr4) { if (s_self) s_self->onRawRx(raw, len, snr4); }
 
 extern SerialBLEInterface bluetooth_interface;
 extern MyMesh the_mesh;
@@ -26,6 +30,8 @@ static const size_t MSG_FILE_MAX = 420 * 1024;
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
   heap_caps_malloc_extmem_enable(1024);
+  s_self = this;
+  MSUplink::setRawHook(raw_rx_hook);
   _display = display;
   _sensors = sensors;
   _prefs = node_prefs;
@@ -121,7 +127,8 @@ void UITask::loadStore() {
       if (f.read(u, 15) != 15) break;
       uint32_t id; memcpy(&id, u, 4);
       MSMessage* m = findById(id);
-      if (m) { m->status = u[4]; m->attempt = u[5]; m->flags = u[6]; memcpy(&m->timeout_ms, u + 7, 4); memcpy(&m->ack, u + 11, 4); }
+      if (m) { m->status = u[4]; m->attempt = u[5]; m->flags = u[6]; memcpy(&m->timeout_ms, u + 7, 4); memcpy(&m->ack, u + 11, 4);
+             if (m->kind == MK_CH_OUT && m->status == MS_HEARD) m->hops = (uint8_t)m->timeout_ms; }   // channel sends keep the repeat count there
     } else break;   // unknown byte: the tail is damaged, keep what was read
   }
   f.close();
@@ -489,4 +496,39 @@ void UITask::loop() {
   MSConsole::loop();
   MSUplink::loop();
   MSUI::loop();
+}
+
+// A repeater re-sending one of our channel messages: same encrypted payload, so decrypt it with the channel key and match
+// the timestamp and text against what we sent in the last 2 minutes. Counts repeats like the phone app ("heard N repeats").
+void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
+  if (len < 4 || len > 255) return;
+  mesh::Packet pk;
+  if (!pk.readFrom(raw, (uint8_t)len)) return;
+  if (pk.getPayloadType() != PAYLOAD_TYPE_GRP_TXT || pk.payload_len < PATH_HASH_SIZE + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE) return;
+  uint32_t now = millis();
+  for (int i = _msg_count - 1; i >= 0; i--) {
+    MSMessage* m = (MSMessage*)message(i);
+    if (!m || m->kind != MK_CH_OUT) continue;
+    if (now - m->sent_ms > 120000UL) break;          // older sends can't be echoing any more (newest first)
+    if (m->status != MS_SENT_FLOOD && m->status != MS_HEARD) continue;
+    ChannelDetails d;
+    if (!the_mesh.getChannel(m->key[0], d)) continue;
+    if (memcmp(pk.payload, d.channel.hash, PATH_HASH_SIZE) != 0) continue;
+    uint8_t plain[MAX_PACKET_PAYLOAD];
+    int n = mesh::Utils::MACThenDecrypt(d.channel.secret, plain, &pk.payload[PATH_HASH_SIZE], pk.payload_len - PATH_HASH_SIZE);
+    if (n <= 5) continue;
+    uint32_t ts; memcpy(&ts, plain, 4);
+    if (ts != m->ts) continue;
+    plain[n < (int)sizeof(plain) ? n : (int)sizeof(plain) - 1] = 0;
+    const char* body = strstr((const char*)&plain[5], ": ");
+    if (!body || strncmp(body + 2, m->text, strlen(m->text)) != 0) continue;
+    if (m->status != MS_HEARD) { m->status = MS_HEARD; m->hops = 0; m->snr4 = snr4; }
+    if (m->hops < 255) m->hops++;
+    m->timeout_ms = m->hops;   // saved with the update record (unused for channel sends)
+    if (snr4 > m->snr4) m->snr4 = snr4;
+    persistUpdate(*m);
+    _seq++;
+    MSUI::onEvent(MSUI::EV_MESSAGE);
+    return;
+  }
 }

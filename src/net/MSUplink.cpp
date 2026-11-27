@@ -46,6 +46,7 @@ struct Rec {
   int32_t lat, lon;      // 1e-6 degrees, 0 = no fix
   int8_t snr4, rssi;
   uint8_t kind;          // 0 = packet, 1 = GPS point
+  uint8_t shared;        // sharing was on when it was heard: it must reach MeshSonar (live or backlog)
   uint8_t len;
   uint8_t raw[184];
 };
@@ -54,6 +55,9 @@ static Rec* queue = nullptr;
 static volatile int q_head = 0, q_count = 0;
 static portMUX_TYPE q_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t next_seq = 1;
+static uint32_t sent_ring[64]; static int sent_ring_i = 0;   // recently sent live (so a later log write does not mark them)
+static uint32_t backlog_sent = 0;
+static uint32_t live_window_s = 3300;   // newer than this goes live; console "bklive N" shortens it for testing
 
 // counters
 static uint32_t heard_total = 0, sent_total = 0, dropped = 0, logged = 0, gps_points = 0, pending_old = 0;
@@ -118,6 +122,7 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
   r.snr4 = (int8_t)f[1];
   r.rssi = (int8_t)f[2];
   r.kind = 0;
+  r.shared = share_on ? 1 : 0;
   r.len = rawlen;
   memcpy(r.raw, f + 3, rawlen);
   heard_total++;
@@ -130,7 +135,7 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
   portENTER_CRITICAL(&q_mux);
   if (pend_n < PEND_MAX) pend[pend_n++] = r;
   if (share_on) {
-    if (q_count == QMAX) { q_count--; pending_old++; dropped++; }   // oldest falls to the backlog
+    if (q_count == QMAX) { q_head = (q_head + 1) % QMAX; q_count--; dropped++; }   // oldest leaves the live queue; the backlog still has it
     int slot = (q_head + q_count) % QMAX;
     queue[slot] = r;
     q_count++;
@@ -153,6 +158,75 @@ public:
 };
 static MSTap tap;
 
+// ------------------------------------------------------------------ backlog: records logged while sharing was on but not sent live
+// Tracked as sequence-number ranges (saved in NVS). When online with spare rate budget, the log files are read in small chunks
+// and those records are published with "backlog": true (the ingest accepts them up to 7 days old).
+struct Range { uint32_t from, to; };
+static const int MAX_RANGES = 24;
+static Range bk[MAX_RANGES]; static int nbk = 0;
+static bool bk_dirty = false;
+static int bk_file = 0; static uint32_t bk_off = 0;   // read cursor: 0 = old file, 1 = current file
+static uint32_t bk_next_pass = 0;
+
+static uint32_t bk_count() { uint32_t n = 0; for (int i = 0; i < nbk; i++) n += bk[i].to - bk[i].from + 1; return n; }
+
+static void bk_add(uint32_t seq) {
+  for (int i = 0; i < nbk; i++) {
+    if (seq >= bk[i].from && seq <= bk[i].to) return;
+    if (seq + 1 == bk[i].from) { bk[i].from = seq; bk_dirty = true; return; }
+    if (seq == bk[i].to + 1) { bk[i].to = seq; if (i + 1 < nbk && bk[i + 1].from == seq + 1) { bk[i].to = bk[i + 1].to; memmove(&bk[i + 1], &bk[i + 2], (nbk - i - 2) * sizeof(Range)); nbk--; } bk_dirty = true; return; }
+  }
+  if (nbk == MAX_RANGES) {   // merge the two closest ranges (a few already-sent records may then be re-sent; duplicates are no-ops)
+    int best = 0; uint32_t gap = UINT32_MAX;
+    for (int i = 0; i + 1 < nbk; i++) if (bk[i + 1].from - bk[i].to < gap) { gap = bk[i + 1].from - bk[i].to; best = i; }
+    bk[best].to = bk[best + 1].to; memmove(&bk[best + 1], &bk[best + 2], (nbk - best - 2) * sizeof(Range)); nbk--;
+  }
+  int pos = nbk;
+  while (pos > 0 && bk[pos - 1].from > seq) { bk[pos] = bk[pos - 1]; pos--; }
+  bk[pos] = { seq, seq }; nbk++; bk_dirty = true;
+}
+
+static bool bk_has(uint32_t seq) { for (int i = 0; i < nbk; i++) if (seq >= bk[i].from && seq <= bk[i].to) return true; return false; }
+
+static void bk_remove(uint32_t seq) {
+  for (int i = 0; i < nbk; i++) {
+    if (seq < bk[i].from || seq > bk[i].to) continue;
+    if (bk[i].from == bk[i].to) { memmove(&bk[i], &bk[i + 1], (nbk - i - 1) * sizeof(Range)); nbk--; }
+    else if (seq == bk[i].from) bk[i].from++;
+    else if (seq == bk[i].to) bk[i].to--;
+    else if (nbk < MAX_RANGES) { memmove(&bk[i + 2], &bk[i + 1], (nbk - i - 1) * sizeof(Range)); bk[i + 1] = { seq + 1, bk[i].to }; bk[i].to = seq - 1; nbk++; }
+    else bk[i].from = seq + 1;   // no room to split: drop the lower part (rare)
+    bk_dirty = true;
+    return;
+  }
+}
+
+// marks live in a small SPIFFS file (wear-levelled across the whole data area), not in NVS: they change every 30 s
+static const char* BK_PATH = "/msbk.bin";
+static void bk_save() {
+  if (!bk_dirty) return;
+  File f = SPIFFS.open(BK_PATH, FILE_WRITE);
+  if (!f) return;
+  uint8_t hdr[8] = { 'M', 'B', 'K', 1, (uint8_t)bk_file, (uint8_t)nbk, 0, 0 };
+  f.write(hdr, 8);
+  f.write((const uint8_t*)&bk_off, 4);
+  f.write((const uint8_t*)bk, nbk * sizeof(Range));
+  f.close();
+  bk_dirty = false;
+}
+
+static void bk_load() {
+  File f = SPIFFS.open(BK_PATH, FILE_READ);
+  if (!f) return;
+  uint8_t hdr[8];
+  if (f.read(hdr, 8) == 8 && hdr[0] == 'M' && hdr[1] == 'B' && hdr[2] == 'K' && hdr[3] == 1 && hdr[5] <= MAX_RANGES) {
+    bk_file = hdr[4]; nbk = hdr[5];
+    f.read((uint8_t*)&bk_off, 4);
+    if ((int)f.read((uint8_t*)bk, nbk * sizeof(Range)) != (int)(nbk * sizeof(Range))) nbk = 0;
+  }
+  f.close();
+}
+
 // ------------------------------------------------------------------ log file
 static Rec* flushbuf = nullptr;
 static void flush_log() {
@@ -168,6 +242,8 @@ static void flush_log() {
     f.close();
     SPIFFS.remove(LOG_OLD);
     SPIFFS.rename(LOG_PATH, LOG_OLD);
+    if (bk_file == 1) { bk_file = 0; } else { bk_off = 0; }   // the cursor's file moved (or the old file it read is gone)
+    bk_dirty = true;
     f = SPIFFS.open(LOG_PATH, FILE_APPEND);
     if (!f) return;
   }
@@ -181,10 +257,17 @@ static void flush_log() {
     f.write(hdr, sizeof(hdr));
     if (r.len) f.write(r.raw, r.len);
     logged++;
+    if (r.shared && r.kind == 0) {
+      bool sent = false;
+      for (int k = 0; k < 64; k++) if (sent_ring[k] == r.seq) { sent = true; break; }
+      if (!sent) bk_add(r.seq);
+    }
   }
   f.close();
   Preferences p;
-  if (p.begin("msup", false)) { p.putUInt("seq", next_seq); p.putUInt("pold", pending_old); p.end(); }
+  if (p.begin("msup", false)) { p.putUInt("seq", next_seq); p.end(); }
+  bk_dirty = true;
+  bk_save();
 }
 
 static uint32_t log_bytes() {
@@ -298,7 +381,7 @@ static void json_name(char* out, size_t n) {
   out[o] = 0;
 }
 
-static bool publish_packet(const Rec& r) {
+static bool publish_packet(const Rec& r, bool backlog) {
   char topic[96], ts[40], name[70];
   snprintf(topic, sizeof(topic), "meshcore/%s/%s/packets", iata_code, key_hex);
   iso_time(r.ts, r.ms, ts, sizeof(ts));
@@ -307,7 +390,7 @@ static bool publish_packet(const Rec& r) {
   int o = snprintf(body, sizeof(body), "{\"origin\":\"%s\",\"origin_id\":\"%s\",\"timestamp\":\"%s\",\"type\":\"PACKET\",\"direction\":\"rx\",\"SNR\":%.2f,\"RSSI\":%d,\"raw\":\"",
                    name, key_hex, ts, r.snr4 / 4.0f, r.rssi);
   hex_upper(r.raw, r.len, body + o); o += 2 * r.len;
-  o += snprintf(body + o, sizeof(body) - o, "\"}");
+  o += snprintf(body + o, sizeof(body) - o, backlog ? "\",\"backlog\":true}" : "\"}");
   return esp_mqtt_client_publish(client, topic, body, o, 0, 0) >= 0;
 }
 
@@ -339,13 +422,53 @@ static void drain_queue() {
     if (q_count == 0) { portEXIT_CRITICAL(&q_mux); break; }
     r = queue[q_head]; q_head = (q_head + 1) % QMAX; q_count--;
     portEXIT_CRITICAL(&q_mux);
-    if (now - r.ts > 3300) { pending_old++; continue; }   // older than 55 min: the live path would reject it
-    if (!publish_packet(r)) { pending_old++; continue; }
+    if (now - r.ts > live_window_s) continue;           // older than 55 min: the backlog reader sends it from the log
+    if (!publish_packet(r, false)) continue;           // stays marked; the backlog reader retries it
+    bk_remove(r.seq);
+    sent_ring[sent_ring_i++ % 64] = r.seq;
     bucket -= 1;
     sent_total++;
     if (millis() - sent_hour_start > 3600000UL) { sent_hour_start = millis(); sent_hour_count = 0; }
     sent_hour_count++;
   }
+}
+
+static void bk_step() {
+  if (nbk == 0 || bucket < 6) return;          // live traffic first; keep headroom under the broker limit
+  if (millis() < bk_next_pass) return;
+  const char* path = bk_file == 0 ? LOG_OLD : LOG_PATH;
+  File f = SPIFFS.open(path, FILE_READ);
+  if (!f || bk_off >= f.size()) {
+    if (f) f.close();
+    if (bk_file == 0) { bk_file = 1; bk_off = 0; }
+    else { bk_file = 0; bk_off = 0; bk_next_pass = millis() + 120000; }   // a full pass done; look again in 2 min
+    bk_dirty = true;
+    return;
+  }
+  f.seek(bk_off);
+  uint32_t now = rtc_clock.getCurrentTime();
+  int scanned = 0;
+  Rec r;
+  while (scanned < 40 && bucket >= 6) {
+    uint8_t hdr[24];
+    if (f.read(hdr, 24) != 24) break;
+    if (hdr[0] != 0xA5) { bk_off = f.size(); break; }   // not a record start: skip the rest of this file
+    r.kind = hdr[1]; r.len = hdr[2]; r.snr4 = (int8_t)hdr[3];
+    memcpy(&r.seq, hdr + 4, 4); memcpy(&r.ts, hdr + 8, 4); memcpy(&r.ms, hdr + 12, 2);
+    r.rssi = (int8_t)hdr[14]; memcpy(&r.lat, hdr + 16, 4); memcpy(&r.lon, hdr + 20, 4);
+    if (r.len > sizeof(r.raw) || (r.len && f.read(r.raw, r.len) != r.len)) { bk_off = f.size(); break; }
+    bk_off += 24 + r.len; scanned++;
+    if (r.kind != 0 || !bk_has(r.seq)) continue;
+    if (now - r.ts < live_window_s) continue;            // still the live queue's job
+    if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }   // the ingest takes up to 7 days
+    if (!publish_packet(r, true)) break;
+    bk_remove(r.seq);
+    bucket -= 1; sent_total++; backlog_sent++;
+  }
+  f.close();
+  bk_dirty = true;
+  static uint32_t last_save = 0;
+  if (millis() - last_save > 10000) { last_save = millis(); bk_save(); }
 }
 
 // ------------------------------------------------------------------ public
@@ -355,7 +478,8 @@ void begin(MultiSerialInterface* mux) {
   pend = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   flushbuf = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Preferences p;
-  if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; pending_old = p.getUInt("pold", 0); p.end(); }   // +100: skip any unsaved tail
+  if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; p.end(); }   // +100: skip any unsaved tail
+  bk_load();
   hex_upper(the_mesh.self_id.pub_key, 32, key_hex);
   snprintf(username, sizeof(username), "v1_%s", key_hex);
   snprintf(client_id, sizeof(client_id), "meshsonar_%.13s", key_hex);
@@ -389,10 +513,13 @@ void loop() {
   if (client && rtc_clock.getCurrentTime() + 600 > token_exp) { mqtt_stop(); }   // new token before the old one expires
   if (client && mq_up) {
     drain_queue();
+    bk_step();
     if (last_status == 0 || now - last_status > 300000) { last_status = now ? now : 1; publish_status(); }
   }
 }
 
+void setLiveWindow(uint32_t s) { live_window_s = s; bk_next_pass = 0; }
+uint32_t backlogSent() { return backlog_sent; }
 bool captureOn() { return cap_on; }
 void setCapture(bool on) { cap_on = on; save_prefs(); }
 bool shareOn() { return share_on; }
@@ -408,7 +535,7 @@ void getStats(Stats& s) {
   s.heard_hour = (millis() - heard_hour_start > 3600000UL) ? 0 : heard_hour_count;
   s.sent_total = sent_total;
   s.sent_hour = (millis() - sent_hour_start > 3600000UL) ? 0 : sent_hour_count;
-  s.dropped = dropped; s.logged = logged; s.pending_old = pending_old; s.gps_points = gps_points;
+  s.dropped = dropped; s.logged = logged; s.pending_old = bk_count(); s.gps_points = gps_points;
   s.best_snr4 = best_snr4; s.mqtt_connected = mq_up;
   static uint32_t lb = 0, lb_at = 0;
   if (millis() - lb_at > 10000 || lb_at == 0) { lb = log_bytes(); lb_at = millis(); }

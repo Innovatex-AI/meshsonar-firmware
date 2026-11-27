@@ -33,6 +33,8 @@ namespace MSUplink {
   void setIata(const char* code);
 
   const char* stateText();
+  void setLiveWindow(uint32_t seconds);   // test: shorter live window to exercise the backlog path
+  uint32_t backlogSent();
   void getStats(Stats& s);
   // packets per hour for the last 24 hours, oldest first (from the log)
   void hourly(uint16_t out[24]);

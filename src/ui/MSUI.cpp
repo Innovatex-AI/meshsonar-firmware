@@ -1327,7 +1327,7 @@ static void build_sonar() {
   lv_obj_t* grid = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int cols = portrait() ? 2 : 4, w = (SW - 12 - (cols - 1) * 5) / cols;
-  static const char* caps[8] = { "Heard 1 h", "Heard total", "Sent 1 h", "Waiting", "Repeaters 1 h", "Best SNR", "Log", "GPS points" };
+  static const char* caps[8] = { "Heard 1 h", "Heard total", "Sent 1 h", "To upload", "Repeaters 1 h", "Best SNR", "Log", "GPS points" };
   for (int i = 0; i < 8; i++) {
     lv_obj_t* t = card(grid, w, 40);
     lv_obj_t* cl = label(t, &ms_font_11, C_MUTED, caps[i]); lv_obj_align(cl, LV_ALIGN_TOP_LEFT, 7, 2);
@@ -1381,7 +1381,7 @@ static void refresh_sonar() {
     lv_obj_set_y(s_bars[i], 58 - bh + 2);
   }
   lv_label_set_text_fmt(s_chart_cap, "Packets heard per hour, last 24 h (peak %u)", mx);
-  lv_label_set_text_fmt(s_note, "Waiting = records older than an hour that the live feed can't take; they stay in the log for the backlog upload. Log keeps about %u KB.", 2400);
+  lv_label_set_text_fmt(s_note, "To upload = packets heard while sharing was on that have not reached MeshSonar yet. They are kept on the radio (even through power-off) and sent when it is online, up to 7 days old. Log keeps about %u KB.", 2400);
 }
 
 // ------------------------------------------------------------------ refresh

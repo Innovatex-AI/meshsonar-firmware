@@ -2,6 +2,8 @@
 #include "MSUI.h"
 #include "MSTouch.h"
 #include "MSImu.h"
+#include "MSUplink.h"
+#include "MSWifi.h"
 #include "UITask.h"
 #include <Arduino.h>
 #include <Wire.h>
@@ -72,6 +74,17 @@ static void run(char* cmd) {
     uint8_t m[4] = { (uint8_t)a, (uint8_t)b, (uint8_t)c, (uint8_t)d };
     MSUI::setRotationMap(m);
     Serial.println("OK rmap");
+  } else if (strcmp(cmd, "bklive") == 0 && arg) {
+    MSUplink::setLiveWindow(atoi(arg));
+    Serial.printf("OK live window %d s\n", atoi(arg));
+  } else if (strcmp(cmd, "wifi") == 0 && arg) {
+    MSWifi::setEnabled(strcmp(arg, "on") == 0);
+    Serial.printf("OK wifi %s\n", arg);
+  } else if (strcmp(cmd, "up") == 0) {
+    MSUplink::Stats st; MSUplink::getStats(st);
+    Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),
+      (unsigned long)st.heard_total, (unsigned long)st.sent_total, (unsigned long)st.pending_old, (unsigned long)MSUplink::backlogSent(),
+      (unsigned long)st.logged, (unsigned long)(st.log_bytes / 1024));
   } else if (strcmp(cmd, "cal") == 0) {
     MSUI::startCalibration();
     Serial.println("OK calibration started");

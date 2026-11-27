@@ -12,6 +12,8 @@ extern MyMesh the_mesh;
 #define MS_MAX_MESSAGES 64
 
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
+  // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
+  heap_caps_malloc_extmem_enable(1024);
   _display = display;
   _sensors = sensors;
   _prefs = node_prefs;

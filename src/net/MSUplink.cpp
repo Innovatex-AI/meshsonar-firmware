@@ -57,7 +57,13 @@ static portMUX_TYPE q_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t next_seq = 1;
 static uint32_t sent_ring[64]; static int sent_ring_i = 0;   // recently sent live (so a later log write does not mark them)
 static uint32_t backlog_sent = 0;
-static uint32_t live_window_s = 3300;   // newer than this goes live; console "bklive N" shortens it for testing
+struct Flight { int msg_id; uint32_t seq; uint32_t at; };
+static Flight flight[16]; static int nflight = 0;
+static volatile int ack_ring[32]; static volatile uint32_t ack_w = 0; static uint32_t ack_r = 0;
+static uint32_t live_window_s = 3300;
+// Oldest backlog the server takes. 3300 s until the ingest with the backlog rule (meshsonar-infra PR #63) is live, because the old
+// ingest refuses older packets as clock errors and 20 of those in 10 minutes quarantine the observer. Console "bkmax 604800" after deploy.
+static uint32_t backlog_max_s = 3300;   // newer than this goes live; console "bklive N" shortens it for testing
 
 // counters
 static uint32_t heard_total = 0, sent_total = 0, dropped = 0, logged = 0, gps_points = 0, pending_old = 0;
@@ -321,6 +327,10 @@ static void make_token() {
 static void mqtt_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
   (void)arg; (void)base; (void)data;
   if (id == MQTT_EVENT_CONNECTED) { mq_up = true; snprintf(state, sizeof(state), "Connected to MeshSonar (%s)", iata_code); last_status = 0; Serial.println("UPLINK connected"); }
+  else if (id == MQTT_EVENT_PUBLISHED) {   // QoS 1 ack from the broker (handled in loop)
+    esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
+    if (ev) { ack_ring[ack_w % 32] = ev->msg_id; ack_w++; }
+  }
   else if (id == MQTT_EVENT_DISCONNECTED) { mq_up = false; snprintf(state, sizeof(state), "Reconnecting to MeshSonar"); Serial.println("UPLINK disconnected"); }
   else if (id == MQTT_EVENT_ERROR) {
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
@@ -381,7 +391,7 @@ static void json_name(char* out, size_t n) {
   out[o] = 0;
 }
 
-static bool publish_packet(const Rec& r, bool backlog) {
+static int publish_packet(const Rec& r, bool backlog) {
   char topic[96], ts[40], name[70];
   snprintf(topic, sizeof(topic), "meshcore/%s/%s/packets", iata_code, key_hex);
   iso_time(r.ts, r.ms, ts, sizeof(ts));
@@ -391,7 +401,7 @@ static bool publish_packet(const Rec& r, bool backlog) {
                    name, key_hex, ts, r.snr4 / 4.0f, r.rssi);
   hex_upper(r.raw, r.len, body + o); o += 2 * r.len;
   o += snprintf(body + o, sizeof(body) - o, backlog ? "\",\"backlog\":true}" : "\"}");
-  return esp_mqtt_client_publish(client, topic, body, o, 0, 0) >= 0;
+  return esp_mqtt_client_publish(client, topic, body, o, backlog ? 1 : 0, 0);   // backlog: QoS 1, cleared only on the broker's ack
 }
 
 static void publish_status() {
@@ -423,7 +433,7 @@ static void drain_queue() {
     r = queue[q_head]; q_head = (q_head + 1) % QMAX; q_count--;
     portEXIT_CRITICAL(&q_mux);
     if (now - r.ts > live_window_s) continue;           // older than 55 min: the backlog reader sends it from the log
-    if (!publish_packet(r, false)) continue;           // stays marked; the backlog reader retries it
+    if (publish_packet(r, false) < 0) continue;        // stays marked; the backlog reader retries it
     bk_remove(r.seq);
     sent_ring[sent_ring_i++ % 64] = r.seq;
     bucket -= 1;
@@ -433,8 +443,21 @@ static void drain_queue() {
   }
 }
 
+static void bk_acks() {
+  while (ack_r != ack_w) {
+    int mid = ack_ring[ack_r % 32]; ack_r++;
+    for (int k = 0; k < nflight; k++) if (flight[k].msg_id == mid) {
+      bk_remove(flight[k].seq); sent_total++; backlog_sent++;
+      flight[k] = flight[--nflight];
+      break;
+    }
+  }
+  for (int k = 0; k < nflight; k++) if (millis() - flight[k].at > 60000) { flight[k] = flight[--nflight]; k--; }   // no ack: stays marked, resent next pass
+}
+
 static void bk_step() {
-  if (nbk == 0 || bucket < 6) return;          // live traffic first; keep headroom under the broker limit
+  bk_acks();
+  if (nbk == 0 || bucket < 6 || nflight >= 8) return;   // live traffic first; keep headroom under the broker limit
   if (millis() < bk_next_pass) return;
   const char* path = bk_file == 0 ? LOG_OLD : LOG_PATH;
   File f = SPIFFS.open(path, FILE_READ);
@@ -461,9 +484,15 @@ static void bk_step() {
     if (r.kind != 0 || !bk_has(r.seq)) continue;
     if (now - r.ts < live_window_s) continue;            // still the live queue's job
     if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }   // the ingest takes up to 7 days
-    if (!publish_packet(r, true)) break;
-    bk_remove(r.seq);
-    bucket -= 1; sent_total++; backlog_sent++;
+    if (now - r.ts > backlog_max_s) continue;            // held until the server takes older backlog (stays marked)
+    bool flying = false;
+    for (int k = 0; k < nflight; k++) if (flight[k].seq == r.seq) flying = true;
+    if (flying) continue;
+    int mid = publish_packet(r, true);
+    if (mid < 0) break;
+    flight[nflight++] = { mid, r.seq, millis() };
+    bucket -= 1;
+    if (nflight >= 8) break;                          // at most 8 unacknowledged at a time
   }
   f.close();
   bk_dirty = true;
@@ -478,7 +507,7 @@ void begin(MultiSerialInterface* mux) {
   pend = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   flushbuf = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Preferences p;
-  if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; p.end(); }   // +100: skip any unsaved tail
+  if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; backlog_max_s = p.getUInt("bkmax", 3300); p.end(); }   // +100: skip any unsaved tail
   bk_load();
   hex_upper(the_mesh.self_id.pub_key, 32, key_hex);
   snprintf(username, sizeof(username), "v1_%s", key_hex);
@@ -519,6 +548,8 @@ void loop() {
 }
 
 void setLiveWindow(uint32_t s) { live_window_s = s; bk_next_pass = 0; }
+void setBacklogMax(uint32_t s) { backlog_max_s = s; bk_next_pass = 0; Preferences p; if (p.begin("msup", false)) { p.putUInt("bkmax", s); p.end(); } }
+uint32_t backlogMax() { return backlog_max_s; }
 uint32_t backlogSent() { return backlog_sent; }
 bool captureOn() { return cap_on; }
 void setCapture(bool on) { cap_on = on; save_prefs(); }

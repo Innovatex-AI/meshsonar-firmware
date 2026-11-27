@@ -1381,7 +1381,10 @@ static void refresh_sonar() {
     lv_obj_set_y(s_bars[i], 58 - bh + 2);
   }
   lv_label_set_text_fmt(s_chart_cap, "Packets heard per hour, last 24 h (peak %u)", mx);
-  lv_label_set_text_fmt(s_note, "To upload = packets heard while sharing was on that have not reached MeshSonar yet. They are kept on the radio (even through power-off) and sent when it is online, up to 7 days old. Log keeps about %u KB.", 2400);
+  if (MSUplink::backlogMax() < 7200)
+    lv_label_set_text(s_note, "To upload = packets heard while sharing was on that have not reached MeshSonar yet. They are kept on the radio, even through power-off. Up to 1 hour old they go up now; older ones wait for the MeshSonar server update (kept up to 7 days).");
+  else
+    lv_label_set_text(s_note, "To upload = packets heard while sharing was on that have not reached MeshSonar yet. They are kept on the radio, even through power-off, and sent when it is online, up to 7 days old.");
 }
 
 // ------------------------------------------------------------------ refresh

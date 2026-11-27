@@ -35,6 +35,8 @@ namespace MSUplink {
   const char* stateText();
   void setLiveWindow(uint32_t seconds);   // test: shorter live window to exercise the backlog path
   uint32_t backlogSent();
+  void setBacklogMax(uint32_t seconds);   // oldest backlog the MeshSonar server accepts (3300 until PR #63 is live)
+  uint32_t backlogMax();
   void getStats(Stats& s);
   // packets per hour for the last 24 hours, oldest first (from the log)
   void hourly(uint16_t out[24]);

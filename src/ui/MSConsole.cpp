@@ -77,6 +77,9 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "bklive") == 0 && arg) {
     MSUplink::setLiveWindow(atoi(arg));
     Serial.printf("OK live window %d s\n", atoi(arg));
+  } else if (strcmp(cmd, "bkmax") == 0 && arg) {
+    MSUplink::setBacklogMax(atoi(arg));
+    Serial.printf("OK backlog max age %d s (saved)\n", atoi(arg));
   } else if (strcmp(cmd, "wifi") == 0 && arg) {
     MSWifi::setEnabled(strcmp(arg, "on") == 0);
     Serial.printf("OK wifi %s\n", arg);

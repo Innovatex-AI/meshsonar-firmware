@@ -686,6 +686,7 @@ static void compose_send() {
 
 static void auto_shift() {
   if (!k_kb) return;
+  if (k_mode == 1) return;   // never auto-capitalise a password
   const char* t = lv_textarea_get_text(k_ta);
   size_t n = strlen(t);
   bool start = n == 0 || (n >= 2 && t[n - 1] == ' ' && (t[n - 2] == '.' || t[n - 2] == '?' || t[n - 2] == '!'));
@@ -720,6 +721,7 @@ static void compose_open(lv_event_t* e) {
   if (k_mode == 1) lv_label_set_text_fmt(k_to, "Password for %s", k_ssid);
   else lv_label_set_text_fmt(k_to, "To %s", t_name);
   lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
+  if (k_kb && k_mode == 1) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : "Message");
   lv_obj_t* qrow = lv_obj_get_child(k_overlay, 4);
   if (qrow) { if (k_mode == 1) lv_obj_add_flag(qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(qrow, LV_OBJ_FLAG_HIDDEN); }
@@ -1420,9 +1422,9 @@ static void cal_feed(bool down, int nx, int ny) {
     } else {
       int x, y; TOUCH.map(rx, ry, x, y);
       float err = hypotf(x - CAL_T[CAL_N][0], y - CAL_T[CAL_N][1]);
-      Serial.printf("CAL check error=%.1fpx %s\n", err, err <= 8 ? "OK" : "REDO");
-      Serial.printf("CAL %s\n", err <= 8 ? "OK" : "FAILED check");
-      cal_finish(err <= 8);
+      Serial.printf("CAL check error=%.1fpx %s\n", err, err <= 14 ? "OK" : "REDO");
+      Serial.printf("CAL %s\n", err <= 14 ? "OK" : "FAILED check");
+      cal_finish(err <= 14);   // fingertip spread on this glass is about +-8 px
     }
   }
   was_down = false;

@@ -31,6 +31,11 @@ static void run(char* cmd) {
     sscanf(arg, "%d %d %d", &x, &y, &ms);
     MSUI::injectTap(x, y, ms);
     Serial.printf("OK tap %d %d\n", x, y);
+  } else if (strcmp(cmd, "drag") == 0 && arg) {
+    int x1, y1, x2, y2, ms = 400;
+    sscanf(arg, "%d %d %d %d %d", &x1, &y1, &x2, &y2, &ms);
+    MSUI::injectDrag(x1, y1, x2, y2, ms);
+    Serial.println("OK drag");
   } else if (strcmp(cmd, "page") == 0 && arg) {
     Serial.println(MSUI::pageByName(arg) ? "OK" : "ERR page");
   } else if (strcmp(cmd, "touch") == 0 && arg) {

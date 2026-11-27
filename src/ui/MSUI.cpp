@@ -5,6 +5,7 @@
 #include "MSDisplay.h"
 #include "MSTouch.h"
 #include "MSImu.h"
+#include "MSMapPack.h"
 #include <lvgl.h>
 #include <target.h>
 #include <esp_heap_caps.h>
@@ -53,6 +54,7 @@ static bool imu_log = false;
 // touch state
 static volatile int inj_x = -1, inj_y = -1;
 static volatile uint32_t inj_until = 0;
+static int inj_x2 = -1, inj_y2 = -1; static uint32_t inj_start = 0, inj_len = 1;
 static bool touch_log = false;
 static bool finger_down = false;
 static uint32_t last_touch_ms = 0;
@@ -82,7 +84,6 @@ static lv_obj_t *t_title, *t_sub, *t_list;
 static int t_kind = 0; static uint8_t t_key[6]; static char t_name[32];
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
 static lv_obj_t *n_list, *n_tab_c, *n_tab_h; static int n_mode = 0;
-static lv_obj_t *m_canvas_box, *m_info;
 static lv_obj_t *mo_ble_lbl, *mo_bright_lbl, *mo_gps_lbl, *mo_rot_lbl;
 static lv_obj_t* i_text;
 
@@ -99,6 +100,7 @@ static lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius = 0
   if (bg != NONE) { lv_obj_set_style_bg_color(o, C(bg), 0); lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0); }
   lv_obj_set_style_radius(o, radius, 0);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);   // plain containers must not swallow taps meant for their parent
   return o;
 }
 
@@ -211,7 +213,12 @@ static void cal_feed(bool down, int nx, int ny);
 static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   (void)i;
   if (inj_x >= 0 && millis() < inj_until) {
-    int bx, by; ui_to_base(inj_x, inj_y, bx, by);
+    int ux = inj_x, uy = inj_y;
+    if (inj_x2 >= 0) {   // drag: move linearly from start to end over the hold time
+      float f = (float)(millis() - inj_start) / inj_len; if (f > 1) f = 1;
+      ux = inj_x + (int)((inj_x2 - inj_x) * f); uy = inj_y + (int)((inj_y2 - inj_y) * f);
+    }
+    int bx, by; ui_to_base(ux, uy, bx, by);
     data->point.x = bx; data->point.y = by; data->state = LV_INDEV_STATE_PRESSED;
     wake();
     return;
@@ -303,6 +310,7 @@ static lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb
 static lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h) {
   lv_obj_t* l = box(parent, w, h, NONE);
   lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(l, LV_OBJ_FLAG_CLICKABLE);      // so a drag on empty list space scrolls
   lv_obj_set_scroll_dir(l, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
   flex(l, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -853,61 +861,201 @@ static void refresh_nodes() {
   }
 }
 
-// ------------------------------------------------------------------ map (no tiles yet: positions plotted around you)
+// ------------------------------------------------------------------ map: offline tiles from the 'maps' partition
+// Drag to pan, +/- or double-tap to zoom, target button centres on you. Where a zoom level has no tile the
+// parent tile is shown enlarged (up to 4 levels), so the map never goes blank inside the pack's wider coverage.
+static MSMapPack PACK;
+static int mz = 12; static double mcx = 0, mcy = 0;   // zoom and centre in world pixels at zoom mz
+static bool m_init = false;
+static lv_obj_t* m_view; static lv_obj_t* m_slot[9]; static lv_obj_t* m_img[9]; static uint32_t m_slot_key[9];
+static lv_obj_t* m_marks; static lv_obj_t* m_chip;
+struct MapMark { double lat, lon; uint8_t type; char name[16]; lv_obj_t* dot; lv_obj_t* lbl; };
+static MapMark marks[41]; static int nmarks = 0;
+static uint32_t m_last_click = 0;
+
+static void ll_to_world(double lat, double lon, int z, double& wx, double& wy) {
+  double n = 256.0 * (double)(1 << z);
+  wx = (lon + 180.0) / 360.0 * n;
+  wy = (1.0 - asinh(tan(lat * M_PI / 180.0)) / M_PI) / 2.0 * n;
+}
+
+static bool my_position(double& lat, double& lon) {
+  LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
+  if (lp && lp->isValid()) { lat = lp->getLatitude() / 1e6; lon = lp->getLongitude() / 1e6; return true; }
+  if (T->prefs()->node_lat != 0 || T->prefs()->node_lon != 0) { lat = T->prefs()->node_lat; lon = T->prefs()->node_lon; return true; }
+  return false;
+}
+
+static int map_min_zoom() { return PACK.isOpen() ? PACK.minZoom() : 6; }
+static int map_max_zoom() { return PACK.isOpen() ? PACK.maxZoom() + 2 : 16; }
+
+static void map_center_on(double lat, double lon) { ll_to_world(lat, lon, mz, mcx, mcy); }
+
+static void map_update_chip() {
+  if (!m_chip) return;
+  if (PACK.isOpen()) lv_label_set_text_fmt(m_chip, "%s · zoom %d", PACK.name(), mz);
+  else lv_label_set_text(m_chip, "No map pack loaded · positions only");
+}
+
+static void map_layout() {
+  if (!m_view) return;
+  int W = SW, H = CH();
+  double left = mcx - W / 2.0, top = mcy - H / 2.0;
+  int tx0 = (int)floor(left / 256.0), ty0 = (int)floor(top / 256.0);
+  int n = 1 << mz;
+  for (int j = 0; j < 3; j++) {
+    for (int i = 0; i < 3; i++) {
+      int s = j * 3 + i;
+      int tx = tx0 + i, ty = ty0 + j;
+      int sx = (int)lround(tx * 256.0 - left), sy = (int)lround(ty * 256.0 - top);
+      bool visible = sx < W && sy < H && sx + 256 > 0 && sy + 256 > 0 && tx >= 0 && ty >= 0 && tx < n && ty < n;
+      if (!visible) { lv_obj_add_flag(m_slot[s], LV_OBJ_FLAG_HIDDEN); continue; }
+      lv_obj_remove_flag(m_slot[s], LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_pos(m_slot[s], sx, sy);
+      uint32_t key = ((uint32_t)mz << 27) | ((uint32_t)(tx & 0x1FFF) << 14) | (uint32_t)(ty & 0x3FFF);
+      if (key == m_slot_key[s]) continue;
+      m_slot_key[s] = key;
+      const lv_image_dsc_t* dsc = nullptr;
+      int r = -1, k = 0, z = mz, x = tx, y = ty;
+      for (k = 0; k <= 4 && z >= 0; k++) {
+        if (z <= 14) { r = PACK.get(z, x, y, &dsc); if (r >= 0) break; }
+        x >>= 1; y >>= 1; z--;
+      }
+      if (r != 1) { lv_obj_add_flag(m_img[s], LV_OBJ_FLAG_HIDDEN); continue; }
+      lv_obj_remove_flag(m_img[s], LV_OBJ_FLAG_HIDDEN);
+      lv_image_set_src(m_img[s], dsc);
+      int ox = tx - (x << k), oy = ty - (y << k);
+      lv_image_set_pivot(m_img[s], 0, 0);
+      lv_image_set_scale(m_img[s], 256 << k);
+      lv_obj_set_pos(m_img[s], -ox * 256, -oy * 256);
+    }
+  }
+  // markers
+  for (int i = 0; i < nmarks; i++) {
+    double wx, wy; ll_to_world(marks[i].lat, marks[i].lon, mz, wx, wy);
+    int px = (int)lround(wx - left), py = (int)lround(wy - top);
+    bool on = px > -40 && py > -20 && px < W + 40 && py < H + 20;
+    if (!on) { lv_obj_add_flag(marks[i].dot, LV_OBJ_FLAG_HIDDEN); if (marks[i].lbl) lv_obj_add_flag(marks[i].lbl, LV_OBJ_FLAG_HIDDEN); continue; }
+    lv_obj_remove_flag(marks[i].dot, LV_OBJ_FLAG_HIDDEN);
+    int r = lv_obj_get_width(marks[i].dot) / 2;
+    lv_obj_set_pos(marks[i].dot, px - r, py - r);
+    if (marks[i].lbl) { lv_obj_remove_flag(marks[i].lbl, LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(marks[i].lbl, px + r + 3, py - 8); }
+  }
+}
+
+static void refresh_map();
+
+static void map_zoom(int dz, int fx, int fy) {
+  int nz = mz + dz;
+  if (nz < map_min_zoom() || nz > map_max_zoom()) return;
+  // keep the world point under (fx, fy) fixed
+  double wx = mcx - SW / 2.0 + fx, wy = mcy - CH() / 2.0 + fy;
+  double f = dz > 0 ? 2.0 : 0.5;
+  wx *= f; wy *= f;
+  mz = nz;
+  mcx = wx - fx + SW / 2.0; mcy = wy - fy + CH() / 2.0;
+  for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF;
+  refresh_map();   // markers: names only from zoom 11 in
+}
+
+static void map_view_cb(lv_event_t* e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  lv_indev_t* in = lv_indev_active();
+  if (code == LV_EVENT_PRESSING && in) {
+    lv_point_t v; lv_indev_get_vect(in, &v);
+    if (v.x || v.y) { mcx -= v.x; mcy -= v.y; map_layout(); }
+  } else if (code == LV_EVENT_SHORT_CLICKED && in) {
+    uint32_t now = millis();
+    if (now - m_last_click < 400) {
+      lv_point_t p; lv_indev_get_point(in, &p);
+      lv_area_t a; lv_obj_get_coords(m_view, &a);
+      map_zoom(+1, p.x - a.x1, p.y - a.y1);
+      m_last_click = 0;
+    } else m_last_click = now;
+  }
+}
+
+static void map_btn_cb(lv_event_t* e) {
+  int id = (int)(intptr_t) lv_event_get_user_data(e);
+  if (id == 0) map_zoom(+1, SW / 2, CH() / 2);
+  else if (id == 1) map_zoom(-1, SW / 2, CH() / 2);
+  else {
+    double la, lo;
+    if (my_position(la, lo)) map_center_on(la, lo);
+    else if (PACK.isOpen()) map_center_on(PACK.centerLat(), PACK.centerLon());
+    map_layout();
+  }
+}
+
 static void build_map() {
   lv_obj_t* p = pages[P_MAP] = make_page(false);
   lv_obj_set_style_bg_color(p, C(0x0D1B26), 0);
-  m_canvas_box = box(p, SW, CH(), NONE);
-  m_info = label(p, &ms_font_11, C_TEXT, "");
-  lv_obj_set_style_bg_color(m_info, C(C_SURF), 0);
-  lv_obj_set_style_bg_opa(m_info, LV_OPA_COVER, 0);
-  lv_obj_set_style_pad_hor(m_info, 8, 0);
-  lv_obj_set_style_pad_ver(m_info, 3, 0);
-  lv_obj_set_style_radius(m_info, 10, 0);
-  lv_obj_set_width(m_info, SW - 12);
-  lv_label_set_long_mode(m_info, LV_LABEL_LONG_WRAP);
-  lv_obj_set_pos(m_info, 6, 6);
-}
-
-static void dot(lv_obj_t* parent, int x, int y, int r, uint32_t col, const char* name) {
-  lv_obj_t* d = box(parent, r * 2, r * 2, col, r);
-  lv_obj_set_pos(d, x - r, y - r);
-  if (name) { lv_obj_t* l = label(parent, &ms_font_11, C_TEXT, name); lv_obj_set_pos(l, x + r + 3, y - 7); }
+  m_view = box(p, SW, CH(), 0x0D1B26);
+  lv_obj_add_flag(m_view, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(m_view, map_view_cb, LV_EVENT_ALL, nullptr);
+  for (int i = 0; i < 9; i++) {
+    m_slot[i] = box(m_view, 256, 256, NONE);
+    m_img[i] = lv_image_create(m_slot[i]);
+    lv_obj_remove_flag(m_img[i], LV_OBJ_FLAG_CLICKABLE);
+    m_slot_key[i] = 0xFFFFFFFF;
+  }
+  m_marks = box(m_view, SW, CH(), NONE);
+  m_chip = label(p, &ms_font_11, C_TEXT, "");
+  lv_obj_set_style_bg_color(m_chip, C(C_SURF), 0);
+  lv_obj_set_style_bg_opa(m_chip, LV_OPA_80, 0);
+  lv_obj_set_style_pad_hor(m_chip, 8, 0);
+  lv_obj_set_style_pad_ver(m_chip, 3, 0);
+  lv_obj_set_style_radius(m_chip, 10, 0);
+  lv_obj_set_pos(m_chip, 6, 6);
+  static const char* syms[3] = { LV_SYMBOL_PLUS, LV_SYMBOL_MINUS, LV_SYMBOL_GPS };
+  for (int i = 0; i < 3; i++) {
+    lv_obj_t* b = button(p, 40, 40, i == 2 ? C_ACCENT : C_SURF, i == 2 ? C_ON_ACCENT : C_TEXT, syms[i], map_btn_cb, (void*)(intptr_t)i);
+    lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0);
+    lv_obj_set_style_border_width(b, i == 2 ? 0 : 1, 0);
+    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -6, 6 + i * 46);
+  }
+  nmarks = 0;
+  if (!m_init) {
+    PACK.open();
+    double la, lo;
+    mz = PACK.isOpen() ? PACK.defaultZoom() : 12;
+    if (my_position(la, lo)) map_center_on(la, lo);
+    else if (PACK.isOpen()) map_center_on(PACK.centerLat(), PACK.centerLon());
+    else map_center_on(40.08, -82.95);
+    m_init = true;
+  }
+  map_update_chip();
 }
 
 static void refresh_map() {
-  lv_obj_clean(m_canvas_box);
-  int cx = SW / 2, cy = CH() / 2 + 8, R = (SW < CH() ? SW : CH()) / 2 - 12;
-  for (int k = 1; k <= 3; k++) {
-    int r = R * k / 3;
-    lv_obj_t* ring = box(m_canvas_box, r * 2, r * 2, NONE, r);
-    lv_obj_set_style_border_color(ring, C(C_SURF_HST), 0);
-    lv_obj_set_style_border_width(ring, 1, 0);
-    lv_obj_set_pos(ring, cx - r, cy - r);
-  }
-  double lat0 = 0, lon0 = 0; bool have_me = false;
-  LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-  if (lp && lp->isValid()) { lat0 = lp->getLatitude() / 1e6; lon0 = lp->getLongitude() / 1e6; have_me = true; }
-  else if (T->prefs()->node_lat != 0 || T->prefs()->node_lon != 0) { lat0 = T->prefs()->node_lat; lon0 = T->prefs()->node_lon; have_me = true; }
-  double maxd = 1.0;
+  // rebuild markers: nodes with a position, then you on top
+  lv_obj_clean(m_marks);
+  nmarks = 0;
   ContactsIterator it = the_mesh.startContactsIterator();
   ContactInfo c;
-  struct P { double dx, dy; uint8_t type; char name[16]; } pts[40]; int np = 0;
-  while (it.hasNext(&the_mesh, c) && np < 40) {
+  while (it.hasNext(&the_mesh, c) && nmarks < 40) {
     if (c.gps_lat == 0 && c.gps_lon == 0) continue;
-    double la = c.gps_lat / 1e6, lo = c.gps_lon / 1e6;
-    if (!have_me) { lat0 = la; lon0 = lo; have_me = true; }
-    double dy = (la - lat0) * 111.32, dx = (lo - lon0) * 111.32 * cos(lat0 * M_PI / 180.0);
-    double d = sqrt(dx * dx + dy * dy); if (d > maxd) maxd = d;
-    pts[np].dx = dx; pts[np].dy = dy; pts[np].type = c.type; strncpy(pts[np].name, c.name, 15); pts[np].name[15] = 0; np++;
+    MapMark& m = marks[nmarks++];
+    m.lat = c.gps_lat / 1e6; m.lon = c.gps_lon / 1e6; m.type = c.type;
+    strncpy(m.name, c.name, 15); m.name[15] = 0;
+    bool rpt = c.type == ADV_TYPE_REPEATER;
+    m.dot = box(m_marks, rpt ? 12 : 10, rpt ? 12 : 10, rpt ? C_BEACON : C_TEXT, rpt ? 2 : 5);
+    lv_obj_set_style_border_color(m.dot, C(C_BG), 0);
+    lv_obj_set_style_border_width(m.dot, 2, 0);
+    m.lbl = mz >= 11 ? label(m_marks, &ms_font_11, C_TEXT, m.name) : nullptr;
+    if (m.lbl) { lv_obj_set_style_bg_color(m.lbl, C(C_BG), 0); lv_obj_set_style_bg_opa(m.lbl, LV_OPA_60, 0); lv_obj_set_style_pad_hor(m.lbl, 2, 0); }
   }
-  double scale = R / maxd;
-  for (int i = 0; i < np; i++)
-    dot(m_canvas_box, cx + (int)(pts[i].dx * scale), cy - (int)(pts[i].dy * scale), pts[i].type == ADV_TYPE_REPEATER ? 5 : 4,
-        pts[i].type == ADV_TYPE_REPEATER ? C_BEACON : C_TEXT, pts[i].name);
-  dot(m_canvas_box, cx, cy, 6, C_ACCENT, nullptr);
-  lv_label_set_text_fmt(m_info, "%d nodes with a position · outer ring %.1f km", np, maxd);
-  lv_obj_move_foreground(m_info);
+  double la, lo;
+  if (my_position(la, lo)) {
+    MapMark& m = marks[nmarks++];
+    m.lat = la; m.lon = lo; m.type = 0; m.name[0] = 0; m.lbl = nullptr;
+    m.dot = box(m_marks, 16, 16, C_ACCENT, 8);
+    lv_obj_set_style_border_color(m.dot, C(C_BG), 0);
+    lv_obj_set_style_border_width(m.dot, 3, 0);
+  }
+  map_layout();
+  map_update_chip();
 }
 
 // ------------------------------------------------------------------ more and info
@@ -1199,7 +1347,10 @@ void loop() {
   lv_timer_handler();
 }
 
-void injectTap(int x, int y, uint32_t hold_ms) { inj_x = x; inj_y = y; inj_until = millis() + hold_ms; }
+void injectTap(int x, int y, uint32_t hold_ms) { inj_x2 = -1; inj_x = x; inj_y = y; inj_until = millis() + hold_ms; }
+void injectDrag(int x1, int y1, int x2, int y2, uint32_t ms) {
+  inj_x = x1; inj_y = y1; inj_x2 = x2; inj_y2 = y2; inj_start = millis(); inj_len = ms ? ms : 1; inj_until = millis() + ms + 60;
+}
 MSTouch* touch() { return &TOUCH; }
 MSImu* imu() { return &IMU; }
 void setTouchLog(bool on) { touch_log = on; }

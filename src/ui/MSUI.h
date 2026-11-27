@@ -16,6 +16,7 @@ namespace MSUI {
 
   // debug console hooks
   void injectTap(int x, int y, uint32_t hold_ms);   // x,y in the current (rotated) UI frame
+  void injectDrag(int x1, int y1, int x2, int y2, uint32_t ms);
   void showPage(Page p);
   bool pageByName(const char* name);
   MSTouch* touch();

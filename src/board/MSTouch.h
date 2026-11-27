@@ -1,31 +1,39 @@
 // CHSC6x capacitive touch on the Heltec V4 Expansion Kit (Touch).
-// Written for MeshSonar from the controller's register layout; reports in rotated screen coordinates.
+// Reports in the base landscape frame (320x240, the panel at rotation 3); LVGL then applies any UI rotation.
+// The raw-to-screen mapping comes from a 3-point calibration saved in NVS ("msui" namespace).
 #pragma once
 #include <Arduino.h>
 #include <Wire.h>
+
+struct MSTouchCal {
+  uint8_t valid = 0;
+  uint8_t swap = 1;                 // screen X follows raw Y
+  float ax = 1, bx = 0, ay = -1, by = 239;   // screen = a * raw + b
+};
 
 class MSTouch {
   TwoWire* _wire;
   uint8_t _addr;
   bool _ok;
-  int _rawMaxX, _rawMaxY;
-  int _rotation;
-  bool _swapXY, _flipX, _flipY;
   uint8_t _last[8];
+  MSTouchCal _cal;
 public:
-  MSTouch() : _wire(&Wire1), _addr(0), _ok(false), _rawMaxX(240), _rawMaxY(320), _rotation(3),
-              _swapXY(true), _flipX(false), _flipY(true) { memset(_last, 0, sizeof(_last)); }
+  MSTouch() : _wire(&Wire1), _addr(0), _ok(false) { memset(_last, 0, sizeof(_last)); }
 
   bool begin();
   bool isOk() const { return _ok; }
   uint8_t address() const { return _addr; }
 
-  // true while a finger is down; x,y are screen pixels (0..319, 0..239)
-  bool read(int& x, int& y);
+  bool readRaw(int& nx, int& ny);        // controller coordinates while a finger is down
+  bool read(int& x, int& y);             // calibrated base-frame screen pixels (0..319, 0..239)
 
-  // last raw bytes, for the serial console's "touch raw" command
   const uint8_t* lastRaw() const { return _last; }
-  void setMapping(bool swapXY, bool flipX, bool flipY) { _swapXY = swapXY; _flipX = flipX; _flipY = flipY; }
-  void getMapping(bool& s, bool& fx, bool& fy) const { s = _swapXY; fx = _flipX; fy = _flipY; }
   int scanBus(uint8_t* found, int max);
+
+  const MSTouchCal& cal() const { return _cal; }
+  void setCal(const MSTouchCal& c) { _cal = c; }
+  bool loadCal();
+  void saveCal();
+  // fit from three taps at known base-frame targets (t[i] = screen x,y; r[i] = raw x,y)
+  bool solveCal(const int t[3][2], const int r[3][2]);
 };

@@ -3,7 +3,10 @@
 //   tap X Y [ms]      inject a touch at screen pixel X,Y
 //   page NAME         home | chats | thread | nodes | map | more | info
 //   touch on|off      log raw touch reports
-//   tmap S FX FY      touch mapping: swap XY, flip X, flip Y (0/1 each)
+//   cal               run touch calibration
+//   rot 0..3 | auto   lock rotation (quarter turns) or auto-rotate
+//   rmap A B C D      IMU direction (+Y -X -Y +X) to quarter turns
+//   imu on|off        log accelerometer
 //   i2c               scan the touch bus
 //   stats             heap, PSRAM, uptime, contacts
 #pragma once

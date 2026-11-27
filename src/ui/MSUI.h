@@ -4,6 +4,7 @@
 class UITask;
 class MSDisplay;
 class MSTouch;
+class MSImu;
 
 namespace MSUI {
   enum Event { EV_MESSAGE, EV_NODES };
@@ -14,10 +15,18 @@ namespace MSUI {
   void onEvent(Event e);
 
   // debug console hooks
-  void injectTap(int x, int y, uint32_t hold_ms);
+  void injectTap(int x, int y, uint32_t hold_ms);   // x,y in the current (rotated) UI frame
   void showPage(Page p);
   bool pageByName(const char* name);
   MSTouch* touch();
+  MSImu* imu();
   void screenshot();          // writes the current frame to Serial
   void setTouchLog(bool on);
+  void setImuLog(bool on);
+  void startCalibration();
+  void setRotation(int quarter_turns, bool lock);   // 0..3 = 0/90/180/270 degrees; lock stops auto-rotate
+  void setAutoRotate();
+  void setRotationMap(const uint8_t map[4]);
+  int  rotation();
+  bool rotationLocked();
 }

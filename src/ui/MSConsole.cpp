@@ -1,8 +1,10 @@
 #include "MSConsole.h"
 #include "MSUI.h"
 #include "MSTouch.h"
+#include "MSImu.h"
 #include "UITask.h"
 #include <Arduino.h>
+#include <Wire.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 
@@ -35,17 +37,39 @@ static void run(char* cmd) {
     MSUI::setTouchLog(strcmp(arg, "on") == 0);
     MSTouch* t = MSUI::touch();
     Serial.printf("OK touch %s addr=0x%02X ok=%d\n", arg, t->address(), t->isOk());
-  } else if (strcmp(cmd, "tmap") == 0 && arg) {
-    int s = 1, fx = 0, fy = 1;
-    sscanf(arg, "%d %d %d", &s, &fx, &fy);
-    MSUI::touch()->setMapping(s, fx, fy);
-    Serial.printf("OK tmap %d %d %d\n", s, fx, fy);
   } else if (strcmp(cmd, "i2c") == 0) {
     uint8_t f[16];
     int n = MSUI::touch()->scanBus(f, 16);
     Serial.printf("I2C touch bus: %d device(s):", n);
     for (int i = 0; i < n; i++) Serial.printf(" 0x%02X", f[i]);
     Serial.println();
+    Serial.print("I2C sensor bus (Wire 4/3):");
+    for (uint8_t a = 0x08; a < 0x78; a++) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) Serial.printf(" 0x%02X", a); }
+    Serial.println();
+  } else if (strcmp(cmd, "rd") == 0 && arg) {
+    unsigned a = 0, r = 0, n = 1;
+    sscanf(arg, "%x %x %u", &a, &r, &n);
+    Wire.beginTransmission((uint8_t)a); Wire.write((uint8_t)r);
+    int e = Wire.endTransmission(false);
+    int got = Wire.requestFrom((int)a, (int)(n > 16 ? 16 : n));
+    Serial.printf("RD 0x%02X reg 0x%02X err=%d:", a, r, e);
+    for (int i = 0; i < got; i++) Serial.printf(" %02X", Wire.read());
+    Serial.println();
+  } else if (strcmp(cmd, "imu") == 0 && arg) {
+    MSUI::setImuLog(strcmp(arg, "on") == 0);
+    int x = 0, y = 0, z = 0; bool ok = MSUI::imu()->read(x, y, z);
+    Serial.printf("OK imu ok=%d x=%d y=%d z=%d\n", ok, x, y, z);
+  } else if (strcmp(cmd, "rot") == 0 && arg) {
+    if (strcmp(arg, "auto") == 0) MSUI::setAutoRotate(); else MSUI::setRotation(atoi(arg), true);
+    Serial.printf("OK rot=%d locked=%d\n", MSUI::rotation(), MSUI::rotationLocked());
+  } else if (strcmp(cmd, "rmap") == 0 && arg) {
+    unsigned a, b, c, d; sscanf(arg, "%u %u %u %u", &a, &b, &c, &d);
+    uint8_t m[4] = { (uint8_t)a, (uint8_t)b, (uint8_t)c, (uint8_t)d };
+    MSUI::setRotationMap(m);
+    Serial.println("OK rmap");
+  } else if (strcmp(cmd, "cal") == 0) {
+    MSUI::startCalibration();
+    Serial.println("OK calibration started");
   } else if (strcmp(cmd, "stats") == 0) {
     static const char* reasons[] = { "unknown", "power-on", "external", "software", "panic", "int-wdt", "task-wdt", "wdt", "deep-sleep", "brownout", "sdio", "usb", "jtag" };
     int rr = (int)esp_reset_reason();

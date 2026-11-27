@@ -40,6 +40,7 @@
 #define LV_USE_WIN 0
 #define LV_USE_KEYBOARD 1
 #define LV_USE_TEXTAREA 1
+#define LV_USE_QRCODE 1     // MeshSonar account page (lv_qrcode: Nayuki QR Code generator, MIT, bundled with LVGL)
 
 #define LV_BUILD_EXAMPLES 0
 #define LV_USE_DEMO_WIDGETS 0

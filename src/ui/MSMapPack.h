@@ -1,6 +1,7 @@
 // Offline map pack reader. The pack lives in the 'maps' flash partition (see partitions_meshsonar_16MB.csv) and is
 // built by tools/mappack.py: 256x256 tiles, 4-bit palette, raw deflate, sorted index of (z,x,y) keys.
-// Tiles are expanded once to RGB565 into a 9-tile PSRAM cache.
+// Tiles are expanded once to RGB565 into a 9-tile PSRAM cache. With a microSD card (Kit V2, MS_HAS_SD) a pack stored as
+// /maps/map.msmp on the card is used when the partition holds none. Header and index parsing: MSMapIndex (unit-tested).
 #pragma once
 #include <stdint.h>
 #include <lvgl.h>
@@ -18,6 +19,7 @@ public:
   const char* name() const { return _name; }
   int  tileCount() const { return _count; }
   uint32_t bytes() const { return _total; }
+  bool fromCard() const { return _sd; }
 
   // 1 = tile present (dsc filled), 0 = tile present but empty land (draw background), -1 = not in pack
   int get(int z, int x, int y, const lv_image_dsc_t** dsc);
@@ -25,6 +27,8 @@ public:
 private:
   bool _ok = false;
   const void* _part = nullptr;
+  bool _sd = false;              // reading /maps/map.msmp on the microSD card
+  bool readAt(uint32_t off, void* buf, uint32_t len);
   int _zmin = 0, _zmax = 0, _zdef = 12, _count = 0;
   uint32_t _total = 0;
   double _clat = 0, _clon = 0;

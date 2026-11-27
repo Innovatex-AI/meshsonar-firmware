@@ -1,6 +1,8 @@
 #include "MSUplink.h"
 #include "MSWifi.h"
 #include "MSCmd.h"
+#include "MSToken.h"
+#include "MSPayload.h"
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/BaseSerialInterface.h>
 #include <target.h>
@@ -20,6 +22,8 @@ namespace MSUplink {
 // ------------------------------------------------------------------ settings
 static bool cap_on = true, share_on = false, wd_on = false;
 static char iata_code[8] = "CMH";
+static char owner_hex[65] = "";      // MeshSonar account link: the owner radio key named in the login token ("" = not linked)
+static char owner_name[33] = "";     // what the person called it when linking (display only)
 static char state[80] = "Off";
 
 static void load_prefs() {
@@ -30,6 +34,12 @@ static void load_prefs() {
   wd_on = p.getBool("wd", false);
   String s = p.getString("iata", "CMH");
   strncpy(iata_code, s.c_str(), sizeof(iata_code) - 1);
+  if (p.isKey("owner")) {   // (getString on a missing key logs an NVS error)
+    String o = p.getString("owner", "");
+    if (!MSToken::normalizeKey(o.c_str(), owner_hex)) owner_hex[0] = 0;
+    String on = p.isKey("ownname") ? p.getString("ownname", "") : String("");
+    strncpy(owner_name, on.c_str(), sizeof(owner_name) - 1);
+  }
   p.end();
 }
 
@@ -305,42 +315,21 @@ static uint32_t log_bytes() {
 // ------------------------------------------------------------------ MQTT over WSS, Ed25519 token
 static esp_mqtt_client_handle_t client = nullptr;
 static volatile bool mq_up = false;
-static char key_hex[65], username[72], client_id[24], token[400];
+static char key_hex[65], username[72], client_id[24];
+static char* token = nullptr;   // MSToken::TOKEN_MAX, PSRAM
 static uint32_t token_exp = 0, last_status = 0, bucket_ms = 0;
 static float bucket = 40;   // messages; refills 50 per minute
 
-static void hex_upper(const uint8_t* b, int n, char* out) {
-  static const char* H = "0123456789ABCDEF";
-  for (int i = 0; i < n; i++) { out[2 * i] = H[b[i] >> 4]; out[2 * i + 1] = H[b[i] & 15]; }
-  out[2 * n] = 0;
-}
-
-static int b64url(const uint8_t* in, int n, char* out) {
-  static const char* T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  int o = 0;
-  for (int i = 0; i < n; i += 3) {
-    uint32_t v = in[i] << 16 | (i + 1 < n ? in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
-    out[o++] = T[(v >> 18) & 63]; out[o++] = T[(v >> 12) & 63];
-    if (i + 1 < n) out[o++] = T[(v >> 6) & 63];
-    if (i + 2 < n) out[o++] = T[v & 63];
-  }
-  out[o] = 0;
-  return o;
-}
-
 static void make_token() {
   uint32_t now = rtc_clock.getCurrentTime();
-  char payload[220];
-  int pl = snprintf(payload, sizeof(payload), "{\"publicKey\":\"%s\",\"aud\":\"mqtt.meshsonar.com\",\"iat\":%lu,\"exp\":%lu,\"client\":\"meshsonar-fw/%s\"}",
-                    key_hex, (unsigned long)now, (unsigned long)(now + 85800), MS_FW_VERSION);
-  char p64[300];
-  b64url((const uint8_t*)payload, pl, p64);
-  int n = snprintf(token, sizeof(token), "eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiSldUIn0.%s", p64);   // {"alg":"Ed25519","typ":"JWT"}
+  char payload[300];
+  int pl = MSToken::payload(payload, sizeof(payload), key_hex, now, MS_FW_VERSION, owner_hex);
+  if (pl < 0) pl = MSToken::payload(payload, sizeof(payload), key_hex, now, MS_FW_VERSION, nullptr);
+  int n = MSToken::signingInput(token, MSToken::TOKEN_MAX, payload, pl);
   uint8_t sig[64];
   the_mesh.self_id.sign(sig, (const uint8_t*)token, n);
-  token[n] = '.';
-  hex_upper(sig, 64, token + n + 1);
-  token_exp = now + 85800;
+  MSToken::finish(token, MSToken::TOKEN_MAX, n, sig);
+  token_exp = now + MSToken::LIFETIME_S;
 }
 
 static void mqtt_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
@@ -398,45 +387,32 @@ static void mqtt_stop() {
   client = nullptr; mq_up = false;
 }
 
-static void iso_time(uint32_t ts, uint16_t ms, char* out, size_t n) {
-  time_t t = ts; struct tm g; gmtime_r(&t, &g);
-  snprintf(out, n, "%04d-%02d-%02dT%02d:%02d:%02d.%03u000+00:00", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec, ms);
-}
-
-static void json_name(char* out, size_t n) {
-  const char* s = the_mesh.getNodePrefs()->node_name;
-  size_t o = 0;
-  for (; *s && o + 2 < n; s++) { if (*s == '"' || *s == '\\') out[o++] = '\\'; if ((uint8_t)*s >= 0x20) out[o++] = *s; }
-  out[o] = 0;
-}
+#ifndef MS_MODEL_NAME
+  #define MS_MODEL_NAME "Heltec V4 + Expansion Kit (MeshSonar)"
+#endif
 
 static int publish_packet(const Rec& r, bool backlog) {
   char topic[96], ts[40], name[70];
-  snprintf(topic, sizeof(topic), "meshcore/%s/%s/packets", iata_code, key_hex);
-  iso_time(r.ts, r.ms, ts, sizeof(ts));
-  json_name(name, sizeof(name));
+  MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "packets");
+  MSPayload::isoTime(r.ts, r.ms, ts, sizeof(ts));
+  MSPayload::jsonName(the_mesh.getNodePrefs()->node_name, name, sizeof(name));
   static char body[700];
-  int o = snprintf(body, sizeof(body), "{\"origin\":\"%s\",\"origin_id\":\"%s\",\"timestamp\":\"%s\",\"type\":\"PACKET\",\"direction\":\"rx\",\"SNR\":%.2f,\"RSSI\":%d,\"raw\":\"",
-                   name, key_hex, ts, r.snr4 / 4.0f, r.rssi);
-  hex_upper(r.raw, r.len, body + o); o += 2 * r.len;
-  o += snprintf(body + o, sizeof(body) - o, backlog ? "\",\"backlog\":true}" : "\"}");
+  int o = MSPayload::packetBody(body, sizeof(body), name, key_hex, ts, r.snr4, r.rssi, r.raw, r.len, backlog);
+  if (o < 0) return -1;
   return esp_mqtt_client_publish(client, topic, body, o, backlog ? 1 : 0, 0);   // backlog: QoS 1, cleared only on the broker's ack
 }
 
 static void publish_status() {
   char topic[96], ts[40], name[70];
-  snprintf(topic, sizeof(topic), "meshcore/%s/%s/status", iata_code, key_hex);
-  iso_time(rtc_clock.getCurrentTime(), 0, ts, sizeof(ts));
-  json_name(name, sizeof(name));
+  MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "status");
+  MSPayload::isoTime(rtc_clock.getCurrentTime(), 0, ts, sizeof(ts));
+  MSPayload::jsonName(the_mesh.getNodePrefs()->node_name, name, sizeof(name));
   NodePrefs* p = the_mesh.getNodePrefs();
+  MSPayload::Status st = { name, key_hex, ts, MS_FW_VERSION, MS_MODEL_NAME, p->freq, p->bw, p->sf, p->cr,
+                           (uint32_t)(millis() / 1000), (unsigned)board.getBattMilliVolts(), heard_total };
   char body[600];
-  int o = snprintf(body, sizeof(body),
-    "{\"status\":\"online\",\"origin\":\"%s\",\"origin_id\":\"%s\",\"timestamp\":\"%s\",\"model\":\"Heltec V4 + Expansion Kit (MeshSonar)\","
-    "\"firmware_version\":\"meshsonar-fw %s (MeshCore companion-v1.18.0)\",\"radio\":\"%.3f,%g,%d,%d\","
-    "\"stats\":{\"uptime_secs\":%lu,\"battery_mv\":%u,\"packets_received\":%lu}}",
-    name, key_hex, ts, MS_FW_VERSION, p->freq, p->bw, p->sf, p->cr, (unsigned long)(millis() / 1000),
-    (unsigned)board.getBattMilliVolts(), (unsigned long)heard_total);
-  esp_mqtt_client_publish(client, topic, body, o, 0, 0);
+  int o = MSPayload::statusBody(body, sizeof(body), st);
+  if (o > 0) esp_mqtt_client_publish(client, topic, body, o, 0, 0);
 }
 
 static void drain_queue() {
@@ -530,7 +506,9 @@ void begin(MultiSerialInterface* mux) {
   if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; backlog_max_s = p.getUInt("bkmax", 3300); p.end(); }   // +100: skip any unsaved tail
   boot_seq = next_seq;
   bk_load();
-  hex_upper(the_mesh.self_id.pub_key, 32, key_hex);
+  token = (char*) heap_caps_calloc(1, MSToken::TOKEN_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!token) token = (char*) calloc(1, MSToken::TOKEN_MAX);
+  MSToken::hexUpper(the_mesh.self_id.pub_key, 32, key_hex);
   snprintf(username, sizeof(username), "v1_%s", key_hex);
   snprintf(client_id, sizeof(client_id), "meshsonar_%.13s", key_hex);
   mbedtls_platform_set_calloc_free(tls_calloc, free);
@@ -588,6 +566,40 @@ void setWardrive(bool on) { wd_on = on; save_prefs(); }
 const char* iata() { return iata_code; }
 void setIata(const char* c) { strncpy(iata_code, c, sizeof(iata_code) - 1); save_prefs(); }
 const char* stateText() { return state; }
+
+const char* selfKey() { return key_hex; }
+const char* ownerKey() { return owner_hex; }
+const char* ownerName() { return owner_name; }
+bool linked() { return owner_hex[0] != 0; }
+
+static void save_owner() {
+  Preferences p;
+  if (!p.begin("msup", false)) return;
+  if (owner_hex[0]) { p.putString("owner", owner_hex); p.putString("ownname", owner_name); }
+  else { p.remove("owner"); p.remove("ownname"); }
+  p.end();
+}
+
+int setOwner(const char* key, const char* name) {
+  char k[65];
+  if (!MSToken::normalizeKey(key, k)) return -1;
+  if (strcmp(k, key_hex) == 0) return -2;   // the broker ignores an owner equal to the observer's own key
+  strcpy(owner_hex, k);
+  strncpy(owner_name, name ? name : "", sizeof(owner_name) - 1); owner_name[sizeof(owner_name) - 1] = 0;
+  save_owner();
+  if (client) mqtt_stop();   // log in again at once with the new claim
+  return 0;
+}
+
+void clearOwner() {
+  owner_hex[0] = 0; owner_name[0] = 0;
+  save_owner();
+  if (client) mqtt_stop();
+}
+
+int tokenText(char* out, size_t n) {   // console: the claims of the token the next login uses (never the signature)
+  return MSToken::payload(out, n, key_hex, rtc_clock.getCurrentTime(), MS_FW_VERSION, owner_hex);
+}
 
 void getStats(Stats& s) {
   s.heard_total = heard_total;

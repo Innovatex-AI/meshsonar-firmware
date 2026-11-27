@@ -24,9 +24,34 @@ official MeshCore firmware. Plan: `InnoKnowledge/Claude outputs/INX-AI-01/2026-1
 ## Build and flash
 
 ```
-pio run                                   # build
+pio run                                   # build (default env)
 pio run -t upload --upload-port /dev/cu.usbmodemXXXX
 ```
+
+| Env | Hardware | Phone link |
+|---|---|---|
+| `meshsonar_heltec_v4_touch` (default) | Heltec V4 (2 MB PSRAM) + Expansion Kit (Touch) | Bluetooth |
+| `meshsonar_heltec_v4_r8_touch` | Heltec V4-R8 (8 MB octal PSRAM) + Expansion Kit V2 (touch, microSD, GNSS) | Bluetooth |
+| `meshsonar_heltec_v4_touch_wifi` | Heltec V4 + Expansion Kit (Touch) | Wi-Fi TCP, port 5000 (no Bluetooth) |
+
+V4-R8 + Kit V2: pins from MeshCore's `variants/heltec_v4_r8` and Heltec's backboard schematic (Expansion_board_V2.03.pdf).
+The microSD card shares the display's SPI bus (CS GPIO 3) and is optional storage: a map pack copied to
+`/maps/map.msmp` on the card is used when the flash `maps` partition is empty. Console `sd` shows the card.
+
+Wi-Fi TCP build: join a network in More > Wi-Fi on the screen, then point the MeshCore app (TCP/IP connection) at
+`<radio IP>:5000`. Console `tcp` shows the state.
+
+## Tests and checks
+
+```
+pio test -e native                        # unit tests on the Mac/PC: token, uplink payloads, DM retries, map pack index
+scripts/check-core-pin.sh                 # core/MeshCore must be an unmodified official tag
+scripts/diff-companion.sh                 # MeshCore files we depend on vs the pinned tag (OLD NEW to compare releases)
+scripts/check-licences.sh                 # no GPL/LGPL text, no wadamesh strings in our code
+python test/fixtures/make_msmp_fixture.py # rebuild the map-pack test fixture with tools/mappack.py (--check to verify)
+```
+
+CI: `.github/workflows/build.yml` runs the checks, the native tests and a build of every env.
 
 Flashing with `upload` writes bootloader, partitions, boot_app0 and firmware separately, so the radio's identity,
 contacts and settings (SPIFFS) are kept.
@@ -42,5 +67,13 @@ python tools/devconsole.py PORT cmd stats
 
 ## Licences
 
+Every component in the binary, with versions: `THIRD_PARTY_NOTICES.md` (including the LGPL-2.1 notes for the
+Arduino-ESP32 core, MicroNMEA and Arduino_LPS22HB, which come with the platform and MeshCore).
 MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1.
 No GPL code. No wadamesh code: wadamesh was used only as a feature checklist.
+
+## MeshSonar account link
+
+Settings > MeshSonar account: choose your own radio (from contacts, or type its key) and this radio's broker login
+token names it in the `owner` claim. MeshSonar shows the owner an offer on meshsonar.com/me/observers (ID step 5).
+Console: `owner`, `owner <64 hex>`, `owner clear`, `token` (prints the claims of the next login).

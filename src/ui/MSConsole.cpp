@@ -4,6 +4,8 @@
 #include "MSImu.h"
 #include "MSUplink.h"
 #include "MSWifi.h"
+#include "MSSd.h"
+#include "MSTcp.h"
 #include "UITask.h"
 #include <Arduino.h>
 #include <Wire.h>
@@ -91,6 +93,20 @@ static void run(char* cmd) {
     Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),
       (unsigned long)st.heard_total, (unsigned long)st.sent_total, (unsigned long)st.pending_old, (unsigned long)MSUplink::backlogSent(),
       (unsigned long)st.logged, (unsigned long)(st.log_bytes / 1024));
+  } else if (strcmp(cmd, "owner") == 0) {   // MeshSonar account link: "owner", "owner <64 hex>", "owner clear"
+    if (arg && strcmp(arg, "clear") == 0) { MSUplink::clearOwner(); Serial.println("OK owner cleared"); }
+    else if (arg && *arg) {
+      int rc = MSUplink::setOwner(arg, "console");
+      Serial.println(rc == 0 ? "OK owner set" : rc == -2 ? "ERR that is this radio's own key" : "ERR owner must be 64 hex digits");
+    }
+    Serial.printf("OWNER self=%s owner=%s name=%s\n", MSUplink::selfKey(), MSUplink::linked() ? MSUplink::ownerKey() : "-", MSUplink::ownerName());
+  } else if (strcmp(cmd, "token") == 0) {   // the claims the next broker login sends (no signature)
+    char t[320]; MSUplink::tokenText(t, sizeof(t));
+    Serial.printf("TOKEN %s\n", t);
+  } else if (strcmp(cmd, "sd") == 0) {
+    Serial.printf("SD %s: %s\n", MSSd::present() ? "slot" : "none", MSSd::stateText());
+  } else if (strcmp(cmd, "tcp") == 0) {
+    Serial.printf("TCP %s listening=%d client=%d port=%u\n", MSTcp::built() ? "built" : "not built", MSTcp::listening(), MSTcp::clientConnected(), MSTcp::port());
   } else if (strcmp(cmd, "cal") == 0) {
     MSUI::startCalibration();
     Serial.println("OK calibration started");

@@ -6,23 +6,55 @@
 namespace MSApps {
   static Info fake;
   const Info* find(const char* id) { memset(&fake, 0, sizeof fake); strlcpy(fake.id, id, 11); strlcpy(fake.name, id, 24); strlcpy(fake.version, "1", 12); return &fake; }
-  namespace Net { bool start(const char*, size_t, int, char* e, size_t n) { snprintf(e, n, "no net in test"); return false; } void cancel(int) {} }
+  // web stand-in: requests succeed and are answered from fixtures/ on the next round (a real request is asynchronous too)
+  std::string g_url; bool g_pending = false, g_net_ok = false;
+  namespace Net {
+    bool start(const char* url, size_t, int, char* e, size_t n) {
+      if (!g_net_ok) { snprintf(e, n, "no net in test"); return false; }
+      if (g_pending) { snprintf(e, n, "Another web request is running"); return false; }
+      g_url = url; g_pending = true; return true;
+    }
+    void cancel(int) { g_pending = false; }
+  }
 }
 namespace MSUI {
+  // stand-in for the ui library with the real argument rules, so wrong calls fail here as they would on the radio
   static const char* MOCK = R"(
     local W = {} W.__index = W
-    function W:set(...) return self end function W:color() return self end function W:visible() return self end function W:on_tap(f) self.fn = f return self end
-    local function w(f) local o = setmetatable({fn = f}, W) __w[#__w + 1] = o return o end
+    local function str(v) assert(type(v) == "string" or type(v) == "number", "text expected, got " .. type(v)) end
+    local COL = { text=1, muted=1, accent=1, warn=1, danger=1 }
+    local function opts(o) if o == nil then return end assert(type(o) == "table")
+      if o.color then assert(COL[o.color], "bad color " .. tostring(o.color)) end
+      if o.width then assert(o.width == "full" or o.width == "half" or o.width == "third") end
+      if o.size then assert(o.size == "small" or o.size == "normal" or o.size == "big" or o.size == "huge") end end
+    function W:set(a, b, c)
+      if self.kind == "bar" then assert(type(a) == "number") if b ~= nil then assert(type(b) == "number") end if c ~= nil then str(c) end
+      elseif self.kind == "chart" then assert(type(a) == "table") for _, v in ipairs(a) do assert(type(v) == "number") end
+      elseif self.kind == "list" then assert(type(a) == "table") for _, it in ipairs(a) do
+          if type(it) == "table" then for _, k in ipairs({"title", "sub", "right", "tag"}) do if it[k] ~= nil then str(it[k]) end end opts({color = it.color}) else str(it) end end
+        self.n = #a
+      else str(a) end
+      self.v = a return self end
+    function W:color(c) assert(COL[c], "bad color " .. tostring(c)) return self end
+    function W:visible() return self end
+    function W:on_tap(f) assert(type(f) == "function") self.fn = f return self end
+    local function w(kind, f) local o = setmetatable({kind = kind, fn = f, n = 0}, W) __w[#__w + 1] = o return o end
     __w = {}
-    return { title=function() end, clear=function() __w = {} end, label=function(t) return w() end, button=function(t, f) return w(f) end,
-      bar=function() return w() end, chart=function() return w() end, list=function(o) return w(o and o.on_tap) end,
-      prompt=function(t, i, f) f("cmh") end, confirm=function(t, x, f) f(true) end, toast=function() end, width=function() return 308 end, portrait=function() return false end })";
+    function __tapall() for _, o in ipairs(__w) do if o.fn then if o.kind == "list" then for i = 1, math.max(o.n, 1) do o.fn(i) end else o.fn() end end end end
+    return { title=function(t) str(t) end, clear=function() __w = {} end,
+      label=function(t, o) str(t) opts(o) return w("label") end,
+      button=function(t, f, o) str(t) assert(type(f) == "function") opts(o) return w("button", f) end,
+      bar=function(c, v, m, o) str(c) assert(v == nil or type(v) == "number") opts(o) return w("bar") end,
+      chart=function(v, o) assert(type(v) == "table") opts(o) return w("chart") end,
+      list=function(o) opts(o) return w("list", o and o.on_tap) end,
+      prompt=function(t, i, f) str(t) str(i) f("CMH!") end, confirm=function(t, x, f) f(true) end,
+      toast=function(t, ti) str(t) end, width=function() return 308 end, portrait=function() return false end })";
   void app_ui_open(lua_State* L) { if (luaL_loadstring(L, MOCK) || lua_pcall(L, 0, 1, 0)) lua_error(L); }
   void app_ui_reset() {} void app_ui_tick() {} void app_ui_state() {} void app_toast(const char*, const char*) {}
 }
 using namespace MSApps;
 static int fails = 0;
-static std::string run(const char* name, const char* src, size_t kb = 64) {
+static std::string run(const char* name, const char* src, size_t kb = 96) {
   char err[200] = "";
   bool ok = Host::start(name, src, strlen(src), kb * 1024, true, err, sizeof err);
   std::string r = ok && !Host::failed() ? "OK" : std::string("ERR ") + (err[0] ? err : Host::error());
@@ -39,6 +71,7 @@ static void expect(const char* name, const char* src, const char* want) {
 static std::string file(const char* p) { FILE* f = fopen(p, "rb"); std::string s; if (!f) return s; char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); return s; }
 
 uint8_t* g_stack_base = nullptr;
+uint32_t g_ms_offset = 0;
 int main(int argc, char** argv) {
   g_stack_base = (uint8_t*)__builtin_frame_address(0) - 24 * 1024;   // pretend this test has a 24 KB stack (computer frames are bigger than the radio's)
   expect("hello", "print('hi', 1+1) home.set('line') assert(app.id=='hello')", "OK");
@@ -54,7 +87,10 @@ int main(int argc, char** argv) {
   expect("coloop", "local c = coroutine.create(function() while true do end end) while true do coroutine.resume(c) end", "ran too long");
   expect("memory", "local t = {} for i = 1, 1e7 do t[i] = ('x'):rep(100) .. i end", "all of its memory");
   expect("mempcall", "local ok = pcall(function() local t = {} for i = 1, 1e7 do t[i] = {i} end end) assert(not ok) print('survived')", "OK");
-  expect("pattern", "local s = ('a'):rep(6000) print(s:find('.-b'))", "pattern too slow");
+  expect("pattern", "local s = ('a'):rep(6000) print(s:find('.-.-.-b'))", "ran too long");   // catastrophic: stopped by the clock
+  expect("patshort", "local y, mo, d, h, mi = ('2026-11-27T21:00:00.000Z'):match('^(%d+)-(%d+)-(%d+)T(%d+):(%d+)') assert(y == '2026' and mi == '00')", "OK");
+  expect("patlong", "local s = ('key=value\\n'):rep(1500) local n = 0 for a, b in s:gmatch('(%w+)=(%w+)') do n = n + 1 end assert(n == 1500) assert(s:find('(.-)\\n') == 1) assert(select(2, s:gsub('value', 'v')) == 1500)", "OK");
+  expect("bigjson", "local p = {} for i = 1, 150 do p[i] = '{\"n\":' .. i .. ',\"s\":\"abc\"}' end local t = json.decode('[' .. table.concat(p, ',') .. ']') assert(#t == 150 and t[150].n == 150) t = nil p = nil collectgarbage() local big = json.decode('{\"s\":\"' .. ('x'):rep(16000) .. '\"}') assert(#big.s == 16000)", "OK");
   expect("patternok", "local s = ('k=v\\n'):rep(500) local n = 0 for a, b in s:gmatch('(%w+)=(%w+)') do n = n + 1 end assert(n == 500)", "OK");
   expect("deeppcall", "local function f(n) pcall(f, n + 1) end f(1) error('survived')", "survived");
   expect("deepindex", "local t = setmetatable({}, {__index = function(t, k) return t[k] end}) print(t.x)", "too deeply");
@@ -73,17 +109,32 @@ int main(int argc, char** argv) {
     printf("tcb            -> failed=%d %s\n", Host::failed(), Host::error());
     if (!Host::failed() || !strstr(Host::error(), "Line 2: boom")) { puts("   FAIL"); fails++; }
     Host::tick(); Host::unload(); }
-  // the real apps, memory after start and after 30 timer rounds
+  // the real apps: start, then 4 minutes of simulated time (a round every 5 s), web replies from fixtures/, and every
+  // button and list row tapped every 30 s (prompts answer "CMH!")
+  std::string stats = file(FIXTURES "/public-stats.json");
+  MSApps::g_net_ok = true;
   for (int i = 1; i < argc; i++) {
     std::string src = file(argv[i]);
-    const char* name = strrchr(argv[i], '/') ? argv[i] : argv[i];
-    std::string r = run(name, src.c_str(), 96);
+    const char* name = strstr(argv[i], "apps/") ? strstr(argv[i], "apps/") + 5 : argv[i];
+    std::string r = run(name, src.c_str(), 96);   // 96: the stand-in ui is Lua (~9 KB) and this computer is 64-bit
     if (r != "OK") fails++;
-    for (int k = 0; k < 6; k++) { uint32_t t0 = millis(); while (millis() - t0 < 1100) { Host::tick(); } }
+    int gets = 0; uint32_t slow = 0;
+    for (int k = 0; k < 48 && Host::loaded() && !Host::failed(); k++) {
+      g_ms_offset += 5000;
+      uint32_t t0 = millis(); Host::tick(); if (millis() - t0 > slow) slow = millis() - t0;
+      if (MSApps::g_pending) {
+        MSApps::g_pending = false; gets++;
+        if (k == 3) Host::httpDone(0, nullptr, 0, "Could not reach the server (ESP_ERR_HTTP_CONNECT)");   // one failure on the way
+        else { char* b = (char*) malloc(stats.size() + 1); memcpy(b, stats.data(), stats.size()); b[stats.size()] = 0; Host::httpDone(200, b, stats.size(), ""); }
+      }
+      if (k % 6 == 5) Host::callRef(LUA_NOREF, [](lua_State* L, void*) { lua_getglobal(L, "__tapall"); return 0; }, nullptr);
+    }
     size_t u1 = Host::used(); if (Host::state()) lua_gc(Host::state(), LUA_GCCOLLECT);
-    printf("   after timers: used=%u (after a full collection %u) peak=%u failed=%d %s\n", (unsigned)u1, (unsigned)Host::used(), (unsigned)Host::peak(), Host::failed(), Host::error());
-    if (Host::failed()) fails++;
-    Host::unload();
+    printf("   4 min: used=%u (after a full collection %u) peak=%u web=%d slowest_round=%ums failed=%d %s %s\n", (unsigned)u1, (unsigned)Host::used(), (unsigned)Host::peak(), gets,
+           (unsigned)slow, Host::failed(), Host::error(), MSApps::g_url.c_str());
+    if (Host::failed() || !Host::loaded()) fails++;
+    if (Host::logCount()) printf("   last print: %s\n", Host::logAt(Host::logCount() - 1));
+    Host::unload(); MSApps::g_url.clear(); MSApps::g_pending = false;
   }
   printf(fails ? "\n%d FAILED\n" : "\nALL PASSED\n", fails);
   return fails != 0;

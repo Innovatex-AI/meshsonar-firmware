@@ -11,10 +11,11 @@ T=$(mktemp -d)
 L=$R/lib/lua54/src
 for f in "$L"/*.c; do
   b=$(basename "$f" .c)
-  case $b in lua|luac|liolib|loslib|loadlib|ldblib|linit) continue;; esac
+  case $b in lua|luac|liolib|loslib|loadlib|ldblib|linit|lstrlib) continue;; esac
   cc -O1 -w -DLUAI_MAXCCALLS=24 -c "$f" -o "$T/$b.o"
 done
-I="-I $R/tools/lua_host_test/stub -I $R/src/lua -I $L"
+cc -O1 -w -I "$L" -c "$R/src/lua/ms_lstrlib.c" -o "$T/lstrlib_ms.o"   # the budgeted copy, as on the radio
+I="-DFIXTURES=\"$R/tools/lua_host_test/fixtures\" -I $R/tools/lua_host_test/stub -I $R/src/lua -I $L"
 c++ -std=gnu++17 -O1 -g -w $I -include "$R/tools/lua_host_test/stub/Arduino.h" -c "$R/src/lua/MSLuaHost.cpp" -o "$T/host.o"
 c++ -std=gnu++17 -O1 -w $I -c "$R/src/lua/MSJson.cpp" -o "$T/json.o"
 c++ -std=gnu++17 -O1 -g -w $I -include "$R/tools/lua_host_test/stub/Arduino.h" "$R/tools/lua_host_test/test_host.cpp" "$T"/*.o -o "$T/test_host"

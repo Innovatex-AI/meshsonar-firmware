@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <climits>   // before lua.hpp: this toolchain's C++ <limits.h> lacks LLONG_MAX, which luaconf.h needs for 64-bit integers
 #include "lua.hpp"
+#include "MSLuaHost.h"
 
 namespace MSJson {
 
@@ -183,6 +184,7 @@ static const char* dec_string(Dec& d, const char* p) {
 }
 
 static const char* dec_value(Dec& d, const char* p, int depth) {
+  MSApps::Host::budget_step(d.L);   // a big reply cannot hold the UI loop past the app's time budget
   p = ws(p, d.e);
   if (p >= d.e) dec_fail(d, p);
   if (depth > 20) luaL_error(d.L, "JSON nested too deep");
@@ -292,6 +294,7 @@ static void enc_str(lua_State* L, EncBuf* b, const char* s, size_t n) {
 
 // encodes the value at the top of the stack and pops it
 static void enc_value(lua_State* L, EncBuf* b, int depth) {
+  MSApps::Host::budget_step(L);
   if (depth > 20) luaL_error(L, "json.encode: nested too deep (or a loop)");
   int t = lua_type(L, -1);
   switch (t) {

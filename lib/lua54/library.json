@@ -1,7 +1,7 @@
 {
   "name": "lua54",
   "version": "5.4.9",
-  "description": "Lua 5.4.9, the official release from lua.org, unmodified. Only the core and the base, string, table, math, utf8 and coroutine libraries are built (no io, os, package or debug library, no standalone interpreter or compiler).",
+  "description": "Lua 5.4.9, the official release from lua.org, unmodified. lstrlib.c is built from src/lua/ms_lstrlib.c instead (one marked line added). Only the core and the base, string, table, math, utf8 and coroutine libraries are built (no io, os, package or debug library, no standalone interpreter or compiler).",
   "keywords": "lua, scripting",
   "license": "MIT",
   "homepage": "https://www.lua.org/",
@@ -11,7 +11,7 @@
   "build": {
     "srcDir": "src",
     "includeDir": "src",
-    "srcFilter": ["+<*.c>", "-<lua.c>", "-<luac.c>", "-<liolib.c>", "-<loslib.c>", "-<loadlib.c>", "-<ldblib.c>", "-<linit.c>"],
+    "srcFilter": ["+<*.c>", "-<lua.c>", "-<luac.c>", "-<liolib.c>", "-<loslib.c>", "-<loadlib.c>", "-<ldblib.c>", "-<linit.c>", "-<lstrlib.c>"],
     "flags": ["-DLUAI_MAXCCALLS=24", "-O2"]
   }
 }

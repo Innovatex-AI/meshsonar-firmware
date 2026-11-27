@@ -35,7 +35,7 @@ end
 
 function refresh()
   if paused then return end
-  local pk = mesh.packets(40)
+  local pk = mesh.packets(30)
   local by = {}
   local items = {}
   shown = {}

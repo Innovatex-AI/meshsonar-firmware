@@ -1,12 +1,12 @@
 {
  "name": "Nodes Heard",
- "version": "1.0.0",
+ "version": "1.0.1",
  "icon": "NH",
  "description": "Contacts by when they were last heard",
  "permissions": {
   "http": false
  },
- "memory_kb": 64,
+ "memory_kb": 80,
  "src": "catalog",
  "id": "nodes"
 }

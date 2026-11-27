@@ -35,7 +35,7 @@ list:on_tap(function(i)
 end)
 
 function refresh()
-  local all = mesh.contacts(40)
+  local all = mesh.contacts(25)
   local lat, lon = gps.position()
   local items, hour = {}, 0
   shown = {}

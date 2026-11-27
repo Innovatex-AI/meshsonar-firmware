@@ -20,7 +20,8 @@ namespace MSRf {
   bool probeNow(uint8_t trig, char* why, int whylen);
   int  txBudgetPct();                  // estimated TX airtime budget left, 0..100
 
-  // serial console (MSConsole): "scan 902 928 0.2 [seconds]", "scan stop", "scan dump", "scan status";
+  // serial console (MSConsole): "scan 902 928 0.2 [seconds]", "scan stop", "scan dump", "scan status", "scan mode",
+  // "scan diag 0|1|2" (diagnostics for console scans: 1 = first bursts + every 25th, 2 = every burst and step);
   // "probe now", "probe list", "probe auto on|off", "probe status"
   void consoleScan(char* arg);
   void consoleProbe(char* arg);

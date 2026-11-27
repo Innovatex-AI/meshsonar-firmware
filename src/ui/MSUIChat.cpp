@@ -109,7 +109,7 @@ void refresh_chats() {
     if (c.ts) fmt_age(age, sizeof(age), c.ts);
     char sub[96];
     const char* tick = "";
-    if (c.last_mine && c.kind == 0) tick = c.last_status == MS_DELIVERED ? LV_SYMBOL_OK " " : c.last_status == MS_FAILED ? "! " : "";
+    if (c.last_mine && c.kind == 0) tick = c.last_status == MS_DELIVERED ? LV_SYMBOL_OK " " : c.last_status == MS_FAILED ? "Not delivered: " : "";
     snprintf(sub, sizeof(sub), "%s%s", tick, c.last);
     lv_obj_t* r = list_row(c_list, tag, c.kind == 1 ? C_ACCENT_CT : (room ? C_SURF_HI : C_SURF_HST),
                            c.kind == 1 ? C_ON_ACCENT_CT : (room ? C_ACCENT : C_TEXT), c.name, sub, c.ts ? age : nullptr);

@@ -340,7 +340,7 @@ bool start(const char* url, size_t max_bytes, int tag, char* err, size_t errcap)
   R->max = max_bytes; R->len = 0; R->too_big = false; R->status = 0; R->err[0] = 0;
   R->tag = tag; R->cancelled = false;
   R->state = 1;
-  if (xTaskCreatePinnedToCore(task, "msappweb", TASK_STACK, nullptr, 1, nullptr, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(task, "msappweb", TASK_STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ nullptr, 0) != pdPASS) {
     R->state = 0; heap_caps_free(R->body); R->body = nullptr;
     snprintf(err, errcap, "Not enough memory to start the request");
     return false;

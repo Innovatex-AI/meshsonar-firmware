@@ -45,4 +45,7 @@
 #define LV_BUILD_EXAMPLES 0
 #define LV_USE_DEMO_WIDGETS 0
 
+/* characters the fonts do not have (emoji) are left out instead of drawn as boxes */
+#define LV_USE_FONT_PLACEHOLDER 0
+
 #endif

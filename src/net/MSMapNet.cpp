@@ -479,7 +479,7 @@ static bool ensure_task() {
     return false;
   }
   task_on = true;
-  if (xTaskCreatePinnedToCore(task_fn, "msmapnet", STACK, nullptr, 1, &task, 0) != pdPASS) { task_on = false; task = nullptr; return false; }
+  if (xTaskCreatePinnedToCore(task_fn, "msmapnet", STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) { task_on = false; task = nullptr; return false; }
   return true;
 }
 

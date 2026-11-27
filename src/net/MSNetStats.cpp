@@ -301,7 +301,7 @@ void loop() {
   work = cur;
   task_running = true;
   snprintf(state, sizeof(state), "Updating");
-  if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 1, nullptr, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ nullptr, 0) != pdPASS) {
     task_running = false; snprintf(state, sizeof(state), "Waiting for free memory"); next_ms = now + 30000;
   }
 }

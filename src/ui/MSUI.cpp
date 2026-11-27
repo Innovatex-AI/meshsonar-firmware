@@ -343,10 +343,10 @@ lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t ta
   lv_obj_t* tl = label(tg, &ms_font_11, tag_fg, tag); lv_obj_center(tl);
   int tw = SW - 46 - (right ? 48 : 8);
   lv_obj_t* t = label(r, &ms_font_13, C_TEXT, title);
-  lv_obj_set_width(t, tw); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(t, tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);   // one line: dots, never wrap
   lv_obj_align(t, LV_ALIGN_TOP_LEFT, 46, 4);
   lv_obj_t* s = label(r, &ms_font_11, C_MUTED, sub);
-  lv_obj_set_width(s, tw); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(s, tw, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
   lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 46, -4);
   if (right) { lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right); lv_obj_align(rl, LV_ALIGN_TOP_RIGHT, -8, 6); }
   return r;

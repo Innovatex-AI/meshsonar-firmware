@@ -463,7 +463,7 @@ static bool start_job(Job j) {
   if (big < stack + 1024) { save_result("Not enough free memory right now (%u KB). Turn off sharing or Bluetooth and try again.", (unsigned)(big / 1024)); return false; }
   prog = 0;
   st = (j == J_CHECK || j == J_CHECK_QUIET) ? CHECKING : DOWNLOADING;
-  if (xTaskCreatePinnedToCore(ota_task, "msota", stack, (void*)(intptr_t)j, 1, &task, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(ota_task, "msota", stack, (void*)(intptr_t)j, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) {
     task = nullptr; st = IDLE;
     save_result("Could not start the update task (memory).");
     return false;

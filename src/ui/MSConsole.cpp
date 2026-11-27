@@ -4,6 +4,7 @@
 #include "MSImu.h"
 #include "MSUplink.h"
 #include "MSWifi.h"
+#include "MSOta.h"
 #include "UITask.h"
 #include <Arduino.h>
 #include <Wire.h>
@@ -86,6 +87,8 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "wifi") == 0 && arg) {
     MSWifi::setEnabled(strcmp(arg, "on") == 0);
     Serial.printf("OK wifi %s\n", arg);
+  } else if (strcmp(cmd, "ota") == 0) {
+    MSOta::console(arg ? arg : "status");
   } else if (strcmp(cmd, "up") == 0) {
     MSUplink::Stats st; MSUplink::getStats(st);
     Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),

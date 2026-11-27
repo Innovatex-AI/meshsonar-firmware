@@ -1,3 +1,4 @@
 .pio/
 test-shots/
 .DS_Store
+dist/

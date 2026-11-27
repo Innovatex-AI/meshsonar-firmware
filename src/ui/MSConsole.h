@@ -9,6 +9,7 @@
 //   imu on|off        log accelerometer
 //   i2c               scan the touch bus
 //   stats             heap, PSRAM, uptime, contacts
+//   ota status|check|install [force]|channel stable|beta|auto on|off|feed URL|default|restart|valid   firmware updates
 #pragma once
 class UITask;
 namespace MSConsole {

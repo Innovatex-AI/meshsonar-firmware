@@ -56,31 +56,61 @@ bool MSTouch::readRaw(int& nx, int& ny) {
   return true;
 }
 
+void MSTouch::map(float rx, float ry, int& x, int& y) const {
+  float sx = _cal.a * rx + _cal.b * ry + _cal.c;
+  float sy = _cal.d * rx + _cal.e * ry + _cal.f;
+  x = constrain((int)lroundf(sx), 0, 319);
+  y = constrain((int)lroundf(sy), 0, 239);
+}
+
 bool MSTouch::read(int& x, int& y) {
   int nx, ny;
-  if (!readRaw(nx, ny)) return false;
-  float u = _cal.swap ? ny : nx;   // raw axis that drives screen X
-  float v = _cal.swap ? nx : ny;   // raw axis that drives screen Y
-  int sx = (int)(_cal.ax * u + _cal.bx + 0.5f);
-  int sy = (int)(_cal.ay * v + _cal.by + 0.5f);
-  x = constrain(sx, 0, 319);
-  y = constrain(sy, 0, 239);
+  if (!readRaw(nx, ny)) { _was_down = false; _down_reads = 0; return false; }
+  int mx, my;
+  map(nx, ny, mx, my);
+  if (!_was_down) {
+    _fx = mx; _fy = my; _ox = mx; _oy = my; _was_down = true; _down_reads = 1;
+  } else {
+    // low-pass, then a 4 px dead zone: small wobbles (especially as the finger lifts) do not move the point
+    _fx = _fx * 0.6f + mx * 0.4f;
+    _fy = _fy * 0.6f + my * 0.4f;
+    if (_down_reads < 255) _down_reads++;
+    if (fabsf(_fx - _ox) > 4 || fabsf(_fy - _oy) > 4) { _ox = (int)lroundf(_fx); _oy = (int)lroundf(_fy); }
+  }
+  x = _ox; y = _oy;
   return true;
 }
 
-bool MSTouch::solveCal(const int t[3][2], const int r[3][2]) {
-  // t[0] and t[1] differ in screen X only; t[0] and t[2] differ in screen Y only
-  int dnx = abs(r[1][0] - r[0][0]), dny = abs(r[1][1] - r[0][1]);
+bool MSTouch::solveCal(const int t[][2], const float r[][2], int n) {
+  // normal equations for [rx ry 1] * coeffs = target, solved for X and Y separately
+  double M[3][3] = {{0}}, BX[3] = {0}, BY[3] = {0};
+  for (int i = 0; i < n; i++) {
+    double v[3] = { r[i][0], r[i][1], 1.0 };
+    for (int a = 0; a < 3; a++) {
+      for (int b = 0; b < 3; b++) M[a][b] += v[a] * v[b];
+      BX[a] += v[a] * t[i][0];
+      BY[a] += v[a] * t[i][1];
+    }
+  }
+  auto solve = [&](double B[3], double out[3]) -> bool {
+    double A[3][4];
+    for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) A[i][j] = M[i][j]; A[i][3] = B[i]; }
+    for (int c = 0; c < 3; c++) {
+      int piv = c;
+      for (int k = c + 1; k < 3; k++) if (fabs(A[k][c]) > fabs(A[piv][c])) piv = k;
+      if (fabs(A[piv][c]) < 1e-9) return false;
+      for (int j = 0; j < 4; j++) { double tmp = A[c][j]; A[c][j] = A[piv][j]; A[piv][j] = tmp; }
+      for (int k = 0; k < 3; k++) if (k != c) { double f = A[k][c] / A[c][c]; for (int j = c; j < 4; j++) A[k][j] -= f * A[c][j]; }
+    }
+    for (int i = 0; i < 3; i++) out[i] = A[i][3] / A[i][i];
+    return true;
+  };
+  double cx[3], cy[3];
+  if (!solve(BX, cx) || !solve(BY, cy)) return false;
   MSTouchCal c;
-  c.swap = dny > dnx ? 1 : 0;
-  float u0 = c.swap ? r[0][1] : r[0][0], u1 = c.swap ? r[1][1] : r[1][0];
-  float v0 = c.swap ? r[0][0] : r[0][1], v2 = c.swap ? r[2][0] : r[2][1];
-  if (fabsf(u1 - u0) < 40 || fabsf(v2 - v0) < 40) return false;   // taps too close together: reject
-  c.ax = (float)(t[1][0] - t[0][0]) / (u1 - u0);
-  c.bx = t[0][0] - c.ax * u0;
-  c.ay = (float)(t[2][1] - t[0][1]) / (v2 - v0);
-  c.by = t[0][1] - c.ay * v0;
-  c.valid = 1;
+  c.valid = 2;
+  c.a = cx[0]; c.b = cx[1]; c.c = cx[2];
+  c.d = cy[0]; c.e = cy[1]; c.f = cy[2];
   _cal = c;
   return true;
 }
@@ -89,15 +119,15 @@ bool MSTouch::loadCal() {
   Preferences p;
   if (!p.begin("msui", true)) return false;
   MSTouchCal c;
-  size_t n = p.getBytes("tcal", &c, sizeof(c));
+  size_t n = p.getBytes("tcal2", &c, sizeof(c));
   p.end();
-  if (n == sizeof(c) && c.valid) { _cal = c; return true; }
+  if (n == sizeof(c) && c.valid == 2) { _cal = c; return true; }
   return false;
 }
 
 void MSTouch::saveCal() {
   Preferences p;
   if (!p.begin("msui", false)) return;
-  p.putBytes("tcal", &_cal, sizeof(_cal));
+  p.putBytes("tcal2", &_cal, sizeof(_cal));
   p.end();
 }

@@ -6,6 +6,7 @@
 #include "MSTouch.h"
 #include "MSImu.h"
 #include "MSMapPack.h"
+#include "MSWifi.h"
 #include <lvgl.h>
 #include <target.h>
 #include <esp_heap_caps.h>
@@ -62,9 +63,11 @@ static uint32_t last_touch_ms = 0;
 // calibration
 static bool calibrating = false;
 static int cal_step = 0;
-static int cal_raw[3][2];
+static float cal_raw[5][2];
 static long cal_acc_x = 0, cal_acc_y = 0; static int cal_acc_n = 0;
-static const int CAL_T[3][2] = { { 30, 30 }, { 290, 30 }, { 30, 210 } };
+static const int CAL_N = 5;
+static const int CAL_T[CAL_N + 1][2] = { { 24, 24 }, { 296, 24 }, { 296, 216 }, { 24, 216 }, { 160, 120 }, { 230, 70 } };   // last = check tap
+static int cal_retries = 0;
 static lv_obj_t *cal_layer, *cal_target, *cal_text;
 
 // screen power
@@ -74,7 +77,7 @@ static const uint32_t SCREEN_TIMEOUT_MS = 120000;
 
 // ---- UI objects (rebuilt on rotation) ----
 static lv_obj_t* scr;
-static lv_obj_t *status_time, *status_icons, *status_ble, *status_lock;
+static lv_obj_t *status_time, *status_icons, *status_ble, *status_lock, *status_wifi;
 static lv_obj_t* nav; static lv_obj_t* nav_btn[5]; static lv_obj_t* nav_badge;
 static lv_obj_t* pages[P_COUNT];
 static Page cur_page = P_HOME, back_page = P_CHATS;
@@ -84,7 +87,7 @@ static lv_obj_t *t_title, *t_sub, *t_list;
 static int t_kind = 0; static uint8_t t_key[6]; static char t_name[32];
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
 static lv_obj_t *n_list, *n_tab_c, *n_tab_h; static int n_mode = 0;
-static lv_obj_t *mo_ble_lbl, *mo_bright_lbl, *mo_gps_lbl, *mo_rot_lbl;
+static lv_obj_t *mo_ble_lbl, *mo_bright_lbl, *mo_gps_lbl, *mo_rot_lbl, *mo_wifi_lbl;
 static lv_obj_t* i_text;
 
 static uint32_t last_seq = 0, last_list_refresh = 0, last_status = 0, last_label_refresh = 0;
@@ -268,7 +271,7 @@ static void refresh_page(Page p, bool lists);
 void showPage(Page p) {
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == p ? C_ACCENT : C_MUTED), 0);
@@ -278,7 +281,7 @@ void showPage(Page p) {
 }
 
 bool pageByName(const char* n) {
-  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info" };
+  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi" };
   for (int i = 0; i < P_COUNT; i++) if (strcmp(n, names[i]) == 0) { showPage((Page)i); return true; }
   return false;
 }
@@ -327,6 +330,7 @@ static void build_chrome() {
   status_icons = label(sb, &ms_font_11, C_MUTED, "");
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   status_ble = label(sb, &ms_font_11, C_MUTED, "");
+  status_wifi = label(sb, &ms_font_11, C_MUTED, "");
 
   nav = box(scr, SW, 36, C_SURF);
   lv_obj_set_pos(nav, 0, SH - 36);
@@ -367,6 +371,9 @@ static void update_status() {
   lv_label_set_text(status_ble, T->bleOn() ? LV_SYMBOL_BLUETOOTH : "");
   lv_obj_set_style_text_color(status_ble, C(T->hasConnection() ? C_ACCENT : C_MUTED), 0);
   lv_obj_align_to(status_ble, status_icons, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  lv_label_set_text(status_wifi, MSWifi::enabled() ? LV_SYMBOL_WIFI : "");
+  lv_obj_set_style_text_color(status_wifi, C(MSWifi::connected() ? C_ACCENT : C_MUTED), 0);
+  lv_obj_align_to(status_wifi, status_ble, LV_ALIGN_OUT_LEFT_MID, -6, 0);
 
   int u = T->unread();
   if (u > 0 && cur_page != P_CHATS && cur_page != P_THREAD) {
@@ -654,6 +661,8 @@ static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
   K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
   K_FN3,K_LET,KW(9),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED) };
 
+static int k_mode = 0;            // 0 = message, 1 = Wi-Fi password
+static char k_ssid[33] = "";
 static const char* QUICK[] = { "OK", "Yes", "No", "On my way", "Copy", "Where are you?", "Be right there", "Heading home", "Call me", "All good here" };
 static lv_obj_t* k_hint = nullptr;
 
@@ -661,6 +670,14 @@ static void compose_close() { lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
 
 static void compose_send() {
   const char* txt = lv_textarea_get_text(k_ta);
+  if (k_mode == 1) {
+    MSWifi::connectTo(k_ssid, txt ? txt : "");
+    lv_textarea_set_text(k_ta, "");
+    k_mode = 0;
+    compose_close();
+    showPage(P_WIFI);
+    return;
+  }
   if (txt && *txt) { if (t_kind == 0) T->sendDM(t_key, txt); else T->sendChannel(t_key[0], txt); }
   lv_textarea_set_text(k_ta, "");
   compose_close();
@@ -695,12 +712,17 @@ static void quick_cb(lv_event_t* e) {
   auto_shift();
 }
 
-static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); }
+static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); if (k_mode == 1) { k_mode = 0; lv_textarea_set_text(k_ta, ""); } }
 static void compose_send_cb(lv_event_t* e) { (void)e; compose_send(); }
 
 static void compose_open(lv_event_t* e) {
   (void)e;
-  lv_label_set_text_fmt(k_to, "To %s", t_name);
+  if (k_mode == 1) lv_label_set_text_fmt(k_to, "Password for %s", k_ssid);
+  else lv_label_set_text_fmt(k_to, "To %s", t_name);
+  lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
+  lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : "Message");
+  lv_obj_t* qrow = lv_obj_get_child(k_overlay, 4);
+  if (qrow) { if (k_mode == 1) lv_obj_add_flag(qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(qrow, LV_OBJ_FLAG_HIDDEN); }
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(k_overlay);
   auto_shift();
@@ -1070,6 +1092,7 @@ static void more_cb(lv_event_t* e) {
     case 5: T->prefs()->gps_enabled = !T->prefs()->gps_enabled; the_mesh.applyGpsPrefs(); the_mesh.savePrefs(); break;
     case 6: if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
     case 7: startCalibration(); return;
+    case 8: if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); return;
   }
   refresh_page(P_MORE, false);
 }
@@ -1080,16 +1103,16 @@ static void build_more() {
   lv_obj_set_style_pad_all(list, 6, 0);
   lv_obj_set_style_pad_row(list, 6, 0);
   lv_obj_t* ms = box(list, SW - 12, 30, C_ACCENT_CT, 8);
-  lv_obj_t* msl = label(ms, &ms_font_11, C_ON_ACCENT_CT, "MeshSonar uplink and wardrive come with Wi-Fi");
+  lv_obj_t* msl = label(ms, &ms_font_11, C_ON_ACCENT_CT, "MeshSonar uplink and wardrive: next build step");
   lv_obj_align(msl, LV_ALIGN_LEFT_MID, 10, 0);
   lv_obj_t* grid = box(list, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int cols = portrait() ? 2 : 4;
   int w = (SW - 12 - (cols - 1) * 6) / cols;
-  static const char* names[8] = { LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
+  static const char* names[9] = { LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
                                   LV_SYMBOL_POWER "\nScreen off", LV_SYMBOL_LIST "\nDevice info", LV_SYMBOL_GPS "\nGPS",
-                                  LV_SYMBOL_REFRESH "\nRotation", LV_SYMBOL_EDIT "\nCalibrate" };
-  for (int i = 0; i < 8; i++) {
+                                  LV_SYMBOL_REFRESH "\nRotation", LV_SYMBOL_EDIT "\nCalibrate", LV_SYMBOL_WIFI "\nWi-Fi" };
+  for (int i = 0; i < 9; i++) {
     lv_obj_t* b = card(grid, w, 62);
     pressable(b);
     lv_obj_add_event_cb(b, more_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
@@ -1102,6 +1125,7 @@ static void build_more() {
     if (i == 2) mo_bright_lbl = st;
     if (i == 5) mo_gps_lbl = st;
     if (i == 6) mo_rot_lbl = st;
+    if (i == 8) mo_wifi_lbl = st;
   }
 }
 
@@ -1110,6 +1134,7 @@ static void refresh_more() {
   lv_label_set_text_fmt(mo_bright_lbl, "%d %%", D->getBrightness() * 100 / 255);
   lv_label_set_text(mo_gps_lbl, T->prefs()->gps_enabled ? "On" : "Off");
   lv_label_set_text(mo_rot_lbl, rot_locked ? "Locked" : (IMU.isOk() ? "Auto" : "Auto (no sensor)"));
+  lv_label_set_text(mo_wifi_lbl, MSWifi::connected() ? MSWifi::ssid() : (MSWifi::enabled() ? "On" : "Off"));
 }
 
 static void info_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
@@ -1146,6 +1171,111 @@ static void refresh_info() {
   lv_label_set_text(i_text, buf);
 }
 
+// ------------------------------------------------------------------ Wi-Fi page
+static lv_obj_t *w_switch_lbl, *w_state, *w_web, *w_list;
+static uint32_t w_sig = 0;
+static MSWifi::Net w_nets[16]; static int w_n = 0;
+static uint32_t w_forget_armed = 0; static int w_forget_idx = -1;
+
+static void wifi_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
+static void wifi_toggle(lv_event_t* e) { (void)e; MSWifi::setEnabled(!MSWifi::enabled()); if (MSWifi::enabled()) MSWifi::startScan(); w_sig = 0; refresh_page(P_WIFI, true); }
+static void wifi_scan(lv_event_t* e) { (void)e; MSWifi::startScan(); w_sig = 0; refresh_page(P_WIFI, true); }
+
+static void wifi_net_cb(lv_event_t* e) {
+  int i = (int)(intptr_t) lv_event_get_user_data(e);
+  if (i < 0 || i >= w_n) return;
+  if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
+    if (w_nets[i].saved) { MSWifi::forget(w_nets[i].ssid); w_sig = 0; refresh_page(P_WIFI, true); }
+    return;
+  }
+  if (w_nets[i].saved && strncmp(MSWifi::stateText(), "Wrong password", 14) != 0) { MSWifi::connectSaved(w_nets[i].ssid); return; }
+  if (!w_nets[i].secure) { MSWifi::connectTo(w_nets[i].ssid, ""); return; }
+  strncpy(k_ssid, w_nets[i].ssid, 32); k_ssid[32] = 0;
+  k_mode = 1;
+  lv_textarea_set_text(k_ta, "");
+  compose_open(nullptr);
+}
+
+static void build_wifi() {
+  lv_obj_t* p = pages[P_WIFI] = make_page(true);
+  header(p, "Wi-Fi", wifi_back, nullptr, nullptr, nullptr);
+  lv_obj_t* body = scroll_list(p, SW, FH() - 34);
+  lv_obj_set_pos(body, 0, 34);
+  lv_obj_set_style_pad_all(body, 6, 0);
+  lv_obj_set_style_pad_row(body, 6, 0);
+
+  lv_obj_t* top = card(body, SW - 12, 44);
+  pressable(top);
+  lv_obj_add_event_cb(top, wifi_toggle, LV_EVENT_CLICKED, nullptr);
+  w_switch_lbl = label(top, &ms_font_13, C_TEXT, "");
+  lv_obj_align(w_switch_lbl, LV_ALIGN_TOP_LEFT, 10, 4);
+  w_state = label(top, &ms_font_11, C_MUTED, "");
+  lv_obj_set_width(w_state, SW - 40); lv_label_set_long_mode(w_state, LV_LABEL_LONG_DOT);
+  lv_obj_align(w_state, LV_ALIGN_BOTTOM_LEFT, 10, -4);
+
+  w_web = label(body, &ms_font_11, C_ON_ACCENT_CT, "");
+  lv_obj_set_width(w_web, SW - 12);
+  lv_label_set_long_mode(w_web, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_bg_color(w_web, C(C_ACCENT_CT), 0);
+  lv_obj_set_style_bg_opa(w_web, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(w_web, 8, 0);
+  lv_obj_set_style_pad_all(w_web, 8, 0);
+
+  lv_obj_t* hdr = box(body, SW - 12, 28, NONE);
+  lv_obj_t* hl = label(hdr, &ms_font_13, C_MUTED, "Networks · hold a saved one to forget it");
+  lv_obj_align(hl, LV_ALIGN_LEFT_MID, 2, 0);
+  lv_obj_t* sb = button(hdr, 56, 26, C_SURF_HI, C_ACCENT, "Scan", wifi_scan, nullptr);
+  lv_obj_align(sb, LV_ALIGN_RIGHT_MID, 0, 0);
+  if (SW < 300) lv_label_set_text(hl, "Networks");
+
+  w_list = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
+  flex(w_list, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  w_sig = 0;
+}
+
+static void refresh_wifi() {
+  bool on = MSWifi::enabled();
+  lv_label_set_text(w_switch_lbl, on ? LV_SYMBOL_WIFI "  Wi-Fi is on  (tap to turn off)" : LV_SYMBOL_WIFI "  Wi-Fi is off  (tap to turn on)");
+  char st[96];
+  if (MSWifi::connected()) snprintf(st, sizeof(st), "%s · %s · %d dBm%s", MSWifi::stateText(), MSWifi::ip().c_str(), MSWifi::rssi(), MSWifi::timeSynced() ? " · time set" : "");
+  else snprintf(st, sizeof(st), "%s", MSWifi::stateText());
+  lv_label_set_text(w_state, st);
+  if (MSWifi::connected()) {
+    if (MSWeb::busy()) lv_label_set_text_fmt(w_web, "Receiving map pack... %d %%", MSWeb::progress());
+    else lv_label_set_text_fmt(w_web, "Load maps from a computer on this network:\nopen  http://%s  and enter code  %s%s%s",
+                               MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
+    lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
+  } else lv_obj_add_flag(w_web, LV_OBJ_FLAG_HIDDEN);
+
+  // rebuild the list only when it changed (rebuilding under a finger cancels the tap)
+  MSWifi::Net nets[16];
+  int n = on ? MSWifi::scanResults(nets, 16) : 0;
+  uint32_t sig = (uint32_t)n * 2654435761u ^ (MSWifi::scanning() ? 7 : 0) ^ (on ? 13 : 0) ^ (uint32_t)MSWifi::savedCount() * 31;
+  for (int i = 0; i < n; i++) for (const char* c = nets[i].ssid; *c; c++) sig = sig * 33 + *c + (nets[i].saved ? 5 : 0);
+  if (strncmp(MSWifi::stateText(), "Connected", 9) == 0) for (const char* c = MSWifi::ssid(); *c; c++) sig = sig * 31 + *c;
+  if (sig == w_sig) return;
+  w_sig = sig;
+  memcpy(w_nets, nets, sizeof(nets)); w_n = n;
+  lv_obj_clean(w_list);
+  if (!on) return;
+  if (n == 0) { label(w_list, &ms_font_13, C_MUTED, MSWifi::scanning() ? "Scanning..." : "No networks found. Tap Scan."); return; }
+  for (int i = 0; i < n; i++) {
+    bool cur = MSWifi::connected() && strcmp(MSWifi::ssid(), w_nets[i].ssid) == 0;
+    lv_obj_t* r = card(w_list, SW - 12, 40);
+    pressable(r);
+    lv_obj_add_event_cb(r, wifi_net_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_add_event_cb(r, wifi_net_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
+    lv_obj_t* t = label(r, &ms_font_13, cur ? C_ACCENT : C_TEXT, w_nets[i].ssid);
+    lv_obj_set_width(t, SW - 110); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, 10, 0);
+    char right[32];
+    int bars = w_nets[i].rssi > -55 ? 4 : w_nets[i].rssi > -65 ? 3 : w_nets[i].rssi > -75 ? 2 : 1;
+    snprintf(right, sizeof(right), "%s%s %d/4", cur ? "Connected · " : (w_nets[i].saved ? "Saved · " : ""), w_nets[i].secure ? LV_SYMBOL_EYE_CLOSE : "", bars);
+    lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right);
+    lv_obj_align(rl, LV_ALIGN_RIGHT_MID, -8, 0);
+  }
+}
+
 // ------------------------------------------------------------------ refresh
 static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP; }
 
@@ -1158,6 +1288,7 @@ static void refresh_page(Page p, bool lists) {
     case P_MAP: if (lists) refresh_map(); break;
     case P_MORE: refresh_more(); break;
     case P_INFO: refresh_info(); break;
+    case P_WIFI: refresh_wifi(); break;
     default: break;
   }
 }
@@ -1174,7 +1305,7 @@ static void build_ui() {
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < P_COUNT; i++) pages[i] = nullptr;
   build_chrome();
-  build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info();
+  build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi();
   build_compose();
   showPage(cur_page);
   update_status();
@@ -1229,7 +1360,11 @@ static int rot_before_cal = 0;
 
 static void cal_show_step() {
   lv_obj_set_pos(cal_target, CAL_T[cal_step][0] - 20, CAL_T[cal_step][1] - 20);
-  lv_label_set_text_fmt(cal_text, "Touch calibration\nTap the centre of the target  (%d of 3)", cal_step + 1);
+  if (cal_step < CAL_N)
+    lv_label_set_text_fmt(cal_text, "Touch calibration%s\nTap the centre of each target  (%d of %d)",
+                          cal_retries ? " (again, not accurate enough)" : "", cal_step + 1, CAL_N);
+  else
+    lv_label_set_text(cal_text, "Check\nTap the centre of this target");
 }
 
 void startCalibration() {
@@ -1240,21 +1375,22 @@ void startCalibration() {
   cal_layer = box(lv_screen_active(), 320, 240, C_BG);
   cal_text = label(cal_layer, &ms_font_13, C_TEXT, "");
   lv_obj_set_style_text_align(cal_text, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(cal_text, LV_ALIGN_CENTER, 0, 0);
+  lv_obj_align(cal_text, LV_ALIGN_CENTER, 0, 40);
   cal_target = box(cal_layer, 40, 40, NONE, 20);
   lv_obj_set_style_border_color(cal_target, C(C_ACCENT), 0);
   lv_obj_set_style_border_width(cal_target, 2, 0);
   lv_obj_t* hz = box(cal_target, 40, 2, C_ACCENT); lv_obj_center(hz);
   lv_obj_t* vt = box(cal_target, 2, 40, C_ACCENT); lv_obj_center(vt);
+  lv_obj_t* dotc = box(cal_target, 6, 6, C_BEACON, 3); lv_obj_center(dotc);
   cal_show_step();
 }
 
 static void cal_finish(bool ok) {
   calibrating = false;
   if (cal_layer) { lv_obj_delete(cal_layer); cal_layer = nullptr; }
-  if (ok) TOUCH.saveCal();
+  if (ok) { TOUCH.saveCal(); cal_retries = 0; }
   apply_rotation(rot_before_cal);
-  if (!ok) startCalibration();
+  if (!ok) { cal_retries++; startCalibration(); }
 }
 
 static void cal_feed(bool down, int nx, int ny) {
@@ -1262,22 +1398,31 @@ static void cal_feed(bool down, int nx, int ny) {
   static uint32_t down_since = 0;
   if (down) {
     if (!was_down) { down_since = millis(); cal_acc_x = cal_acc_y = 0; cal_acc_n = 0; }
-    if (millis() - down_since > 60) { cal_acc_x += nx; cal_acc_y += ny; cal_acc_n++; }   // skip the first, noisy reports
+    if (millis() - down_since > 80) { cal_acc_x += nx; cal_acc_y += ny; cal_acc_n++; }   // skip the first, noisy reports
     was_down = true;
     return;
   }
   if (was_down && cal_acc_n > 0) {
-    cal_raw[cal_step][0] = cal_acc_x / cal_acc_n;
-    cal_raw[cal_step][1] = cal_acc_y / cal_acc_n;
-    Serial.printf("CAL step %d raw=%d,%d\n", cal_step, cal_raw[cal_step][0], cal_raw[cal_step][1]);
-    cal_step++;
-    if (cal_step >= 3) {
-      bool ok = TOUCH.solveCal(CAL_T, cal_raw);
-      const MSTouchCal& c = TOUCH.cal();
-      Serial.printf("CAL %s swap=%d ax=%.3f bx=%.1f ay=%.3f by=%.1f\n", ok ? "OK" : "FAILED", c.swap, c.ax, c.bx, c.ay, c.by);
-      cal_finish(ok);
-    } else {
+    float rx = (float)cal_acc_x / cal_acc_n, ry = (float)cal_acc_y / cal_acc_n;
+    if (cal_step < CAL_N) {
+      cal_raw[cal_step][0] = rx; cal_raw[cal_step][1] = ry;
+      Serial.printf("CAL step %d raw=%.1f,%.1f\n", cal_step, rx, ry);
+      cal_step++;
+      if (cal_step == CAL_N) {
+        if (!TOUCH.solveCal(CAL_T, cal_raw, CAL_N)) { Serial.println("CAL FAILED solve"); cal_finish(false); was_down = false; return; }
+        // residual of the fit, for the log
+        float worst = 0;
+        for (int i = 0; i < CAL_N; i++) { int x, y; TOUCH.map(cal_raw[i][0], cal_raw[i][1], x, y); float e = hypotf(x - CAL_T[i][0], y - CAL_T[i][1]); if (e > worst) worst = e; }
+        const MSTouchCal& c = TOUCH.cal();
+        Serial.printf("CAL fit a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f worst=%.1fpx\n", c.a, c.b, c.c, c.d, c.e, c.f, worst);
+      }
       cal_show_step();
+    } else {
+      int x, y; TOUCH.map(rx, ry, x, y);
+      float err = hypotf(x - CAL_T[CAL_N][0], y - CAL_T[CAL_N][1]);
+      Serial.printf("CAL check error=%.1fpx %s\n", err, err <= 8 ? "OK" : "REDO");
+      Serial.printf("CAL %s\n", err <= 8 ? "OK" : "FAILED check");
+      cal_finish(err <= 8);
     }
   }
   was_down = false;
@@ -1303,10 +1448,12 @@ void begin(UITask* task, MSDisplay* display) {
   lv_tick_set_cb(tick_cb);
   disp = lv_display_create(320, 240);
   lv_display_set_flush_cb(disp, flush_cb);
+  // LovyanGFX feeds the SPI bus from the CPU (no DMA), so the draw buffers can live in PSRAM; internal RAM is
+  // kept for Bluetooth and Wi-Fi
   const size_t buf_bytes = 320 * 24 * 2;
-  void* b1 = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-  void* b2 = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-  rot_buf = (uint8_t*) heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+  void* b1 = heap_caps_malloc(buf_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  void* b2 = heap_caps_malloc(buf_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  rot_buf = (uint8_t*) heap_caps_malloc(buf_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   lv_display_set_buffers(disp, b1, b2, buf_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_theme_t* th = lv_theme_default_init(disp, C(C_ACCENT), C(C_BEACON), true, &ms_font_13);
   lv_display_set_theme(disp, th);
@@ -1322,6 +1469,7 @@ void begin(UITask* task, MSDisplay* display) {
   lv_display_set_rotation(disp, R[rot]);
   build_ui();
   last_activity = millis();
+  MSWifi::begin();
   if (!TOUCH.cal().valid && TOUCH.isOk()) startCalibration();
 }
 
@@ -1331,6 +1479,9 @@ void loop() {
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!screen_off && !calibrating && now - last_activity > SCREEN_TIMEOUT_MS && !kb_open) sleep_screen();
   imu_poll();
+  MSWifi::loop();
+  if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
+  if (MSWeb::takePackChanged()) { PACK.open(); for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; list_dirty = true; }
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); }
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)

@@ -8,6 +8,7 @@
 class MSMapPack {
 public:
   bool open();
+  void close() { _ok = false; for (int i = 0; i < SLOTS; i++) _slots[i].key = 0xFFFFFFFF; }
   bool isOpen() const { return _ok; }
   int  minZoom() const { return _zmin; }
   int  maxZoom() const { return _zmax; }

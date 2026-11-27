@@ -8,7 +8,7 @@ class MSImu;
 
 namespace MSUI {
   enum Event { EV_MESSAGE, EV_NODES };
-  enum Page { P_HOME, P_CHATS, P_THREAD, P_NODES, P_MAP, P_MORE, P_INFO, P_COUNT };
+  enum Page { P_HOME, P_CHATS, P_THREAD, P_NODES, P_MAP, P_MORE, P_INFO, P_WIFI, P_COUNT };
 
   void begin(UITask* task, MSDisplay* display);
   void loop();

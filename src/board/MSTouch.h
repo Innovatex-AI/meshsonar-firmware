@@ -1,14 +1,16 @@
 // CHSC6x capacitive touch on the Heltec V4 Expansion Kit (Touch).
 // Reports in the base landscape frame (320x240, the panel at rotation 3); LVGL then applies any UI rotation.
-// The raw-to-screen mapping comes from a 3-point calibration saved in NVS ("msui" namespace).
+// Mapping: full affine fit from a 5-point calibration (screen = A * [raw x, raw y, 1]), saved in NVS.
+// Touches are smoothed and held steady for small movements, so a key does not slip to its neighbour on lift-off.
 #pragma once
 #include <Arduino.h>
 #include <Wire.h>
 
 struct MSTouchCal {
-  uint8_t valid = 0;
-  uint8_t swap = 1;                 // screen X follows raw Y
-  float ax = -0.967f, bx = 316.1f, ay = 1.065f, by = -17.9f;   // screen = a * raw + b (measured on Andy's V4 kit, 2026-11-27)
+  uint8_t valid = 0;     // 2 = affine calibration
+  // sx = a*rx + b*ry + c ; sy = d*rx + e*ry + f  (defaults measured on Andy's V4 kit, 2026-11-27)
+  float a = 0.0f, b = -0.967f, c = 316.1f;
+  float d = 1.065f, e = 0.0f, f = -17.9f;
 };
 
 class MSTouch {
@@ -17,6 +19,10 @@ class MSTouch {
   bool _ok;
   uint8_t _last[8];
   MSTouchCal _cal;
+  bool _was_down = false;
+  float _fx = 0, _fy = 0;      // filtered position
+  int _ox = 0, _oy = 0;        // reported position (held inside the dead zone)
+  uint8_t _down_reads = 0;
 public:
   MSTouch() : _wire(&Wire1), _addr(0), _ok(false) { memset(_last, 0, sizeof(_last)); }
 
@@ -25,15 +31,15 @@ public:
   uint8_t address() const { return _addr; }
 
   bool readRaw(int& nx, int& ny);        // controller coordinates while a finger is down
-  bool read(int& x, int& y);             // calibrated base-frame screen pixels (0..319, 0..239)
+  bool read(int& x, int& y);             // calibrated, smoothed base-frame pixels (0..319, 0..239)
+  void map(float rx, float ry, int& x, int& y) const;
 
   const uint8_t* lastRaw() const { return _last; }
   int scanBus(uint8_t* found, int max);
 
   const MSTouchCal& cal() const { return _cal; }
-  void setCal(const MSTouchCal& c) { _cal = c; }
   bool loadCal();
   void saveCal();
-  // fit from three taps at known base-frame targets (t[i] = screen x,y; r[i] = raw x,y)
-  bool solveCal(const int t[3][2], const int r[3][2]);
+  // least-squares affine fit from n taps: t = screen targets, r = averaged raw readings
+  bool solveCal(const int t[][2], const float r[][2], int n);
 };

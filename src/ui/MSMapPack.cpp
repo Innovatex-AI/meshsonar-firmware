@@ -33,10 +33,11 @@ bool MSMapPack::open() {
   memcpy(_palette, h + 64, 64);
   if (_count <= 0 || _count > 200000 || _total > part->size) return false;
 
+  if (_index) heap_caps_free(_index);
   _index = (uint32_t*) ps_alloc((size_t)_count * 12);
-  _inbuf = (uint8_t*) ps_alloc(MAX_COMPRESSED);
-  _inflater = ps_alloc(sizeof(tinfl_decompressor));
-  _i4 = (uint8_t*) ps_alloc(TILE_BYTES);
+  if (!_inbuf) _inbuf = (uint8_t*) ps_alloc(MAX_COMPRESSED);
+  if (!_inflater) _inflater = ps_alloc(sizeof(tinfl_decompressor));
+  if (!_i4) _i4 = (uint8_t*) ps_alloc(TILE_BYTES);
   if (!_index || !_inbuf || !_inflater || !_i4) return false;
   for (int i = 0; i < 16; i++) {   // palette entries are blue, green, red, alpha
     uint8_t b = _palette[i * 4], g = _palette[i * 4 + 1], r = _palette[i * 4 + 2];
@@ -45,7 +46,7 @@ bool MSMapPack::open() {
   if (esp_partition_read(part, index_off, _index, (size_t)_count * 12) != ESP_OK) return false;
   for (int i = 0; i < SLOTS; i++) {
     _slots[i].key = 0xFFFFFFFF; _slots[i].used = 0;
-    _slots[i].buf = (uint8_t*) ps_alloc(256 * 256 * 2);
+    if (!_slots[i].buf) _slots[i].buf = (uint8_t*) ps_alloc(256 * 256 * 2);
     if (!_slots[i].buf) return false;
     memset(&_slots[i].dsc, 0, sizeof(lv_image_dsc_t));
     _slots[i].dsc.header.magic = LV_IMAGE_HEADER_MAGIC;

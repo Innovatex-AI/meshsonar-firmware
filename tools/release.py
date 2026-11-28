@@ -10,6 +10,7 @@ slot size, the MeshSonar marker carrying the version in platformio.ini), read th
 dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/):
 
     index.html, ewt/                         landing page: pick a board, Install (erases) or Update (keeps settings)
+    shots/                                   screenshots for the "What's on the radio" gallery (web/flasher/shots/)
     <board>/index.html                       the same page for one board (old links: /firmware/heltec-v4-touch/)
     <board>/<channel>.json                   update feed read by the radio (MSOta)
     <board>/<channel>-update.json            ESP Web Tools manifest: boot_app0 + app (keeps nvs, spiffs, maps)
@@ -62,6 +63,14 @@ BOARDS = [
 
 # ESP32-S3 flash map (partitions_meshsonar_16MB.csv): bootloader 0x0, table 0x8000; otadata and the app come from the table
 OFF_BOOTLOADER, OFF_PARTITIONS = 0x0, 0x8000
+
+# gallery screenshots: web/flasher/shots/*.png|jpg|webp, published once at /firmware/shots/ (landing and board pages)
+SHOT_TYPES = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def shot_files(web: Path) -> list[Path]:
+    d = web / "shots"
+    return sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in SHOT_TYPES) if d.is_dir() else []
 
 
 def die(msg: str) -> None:
@@ -173,9 +182,10 @@ def write_json(p: Path, obj: dict) -> None:
     p.write_text(json.dumps(obj, indent=2) + "\n")
 
 
-def page(template: str, base: str, only: bool, boards: list[dict]) -> str:
+def page(template: str, base: str, only: bool, boards: list[dict], shots: list[str]) -> str:
     cfg = {"base": base, "only": only,
-           "boards": [{k: b[k] for k in ("slug", "name", "hw", "untested", "note")} for b in boards]}
+           "boards": [{k: b[k] for k in ("slug", "name", "hw", "untested", "note")} for b in boards],
+           "shots": shots}
     out = template.replace('/*MS_CONFIG*/{"base":"./","only":false,"boards":[]}', json.dumps(cfg))
     out = out.replace("/*MS_EWT*/", base)
     if "/*MS_" in out:
@@ -311,16 +321,26 @@ def main() -> None:
     # pages: landing (all boards) + one page per board, ESP Web Tools once at /firmware/ewt/
     web = ROOT / "web" / "flasher"
     template = (web / "index.html").read_text()
-    (out_root / "index.html").write_text(page(template, "", False, BOARDS))
+    shots = shot_files(web)
+    names = [p.name for p in shots]
+    (out_root / "index.html").write_text(page(template, "", False, BOARDS, names))
     for b in BOARDS:
         (out_root / b["slug"]).mkdir(parents=True, exist_ok=True)
-        (out_root / b["slug"] / "index.html").write_text(page(template, "../", True, [b]))
+        (out_root / b["slug"] / "index.html").write_text(page(template, "../", True, [b], names))
         stale = out_root / b["slug"] / "ewt"      # the first release kept a copy per board
         if stale.exists():
             shutil.rmtree(stale)
     if (out_root / "ewt").exists():
         shutil.rmtree(out_root / "ewt")
     shutil.copytree(web / "ewt", out_root / "ewt")
+    if (out_root / "shots").exists():
+        shutil.rmtree(out_root / "shots")
+    if shots:
+        (out_root / "shots").mkdir()
+        for p in shots:
+            shutil.copyfile(p, out_root / "shots" / p.name)
+    kb = sum(p.stat().st_size for p in shots) // 1024
+    print(f"== gallery: {len(shots)} screenshots ({kb} KB): {', '.join(names) or 'none (the gallery hides itself)'}")
     print(f"== wrote {out_root}  (landing {base})")
 
     if a.site:
@@ -332,7 +352,7 @@ def main() -> None:
             for item in src.iterdir():
                 d = dst / item.name
                 if item.is_dir():
-                    if item.name == "ewt" or re.match(r"^\d+\.\d+\.\d+", item.name):
+                    if item.name in ("ewt", "shots") or re.match(r"^\d+\.\d+\.\d+", item.name):
                         if d.exists():
                             shutil.rmtree(d)        # the current copy of ewt/ or of this version folder
                         shutil.copytree(item, d)

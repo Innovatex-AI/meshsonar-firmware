@@ -229,15 +229,31 @@ def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Pat
                                        "partitions": {k: {"offset": hex(v[0]), "size": hex(v[1])} for k, v in table.items()},
                                        "files": {n: {"size": (vdir / n).stat().st_size, "sha256": h} for n, h in sums.items()}})
 
+    # offline base map (MSMP pack) written into the 'maps' partition by both web installs, so the map works on first
+    # boot without Wi-Fi. Shared by every version of this board: <board>/maps/<file>.
+    map_parts = []
+    if a.map_pack:
+        mp = Path(a.map_pack)
+        if mp.read_bytes()[:4] != b"MSMP":
+            die(f"{mp}: not a MeshSonar map pack (MSMP header)")
+        if "maps" not in table:
+            die(f"{b['env']}: partition table has no 'maps' partition")
+        if mp.stat().st_size > table["maps"][1]:
+            die(f"{mp}: {mp.stat().st_size} bytes does not fit the maps partition ({table['maps'][1]})")
+        (out / "maps").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(mp, out / "maps" / mp.name)
+        map_parts = [(f"maps/{mp.name}", table["maps"][0])]
+        print(f"== {b['slug']}: map pack {mp.name} ({mp.stat().st_size} bytes) at {hex(table['maps'][0])}")
+
     def publish(channel: str) -> None:
         write_json(out / f"{channel}.json", {**feed, "channel": channel})
         write_json(out / f"{channel}-update.json",
-                   manifest(b["name"], version, [(f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)], True))
+                   manifest(b["name"], version, [(f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)] + map_parts, True))
         write_json(out / f"{channel}-install.json",
                    manifest(b["name"], version, [(f"{version}/{stem}-bootloader.bin", OFF_BOOTLOADER),
                                                  (f"{version}/{stem}-partitions.bin", OFF_PARTITIONS),
                                                  (f"{version}/boot_app0.bin", off_otadata),
-                                                 (f"{version}/{app_name}", off_app)], False))
+                                                 (f"{version}/{app_name}", off_app)] + map_parts, False))
         print(f"== {b['slug']} {channel}: {version} build {feed['build']}  {feed['size']} bytes  sha256 {feed['sha256']}")
 
     publish(a.channel)
@@ -264,6 +280,8 @@ def main() -> None:
     ap.add_argument("--no-build", action="store_true", help="use the existing .pio builds")
     ap.add_argument("--base-url", default=DEFAULT_BASE, help="where dist/firmware is served (default %(default)s)")
     ap.add_argument("--dist", default=str(ROOT / "dist"))
+    ap.add_argument("--map-pack", default=str(ROOT / "assets" / "maps" / "cmh-20261108.msmp"),
+                    help="MSMP base map flashed into the maps partition by both installs ('' = none; default %(default)s)")
     ap.add_argument("--site", help="copy dist/firmware here (the website's public/firmware)")
     a = ap.parse_args()
 

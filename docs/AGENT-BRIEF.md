@@ -24,7 +24,7 @@ MeshCore companion-v1.18.0 (git submodule `core/MeshCore`, MIT). Plan: Claude ou
    exact test steps in your report.
 5. Work only in your own git worktree and branch (given in your prompt). Commit there (author "Andy Lamb", message ends
    with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`). Never touch the main checkout
-   `~/MeshSonar/meshsonar-firmware` or other worktrees. Do not push (there is no remote).
+   `~/MeshSonar/meshsonar-firmware` or other worktrees. The remote is GitHub `Innovatex-AI/meshsonar-firmware` (private); push only your own branch.
 6. Keep shared-file edits small (merge conflicts): own your new files; in shared files (MSUI.cpp, MSUIPriv.h, MSUI.h,
    MSConsole.cpp, platformio.ini) add only the hooks you need. Page slots, tiles and placeholder files already exist for
    every feature (see `src/ui/MSUI.h` Page enum: P_SPECTRUM, P_PROBE, P_NOTIFY, P_APPS, P_APP, P_UPDATE, P_WEBCON,

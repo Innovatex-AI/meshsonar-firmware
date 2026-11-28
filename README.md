@@ -14,12 +14,48 @@ official MeshCore firmware. Plan: `InnoKnowledge/Claude outputs/INX-AI-01/2026-1
     `DISPLAY_CLASS` MeshCore's main.cpp uses for its boot splash (force-included header).
   - `src/board/MSTouch.*`: CHSC6x touch on its own I2C bus (SDA 47, SCL 48, INT 45, RST 44, address 0x2E).
   - `src/ui/UITask.*`: receives messages, ACKs and contacts from MeshCore; sends DMs and channel messages.
-  - `src/ui/MSUI.*`: LVGL 9 screens (Home, Chats, Thread + keyboard, Nodes, Map, More, Device info).
+  - `src/ui/MSUI.cpp`: LVGL 9 core: status bar, bottom bar (Home | Chats | Map | Tools | More), shared tiles,
+    keyboard, rotation, calibration, lock, banners, IO button, screenshot. Screens live in their own modules:
+    `MSUIHome` (launcher grid + status), `MSUIChat` / `MSUIChatExtras` (chats, threads, contact cards, ping),
+    `MSUINodes` (nodes, contact, repeater admin), `MSUIMap` (offline + online map, overlays), `MSUITools`
+    (Tools tab, Packets, radio), `MSUIRf` (spectrum + waterfall, signal probe), `MSUISettings` / `MSUINotify`,
+    `MSUIApps` (Lua apps), `MSUIUpdate`, `MSUIWebCon`, `MSUILink`.
+  - `src/ui/MSCmd.*`: local companion client: the UI sends MeshCore's own command frames through a listen-only
+    interface, so repeater login/status/telemetry, contacts, channels and radio settings use MeshCore's code.
+  - `src/net/`: Wi-Fi + NTP (`MSWifi`), web console + app API + mDNS (`MSWeb`, `MSAppApi`, `MSMdns`), MeshSonar
+    MQTT uplink with offline log and backlog (`MSUplink`), updates (`MSOta`), map/network fetches (`MSMapNet`,
+    `MSNetStats`), one-HTTPS-job gate (`MSNetGate`).
+  - `src/lua/` + `lib/lua54/`: sandboxed Lua 5.4 app host; built-in apps in `apps/`, catalog in `catalog/`.
   - `src/ui/lv_psram_alloc.c`: LVGL's heap lives in PSRAM so Bluetooth keeps enough internal RAM.
-  - `src/ui/MSConsole.*` + `tools/devconsole.py`: USB serial dev console (screenshots, injected taps).
-  - `src/fonts/`: Barlow (SIL OFL, `assets/fonts/Barlow-OFL.txt`), converted with lv_font_conv 1.5.3.
+  - `src/ui/MSConsole.*` + `tools/devconsole.py` + `tools/smoketest.py`: USB serial dev console (screenshots,
+    injected taps, every-page smoke test).
+  - `src/fonts/`: Barlow (SIL OFL) and the tool icons (Tabler Icons, MIT, `src/ui/MSIcons.h`), converted with lv_font_conv 1.5.3.
 - Default radio settings are the US preset (910.525 MHz, BW 62.5, SF7, CR5), set by build flags. Stock MeshCore
   defaults to the EU frequency.
+
+## Docs
+
+| File | What |
+|---|---|
+| `CHANGELOG.md` | what changed in each version |
+| `docs/FEATURES.md` | every feature, how it works, limits |
+| `docs/UPDATES.md` | over-the-air updates, web flasher, release process, per-board feeds, base map |
+| `docs/LUA-APPS.md` | Lua app API and sandbox |
+| `docs/APP-INTEGRATION.md` | local app API (`/api/app/v1`), pairing, mDNS, for the MeshSonar app |
+| `docs/IOS-BUILDER-PROMPT.md` | prompt for the iOS/Flutter app builder |
+| `docs/AGENT-BRIEF.md` | rules for agents working in this repo |
+| `docs/DISCORD-ANNOUNCEMENT.md` | the 0.2.0 launch post (`tools/post_discord.py`) |
+| `THIRD_PARTY_NOTICES.md` | every component in the binary and its licence |
+
+## Release (publishes to https://meshsonar.com/firmware/)
+
+1. Bump `MS_FW_VERSION` in `platformio.ini`, update `CHANGELOG.md`, commit.
+2. `~/.venvs/inx/bin/python tools/release.py --channel stable --notes "..." --site <meshcore-insights checkout>/public/firmware`
+   (builds both boards, checks every image, writes feeds, manifests, the page, screenshots from `web/flasher/shots/`
+   and the Columbus base map).
+3. Copy `catalog/` to `<site>/public/firmware/apps/` if apps changed; commit in meshcore-insights, PR, merge.
+4. Deploy the site: `meshsonar-infra/docs/deploy-runbook.md` (`scripts/deploy/release.sh`), then `scripts/release/smoke.sh`
+   and `tools/verify_site.py https://meshsonar.com`. Never run two deploys at once.
 
 ## Build and flash
 

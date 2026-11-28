@@ -153,7 +153,7 @@ void build_update() {
   lv_obj_set_style_radius(u_local, 8, 0);
   lv_obj_set_style_pad_all(u_local, 8, 0);
   lv_obj_t* usb = label(l, &ms_font_11, C_MUTED,
-    "No Wi-Fi? Plug the radio into a computer and open meshsonar.com/firmware/heltec-v4-touch in Chrome or Edge.");
+    "No Wi-Fi? Plug the radio into a computer and open meshsonar.com/firmware in Chrome or Edge.");
   lv_obj_set_width(usb, W);
   lv_label_set_long_mode(usb, LV_LABEL_LONG_WRAP);
 

@@ -18,8 +18,15 @@ extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Ard
 // Identity of this firmware inside the image. The update check scans every incoming image for it, so a file that is not
 // MeshSonar firmware for this board is refused before it can be booted. The scanner takes its search prefix from this
 // one string at run time, so the prefix appears exactly once in every image.
+// Board id (marker) and feed folder per board: set in platformio.ini per board ([board_v4] / [board_v4_r8]).
+#ifndef MS_FW_BOARD
+#define MS_FW_BOARD "heltec_v4_touch"
+#endif
+#ifndef MS_FW_SLUG
+#define MS_FW_SLUG "heltec-v4-touch"
+#endif
 extern "C" {
-__attribute__((used)) const char ms_fw_marker[] = "MSFW-ID:heltec_v4_touch:" MS_FW_VERSION ";";
+__attribute__((used)) const char ms_fw_marker[] = "MSFW-ID:" MS_FW_BOARD ":" MS_FW_VERSION ";";
 }
 
 // Arduino-ESP32 marks a new image valid at boot unless this returns true; MSOta marks it valid itself after 60 s of UI.
@@ -34,7 +41,7 @@ extern "C" bool ms_web_request_approved(WebServer* server) __attribute__((weak))
 
 namespace MSOta {
 
-static const char* FEED_BASE = "https://meshsonar.com/firmware/heltec-v4-touch/";
+static const char* FEED_BASE = "https://meshsonar.com/firmware/" MS_FW_SLUG "/";
 static const uint32_t VALID_AFTER_MS = 60000;
 static const size_t CHUNK = 4096;
 static const uint32_t CHECK_EVERY_S = 86400;
@@ -587,7 +594,7 @@ progress{width:100%;height:14px;margin-top:12px}#msg{margin-top:10px}
 </style></head><body><main>
 <h1>Firmware update</h1><div class="muted">This radio runs MeshSonar %VER%. Settings, contacts, messages and maps are kept.</div>
 <div class="card"><b>Install a firmware file</b>
-<p class="muted">Choose the app file <code>meshsonar-heltec-v4-touch-&lt;version&gt;.bin</code> from <a href="https://meshsonar.com/firmware/heltec-v4-touch/">meshsonar.com/firmware</a>. The radio checks it, restarts into it, and goes back to the old firmware by itself if the new one does not start.</p>
+<p class="muted">Choose the app file <code>meshsonar-)HTML" MS_FW_SLUG R"HTML(-&lt;version&gt;.bin</code> from <a href="https://meshsonar.com/firmware/)HTML" MS_FW_SLUG R"HTML(/">meshsonar.com/firmware</a>. The radio checks it, restarts into it, and goes back to the old firmware by itself if the new one does not start.</p>
 <label for="code">Code shown on the radio's screen</label><input id="code" inputmode="numeric" maxlength="6" autocomplete="off">
 <label for="file">Firmware file (.bin)</label><input id="file" type="file" accept=".bin">
 <label for="sha">SHA-256 (optional, from the release page)</label><input id="sha" maxlength="64" autocomplete="off">

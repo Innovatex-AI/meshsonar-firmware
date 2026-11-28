@@ -57,12 +57,11 @@ Published (https://meshsonar.com/firmware/):
 | Heltec V4 + Expansion Kit (Touch) | `meshsonar_heltec_v4_touch` | `/firmware/heltec-v4-touch/` | `/firmware/heltec-v4-touch/{stable,beta}.json` |
 | Heltec V4-R8 + Expansion Kit V2 | `meshsonar_heltec_v4_r8_touch` | `/firmware/heltec-v4-r8-touch/` | `/firmware/heltec-v4-r8-touch/{stable,beta}.json` |
 
-KNOWN GAP (firmware source, not fixed in 0.1.0): `src/net/MSOta.cpp` hard-codes the V4 feed
+FIXED IN 0.2.0 (see "Per-board feed and marker" below). In 0.1.0: `src/net/MSOta.cpp` hard-codes the V4 feed
 (`FEED_BASE = .../heltec-v4-touch/`) and the marker `MSFW-ID:heltec_v4_touch:` for every env, so an R8 radio checks
-the V4 feed and would accept a V4 image over Wi-Fi. It is harmless while both feeds carry the same version, but before
-the next version is published the firmware must take the feed folder and marker board id from the env (e.g. a
-`-D MS_FW_BOARD='"heltec_v4_r8_touch"'` flag) and `BOARDS[...]["marker"]` in `tools/release.py` must follow. Until
-then the landing page tells R8 users to update from the web page, not from More > Updates.
+the V4 feed and would accept a V4 image over Wi-Fi. 0.2.0 takes the feed folder and marker board id from the env
+(`-D MS_FW_BOARD='"heltec_v4_r8_touch"'`) and `BOARDS[...]["marker"]` in `tools/release.py` follows. An R8 radio still
+on 0.1.0 must be updated from the web page, not from More > Updates; the landing page says so.
 
 ## Web flasher (USB)
 `web/flasher/index.html` is one template: release.py fills in the board list and writes it as the landing page

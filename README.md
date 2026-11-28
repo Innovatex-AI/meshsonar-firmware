@@ -126,7 +126,7 @@ Web installs include an offline **Columbus, OH** base map. Updates after that ca
 | `docs/UPDATES.md` | over-the-air updates, web flasher, release process, per-board feeds, base map |
 | `docs/LUA-APPS.md` | Lua app API and sandbox |
 | `docs/APP-INTEGRATION.md` | local app API (`/api/app/v1`), pairing, mDNS, for the MeshSonar app |
-| `docs/IOS-BUILDER-PROMPT.md` | prompt for the iOS/Flutter app builder |
+| `docs/IOS-BUILDER-PROMPT.md` | prompt that built the MeshSonar radio page in the MeshSonar app (Flutter: iPhone, iPad and Android; app build 78) |
 | `docs/AGENT-BRIEF.md` | rules for agents working in this repo |
 | `docs/DISCORD-ANNOUNCEMENT.md` | the 0.2.0 launch post (`tools/post_discord.py`) |
 | `THIRD_PARTY_NOTICES.md` | every component in the binary and its licence |

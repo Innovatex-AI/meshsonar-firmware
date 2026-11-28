@@ -1,30 +1,35 @@
 #!/usr/bin/env python3
-"""Build a MeshSonar firmware release: bins, ESP Web Tools manifests, the update feed and the web flasher.
+"""Build and publish a MeshSonar firmware release for every board: bins, ESP Web Tools manifests, update feeds and the
+web flasher pages. One command keeps the website's /firmware/ current:
 
-    ~/.venvs/inx/bin/python tools/release.py --channel beta --notes "What changed"
-    ~/.venvs/inx/bin/python tools/release.py --channel stable --notes-file notes.txt --site ~/MeshSonar/<site worktree>/public/firmware/heltec-v4-touch
+    ~/.venvs/inx/bin/python tools/release.py --channel stable --notes "What changed" \\
+        --site ~/MeshSonar/wt/site-firmware/public/firmware
 
-Steps: build with PlatformIO (skip with --no-build), check the firmware carries the MeshSonar marker for the version in
-platformio.ini, then write dist/heltec-v4-touch/ (the folder that is served at <base-url>):
+Steps: build each board's PlatformIO env (skip with --no-build), check every app image (ESP32-S3 header, app descriptor,
+slot size, the MeshSonar marker carrying the version in platformio.ini), read the partition table, then write
+dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/):
 
-    index.html, ewt/                         web flasher (web/flasher) + ESP Web Tools
-    <channel>.json                           update feed read by the radio (MSOta)
-    <channel>-update.json                    ESP Web Tools manifest: boot_app0 + app (keeps nvs, spiffs, maps)
-    <channel>-install.json                   ESP Web Tools manifest: bootloader + partitions + boot_app0 + app (erases)
-    <version>/meshsonar-heltec-v4-touch-<version>.bin            app image (the OTA file)
-    <version>/meshsonar-heltec-v4-touch-<version>-bootloader.bin
-    <version>/meshsonar-heltec-v4-touch-<version>-partitions.bin
-    <version>/boot_app0.bin
-    <version>/SHA256SUMS, <version>/release.json
+    index.html, ewt/                         landing page: pick a board, Install (erases) or Update (keeps settings)
+    <board>/index.html                       the same page for one board (old links: /firmware/heltec-v4-touch/)
+    <board>/<channel>.json                   update feed read by the radio (MSOta)
+    <board>/<channel>-update.json            ESP Web Tools manifest: boot_app0 + app (keeps nvs, spiffs, maps)
+    <board>/<channel>-install.json           ESP Web Tools manifest: bootloader + partitions + boot_app0 + app (erases)
+    <board>/<version>/meshsonar-<board>-<version>.bin              app image (the over-the-air file)
+    <board>/<version>/meshsonar-<board>-<version>-bootloader.bin
+    <board>/<version>/meshsonar-<board>-<version>-partitions.bin
+    <board>/<version>/boot_app0.bin, SHA256SUMS, release.json
 
-A stable release also becomes the beta channel's build when beta has nothing newer, so beta radios never lag stable.
---site DIR copies the served folder into DIR (older version folders there are kept).
+A stable release also becomes a board's beta build when beta has nothing newer, so beta radios never lag stable.
+--site DIR copies dist/firmware into DIR: the current files (pages, feeds, manifests, ewt/) are replaced, older version
+folders already in DIR are kept. --boards limits the release to some boards (the landing page always lists all).
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import re
@@ -34,13 +39,29 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ENV = "meshsonar_heltec_v4_touch"
-BOARD = "heltec_v4_touch"
-SLUG = "heltec-v4-touch"
-DEFAULT_BASE = f"https://meshsonar.com/firmware/{SLUG}/"
-# ESP32-S3 flash map (partitions_meshsonar_16MB.csv): bootloader 0x0, table 0x8000, otadata 0xe000, app0 0x10000
-OFF_BOOTLOADER, OFF_PARTITIONS, OFF_OTADATA, OFF_APP = 0x0, 0x8000, 0xE000, 0x10000
-APP_SLOT_SIZE = 0x300000
+DEFAULT_BASE = "https://meshsonar.com/firmware/"
+
+# Every board MeshSonar publishes. slug = folder on the site; env = PlatformIO env. marker = the board id the firmware
+# embeds (src/net/MSOta.cpp ms_fw_marker); today both builds carry "heltec_v4_touch".
+BOARDS = [
+    {
+        "key": "v4", "slug": "heltec-v4-touch", "env": "meshsonar_heltec_v4_touch", "marker": "heltec_v4_touch",
+        "name": "Heltec V4 + Expansion Kit (Touch)",
+        "hw": "Heltec WiFi LoRa 32 V4 (ESP32-S3, 16 MB flash, 2 MB PSRAM) in the Heltec Expansion Kit with the touch screen.",
+        "untested": False, "note": "",
+    },
+    {
+        "key": "r8", "slug": "heltec-v4-r8-touch", "env": "meshsonar_heltec_v4_r8_touch", "marker": "heltec_v4_touch",
+        "name": "Heltec V4-R8 + Expansion Kit V2",
+        "hw": "Heltec WiFi LoRa 32 V4-R8 (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM) in the Expansion Kit V2 (2.8\" touch, microSD, GNSS, buzzer).",
+        "untested": True,
+        "note": "This build is new and has not been tested on a V4-R8 yet. Use Install (fresh) the first time and tell us what works. "
+                "Until the next release, do not use More > Updates on this board: it checks the V4 feed. Update from this page instead.",
+    },
+]
+
+# ESP32-S3 flash map (partitions_meshsonar_16MB.csv): bootloader 0x0, table 0x8000; otadata and the app come from the table
+OFF_BOOTLOADER, OFF_PARTITIONS = 0x0, 0x8000
 
 
 def die(msg: str) -> None:
@@ -50,10 +71,10 @@ def die(msg: str) -> None:
 
 def fw_version() -> str:
     ini = (ROOT / "platformio.ini").read_text()
-    m = re.search(r"-D\s*MS_FW_VERSION='\"([^\"]+)\"'", ini)
-    if not m:
-        die("MS_FW_VERSION not found in platformio.ini")
-    return m.group(1)
+    found = set(re.findall(r"-D\s*MS_FW_VERSION='\"([^\"]+)\"'", ini))
+    if len(found) != 1:
+        die(f"expected one MS_FW_VERSION in platformio.ini, found {sorted(found)}")
+    return found.pop()
 
 
 def vkey(v: str):
@@ -82,15 +103,45 @@ def pio_exe() -> str:
     return found
 
 
-def boot_app0() -> Path:
+def framework_dir() -> Path:
     core = Path(os.environ.get("PLATFORMIO_CORE_DIR", Path.home() / ".platformio"))
-    p = core / "packages" / "framework-arduinoespressif32" / "tools" / "partitions" / "boot_app0.bin"
+    return core / "packages" / "framework-arduinoespressif32"
+
+
+def boot_app0() -> Path:
+    p = framework_dir() / "tools" / "partitions" / "boot_app0.bin"
     if not p.exists():
         die(f"boot_app0.bin not found at {p}")
     return p
 
 
-def check_image(app: Path, version: str) -> None:
+def partition_table(parts_bin: Path) -> dict:
+    """Read the built partition table with the framework's gen_esp32part.py: name -> (offset, size)."""
+    tool = framework_dir() / "tools" / "gen_esp32part.py"
+    out = subprocess.run([sys.executable, str(tool), "-q", str(parts_bin)], capture_output=True, text=True)
+    if out.returncode != 0:
+        die(f"cannot read {parts_bin}: {out.stderr.strip()}")
+    table = {}
+    for row in csv.reader(io.StringIO(out.stdout)):
+        if not row or row[0].strip().startswith("#") or len(row) < 5:
+            continue
+        name, _t, _s, off, size = [x.strip() for x in row[:5]]
+
+        def num(x: str) -> int:
+            x = x.upper()
+            if x.endswith("K"):
+                return int(x[:-1], 0) * 1024
+            if x.endswith("M"):
+                return int(x[:-1], 0) * 1024 * 1024
+            return int(x, 0)
+        table[name] = (num(off), num(size))
+    for need in ("otadata", "app0", "app1"):
+        if need not in table:
+            die(f"{parts_bin}: no '{need}' partition")
+    return table
+
+
+def check_image(app: Path, version: str, marker: str, slot_size: int) -> None:
     data = app.read_bytes()
     if len(data) < 64 or data[0] != 0xE9:
         die(f"{app} is not an ESP32 app image")
@@ -98,16 +149,16 @@ def check_image(app: Path, version: str) -> None:
         die(f"{app} is not an ESP32-S3 image")
     if int.from_bytes(data[32:36], "little") != 0xABCD5432:
         die(f"{app} has no app descriptor")
-    if len(data) > APP_SLOT_SIZE:
-        die(f"{app} is {len(data)} bytes, larger than the 3 MB app slot")
-    markers = re.findall(rb"MSFW-ID:" + BOARD.encode() + rb":([!-:<-~]{1,23});", data)
-    if markers != [version.encode()]:
-        die(f"firmware marker {markers!r} does not match version {version} (rebuild after changing platformio.ini)")
+    if len(data) > slot_size:
+        die(f"{app} is {len(data)} bytes, larger than the {slot_size} byte app slot")
+    found = re.findall(rb"MSFW-ID:([a-z0-9_]+):([!-:<-~]{1,23});", data)
+    if found != [(marker.encode(), version.encode())]:
+        die(f"{app}: firmware marker {found!r} is not ({marker}, {version}) (rebuild after changing platformio.ini)")
 
 
-def manifest(version: str, channel: str, parts: list[tuple[str, int]], erase_prompt: bool) -> dict:
+def manifest(name: str, version: str, parts: list[tuple[str, int]], erase_prompt: bool) -> dict:
     m = {
-        "name": "MeshSonar firmware (Heltec V4 touch)",
+        "name": f"MeshSonar firmware ({name})",
         "version": version,
         "new_install_improv_wait_time": 0,
         "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": p, "offset": o} for p, o in parts]}],
@@ -122,49 +173,32 @@ def write_json(p: Path, obj: dict) -> None:
     p.write_text(json.dumps(obj, indent=2) + "\n")
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--channel", choices=["stable", "beta"], default="beta")
-    ap.add_argument("--notes", default="")
-    ap.add_argument("--notes-file")
-    ap.add_argument("--min-version", default="", help="oldest firmware that may update to this one over Wi-Fi")
-    ap.add_argument("--build", type=int, help="build number (default: previous build in this channel + 1)")
-    ap.add_argument("--no-build", action="store_true", help="use the existing .pio build")
-    ap.add_argument("--base-url", default=DEFAULT_BASE)
-    ap.add_argument("--dist", default=str(ROOT / "dist"))
-    ap.add_argument("--site", help="copy the served folder here (e.g. <website>/public/firmware/heltec-v4-touch)")
-    a = ap.parse_args()
+def page(template: str, base: str, only: bool, boards: list[dict]) -> str:
+    cfg = {"base": base, "only": only,
+           "boards": [{k: b[k] for k in ("slug", "name", "hw", "untested", "note")} for b in boards]}
+    out = template.replace('/*MS_CONFIG*/{"base":"./","only":false,"boards":[]}', json.dumps(cfg))
+    out = out.replace("/*MS_EWT*/", base)
+    if "/*MS_" in out:
+        die("web/flasher/index.html placeholders changed; update page() in release.py")
+    return out
 
-    version = fw_version()
-    vkey(version)
-    base = a.base_url if a.base_url.endswith("/") else a.base_url + "/"
-    notes = Path(a.notes_file).read_text().strip() if a.notes_file else a.notes.strip()
-    if a.min_version:
-        vkey(a.min_version)
 
-    if not a.no_build:
-        print(f"== building {ENV} ({version})")
-        r = subprocess.run([pio_exe(), "run", "-e", ENV], cwd=ROOT)
-        if r.returncode != 0:
-            die("build failed")
-
-    build_dir = ROOT / ".pio" / "build" / ENV
+def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Path, released: str) -> None:
+    build_dir = ROOT / ".pio" / "build" / b["env"]
     app, boot, parts = build_dir / "firmware.bin", build_dir / "bootloader.bin", build_dir / "partitions.bin"
     for p in (app, boot, parts):
         if not p.exists():
-            die(f"missing {p} (build first)")
-    check_image(app, version)
+            die(f"missing {p} (build {b['env']} first)")
+    table = partition_table(parts)
+    off_otadata, off_app = table["otadata"][0], table["app0"][0]
+    check_image(app, version, b["marker"], min(table["app0"][1], table["app1"][1]))
 
-    out = Path(a.dist) / SLUG
+    out = out_root / b["slug"]
     vdir = out / version
     vdir.mkdir(parents=True, exist_ok=True)
-    stem = f"meshsonar-{SLUG}-{version}"
-    files = {
-        f"{stem}.bin": app,
-        f"{stem}-bootloader.bin": boot,
-        f"{stem}-partitions.bin": parts,
-        "boot_app0.bin": boot_app0(),
-    }
+    stem = f"meshsonar-{b['slug']}-{version}"
+    app_name = f"{stem}.bin"
+    files = {app_name: app, f"{stem}-bootloader.bin": boot, f"{stem}-partitions.bin": parts, "boot_app0.bin": boot_app0()}
     for name, src in files.items():
         shutil.copyfile(src, vdir / name)
     sums = {name: sha256(vdir / name) for name in files}
@@ -177,35 +211,34 @@ def main() -> None:
             prev_build = int(json.loads(feed_path.read_text()).get("build", 0))
         except (ValueError, json.JSONDecodeError):
             prev_build = 0
-    build = a.build if a.build is not None else prev_build + 1
-    released = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    app_name = f"{stem}.bin"
     feed = {
         "channel": a.channel,
         "version": version,
-        "build": build,
-        "board": BOARD,
-        "url": f"{base}{version}/{app_name}",
+        "build": a.build if a.build is not None else prev_build + 1,
+        "board": b["slug"].replace("-", "_"),
+        "url": f"{base}{b['slug']}/{version}/{app_name}",
         "size": (vdir / app_name).stat().st_size,
         "sha256": sums[app_name],
         "notes": notes,
         "min_version": a.min_version,
         "released": released,
-        "flasher": base,
+        "flasher": f"{base}{b['slug']}/",
+        "untested": b["untested"],
     }
-    write_json(vdir / "release.json", {**feed, "files": {n: {"size": (vdir / n).stat().st_size, "sha256": h} for n, h in sums.items()}})
+    write_json(vdir / "release.json", {**feed, "env": b["env"],
+                                       "partitions": {k: {"offset": hex(v[0]), "size": hex(v[1])} for k, v in table.items()},
+                                       "files": {n: {"size": (vdir / n).stat().st_size, "sha256": h} for n, h in sums.items()}})
 
     def publish(channel: str) -> None:
-        f = {**feed, "channel": channel}
-        write_json(out / f"{channel}.json", f)
+        write_json(out / f"{channel}.json", {**feed, "channel": channel})
         write_json(out / f"{channel}-update.json",
-                   manifest(version, channel, [(f"{version}/boot_app0.bin", OFF_OTADATA), (f"{version}/{app_name}", OFF_APP)], True))
+                   manifest(b["name"], version, [(f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)], True))
         write_json(out / f"{channel}-install.json",
-                   manifest(version, channel, [(f"{version}/{stem}-bootloader.bin", OFF_BOOTLOADER),
-                                               (f"{version}/{stem}-partitions.bin", OFF_PARTITIONS),
-                                               (f"{version}/boot_app0.bin", OFF_OTADATA),
-                                               (f"{version}/{app_name}", OFF_APP)], False))
-        print(f"== {channel}: {version} build {f['build']}")
+                   manifest(b["name"], version, [(f"{version}/{stem}-bootloader.bin", OFF_BOOTLOADER),
+                                                 (f"{version}/{stem}-partitions.bin", OFF_PARTITIONS),
+                                                 (f"{version}/boot_app0.bin", off_otadata),
+                                                 (f"{version}/{app_name}", off_app)], False))
+        print(f"== {b['slug']} {channel}: {version} build {feed['build']}  {feed['size']} bytes  sha256 {feed['sha256']}")
 
     publish(a.channel)
     if a.channel == "stable":
@@ -218,31 +251,82 @@ def main() -> None:
                 bv = None
         if not bv or vkey(bv) <= vkey(version):
             publish("beta")
-    elif not (out / "stable.json").exists():
-        print("== note: no stable release yet; the flasher's Stable choice shows 'No stable release yet'")
 
-    # web flasher
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--channel", choices=["stable", "beta"], default="beta")
+    ap.add_argument("--notes", default="")
+    ap.add_argument("--notes-file")
+    ap.add_argument("--min-version", default="", help="oldest firmware that may update to this one over Wi-Fi")
+    ap.add_argument("--build", type=int, help="build number (default: previous build in this channel + 1)")
+    ap.add_argument("--boards", default=",".join(b["key"] for b in BOARDS), help="comma list of board keys (v4,r8)")
+    ap.add_argument("--no-build", action="store_true", help="use the existing .pio builds")
+    ap.add_argument("--base-url", default=DEFAULT_BASE, help="where dist/firmware is served (default %(default)s)")
+    ap.add_argument("--dist", default=str(ROOT / "dist"))
+    ap.add_argument("--site", help="copy dist/firmware here (the website's public/firmware)")
+    a = ap.parse_args()
+
+    keys = [k.strip() for k in a.boards.split(",") if k.strip()]
+    chosen = [b for b in BOARDS if b["key"] in keys]
+    if len(chosen) != len(keys):
+        die(f"unknown board in --boards {a.boards!r}; known: {', '.join(b['key'] for b in BOARDS)}")
+    version = fw_version()
+    vkey(version)
+    if a.min_version:
+        vkey(a.min_version)
+    base = a.base_url if a.base_url.endswith("/") else a.base_url + "/"
+    notes = Path(a.notes_file).read_text().strip() if a.notes_file else a.notes.strip()
+
+    if not a.no_build:
+        cmd = [pio_exe(), "run"] + sum((["-e", b["env"]] for b in chosen), [])
+        print(f"== building {version}: {' '.join(cmd[1:])}")
+        if subprocess.run(cmd, cwd=ROOT).returncode != 0:
+            die("build failed")
+
+    out_root = Path(a.dist) / "firmware"
+    out_root.mkdir(parents=True, exist_ok=True)
+    released = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    for b in chosen:
+        release_board(b, a, version, notes, base, out_root, released)
+
+    # pages: landing (all boards) + one page per board, ESP Web Tools once at /firmware/ewt/
     web = ROOT / "web" / "flasher"
-    shutil.copyfile(web / "index.html", out / "index.html")
-    if (out / "ewt").exists():
-        shutil.rmtree(out / "ewt")
-    shutil.copytree(web / "ewt", out / "ewt")
-
-    print(f"== wrote {out}")
-    print(f"   feed  {base}{a.channel}.json")
-    print(f"   app   {feed['url']}  {feed['size']} bytes  sha256 {feed['sha256']}")
+    template = (web / "index.html").read_text()
+    (out_root / "index.html").write_text(page(template, "", False, BOARDS))
+    for b in BOARDS:
+        (out_root / b["slug"]).mkdir(parents=True, exist_ok=True)
+        (out_root / b["slug"] / "index.html").write_text(page(template, "../", True, [b]))
+        stale = out_root / b["slug"] / "ewt"      # the first release kept a copy per board
+        if stale.exists():
+            shutil.rmtree(stale)
+    if (out_root / "ewt").exists():
+        shutil.rmtree(out_root / "ewt")
+    shutil.copytree(web / "ewt", out_root / "ewt")
+    print(f"== wrote {out_root}  (landing {base})")
 
     if a.site:
         site = Path(a.site).expanduser()
         site.mkdir(parents=True, exist_ok=True)
-        for item in out.iterdir():
-            dst = site / item.name
-            if item.is_dir():
-                if dst.exists():
-                    shutil.rmtree(dst)
-                shutil.copytree(item, dst)
-            else:
-                shutil.copyfile(item, dst)
+
+        def sync(src: Path, dst: Path) -> None:
+            dst.mkdir(parents=True, exist_ok=True)
+            for item in src.iterdir():
+                d = dst / item.name
+                if item.is_dir():
+                    if item.name == "ewt" or re.match(r"^\d+\.\d+\.\d+", item.name):
+                        if d.exists():
+                            shutil.rmtree(d)        # the current copy of ewt/ or of this version folder
+                        shutil.copytree(item, d)
+                    else:
+                        sync(item, d)               # a board folder: older version folders in DIR stay
+                else:
+                    shutil.copyfile(item, d)
+        sync(out_root, site)
+        for b in BOARDS:
+            stale = site / b["slug"] / "ewt"
+            if stale.exists():
+                shutil.rmtree(stale)
         print(f"== copied to {site}")
 
 

@@ -32,19 +32,42 @@ bar, the last result, a daily check switch, and how to update from a computer.
 Console: `ota status`, `ota check`, `ota install [force]`, `ota channel stable|beta`, `ota auto on|off`,
 `ota feed <url>|default` (test feed; `http://` allowed only for a test feed), `ota restart`, `ota valid` (mark good now).
 
-## Releasing
+## Releasing (one command keeps meshsonar.com/firmware current)
 ```
-~/.venvs/inx/bin/python tools/release.py --channel beta --notes "What changed" \
-    --site ~/MeshSonar/wt/site-firmware/public/firmware/heltec-v4-touch
+cd <clean worktree of main>          # e.g. git -C ~/MeshSonar/meshsonar-firmware worktree add ~/MeshSonar/wt/fw-release main
+~/.venvs/inx/bin/python tools/release.py --channel stable --notes "What changed" \
+    --site ~/MeshSonar/wt/site-firmware/public/firmware
 ```
-Bump `MS_FW_VERSION` in `platformio.ini` first (the radio only offers a newer version). The script builds, checks the
-marker, writes `dist/heltec-v4-touch/` (bins, SHA256SUMS, release.json, feed, ESP Web Tools manifests, flasher) and
-copies it into the website's `public/firmware/heltec-v4-touch/`. A stable release also becomes beta's build when beta
-has nothing newer. Then commit in the website repo and deploy it with its normal flow
-(`meshsonar-infra/docs/deploy-runbook.md`).
+Bump `MS_FW_VERSION` in `platformio.ini` first (the radio only offers a newer version). The script builds every board
+in `BOARDS` (today `meshsonar_heltec_v4_touch` and `meshsonar_heltec_v4_r8_touch`), checks each app image (ESP32-S3
+header, app descriptor, app-slot size from the built partition table, marker = version), and writes `dist/firmware/`:
+the landing page `index.html` (pick a board, Install or Update), `ewt/` (ESP Web Tools, once), and per board
+`<board>/index.html`, `<board>/{stable,beta}.json` feeds, `<board>/{stable,beta}-{update,install}.json` manifests and
+`<board>/<version>/` (app, bootloader, partitions, boot_app0, SHA256SUMS, release.json). Offsets in the manifests come
+from the built partition table. `tools/verify_site.py <site>` checks a deployed copy (pages, feeds, manifests, bins, SHA-256, headless Chromium). `--site` copies it into the website's `public/firmware/`: current files are replaced,
+older version folders stay. A stable release also becomes a board's beta build when beta has nothing newer.
+`--channel beta` publishes only the beta feeds and manifests. `--boards v4` or `--boards r8` limits the build.
+Then commit in the website repo (meshcore-insights, see its `docs/firmware-hosting.md`), merge to main and deploy with
+`meshsonar-infra/docs/deploy-runbook.md`.
+
+Published (https://meshsonar.com/firmware/):
+
+| Board | Env | Page | Feeds |
+|---|---|---|---|
+| Heltec V4 + Expansion Kit (Touch) | `meshsonar_heltec_v4_touch` | `/firmware/heltec-v4-touch/` | `/firmware/heltec-v4-touch/{stable,beta}.json` |
+| Heltec V4-R8 + Expansion Kit V2 | `meshsonar_heltec_v4_r8_touch` | `/firmware/heltec-v4-r8-touch/` | `/firmware/heltec-v4-r8-touch/{stable,beta}.json` |
+
+KNOWN GAP (firmware source, not fixed in 0.1.0): `src/net/MSOta.cpp` hard-codes the V4 feed
+(`FEED_BASE = .../heltec-v4-touch/`) and the marker `MSFW-ID:heltec_v4_touch:` for every env, so an R8 radio checks
+the V4 feed and would accept a V4 image over Wi-Fi. It is harmless while both feeds carry the same version, but before
+the next version is published the firmware must take the feed folder and marker board id from the env (e.g. a
+`-D MS_FW_BOARD='"heltec_v4_r8_touch"'` flag) and `BOARDS[...]["marker"]` in `tools/release.py` must follow. Until
+then the landing page tells R8 users to update from the web page, not from More > Updates.
 
 ## Web flasher (USB)
-`web/flasher/index.html`, served at `https://meshsonar.com/firmware/heltec-v4-touch/`, with ESP Web Tools 10.4.0 served
-from the same folder (no CDN). "Update (keeps settings)" writes `boot_app0.bin` at 0xe000 (points the boot to app0)
-and the app at 0x10000; the installer's "Erase device" box must stay unticked. "Fresh install" writes bootloader
-(0x0), partitions (0x8000), boot_app0 (0xe000) and app (0x10000) and always erases the flash first.
+`web/flasher/index.html` is one template: release.py fills in the board list and writes it as the landing page
+`https://meshsonar.com/firmware/` and as each board page. ESP Web Tools 10.4.0 is served from `/firmware/ewt/` (no CDN).
+"Update (keeps settings)" writes `boot_app0.bin` at otadata (0xe000: boot from app0) and the app at app0 (0x10000);
+the installer's "Erase device" box must stay unticked. "Install" writes bootloader (0x0), partitions (0x8000),
+boot_app0 (0xe000) and app (0x10000) and always erases the flash first. After a fresh install the radio starts touch
+calibration by itself (later: More > Calibrate).

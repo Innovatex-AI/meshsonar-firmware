@@ -198,3 +198,24 @@ off, saved in NVS `mshome` (`mask`, bit 0 clock ... bit 7 network; `chart` = cha
 - **No bounding-box query on the server.** MeshSonar's public `public-coverage` and `region-repeaters` endpoints take no bbox. The firmware asks for coverage at H3 resolution 8 with gzip (about 28 KB on the wire for CMH), parses it as a stream, and keeps cells within 80 km of the map centre (up to 2000) and up to 300 repeaters.
 - **Heard-packet pulses need "Log what this radio hears"** (Sonar page, on by default). Raw packets reach the firmware only through the capture tap. Sent, received, delivered (ACK) and channel pulses come from the message store and always work. Adverts from contacts with a position also pulse when the contact list updates.
 - **The download task uses about 6 KB of internal RAM while it runs** (TLS handshake). It is created only when there is something to fetch, closes its TLS session after 4 s idle and ends after 8 s idle; every buffer (download, tile, inflate window, JSON read buffer) is freed after each job. It waits while the uplink is (re)connecting so two TLS handshakes never overlap (it goes ahead if the uplink has been down for 2 minutes). If internal RAM is too low it does not start, and `mapinfo` shows the reason.
+
+## App integration (branch feat/appapi) — `src/net/MSAppApi.*`, `src/net/MSMdns.*`, `src/net/MSFwId.h`
+Reference: docs/APP-INTEGRATION.md. Prompt for the app builder: docs/IOS-BUILDER-PROMPT.md.
+- **Bluetooth identification without patching MeshCore**: `FIRMWARE_VERSION` (DEVICE_INFO, CLI `ver`) is built as
+  `v1.18.0-ms<version>` (MeshCore's MyMesh.h only sets it when undefined). Board from DEVICE_INFO's manufacturer string.
+  BLE name prefix unchanged. Custom vars (SensorManager), the fixed CLI and adverts cannot carry MeshSonar data.
+- **Local app API** `/api/app/v1/...` on the existing web server (port 80): info, signed pairing (MeshCore CMD_SIGN_* over
+  Bluetooth proves the same radio; the radio also signs the app's nonce) or approval on the screen, up to 4 hashed app
+  tokens (NVS `msapp`), status, sharing / wardrive / capture / IATA, log stats, log file download, decoded log records,
+  probe results and Probe now, map pack info, Lua apps (list, catalog, install, run, stop, remove), OTA (state, check,
+  install, channel, auto, restart), screen and sound settings, lock PIN, owner link, spectrum start / stop / bins.
+  A token also authorises the uploads `/maps`, `/apps/upload` and `/update`.
+- **mDNS** `meshsonar-<key 4 bytes hex>.local`, `_meshsonar._tcp` with TXT (v, api, fw, core, board, pk): own responder on
+  one UDP socket polled by the web task, buffers in PSRAM (ESP-IDF's mdns needs a 4 KB internal-RAM task). Checked on the
+  host with dnspython against a socket shim (PTR, SRV, TXT, A, service enumeration, legacy unicast). No AAAA.
+- **Uplink status** carries `"meshsonar":{fw,core,board,capture,share,wardrive,linked,app_api}`; the ingest ignores unknown
+  status fields (normalise.ts), so it is never a bad-format reject. Unit test `test_status_meshsonar_extra`.
+- **Limit**: spectrum bins need `MSRf::scanView` in `src/ui/MSUIRf.cpp` (owned by another branch; code in
+  APP-INTEGRATION.md section 5, compiled and checked on this branch). Until it is merged `/spectrum` reports
+  `bins_available: false`; start / stop work.
+- Console: `appapi`, `appapi tokens|token|revoke N|all|mdns on|off|signpair NONCE APPNONCE`.

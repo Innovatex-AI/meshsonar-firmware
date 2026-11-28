@@ -20,6 +20,7 @@
 //                   receives a packet again.
 // A burst lasts ~8 ms of steps plus ~5-6 ms for the restore (the TCXO restarts when startReceive leaves STDBY_RC), with at least 25 ms of normal mesh receive between bursts, and the scan stops itself after
 // its run time (60 s from the screen), when the page closes, or on any restore error.
+#include "MSAppHooks.h"
 #include "MSUIPriv.h"
 #include "MSRf.h"
 #include "MSCmd.h"
@@ -686,6 +687,13 @@ void consoleProbe(char* arg) {
     return;
   }
   Serial.println("ERR probe now | probe list | probe status | probe auto on|off | probe ping on|off");
+}
+
+// spectrum bins for the app API (/api/app/v1/spectrum, src/net/MSAppApi.cpp)
+bool scanView(ScanView& v) {
+  if (!s_cur || !s_peak || s_n <= 0) return false;
+  v.f0 = s_f0; v.f1 = s_f1; v.step = s_step; v.n = s_n; v.sweeps = s_sweeps; v.seq = s_seq; v.last = s_cur; v.peak = s_peak;
+  return true;
 }
 
 }  // namespace MSRf

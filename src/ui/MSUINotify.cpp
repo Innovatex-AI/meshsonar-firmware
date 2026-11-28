@@ -218,3 +218,23 @@ void refresh_notify(bool lists) {
 }
 
 }  // namespace MSUI
+
+// ================================================================== app API accessors (src/net/MSAppApi.cpp, UI loop)
+#include "MSAppHooks.h"
+namespace MSUI {
+
+void notify_get(NotifySettings& s) {
+  s.buzzer_fitted = buzz_fitted; s.buzzer_built = MSBuzzer::available(); s.volume = volume; s.flash = flash_on;
+  s.events = ev_mask; s.quiet_on = quiet_on; s.quiet_start = quiet_start; s.quiet_end = quiet_end;
+}
+
+bool notify_set(const NotifySettings& s) {
+  if (s.volume < 1 || s.volume > 3 || s.quiet_start >= 1440 || s.quiet_end >= 1440 || (s.events & ~((1 << NE_COUNT) - 1))) return false;
+  buzz_fitted = s.buzzer_fitted; volume = s.volume; flash_on = s.flash; ev_mask = s.events;
+  quiet_on = s.quiet_on; quiet_start = s.quiet_start; quiet_end = s.quiet_end;
+  save();
+  refresh_page(P_NOTIFY, true);
+  return true;
+}
+
+}  // namespace MSUI

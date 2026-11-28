@@ -25,6 +25,7 @@
 #include <freertos/semphr.h>
 #include <time.h>
 #include "lua/MSApps.h"
+#include "MSAppApi.h"   // local app API (/api/app/v1), MSAppApi.cpp
 
 using namespace MSWebCon;
 
@@ -224,6 +225,7 @@ static bool run_ui(uint32_t timeout_ms) {
 }
 
 void serviceUI() {
+  MSAppApi::serviceUI();   // app API calls (own handoff, MSAppApi.cpp)
   if (!job) return;
   shotHousekeeping(shot_streaming);
   if (!job_pending) return;
@@ -570,7 +572,7 @@ static void handle_maps_upload() {
   HTTPUpload& up = server->upload();
   if (up.status == UPLOAD_FILE_START) {
     String c = server->arg("code");
-    bool ok = auth_idx() >= 0;
+    bool ok = auth_idx() >= 0 || MSAppApi::authorized(*server);   // approved browser or paired app
     result[0] = 0;
     if (!ok && c.length() == 6 && c == String(session_code)) ok = true;
     if (!ok && c.length()) {
@@ -614,7 +616,7 @@ static void handle_maps_upload() {
   }
 }
 
-bool authorized(WebServer& s) { return &s == server && auth_idx() >= 0; }
+bool authorized(WebServer& s) { return &s == server && (auth_idx() >= 0 || MSAppApi::authorized(s)); }   // browser cookie or app token
 
 static void web_task(void*) {
   for (;;) {
@@ -622,6 +624,7 @@ static void web_task(void*) {
     if (want && !running) { server->begin(); running = true; Serial.println("WEB console on"); }
     else if (!on && running) { server->stop(); running = false; Serial.println("WEB console off"); }
     if (running && MSWifi::connected()) server->handleClient();
+    MSAppApi::webTick(running);   // mDNS responder for the app API
     vTaskDelay(is_busy ? 1 : 5);
   }
 }
@@ -635,8 +638,8 @@ void begin() {
   job_done = xSemaphoreCreateBinary();
   snprintf(session_code, sizeof(session_code), "%06u", (unsigned)(esp_random() % 1000000));
   server = new WebServer(80);
-  static const char* hdrs[] = { "Cookie", "User-Agent", "X-MS" };
-  server->collectHeaders(hdrs, 3);
+  static const char* hdrs[] = { "Cookie", "User-Agent", "X-MS", "Authorization" };   // Authorization: app API token
+  server->collectHeaders(hdrs, 4);
   server->on("/", HTTP_GET, handle_root);
   server->on("/api/auth", HTTP_GET, handle_auth);
   server->on("/api/ask", HTTP_POST, handle_ask_post);
@@ -659,6 +662,7 @@ void begin() {
   server->on("/maps", HTTP_POST, handle_maps_done, handle_maps_upload);
   MSOta::registerRoutes(*server);
   MSApps::registerRoutes(*server);
+  MSAppApi::registerRoutes(*server);
   server->onNotFound([]() { send_err(404, "Not found"); });
   xTaskCreatePinnedToCore(web_task, "msweb", 4096, nullptr, 1, &task, 0);
   Serial.printf("WEB server on port 80, code %s, console %s\n", session_code, on ? "on" : "off");

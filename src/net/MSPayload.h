@@ -20,6 +20,13 @@ namespace MSPayload {
     const char* name; const char* key_hex; const char* ts_iso; const char* fw_version; const char* model;
     float freq, bw; int sf, cr;
     uint32_t uptime_s; unsigned battery_mv; uint32_t packets_received;
+    // optional JSON object text added as "meshsonar": {...} (firmware id, board, sharing flags). The ingest
+    // (meshsonar-infra stack/ingest/src/normalise.ts) reads only the fields it knows, so this is stored in the capture and
+    // ignored by the status row. nullptr or "" = not sent.
+    const char* meshsonar_json;   // (aggregate init without it leaves it null)
   };
   int  statusBody(char* out, size_t n, const Status& s);
+  // the "meshsonar" object of the status message; returns length or -1
+  int  statusExtra(char* out, size_t n, const char* fw, const char* core, const char* board, bool capture, bool share,
+                   bool wardrive, bool linked, int app_api);
 }

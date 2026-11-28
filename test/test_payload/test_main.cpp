@@ -104,10 +104,37 @@ void test_status_body() {
   TEST_ASSERT_EQUAL(-1, MSPayload::statusBody(small, sizeof(small), s));
 }
 
+void test_status_meshsonar_extra() {
+  char ts[40]; MSPayload::isoTime(0, 0, ts, sizeof(ts));
+  char extra[200];
+  int x = MSPayload::statusExtra(extra, sizeof(extra), "0.1.0", "v1.18.0", "heltec_v4_touch", true, false, true, true, 1);
+  TEST_ASSERT_GREATER_THAN(0, x);
+  TEST_ASSERT_EQUAL_STRING("{\"fw\":\"0.1.0\",\"core\":\"v1.18.0\",\"board\":\"heltec_v4_touch\",\"capture\":true,\"share\":false,"
+                           "\"wardrive\":true,\"linked\":true,\"app_api\":1}", extra);
+  MSPayload::Status s = { "Name", KEY, ts, "0.1.0", "Heltec V4 + Expansion Kit (MeshSonar)", 910.525f, 62.5f, 7, 5, 1, 4000, 2, extra };
+  char body[800];
+  int n = MSPayload::statusBody(body, sizeof(body), s);
+  TEST_ASSERT_GREATER_THAN(0, n);
+  TEST_ASSERT_EQUAL((int)strlen(body), n);
+  check_body_common(body, n, KEY);
+  JsonLite j; j.parseObject(body, n);
+  TEST_ASSERT_EQUAL_CHAR('o', j.get("meshsonar")->type);
+  TEST_ASSERT_EQUAL_STRING(extra, j.get("meshsonar")->raw.c_str());
+  TEST_ASSERT_EQUAL_STRING("online", j.get("status")->str.c_str());
+  TEST_ASSERT_EQUAL_CHAR('o', j.get("stats")->type);
+  // too small for the extra object: refused, never cut
+  char mid[400];
+  int plain = MSPayload::statusBody(mid, sizeof(mid), MSPayload::Status{ "Name", KEY, ts, "0.1.0", "M", 910.525f, 62.5f, 7, 5, 1, 4000, 2, nullptr });
+  TEST_ASSERT_GREATER_THAN(0, plain);
+  char tight[300];
+  TEST_ASSERT_EQUAL(-1, MSPayload::statusBody(tight, (size_t)plain + 20 < sizeof(tight) ? (size_t)plain + 20 : sizeof(tight), s));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_topics);
   RUN_TEST(test_packet_body);
+  RUN_TEST(test_status_meshsonar_extra);
   RUN_TEST(test_status_body);
   return UNITY_END();
 }

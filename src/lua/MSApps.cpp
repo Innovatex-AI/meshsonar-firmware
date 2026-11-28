@@ -570,7 +570,7 @@ static void h_upload() {
     up_len = 0; up_reject = false; up_msg[0] = 0;
     if (up_f) { fclose(up_f); up_f = nullptr; }
     String id = web->arg("id");
-    if (web->arg("code") != String(MSWeb::code())) { up_reject = true; snprintf(up_msg, sizeof(up_msg), "Wrong code. Use the code shown on the radio's screen."); return; }
+    if (web->arg("code") != String(MSWeb::code()) && !MSWeb::authorized(*web) /* approved browser or paired app */) { up_reject = true; snprintf(up_msg, sizeof(up_msg), "Wrong code. Use the code shown on the radio's screen."); return; }
     if (!good_id(id.c_str())) { up_reject = true; snprintf(up_msg, sizeof(up_msg), "The app ID must be 1-10 characters a-z, 0-9 or _."); return; }
     if (web->arg("size").toInt() > (long)MAIN_MAX) { up_reject = true; snprintf(up_msg, sizeof(up_msg), "main.lua is larger than 32 KB."); return; }
     char path[48]; snprintf(path, sizeof(path), "/spiffs/apps/%s/main.tmp", id.c_str());

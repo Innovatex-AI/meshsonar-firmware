@@ -71,7 +71,6 @@ static lv_obj_t* nav; static lv_obj_t* nav_btn[5]; static lv_obj_t* nav_badge;
 lv_obj_t* pages[P_COUNT];
 Page cur_page = P_HOME;
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
-static lv_obj_t *mo_ble_lbl, *mo_bright_lbl, *mo_gps_lbl, *mo_rot_lbl, *mo_wifi_lbl;
 static lv_obj_t* i_text;
 
 static uint32_t last_seq = 0, last_list_refresh = 0, last_status = 0, last_label_refresh = 0;
@@ -126,6 +125,110 @@ lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const
   if (txt) { lv_obj_t* l = label(b, &ms_font_13, fg, txt); lv_obj_center(l); }
   if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
   return b;
+}
+
+// ------------------------------------------------------------------ launcher tiles (Home, Tools, More)
+int tile_cols() { return portrait() ? 3 : 4; }
+int tile_w(int grid_w) { int c = tile_cols(); return (grid_w - (c - 1) * TILE_GAP) / c; }
+int tile_h() { return 36 + 2 * lv_font_get_line_height(&ms_font_11); }   // 60 px (64 with large text)
+
+lv_obj_t* tile_grid(lv_obj_t* parent, int w) {
+  lv_obj_t* g = box(parent, w, LV_SIZE_CONTENT, NONE);
+  flex(g, LV_FLEX_FLOW_ROW_WRAP, TILE_GAP, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  return g;
+}
+
+static int text_w(const char* t, const lv_font_t* f) { return lv_text_get_width(t, strlen(t), f, 0); }
+
+lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_event_cb_t cb, void* ud,
+               lv_obj_t** status_out, const lv_font_t* icon_font, uint32_t icon_color) {
+  int h = tile_h(), room = w - 6;
+  lv_obj_t* t = card(grid, w, h);
+  pressable(t);
+  lv_obj_add_flag(t, LV_OBJ_FLAG_USER_1);   // marks a tile for the console ("tiles", "tile")
+  if (cb) lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, ud);
+  // the name: 13 px when it fits, else 11 px, else 11 px on two lines
+  const lv_font_t* f = &ms_font_13;
+  if (text_w(name, f) > room) f = &ms_font_11;
+  bool two = text_w(name, f) > room;
+  lv_obj_t* ic = label(t, icon_font ? icon_font : &lv_font_montserrat_22, icon_color, icon);
+  lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, two ? 0 : 3);
+  lv_obj_t* nm = label(t, f, C_TEXT, name);
+  if (two) lv_obj_set_width(nm, room); else lv_obj_set_size(nm, room, lv_font_get_line_height(f));   // one line: dots, never wrap
+  lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_line_space(nm, -2, 0);
+  lv_label_set_long_mode(nm, two ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+  lv_obj_align(nm, LV_ALIGN_TOP_MID, 0, two ? 21 : 26);
+  lv_obj_t* st = label(t, &ms_font_11, C_MUTED, "");
+  lv_obj_set_size(st, room, lv_font_get_line_height(&ms_font_11));
+  lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);
+  lv_obj_align(st, LV_ALIGN_BOTTOM_MID, 0, -2);
+  if (status_out) *status_out = st;
+  return t;
+}
+
+void tile_set_status(lv_obj_t* st, const char* txt, bool hot) {
+  if (!st) return;
+  if (strcmp(lv_label_get_text(st), txt) != 0) lv_label_set_text(st, txt);
+  bool was = lv_obj_get_user_data(st) != nullptr;
+  if (was != hot) {
+    lv_obj_set_user_data(st, hot ? (void*)1 : nullptr);
+    lv_obj_set_style_text_color(st, C(hot ? C_ACCENT : C_MUTED), 0);
+  }
+}
+
+// serial console: list the tiles on the current page, or scroll one into view and tap it. Walks the page tree (no table).
+static lv_obj_t* tile_walk(lv_obj_t* o, int& idx, int want, const char* name, bool print) {
+  uint32_t c = lv_obj_get_child_count(o);
+  for (uint32_t i = 0; i < c; i++) {
+    lv_obj_t* ch = lv_obj_get_child(o, i);
+    if (lv_obj_has_flag(ch, LV_OBJ_FLAG_HIDDEN)) continue;
+    if (!lv_obj_has_flag(ch, LV_OBJ_FLAG_USER_1)) { lv_obj_t* r = tile_walk(ch, idx, want, name, print); if (r) return r; continue; }
+    const char* nm = lv_label_get_text(lv_obj_get_child(ch, 1));
+    const char* stt = lv_label_get_text(lv_obj_get_child(ch, 2));
+    if (print) {
+      lv_area_t a; lv_obj_get_coords(ch, &a);
+      int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+      bool vis = cy > 18 && cy < SH - 36;
+      Serial.printf("TILE %d \"%s\" status=\"%s\" x=%d y=%d %s\n", idx, nm, stt, cx, cy, vis ? "visible" : "scrolled off");
+    } else if ((want >= 0 && idx == want) || (name && strncasecmp(nm, name, strlen(name)) == 0)) return ch;
+    idx++;
+  }
+  return nullptr;
+}
+
+bool tile_console(const char* cmd, const char* arg) {
+  if (strcmp(cmd, "tiles") == 0) {
+    int idx = 0;
+    lv_obj_update_layout(pages[cur_page]);
+    Serial.printf("TILES page=%s %dx%d\n", page_name(cur_page), SW, SH);
+    tile_walk(pages[cur_page], idx, -1, nullptr, true);
+    Serial.printf("TILES %d\n", idx);
+    return true;
+  }
+  if (strcmp(cmd, "tile") != 0) return false;
+  if (!arg || !*arg) { Serial.println("ERR tile <n|name> [show]"); return true; }
+  char q[32]; strlcpy(q, arg, sizeof(q));
+  bool show = false;
+  size_t L = strlen(q);
+  if (L > 5 && strcasecmp(q + L - 5, " show") == 0) { show = true; q[L - 5] = 0; }
+  char* end = nullptr; long n = strtol(q, &end, 10);
+  bool num = end && *end == 0 && end != q;
+  int idx = 0;
+  lv_obj_t* t = tile_walk(pages[cur_page], idx, num ? (int)n : -1, num ? nullptr : q, false);
+  if (!t) { Serial.printf("ERR no tile \"%s\" on page %s (try: tiles)\n", q, page_name(cur_page)); return true; }
+  lv_obj_scroll_to_view_recursive(t, LV_ANIM_OFF);
+  lv_obj_update_layout(pages[cur_page]);
+  lv_area_t a; lv_obj_get_coords(t, &a);
+  char nm[32]; strlcpy(nm, lv_label_get_text(lv_obj_get_child(t, 1)), sizeof(nm));   // copied: a tap can rebuild the screen
+  Serial.printf("TILE \"%s\" x=%d y=%d\n", nm, (int)(a.x1 + a.x2) / 2, (int)(a.y1 + a.y2) / 2);
+  if (show) { Serial.println("OK shown (tap x y to press it)"); return true; }
+  char was[12]; strlcpy(was, page_name(cur_page), sizeof(was));
+  last_activity = millis();
+  lv_obj_send_event(t, LV_EVENT_CLICKED, nullptr);
+  Serial.printf("OK tile \"%s\" %s -> %s\n", nm, was, page_name(cur_page));
+  return true;
 }
 
 void fmt_age(char* out, size_t n, uint32_t then) {
@@ -277,24 +380,38 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
 static uint32_t tick_cb() { return millis(); }
 
 // ------------------------------------------------------------------ navigation
+// Bottom bar: Home | Chats | Map | Tools | More. Every other page belongs to the tab it was opened from (origin_tab):
+// that tab stays lit, and a back arrow that leads to the Tools or More hub returns to that tab instead (a screen opened
+// from a Home tile goes back to Home). Taps on the bar and the console "page" command go exactly where they say.
 void nav_cb(lv_event_t* e) { showPage((Page)(intptr_t)lv_event_get_user_data(e)); }
-static const Page NAV_PAGES[5] = { P_HOME, P_CHATS, P_MAP, P_NODES, P_MORE };
+static const Page NAV_PAGES[5] = { P_HOME, P_CHATS, P_MAP, P_TOOLS, P_MORE };
+static Page origin_tab = P_HOME;
+static bool is_tab(Page p) { for (int i = 0; i < 5; i++) if (NAV_PAGES[i] == p) return true; return false; }
 void refresh_page(Page p, bool lists);
+static void show_page(Page p, bool exact);
+static void tab_cb(lv_event_t* e) { show_page((Page)(intptr_t)lv_event_get_user_data(e), true); }
 
-void showPage(Page p) {
+void showPage(Page p) { show_page(p, false); }
+
+static void show_page(Page p, bool exact) {
+  if (p < 0 || p >= P_COUNT || !pages[p]) return;
+  if (!exact && !is_tab(cur_page) && (p == P_TOOLS || p == P_MORE) && origin_tab != p) p = origin_tab;
+  if (is_tab(p)) origin_tab = p;
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
   bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_TERMINAL || p == P_SPECTRUM || p == P_PROBE || p == P_NOTIFY || p == P_APPS || p == P_APP || p == P_UPDATE || p == P_WEBCON || p == P_LINK);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
-    lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == p ? C_ACCENT : C_MUTED), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == origin_tab ? C_ACCENT : C_MUTED), 0);
   cur_page = p;
   refresh_page(p, true);
 }
 
+static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "terminal", "spectrum", "probe", "notify", "apps", "app", "update", "webcon", "link" };
+const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] : "?"; }
+
 bool pageByName(const char* n) {
-  static const char* names[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "terminal", "spectrum", "probe", "notify", "apps", "app", "update", "webcon", "link" };
-  for (int i = 0; i < P_COUNT; i++) if (strcmp(n, names[i]) == 0) { showPage((Page)i); return true; }
+  for (int i = 0; i < P_COUNT; i++) if (strcmp(n, PAGE_NAMES[i]) == 0) { show_page((Page)i, true); return true; }
   return false;
 }
 
@@ -433,13 +550,13 @@ static void build_chrome() {
   lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(nav, 1, 0);
-  static const char* names[5] = { LV_SYMBOL_HOME "\nHome", LV_SYMBOL_ENVELOPE "\nChats", LV_SYMBOL_GPS "\nMap", LV_SYMBOL_LIST "\nNodes", LV_SYMBOL_SETTINGS "\nMore" };
+  static const char* names[5] = { LV_SYMBOL_HOME "\nHome", LV_SYMBOL_ENVELOPE "\nChats", LV_SYMBOL_GPS "\nMap", LV_SYMBOL_LIST "\nTools", LV_SYMBOL_SETTINGS "\nMore" };
   int bw = SW / 5;
   for (int i = 0; i < 5; i++) {
     lv_obj_t* b = box(nav, bw, 36, NONE);
     lv_obj_set_pos(b, i * bw, 0);
     pressable(b);
-    lv_obj_add_event_cb(b, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
+    lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
     lv_obj_t* l = label(b, &ms_font_11, C_MUTED, names[i]);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_line_space(l, -1, 0);
@@ -733,24 +850,24 @@ static void build_compose() {
   }
 }
 
-// ------------------------------------------------------------------ more and info
+// ------------------------------------------------------------------ more (device and settings) and info
+// The tools are on the Tools tab and the Home grid; More keeps the device items.
+enum { MO_SETTINGS, MO_BLE, MO_BRIGHT, MO_SCREEN, MO_INFO, MO_ROT, MO_CAL, MO_WIFI, MO_UPDATE, MO_WEBCON, MO_COUNT };
+static lv_obj_t* mo_st[MO_COUNT];
+
 static void more_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   switch (id) {
-    case -1: showPage(P_SETTINGS); return;
-    case 0: the_mesh.advert(); break;
-    case 1: T->setBle(!T->bleOn()); break;
-    case 2: { uint8_t b = D->getBrightness(); b = b >= 250 ? 40 : (b < 110 ? 120 : (b < 190 ? 200 : 255)); D->setBrightness(b); break; }
-    case 3: sleep_screen(true); return;
-    case 4: showPage(P_INFO); return;
-    case 5: T->prefs()->gps_enabled = !T->prefs()->gps_enabled; the_mesh.applyGpsPrefs(); the_mesh.savePrefs(); break;
-    case 6: if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
-    case 7: startCalibration(); return;
-    case 8: if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); return;
-    case 9: showPage(P_TOOLS); return;
-    case 10: showPage(P_RADIO); return;
-    case 11: showPage(P_UPDATE); return;
-    case 12: showPage(P_WEBCON); return;
+    case MO_SETTINGS: showPage(P_SETTINGS); return;
+    case MO_BLE: T->setBle(!T->bleOn()); break;
+    case MO_BRIGHT: { uint8_t b = D->getBrightness(); b = b >= 250 ? 40 : (b < 110 ? 120 : (b < 190 ? 200 : 255)); D->setBrightness(b); break; }
+    case MO_SCREEN: sleep_screen(true); return;
+    case MO_INFO: showPage(P_INFO); return;
+    case MO_ROT: if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
+    case MO_CAL: startCalibration(); return;
+    case MO_WIFI: launch_go(L_WIFI); return;
+    case MO_UPDATE: showPage(P_UPDATE); return;
+    case MO_WEBCON: showPage(P_WEBCON); return;
   }
   refresh_page(P_MORE, false);
 }
@@ -760,46 +877,29 @@ static void build_more() {
   lv_obj_t* list = scroll_list(p, SW, CH());
   lv_obj_set_style_pad_all(list, 6, 0);
   lv_obj_set_style_pad_row(list, 6, 0);
-  lv_obj_t* ms = box(list, SW - 12, 34, C_ACCENT_CT, 8);
-  pressable(ms);
-  lv_obj_set_style_bg_color(ms, C(0x135F59), LV_STATE_PRESSED);
-  lv_obj_add_event_cb(ms, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)P_SONAR);
-  lv_obj_t* msl = label(ms, &ms_font_13, C_ON_ACCENT_CT, LV_SYMBOL_UPLOAD "  MeshSonar: sharing, log, analyzer  " LV_SYMBOL_RIGHT);
-  lv_obj_align(msl, LV_ALIGN_LEFT_MID, 10, 0);
-  lv_obj_t* grid = box(list, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  int cols = portrait() ? 2 : 4;
-  int w = (SW - 12 - (cols - 1) * 6) / cols;
-  static const char* names[14] = { LV_SYMBOL_SETTINGS "\nSettings", LV_SYMBOL_UPLOAD "\nAdvert", LV_SYMBOL_BLUETOOTH "\nBluetooth", LV_SYMBOL_EYE_OPEN "\nBrightness",
-                                  LV_SYMBOL_POWER "\nScreen off", LV_SYMBOL_LIST "\nDevice info", LV_SYMBOL_GPS "\nGPS",
-                                  LV_SYMBOL_REFRESH "\nRotation", LV_SYMBOL_EDIT "\nCalibrate", LV_SYMBOL_WIFI "\nWi-Fi",
-                                  LV_SYMBOL_SHUFFLE "\nTools", LV_SYMBOL_SETTINGS "\nRadio",
-                                  LV_SYMBOL_DOWNLOAD "\nUpdates", LV_SYMBOL_HOME "\nWeb console" };
-  for (int i = 0; i < 14; i++) {
-    lv_obj_t* b = card(grid, w, 62);
-    pressable(b);
-    lv_obj_add_event_cb(b, more_cb, LV_EVENT_CLICKED, (void*)(intptr_t)(i - 1));
-    lv_obj_t* l = label(b, &ms_font_13, C_TEXT, names[i]);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(l, LV_ALIGN_CENTER, 0, -5);
-    lv_obj_t* st = label(b, &ms_font_11, C_MUTED, "");
-    lv_obj_set_width(st, w - 8); lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(st, LV_ALIGN_BOTTOM_MID, 0, -3);
-    if (i == 2) mo_ble_lbl = st;
-    if (i == 3) mo_bright_lbl = st;
-    if (i == 6) mo_gps_lbl = st;
-    if (i == 7) mo_rot_lbl = st;
-    if (i == 9) mo_wifi_lbl = st;
-  }
+  lv_obj_t* grid = tile_grid(list, SW - 12);
+  int w = tile_w(SW - 12);
+  static const char* icons[MO_COUNT] = { LV_SYMBOL_SETTINGS, LV_SYMBOL_BLUETOOTH, LV_SYMBOL_EYE_OPEN, LV_SYMBOL_POWER, LV_SYMBOL_FILE,
+                                         LV_SYMBOL_REFRESH, LV_SYMBOL_EDIT, LV_SYMBOL_WIFI, LV_SYMBOL_DOWNLOAD, LV_SYMBOL_DRIVE };
+  static const char* names[MO_COUNT] = { "Settings", "Bluetooth", "Brightness", "Screen off", "Device info", "Rotation", "Calibrate",
+                                         "Wi-Fi", "Updates", "Web console" };
+  for (int i = 0; i < MO_COUNT; i++)
+    tile(grid, w, icons[i], names[i], more_cb, (void*)(intptr_t)i, &mo_st[i], nullptr, i == MO_SCREEN ? C_MUTED : C_ACCENT);
 }
 
 static void refresh_more() {
-  lv_label_set_text(mo_ble_lbl, T->bleOn() ? (T->appConnected() ? "On · connected" : "On") : "Off");
-  lv_label_set_text_fmt(mo_bright_lbl, "%d %%", D->getBrightness() * 100 / 255);
-  lv_label_set_text(mo_gps_lbl, T->prefs()->gps_enabled ? "On" : "Off");
-  lv_label_set_text(mo_rot_lbl, rot_locked ? "Locked" : (IMU.isOk() ? "Auto" : "Auto (no sensor)"));
-  lv_label_set_text(mo_wifi_lbl, MSWifi::connected() ? MSWifi::ssid() : (MSWifi::enabled() ? "On" : "Off"));
+  char b[48]; bool hot = false;
+  tile_set_status(mo_st[MO_SETTINGS], "All settings");
+  tile_set_status(mo_st[MO_BLE], T->bleOn() ? (T->appConnected() ? "Connected" : "On") : "Off", T->appConnected());
+  snprintf(b, sizeof(b), "%d %%", D->getBrightness() * 100 / 255);
+  tile_set_status(mo_st[MO_BRIGHT], b);
+  tile_set_status(mo_st[MO_SCREEN], "Saves power");
+  tile_set_status(mo_st[MO_INFO], "v" MS_FW_VERSION);
+  tile_set_status(mo_st[MO_ROT], rot_locked ? "Locked" : (IMU.isOk() ? "Auto" : "Auto (no sensor)"));
+  tile_set_status(mo_st[MO_CAL], "Touch");
+  launch_status(L_WIFI, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WIFI], b, hot);
+  launch_status(L_UPDATE, b, sizeof(b), &hot); tile_set_status(mo_st[MO_UPDATE], b, hot);
+  launch_status(L_WEBCON, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WEBCON], b, hot);
 }
 
 static void info_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
@@ -947,7 +1047,7 @@ static void refresh_wifi() {
 // ------------------------------------------------------------------ MeshSonar page: sharing switches and the on-device analyzer
 static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap, *s_note;
 
-static void sonar_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
+static void sonar_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
 static void sonar_toggle(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i == 0) MSUplink::setCapture(!MSUplink::captureOn());
@@ -1276,11 +1376,13 @@ static Page parent_of(Page p) {
   switch (p) {
     case P_THREAD: case P_NEWCHAT: return P_CHATS;
     case P_CONTACT: return P_NODES;
-    case P_RFMON: case P_DISCOVER: case P_GPS: case P_SENSORS: case P_TERMINAL: return P_TOOLS;
-    case P_SPECTRUM: case P_PROBE: return P_TOOLS;
-    case P_INFO: case P_WIFI: case P_SONAR: case P_TOOLS: case P_RADIO: case P_SETTINGS: return P_MORE;
-    case P_NOTIFY: return P_SETTINGS;
-    default: return P_HOME;
+    case P_DISCOVER: return discover_back;
+    case P_NODES: case P_RFMON: case P_GPS: case P_SENSORS: case P_TERMINAL: case P_SPECTRUM: case P_PROBE:
+    case P_RADIO: case P_SONAR: case P_APPS: return P_TOOLS;   // back to the tab it came from (show_page)
+    case P_APP: return P_APPS;
+    case P_INFO: case P_WIFI: case P_SETTINGS: case P_UPDATE: case P_WEBCON: return P_MORE;
+    case P_NOTIFY: case P_LINK: return P_SETTINGS;
+    default: return P_HOME;                                    // the five tabs
   }
 }
 static void button_back() {

@@ -1,8 +1,14 @@
-// Tools: hub, RF monitor (every packet heard, decoded header), radio statistics, and the radio / node settings
+// Tools: the launcher entries (shared with the Home grid), the Tools tab grid, RF monitor (every packet heard, decoded header), radio statistics, and the radio / node settings
 // (name, preset, frequency, bandwidth, spreading factor, coding rate, TX power, adverts).
 #include "MSUIPriv.h"
 #include "MSCmd.h"
 #include "MSUplink.h"
+#include "MSWifi.h"
+#include "MSOta.h"
+#include "MSRf.h"
+#include "MSHomeData.h"
+#include "lua/MSApps.h"
+#include <esp_heap_caps.h>
 
 namespace MSUI {
 
@@ -10,55 +16,143 @@ static const char* PTYPE[16] = { "Request", "Response", "Text", "ACK", "Advert",
                                  "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw" };
 static const char* ROUTE[4] = { "flood*", "flood", "direct", "direct*" };
 
-// ------------------------------------------------------------------ hub
-static lv_obj_t *tl_stats;
-static void tl_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
-static void tl_cb(lv_event_t* e) {
-  int id = (int)(intptr_t) lv_event_get_user_data(e);
+// ------------------------------------------------------------------ launcher entries (Home grid and Tools grid)
+static const char* L_ICON[L_COUNT] = {
+  LV_SYMBOL_ENVELOPE, LV_SYMBOL_LIST, LV_SYMBOL_IMAGE, LV_SYMBOL_REFRESH, LV_SYMBOL_AUDIO, LV_SYMBOL_VOLUME_MAX, LV_SYMBOL_EYE_OPEN,
+  LV_SYMBOL_LOOP, LV_SYMBOL_CALL, LV_SYMBOL_BARS, LV_SYMBOL_KEYBOARD, LV_SYMBOL_GPS, LV_SYMBOL_TINT, LV_SYMBOL_DIRECTORY,
+  LV_SYMBOL_UPLOAD, LV_SYMBOL_WIFI, LV_SYMBOL_DRIVE, LV_SYMBOL_DOWNLOAD, LV_SYMBOL_SETTINGS, LV_SYMBOL_BELL, LV_SYMBOL_SHUFFLE,
+  LV_SYMBOL_POWER };
+static const char* L_NAME[L_COUNT] = {
+  "Chats", "Nodes", "Map", "Discover", "RF monitor", "Spectrum", "Signal probe", "Trace", "Radio", "Radio stats", "Terminal", "GPS",
+  "Sensors", "Apps", "MeshSonar", "Wi-Fi", "Web console", "Updates", "Settings", "Advert here", "Advert flood", "Screen off" };
+const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
+const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
+
+static lv_obj_t *tl_body, *tl_stats;
+static lv_obj_t* tl_st[L_COUNT];
+static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_RFMON, L_SPECTRUM, L_PROBE, L_TRACE, L_RADIO, L_STATS, L_TERMINAL, L_GPS,
+                                 L_SENSORS, L_APPS, L_SONAR, L_ADVERT, L_FLOOD };
+
+static void show_stats() {   // Radio stats: ask the radio, open Tools and bring the stats card into view
+  MSCmd::stats(1); MSCmd::stats(2); MSCmd::stats(0);
+  if (cur_page != P_TOOLS) showPage(P_TOOLS);
+  if (tl_body && tl_stats) { lv_obj_update_layout(tl_body); lv_obj_scroll_to_view(tl_stats, LV_ANIM_ON); }
+}
+
+void launch_go(int id) {
   switch (id) {
-    case 0: T->startDiscovery(); showPage(P_DISCOVER); break;
-    case 1: showPage(P_RFMON); break;
-    case 2: MSCmd::advert(false); toast("Advert", "Sent to nodes in direct range (zero hop)", -1); break;
-    case 3: MSCmd::advert(true); toast("Advert", "Sent by flood across the mesh", -1); break;
-    case 4: showPage(P_RADIO); break;
-    case 5: MSCmd::stats(1); MSCmd::stats(2); MSCmd::stats(0); break;
-    case 6: showPage(P_NODES); break;
-    case 7: showPage(P_SONAR); break;
-    case 8: showPage(P_TERMINAL); break;
-    case 9: showPage(P_GPS); break;
-    case 10: showPage(P_SENSORS); break;
-    case 11: showPage(P_SPECTRUM); break;
-    case 12: showPage(P_PROBE); break;
-    case 13: showPage(P_APPS); break;
+    case L_CHATS: showPage(P_CHATS); break;
+    case L_NODES: showPage(P_NODES); break;
+    case L_MAP: showPage(P_MAP); break;
+    case L_DISCOVER: open_discover(P_TOOLS); break;
+    case L_RFMON: showPage(P_RFMON); break;
+    case L_SPECTRUM: showPage(P_SPECTRUM); break;
+    case L_PROBE: showPage(P_PROBE); break;
+    case L_TRACE: showPage(P_NODES); toast("Trace", "Tap a contact, then Trace: it shows the signal at every hop", -1); break;
+    case L_RADIO: showPage(P_RADIO); break;
+    case L_STATS: show_stats(); break;
+    case L_TERMINAL: showPage(P_TERMINAL); break;
+    case L_GPS: showPage(P_GPS); break;
+    case L_SENSORS: showPage(P_SENSORS); break;
+    case L_APPS: showPage(P_APPS); break;
+    case L_SONAR: showPage(P_SONAR); break;
+    case L_WIFI: if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); break;
+    case L_WEBCON: showPage(P_WEBCON); break;
+    case L_UPDATE: showPage(P_UPDATE); break;
+    case L_SETTINGS: showPage(P_SETTINGS); break;
+    case L_ADVERT: MSCmd::advert(false); toast("Advert", "Sent to nodes in direct range (zero hop)", -1); break;
+    case L_FLOOD: MSCmd::advert(true); toast("Advert", "Sent by flood across the mesh", -1); break;
+    case L_SCREEN_OFF: ui_sleep(); break;
+  }
+}
+void launch_cb(lv_event_t* e) { launch_go((int)(intptr_t) lv_event_get_user_data(e)); }
+
+static UITask::Discovered* disc_buf = nullptr;   // PSRAM (24 x 16 bytes)
+
+void launch_status(int id, char* out, size_t n, bool* hot) {
+  *hot = false; out[0] = 0;
+  NodePrefs* pr = T->prefs();
+  switch (id) {
+    case L_CHATS: { int u = T->unread(); if (u) { snprintf(out, n, "%d unread", u); *hot = true; } else snprintf(out, n, "No unread"); break; }
+    case L_NODES: snprintf(out, n, "%d contacts", the_mesh.getNumContacts()); break;
+    case L_MAP: snprintf(out, n, "Offline maps"); break;
+    case L_DISCOVER: {
+      if (!disc_buf) disc_buf = (UITask::Discovered*) heap_caps_calloc(24, sizeof(UITask::Discovered), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      int k = disc_buf ? T->discovered(disc_buf, 24) : 0;
+      if (k) snprintf(out, n, "%d found", k); else snprintf(out, n, "Find nodes");
+      break;
+    }
+    case L_RFMON: {
+      if (!MSUplink::captureOn()) { snprintf(out, n, "Logging off"); break; }
+      MSUplink::RfPkt pk;
+      if (MSUplink::recentPackets(&pk, 1) > 0) { char a[12]; fmt_age(a, sizeof(a), pk.ts); snprintf(out, n, "Heard %s ago", a); *hot = true; }
+      else snprintf(out, n, "Nothing yet");
+      break;
+    }
+    case L_SPECTRUM: if (MSRf::scanning()) { snprintf(out, n, "Scanning"); *hot = true; } else snprintf(out, n, "Band scan"); break;
+    case L_PROBE: snprintf(out, n, "TX left %d%%", MSRf::txBudgetPct()); break;
+    case L_TRACE: {
+      const UITask::TraceResult& tr = T->lastTrace();
+      if (tr.at_ms) snprintf(out, n, "Last: %d hops", tr.len); else snprintf(out, n, "Pick a node");
+      break;
+    }
+    case L_RADIO: snprintf(out, n, "%.3f MHz", pr->freq); break;
+    case L_STATS: { const MSCmd::Reply* r = MSCmd::lastRadio(); if (r) snprintf(out, n, "Noise %d", r->noise_floor); else snprintf(out, n, "Tap to read"); break; }
+    case L_TERMINAL: snprintf(out, n, "Commands"); break;
+    case L_GPS: {
+      LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
+      if (!pr->gps_enabled || !lp) snprintf(out, n, "Off");
+      else if (lp->isValid()) { snprintf(out, n, "Fix · %ld sats", lp->satellitesCount()); *hot = true; }
+      else snprintf(out, n, "Searching");
+      break;
+    }
+    case L_SENSORS: {
+      const MSSensorLog::Sample* sm = MSSensorLog::count() ? MSSensorLog::at(MSSensorLog::count() - 1) : nullptr;
+      if (sm && (sm->flags & MSSensorLog::F_TEMP)) snprintf(out, n, "%.1f C", sm->temp10 / 10.0f);
+      else snprintf(out, n, "Readings");
+      break;
+    }
+    case L_APPS: {
+      const MSApps::Info* in = MSApps::current();
+      if (MSApps::running() && in) { snprintf(out, n, "%s", in->name); *hot = true; }
+      else snprintf(out, n, "%d installed", MSApps::count());
+      break;
+    }
+    case L_SONAR:
+      if (MSUplink::shareOn()) { snprintf(out, n, "%s", MSUplink::mqttConnected() ? "Sharing" : "Share waiting"); *hot = MSUplink::mqttConnected(); }
+      else snprintf(out, n, "%s", MSUplink::captureOn() ? "Logging" : "Off");
+      break;
+    case L_WIFI:
+      if (MSWifi::connected()) { snprintf(out, n, "%s", MSWifi::ssid()); *hot = true; }
+      else snprintf(out, n, "%s", MSWifi::enabled() ? "On" : "Off");
+      break;
+    case L_WEBCON: if (MSWifi::connected()) snprintf(out, n, "%s", MSWifi::ip().c_str()); else snprintf(out, n, "Needs Wi-Fi"); break;
+    case L_UPDATE:
+      if (MSOta::busy()) { snprintf(out, n, "%d %%", MSOta::progress()); *hot = true; }
+      else if (MSOta::offer().valid && MSOta::offer().newer) { snprintf(out, n, "New %s", MSOta::offer().version); *hot = true; }
+      else snprintf(out, n, "v" MS_FW_VERSION);
+      break;
+    case L_SETTINGS: snprintf(out, n, "All settings"); break;
+    case L_ADVERT: snprintf(out, n, "Nearby only"); break;
+    case L_FLOOD: snprintf(out, n, "Whole mesh"); break;
+    case L_SCREEN_OFF: snprintf(out, n, "Saves power"); break;
   }
 }
 
+// ------------------------------------------------------------------ Tools tab: every tool as a tile, radio stats below
 void build_tools() {
   lv_obj_t* p = pages[P_TOOLS] = make_page(false);
-  lv_obj_t* body = scroll_list(p, SW, CH());
-  lv_obj_set_style_pad_all(body, 6, 0);
-  lv_obj_set_style_pad_row(body, 6, 0);
-  lv_obj_t* hb = box(body, SW - 12, 28, NONE);
-  lv_obj_t* bk = button(hb, 40, 28, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, tl_back, nullptr);
-  lv_obj_align(bk, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* tt = label(hb, &ms_font_15b, C_TEXT, "Tools");
-  lv_obj_align(tt, LV_ALIGN_LEFT_MID, 48, 0);
-  lv_obj_t* grid = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  int cols = portrait() ? 2 : 4, w = (SW - 12 - (cols - 1) * 6) / cols;
-  static const char* names[14] = { LV_SYMBOL_LOOP "\nDiscover", LV_SYMBOL_AUDIO "\nRF monitor", LV_SYMBOL_UPLOAD "\nAdvert here", LV_SYMBOL_SHUFFLE "\nAdvert flood",
-                                  LV_SYMBOL_SETTINGS "\nRadio", LV_SYMBOL_BARS "\nRadio stats", LV_SYMBOL_LIST "\nContacts", LV_SYMBOL_UPLOAD "\nMeshSonar",
-                                  LV_SYMBOL_KEYBOARD "\nTerminal", LV_SYMBOL_GPS "\nGPS", LV_SYMBOL_CHARGE "\nSensors",
-                                  LV_SYMBOL_BARS "\nSpectrum", LV_SYMBOL_GPS "\nSignal probe", LV_SYMBOL_DIRECTORY "\nApps" };
-  for (int i = 0; i < 14; i++) {
-    lv_obj_t* b = card(grid, w, 58);
-    pressable(b);
-    lv_obj_add_event_cb(b, tl_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    lv_obj_t* l = label(b, &ms_font_13, C_TEXT, names[i]);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(l);
+  tl_body = scroll_list(p, SW, CH());
+  lv_obj_set_style_pad_all(tl_body, 6, 0);
+  lv_obj_set_style_pad_row(tl_body, 6, 0);
+  for (int i = 0; i < L_COUNT; i++) tl_st[i] = nullptr;
+  lv_obj_t* grid = tile_grid(tl_body, SW - 12);
+  int w = tile_w(SW - 12);
+  for (unsigned i = 0; i < sizeof(TOOLS); i++) {
+    int id = TOOLS[i];
+    tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], nullptr, id == L_FLOOD ? C_BEACON : C_ACCENT);
   }
-  tl_stats = label(body, &ms_font_11, C_TEXT, "");
+  tl_stats = label(tl_body, &ms_font_11, C_TEXT, "");
   lv_obj_set_width(tl_stats, SW - 12);
   lv_label_set_long_mode(tl_stats, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_bg_color(tl_stats, C(C_SURF), 0);
@@ -68,6 +162,8 @@ void build_tools() {
 }
 
 void refresh_tools() {
+  char st[40]; bool hot;
+  for (unsigned i = 0; i < sizeof(TOOLS); i++) { launch_status(TOOLS[i], st, sizeof(st), &hot); tile_set_status(tl_st[TOOLS[i]], st, hot); }
   const MSCmd::Reply* rr = MSCmd::lastRadio();
   const MSCmd::Reply* pp = MSCmd::lastPackets();
   bool have_radio = rr != nullptr, have_pk = pp != nullptr;
@@ -143,7 +239,7 @@ static void rd_load() {
   e_freq = p->freq; e_bw = p->bw; e_sf = p->sf; e_cr = p->cr; e_tx = p->tx_power_dbm;
   rd_loaded = true;
 }
-static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; showPage(P_MORE); }
+static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; showPage(P_TOOLS); }
 static void name_done(const char* n) { if (*n) { MSCmd::setName(n); toast("Name", "Saved. Send an advert so others see it.", -1); } }
 static void freq_done(const char* t) { float f = atof(t); if (f >= 150 && f <= 2500) { e_freq = f; refresh_radio(); } else toast("Frequency", "Enter MHz, e.g. 910.525", -1); }
 

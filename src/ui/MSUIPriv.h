@@ -49,6 +49,28 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
 lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h);
 lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right);
 void nav_cb(lv_event_t* e);
+// launcher tiles (MSUI.cpp): one look for the Home, Tools and More grids. A tile is a card with a big icon, its name
+// and a small live status line; 4 columns in landscape, 3 in portrait.
+static const int TILE_GAP = 6;
+int  tile_cols();
+int  tile_w(int grid_w);
+int  tile_h();
+lv_obj_t* tile_grid(lv_obj_t* parent, int w);
+lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_event_cb_t cb, void* ud,
+               lv_obj_t** status_out = nullptr, const lv_font_t* icon_font = nullptr, uint32_t icon_color = C_ACCENT);
+void tile_set_status(lv_obj_t* st, const char* txt, bool hot = false);   // touches the label only when it changed
+bool tile_console(const char* cmd, const char* arg);   // serial: "tiles", "tile <n|name> [show]"
+const char* page_name(Page p);
+// launcher entries (MSUITools.cpp): every screen, shared by the Home and Tools grids
+enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_SPECTRUM, L_PROBE, L_TRACE, L_RADIO, L_STATS, L_TERMINAL, L_GPS,
+              L_SENSORS, L_APPS, L_SONAR, L_WIFI, L_WEBCON, L_UPDATE, L_SETTINGS, L_ADVERT, L_FLOOD, L_SCREEN_OFF, L_COUNT };
+const char* launch_icon(int id);
+const char* launch_name(int id);
+void launch_go(int id);
+void launch_cb(lv_event_t* e);                               // user data = Launch id
+void launch_status(int id, char* out, size_t n, bool* hot);  // the tile's live line
+void open_discover(Page back_to);                            // starts a discovery and opens it (MSUINodes.cpp)
+extern Page discover_back;                                   // where Discover's back arrow goes
 void refresh_page(Page p, bool lists);
 bool my_position(double& lat, double& lon);
 const char* type_name(uint8_t t);

@@ -34,13 +34,18 @@ static void node_cb(lv_event_t* e) {
 static void chip_cb(lv_event_t* e) { n_mode = (int)(intptr_t) lv_event_get_user_data(e); refresh_nodes(); }
 static void search_done(const char* t) { strncpy(n_search, t, sizeof(n_search) - 1); refresh_nodes(); }
 static void search_cb(lv_event_t* e) { (void)e; promptText("Search contacts by name", n_search, search_done); }
-static void disc_cb(lv_event_t* e) { (void)e; T->startDiscovery(); showPage(P_DISCOVER); }
+Page discover_back = P_NODES;
+void open_discover(Page back_to) { discover_back = back_to; T->startDiscovery(); showPage(P_DISCOVER); }
+static void disc_cb(lv_event_t* e) { (void)e; open_discover(P_NODES); }
+static void nodes_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }   // Nodes is opened from Tools or Home: back to that tab
 
 void build_nodes() {
   lv_obj_t* p = pages[P_NODES] = make_page(false);
   lv_obj_t* h = box(p, SW, 34, C_BG);
-  lv_obj_t* row = box(h, SW - 84, 34, NONE);
-  lv_obj_set_pos(row, 4, 0);
+  lv_obj_t* bk = button(h, 36, 28, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, nodes_back, nullptr);
+  lv_obj_align(bk, LV_ALIGN_LEFT_MID, 4, 0);
+  lv_obj_t* row = box(h, SW - 124, 34, NONE);
+  lv_obj_set_pos(row, 44, 0);
   flex(row, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
@@ -349,7 +354,7 @@ void refresh_contact() {
 
 // ------------------------------------------------------------------ discovery
 static lv_obj_t *dv_list, *dv_status;
-static void dv_back(lv_event_t* e) { (void)e; showPage(P_NODES); }
+static void dv_back(lv_event_t* e) { (void)e; showPage(discover_back); }
 static void dv_again(lv_event_t* e) { (void)e; T->startDiscovery(); refresh_discover(); }
 static uint32_t dv_started = 0;
 

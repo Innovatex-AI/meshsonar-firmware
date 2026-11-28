@@ -710,6 +710,52 @@ static float sp_cf0 = 902, sp_cf1 = 928, sp_cstep = 0.2f;
 static const float STEPS[] = { 0.025f, 0.05f, 0.1f, 0.2f, 0.5f, 1.0f };
 static int sp_stepi = 3;
 static const int DB_TOP = -40, DB_BOT = -130;
+// SDR-style waterfall under the spectrum: one row per finished sweep, newest at the top, colour = signal strength
+static const float SPEC_FRAC = 0.5f;          // share of the chart box used by the spectrum; the rest is the waterfall
+static const int WF_ROW = 2;                   // pixels per sweep row
+static uint16_t* wf_buf = nullptr; static int wf_w = 0, wf_h = 0; static uint32_t wf_sweeps = 0xFFFFFFFF;
+static lv_image_dsc_t wf_dsc;
+static float wf_floor = -120.0f;               // noise floor of the band (low end of the colour scale), tracked per sweep
+static uint16_t wf_color(int16_t half_db) {     // like an SDR: floor = dark blue, +12 dB cyan, +24 dB yellow, +36 dB red
+  if (half_db == MSRf::NOVAL) return 0;
+  float v = half_db / 2.0f, t = (v - wf_floor) / 36.0f; if (t < 0) t = 0; if (t > 1) t = 1;
+  uint8_t r, g, b;
+  if (t < 0.33f) { float k = t / 0.33f; r = 0; g = (uint8_t)(160 * k); b = (uint8_t)(60 + 160 * k); }
+  else if (t < 0.66f) { float k = (t - 0.33f) / 0.33f; r = (uint8_t)(255 * k); g = (uint8_t)(160 + 95 * k); b = (uint8_t)(220 * (1 - k)); }
+  else { float k = (t - 0.66f) / 0.34f; r = 255; g = (uint8_t)(255 * (1 - k)); b = 0; }
+  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+}
+static void wf_alloc(int w, int h) {
+  if (wf_buf && w == wf_w && h == wf_h) return;
+  if (wf_buf) heap_caps_free(wf_buf);
+  wf_buf = (uint16_t*) heap_caps_calloc((size_t)w * h, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  wf_w = wf_buf ? w : 0; wf_h = wf_buf ? h : 0; wf_sweeps = 0xFFFFFFFF;
+  memset(&wf_dsc, 0, sizeof(wf_dsc));
+  wf_dsc.header.magic = LV_IMAGE_HEADER_MAGIC; wf_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+  wf_dsc.header.w = wf_w; wf_dsc.header.h = wf_h; wf_dsc.header.stride = wf_w * 2;
+  wf_dsc.data_size = (uint32_t)wf_w * wf_h * 2; wf_dsc.data = (const uint8_t*) wf_buf;
+}
+// newest row = the sweep in progress (top WF_ROW lines); a finished sweep pushes everything down one row
+static void wf_update() {
+  int n = MSRf::s_n;
+  if (!wf_buf || !MSRf::s_cur || n < 2) return;
+  {   // floor = the 20th percentile of this sweep's readings (cheap: 32-bucket histogram over -140..-40 dBm)
+    int hist[32] = { 0 }, cnt = 0;
+    for (int i = 0; i < n; i++) if (MSRf::s_cur[i] != MSRf::NOVAL) { int k = (MSRf::s_cur[i] / 2 + 140) * 32 / 100; if (k < 0) k = 0; if (k > 31) k = 31; hist[k]++; cnt++; }
+    if (cnt > 8) { int want = cnt / 5, acc = 0; for (int k = 0; k < 32; k++) { acc += hist[k]; if (acc >= want) { float f = -140 + (k + 0.5f) * 100 / 32.0f; wf_floor += (f - wf_floor) * 0.3f; break; } } }
+  }
+  if (MSRf::s_sweeps != wf_sweeps) {
+    if (wf_sweeps != 0xFFFFFFFF && MSRf::s_sweeps > wf_sweeps)
+      memmove(wf_buf + (size_t)wf_w * WF_ROW, wf_buf, (size_t)wf_w * (wf_h - WF_ROW) * 2);
+    wf_sweeps = MSRf::s_sweeps;
+  }
+  for (int x = 0; x < wf_w; x++) {
+    int b = x * n / wf_w; if (b >= n) b = n - 1;
+    uint16_t c = wf_color(MSRf::s_cur[b]);
+    for (int r = 0; r < WF_ROW; r++) wf_buf[(size_t)r * wf_w + x] = c;
+  }
+  lv_image_cache_drop(&wf_dsc);
+}
 
 static void sp_range(float& f0, float& f1) {
   float m = T->prefs()->freq;
@@ -746,6 +792,7 @@ static void sp_custom_cb(lv_event_t* e) { (void)e; promptText("Scan range in MHz
 static void sp_clear_cb(lv_event_t* e) {
   (void)e;
   if (MSRf::s_cur) for (int i = 0; i < MSRf::s_n; i++) MSRf::s_peak[i] = MSRf::s_cur[i];
+  if (wf_buf) { memset(wf_buf, 0, (size_t)wf_w * wf_h * 2); lv_image_cache_drop(&wf_dsc); }   // Clear also clears the waterfall
   MSRf::s_seq++;
 }
 
@@ -761,10 +808,17 @@ static void sp_draw(lv_event_t* e) {
   lv_obj_t* o = lv_event_get_target_obj(e);
   lv_layer_t* layer = lv_event_get_layer(e);
   lv_area_t a; lv_obj_get_coords(o, &a);
-  int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+  int W = lv_area_get_width(&a), Hall = lv_area_get_height(&a);
+  int H = (int)(Hall * SPEC_FRAC);
+  lv_area_t wa = { a.x1, a.y1 + H + 2, a.x2, a.y2 };     // waterfall area
+  wf_alloc(W, lv_area_get_height(&wa));
+  if (wf_buf) {
+    lv_draw_image_dsc_t id; lv_draw_image_dsc_init(&id); id.src = &wf_dsc;
+    lv_draw_image(layer, &id, &wa);
+  }
   lv_draw_line_dsc_t ld; lv_draw_line_dsc_init(&ld);
   ld.color = C(C_OUTLINE_V); ld.width = 1; ld.opa = LV_OPA_COVER;
-  for (int db = -120; db <= -60; db += 20) {
+  for (int db = -100; db <= -60; db += 40) {
     int y = db_y(db * 2, a.y1, H);
     ld.p1.x = a.x1; ld.p1.y = y; ld.p2.x = a.x2; ld.p2.y = y;
     lv_draw_line(layer, &ld);
@@ -783,7 +837,7 @@ static void sp_draw(lv_event_t* e) {
     if (x1 - x0 >= 2) x1--;
     if (x1 < x0) x1 = x0;
     if (cur != MSRf::NOVAL) {
-      lv_area_t r = { x0, db_y(cur, a.y1, H), x1, a.y2 };
+      lv_area_t r = { x0, db_y(cur, a.y1, H), x1, a.y1 + H - 1 };
       lv_draw_rect(layer, &bar, &r);
       lv_area_t t = { x0, r.y1, x1, r.y1 + 1 };
       lv_draw_rect(layer, &top, &t);
@@ -798,13 +852,13 @@ static void sp_draw(lv_event_t* e) {
   if (fm >= f0 && fm <= f1 && f1 > f0) {
     int x = a.x1 + (int)((fm - f0) / (f1 - f0) * (W - 1));
     ld.color = C(C_DANGER); ld.width = 1; ld.dash_width = 3; ld.dash_gap = 3;
-    ld.p1.x = x; ld.p1.y = a.y1; ld.p2.x = x; ld.p2.y = a.y2;
+    ld.p1.x = x; ld.p1.y = a.y1; ld.p2.x = x; ld.p2.y = a.y2;   // through the waterfall too
     lv_draw_line(layer, &ld);
   }
   if (MSRf::scanning()) {
     int x = a.x1 + MSRf::s_idx * (W - 1) / (n - 1);
     lv_draw_rect_dsc_t cd; lv_draw_rect_dsc_init(&cd); cd.bg_color = C(C_TEXT); cd.bg_opa = LV_OPA_COVER; cd.radius = 0;
-    lv_area_t r = { x - 1, a.y2 - 3, x + 1, a.y2 };
+    lv_area_t r = { x - 1, a.y1 + H - 4, x + 1, a.y1 + H - 1 };
     lv_draw_rect(layer, &cd, &r);
   }
 }
@@ -814,6 +868,7 @@ static void sp_tick(lv_timer_t* t) {
   if (cur_page != P_SPECTRUM || !sp_chart) return;
   if (MSRf::s_seq == sp_drawn_seq) return;
   sp_drawn_seq = MSRf::s_seq;
+  wf_update();
   lv_obj_invalidate(sp_chart);
   if (millis() - sp_last_lbl > 500) refresh_spectrum(false);
 }
@@ -833,11 +888,12 @@ void build_spectrum() {
   lv_obj_set_pos(cbox, lm, y);
   lv_obj_add_event_cb(cbox, sp_draw, LV_EVENT_DRAW_MAIN_END, nullptr);
   sp_chart = cbox;
-  for (int i = 0; i < 4; i++) {
-    int db = -60 - 20 * i;
+  for (int i = 0; i < 2; i++) {
+    int db = -60 - 40 * i;   // -60 and -100: the spectrum part is short
     char t[8]; snprintf(t, sizeof(t), "%d", db);
     lv_obj_t* l = label(p, &ms_font_11, C_MUTED, t);
-    lv_obj_set_pos(l, 2, y + (int)((DB_TOP - db) * (chart_h - 1) / (float)(DB_TOP - DB_BOT)) - 7);
+    int sh = (int)(chart_h * SPEC_FRAC);
+    lv_obj_set_pos(l, 2, y + (int)((DB_TOP - db) * (sh - 1) / (float)(DB_TOP - DB_BOT)) - 7);
   }
   y += chart_h + 1;
   sp_ax_l = label(p, &ms_font_11, C_MUTED, ""); lv_obj_set_pos(sp_ax_l, lm, y);
@@ -880,7 +936,7 @@ void refresh_spectrum(bool lists) {
   if (fm >= f0 && fm <= f1) lv_label_set_text_fmt(sp_ax_m, "mesh %.3f", fm); else lv_label_set_text(sp_ax_m, "");
   if (on) {
     uint32_t left = MSRf::s_until > millis() ? (MSRf::s_until - millis()) / 1000 : 0;
-    lv_label_set_text(sp_warn, LV_SYMBOL_WARNING " Mesh receive is PAUSED while the scan runs (short bursts). Messages sent to you now may be missed. Nothing is transmitted.");
+    lv_label_set_text(sp_warn, portrait() ? LV_SYMBOL_WARNING " Mesh receive PAUSED while scanning (short bursts): messages may be missed. Nothing is transmitted." : LV_SYMBOL_WARNING " Mesh receive paused while scanning · nothing is transmitted");
     lv_obj_set_style_text_color(sp_warn, C(C_BEACON), 0);
     int best = -1;
     for (int i = 0; i < MSRf::s_n; i++) if (MSRf::s_peak[i] != MSRf::NOVAL && (best < 0 || MSRf::s_peak[i] > MSRf::s_peak[best])) best = i;
@@ -889,7 +945,7 @@ void refresh_spectrum(bool lists) {
     else lv_label_set_text_fmt(sp_info, "Starting · stops in %lu s", (unsigned long)left);
     lv_obj_set_style_text_color(sp_info, C(C_TEXT), 0);
   } else {
-    lv_label_set_text(sp_warn, "Mesh receive is normal. Start pauses it while the scan runs (60 s at most). The radio never transmits during a scan.");
+    lv_label_set_text(sp_warn, portrait() ? "Mesh receive is normal. Start pauses it while the scan runs (60 s at most). The radio never transmits during a scan." : "Start pauses mesh receive (60 s at most) · never transmits");
     lv_obj_set_style_text_color(sp_warn, C(C_MUTED), 0);
     if (MSRf::s_note[0]) {
       if (MSRf::s_rx_ok_after_ms) lv_label_set_text_fmt(sp_info, "%s · mesh receiving again (packet %.1f s after)", MSRf::s_note, MSRf::s_rx_ok_after_ms / 1000.0f);

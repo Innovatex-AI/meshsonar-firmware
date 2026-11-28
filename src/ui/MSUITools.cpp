@@ -1,6 +1,7 @@
 // Tools: the launcher entries (shared with the Home grid), the Tools tab grid, RF monitor (every packet heard, decoded header), radio statistics, and the radio / node settings
 // (name, preset, frequency, bandwidth, spreading factor, coding rate, TX power, adverts).
 #include "MSUIPriv.h"
+#include "MSIcons.h"
 #include "MSCmd.h"
 #include "MSUplink.h"
 #include "MSWifi.h"
@@ -17,11 +18,9 @@ static const char* PTYPE[16] = { "Request", "Response", "Text", "ACK", "Advert",
 static const char* ROUTE[4] = { "flood*", "flood", "direct", "direct*" };
 
 // ------------------------------------------------------------------ launcher entries (Home grid and Tools grid)
-static const char* L_ICON[L_COUNT] = {
-  LV_SYMBOL_ENVELOPE, LV_SYMBOL_LIST, LV_SYMBOL_IMAGE, LV_SYMBOL_REFRESH, LV_SYMBOL_AUDIO, LV_SYMBOL_VOLUME_MAX, LV_SYMBOL_EYE_OPEN,
-  LV_SYMBOL_LOOP, LV_SYMBOL_CALL, LV_SYMBOL_BARS, LV_SYMBOL_KEYBOARD, LV_SYMBOL_GPS, LV_SYMBOL_TINT, LV_SYMBOL_DIRECTORY,
-  LV_SYMBOL_UPLOAD, LV_SYMBOL_WIFI, LV_SYMBOL_DRIVE, LV_SYMBOL_DOWNLOAD, LV_SYMBOL_SETTINGS, LV_SYMBOL_BELL, LV_SYMBOL_SHUFFLE,
-  LV_SYMBOL_POWER };
+static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool is (MSIcons.h)
+  MSI_CHATS, MSI_NODES, MSI_MAP, MSI_DISCOVER, MSI_PACKETS, MSI_SPECTRUM, MSI_PROBE, MSI_TRACE, MSI_RADIO, MSI_STATS, MSI_TERMINAL,
+  MSI_GPS, MSI_SENSORS, MSI_APPS, MSI_SONAR, MSI_WIFI, MSI_WEB, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
   "Chats", "Nodes", "Map", "Discover", "Packets", "Spectrum", "Signal probe", "Trace", "Radio", "Radio stats", "Terminal", "GPS",
   "Sensors", "Apps", "MeshSonar", "Wi-Fi", "Web console", "Updates", "Settings", "Advert here", "Advert flood", "Screen off" };
@@ -150,7 +149,7 @@ void build_tools() {
   int w = tile_w(SW - 12);
   for (unsigned i = 0; i < sizeof(TOOLS); i++) {
     int id = TOOLS[i];
-    tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], nullptr, id == L_FLOOD ? C_BEACON : C_ACCENT);
+    tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, id == L_FLOOD ? C_BEACON : C_ACCENT);
   }
   tl_stats = label(tl_body, &ms_font_11, C_TEXT, "");
   lv_obj_set_width(tl_stats, SW - 12);

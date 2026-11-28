@@ -1,6 +1,7 @@
 // MeshSonar touch UI (LVGL 9). Screens follow the MeshSonar Firmware mockups. Works in all four orientations:
 // LVGL rotates the frame in software and maps touches through the same rotation, so touch always follows the UI.
 #include "MSUIPriv.h"
+#include "MSIcons.h"
 #include "MSCmd.h"
 #include "MSTouch.h"
 #include "MSImu.h"
@@ -879,12 +880,12 @@ static void build_more() {
   lv_obj_set_style_pad_row(list, 6, 0);
   lv_obj_t* grid = tile_grid(list, SW - 12);
   int w = tile_w(SW - 12);
-  static const char* icons[MO_COUNT] = { LV_SYMBOL_SETTINGS, LV_SYMBOL_BLUETOOTH, LV_SYMBOL_EYE_OPEN, LV_SYMBOL_POWER, LV_SYMBOL_FILE,
-                                         LV_SYMBOL_REFRESH, LV_SYMBOL_EDIT, LV_SYMBOL_WIFI, LV_SYMBOL_DOWNLOAD, LV_SYMBOL_DRIVE };
+  static const char* icons[MO_COUNT] = { MSI_SETTINGS, MSI_BLUETOOTH, MSI_BRIGHT, MSI_POWER, MSI_INFO,
+                                         MSI_ROTATE, MSI_CALIBRATE, MSI_WIFI, MSI_UPDATES, MSI_WEB };
   static const char* names[MO_COUNT] = { "Settings", "Bluetooth", "Brightness", "Screen off", "Device info", "Rotation", "Calibrate",
                                          "Wi-Fi", "Updates", "Web console" };
   for (int i = 0; i < MO_COUNT; i++)
-    tile(grid, w, icons[i], names[i], more_cb, (void*)(intptr_t)i, &mo_st[i], nullptr, i == MO_SCREEN ? C_MUTED : C_ACCENT);
+    tile(grid, w, icons[i], names[i], more_cb, (void*)(intptr_t)i, &mo_st[i], &ms_icons_22, i == MO_SCREEN ? C_MUTED : C_ACCENT);
 }
 
 static void refresh_more() {

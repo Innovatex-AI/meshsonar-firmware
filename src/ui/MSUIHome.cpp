@@ -4,6 +4,7 @@
 // heard, GPS fix and battery, a 24-hour chart of this radio's own sensors, and the MeshSonar region's live figures (Wi-Fi).
 // Every section can be shown or hidden ("Choose what Home shows"); the choice is saved in NVS "mshome".
 #include "MSUIPriv.h"
+#include "MSIcons.h"
 #include "MSHomeData.h"
 #include "MSNetStats.h"
 #include "MSWifi.h"
@@ -272,7 +273,7 @@ static void build_app_tiles() {
     strlcpy(h_app_id[i], in->id, sizeof(h_app_id[i]));
     lv_obj_t* st = nullptr;
     bool icon_txt = in->icon[0] != 0;
-    tile(h_apps, w, icon_txt ? in->icon : LV_SYMBOL_DIRECTORY, in->name, app_tile_cb, (void*)(intptr_t)i, &st, icon_txt ? &ms_font_15b : nullptr);
+    tile(h_apps, w, icon_txt ? in->icon : MSI_APPS, in->name, app_tile_cb, (void*)(intptr_t)i, &st, icon_txt ? &ms_font_15b : &ms_icons_22);
     bool on = cur && !strcmp(cur->id, in->id);
     tile_set_status(st, on ? "Running" : "Lua app", on);
   }
@@ -325,7 +326,7 @@ void build_home() {
   lv_obj_t* grid = tile_grid(h_body, iw);
   int w = tile_w(iw);
   for (int i = 0; i < L_COUNT; i++)
-    tile(grid, w, launch_icon(i), launch_name(i), launch_cb, (void*)(intptr_t)i, &h_tile_st[i], nullptr,
+    tile(grid, w, launch_icon(i), launch_name(i), launch_cb, (void*)(intptr_t)i, &h_tile_st[i], &ms_icons_22,
          i == L_SCREEN_OFF ? C_MUTED : i == L_FLOOD ? C_BEACON : C_ACCENT);
   h_apps_cap = caption(h_body, "Apps on this radio");
   h_apps = tile_grid(h_body, iw);

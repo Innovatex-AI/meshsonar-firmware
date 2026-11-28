@@ -182,3 +182,8 @@ section. MeshCore (MIT), LVGL (MIT), LovyanGFX (FreeBSD) and the Barlow fonts (S
 - Modified file: `src/lua/ms_lstrlib.c` is Lua's `lstrlib.c` with one marked line added (a time-budget call in the
   pattern matcher, plus its declaration); `library.json` leaves the release's own `lstrlib.c` out of the build.
 - Used by: `src/lua/` (app host) and `src/ui/MSUIApps.cpp` (app screens).
+
+## Tool icons
+| Name | Version | Licence | URL | Where |
+|---|---|---|---|---|
+| Tabler Icons (webfont) | 3.53.0 | MIT (`assets/icons/tabler-icons-LICENSE.txt`) | https://tabler.io/icons | 27 glyphs converted to `src/fonts/ms_icons_22.c` (map in `src/ui/MSIcons.h`) |

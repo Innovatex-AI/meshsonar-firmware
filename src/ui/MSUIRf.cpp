@@ -37,7 +37,7 @@ using MSUI::T;
 // ================================================================== spectrum engine
 static const int MAXBINS = 1024;
 static const int16_t NOVAL = INT16_MIN;
-static const uint32_t BURST_US = 8000, BURST_GAP_MS = 25, SETTLE_US = 700;   // BURST_US: time for steps; the restore adds ~5-6 ms (TCXO start)
+static const uint32_t BURST_US = 8000, BURST_GAP_MS = 25, SETTLE_US = 2000;   // measured on the V4: RSSI reads the -127 floor for ~1.5 ms after RX starts   // BURST_US: time for steps; the restore adds ~5-6 ms (TCXO start)
 static const uint16_t BUSY_IRQ = RADIOLIB_SX126X_IRQ_RX_DONE | RADIOLIB_SX126X_IRQ_HEADER_VALID | RADIOLIB_SX126X_IRQ_SYNC_WORD_VALID;
 
 static int16_t* s_cur = nullptr;   // half-dB, last sweep (PSRAM)
@@ -294,7 +294,7 @@ static void burst(uint32_t now) {
     radio.setRx(0xFFFFFF);                        // RX continuous, no interrupts mapped
     delayMicroseconds(SETTLE_US);
     float mx = -200;
-    for (int k = 0; k < 6; k++) { float v = radio.getRSSI(false); if (v > mx) mx = v; delayMicroseconds(150); }
+    for (int k = 0; k < 8; k++) { float v = radio.getRSSI(false); if (v > mx) mx = v; delayMicroseconds(400); }   // ~3 ms of readings, peak kept
     int16_t h = (int16_t)lroundf(mx * 2);
     s_cur[s_idx] = h;
     if (s_peak[s_idx] == NOVAL || h > s_peak[s_idx]) s_peak[s_idx] = h;
@@ -591,6 +591,26 @@ void consoleScan(char* arg) {
   if (strcmp(arg, "stop") == 0) { if (s_on) scanStop("console"); else Serial.println("OK scan not running"); return; }
   if (strncmp(arg, "diag", 4) == 0) { s_diag = atoi(arg + 4); if (s_diag < 0) s_diag = 0; if (s_diag > 2) s_diag = 2; Serial.printf("OK scan diag %d\n", s_diag); return; }
   if (strcmp(arg, "mode") == 0) { ModeRead r; read_mode(&r); print_mode("now", r); return; }
+  if (strncmp(arg, "steptest", 8) == 0) {
+    // steptest <MHz> <mode>: mode 0 = the scan's path (standby XOSC, setFrequency, setRx), 1 = startReceive(),
+    // 2 = like 0 but standby RC first; reads RSSI every 250 us for 6 ms, then restores mesh receive.
+    float f = 910.525f; int mode = 0; sscanf(arg + 8, "%f %d", &f, &mode);
+    if (s_on) { Serial.println("ERR stop the scan first"); return; }
+    float mesh = radio.freqMHz;
+    if (mode == 2) radio.standby(); else radio.standby(RADIOLIB_SX126X_STANDBY_XOSC);
+    int e1 = radio.setFrequency(f, true);
+    int e2 = mode == 1 ? radio.startReceive() : radio.setRx(0xFFFFFF);
+    char line[400]; int o = snprintf(line, sizeof(line), "SCANSTEPTEST f=%.3f mode=%d setFreq=%d rx=%d rssi:", f, mode, e1, e2);
+    uint32_t t0 = micros();
+    for (int k = 0; k < 24 && o < (int)sizeof(line) - 8; k++) {
+      while (micros() - t0 < (uint32_t)(k + 1) * 250) { }
+      uint8_t q[3] = { 0x15, 0, 0 }, in[3] = { 0, 0, 0 }; raw_xfer(q, in, 3);
+      o += snprintf(line + o, sizeof(line) - o, " %d", -(int)in[2] / 2);
+    }
+    radio.standby(); radio.setFrequency(mesh, true); radio.startReceive();
+    Serial.println(line);
+    return;
+  }
   if (strncmp(arg, "listen", 6) == 0) {
     // Reads the chip's instant RSSI on the mesh frequency while MeshCore keeps receiving (nothing is changed), every ~2 ms,
     // to show what the chip reports with no scan involved: the noise floor and the peaks of real mesh packets.

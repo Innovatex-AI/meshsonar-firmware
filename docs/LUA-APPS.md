@@ -87,7 +87,7 @@ Every widget also has `w:color(name)`, `w:visible(bool)`; buttons and lists have
 | `mesh.self()` | `{name, key, freq, bw, sf, cr, tx_power, airtime_factor}` |
 | `mesh.contacts([max = 30, up to 100])` | Newest heard first: `{name, type, key, heard, age, lat, lon, hops, favourite}`; `type` is `"companion"`, `"repeater"`, `"room"`, `"sensor"`; `heard` is a Unix time, `age` seconds; `lat`/`lon`/`hops` only when known. |
 | `mesh.contact_count()` | Number of contacts. |
-| `mesh.packets([max = 20, up to 48])` | Packets heard, newest first: `{time, age, ms, snr, rssi, len, type, kind, route, hops, last_hop}`; `kind` is `"advert"`, `"text"`, `"channel"`, `"path"`, `"ack"`, ...; `age` in seconds is right even before the clock is set. Needs More > MeshSonar > "Log what this radio hears". |
+| `mesh.packets([max = 20, up to 48])` | Packets heard, newest first: `{time, age, ms, snr, rssi, len, type, kind, route, hops, last_hop}`; `kind` is `"advert"`, `"text"`, `"channel"`, `"path"`, `"ack"`, ...; `age` in seconds is right even before the clock is set. Needs Tools > MeshSonar > "Log what this radio hears". |
 | `mesh.packets_seen()` | Packets heard since start. |
 | `mesh.logging()` | Whether that logging is on. |
 | `mesh.stats()` | `{uptime, noise_floor, rssi, snr, tx_air_s, rx_air_s, recv, sent, recv_flood, recv_direct, sent_flood, sent_direct, recv_errors, radio_age, packets_age}` or `nil` until the radio first answers (asked at most every 5 s; this is a local query, nothing is sent on air). |

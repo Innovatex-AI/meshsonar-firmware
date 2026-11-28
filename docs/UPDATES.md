@@ -71,3 +71,10 @@ then the landing page tells R8 users to update from the web page, not from More 
 the installer's "Erase device" box must stay unticked. "Install" writes bootloader (0x0), partitions (0x8000),
 boot_app0 (0xe000) and app (0x10000) and always erases the flash first. After a fresh install the radio starts touch
 calibration by itself (later: More > Calibrate).
+
+
+## Per-board feed and marker (Nov 28 2026, main 290ce91)
+Each board build checks its own feed and only accepts images with its own board id: `MS_FW_BOARD` (marker
+`MSFW-ID:<board>:<version>;`) and `MS_FW_SLUG` (feed folder `https://meshsonar.com/firmware/<slug>/`), defaults
+`heltec_v4_touch` / `heltec-v4-touch`, set for the V4-R8 in platformio.ini `[board_v4_r8]`
+(`heltec_v4_r8_touch` / `heltec-v4-r8-touch`). `tools/release.py` BOARDS carries the same markers.

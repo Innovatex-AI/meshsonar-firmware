@@ -6,9 +6,7 @@ and in docs/FEATURES.md, and build the nearest thing that does work.
 
 ## What this is
 MeshSonar touch firmware for the Heltec V4 + Expansion Kit (touch): closed MeshSonar UI on UNMODIFIED official
-MeshCore companion-v1.18.0 (git submodule `core/MeshCore`, MIT). Plan: Claude outputs/INX-AI-01/2026-11-27_INX-AI-01_meshsonar-firmware-plan.md
-(in `~/Library/CloudStorage/OneDrive-InnovateXITServices/InnoKnowledge - Documents/`). Build notes: same folder,
-`2026-11-27_INX-AI-01_meshsonar-firmware-build-0.1.0/BUILD-NOTE.md`.
+MeshCore companion-v1.18.0 (git submodule `core/MeshCore`, MIT). Feature docs: `docs/FEATURES.md`; history: `CHANGELOG.md`.
 
 ## Hard rules
 1. Never edit anything under `core/MeshCore` (no patches). Talk to MeshCore through `MSCmd` (companion command frames,

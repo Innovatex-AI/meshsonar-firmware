@@ -1,6 +1,6 @@
 # MeshSonar radio: app integration (firmware side)
 
-Branch `feat/appapi`. What the MeshSonar app (or any app) can use to tell a MeshSonar radio from a stock MeshCore radio
+What the MeshSonar app (iPhone, iPad and Android: More > Radio > MeshSonar radio, since app build 78) or any other app can use to tell a MeshSonar radio from a stock MeshCore radio
 and to control the MeshSonar parts of it. MeshCore itself is unmodified (companion v1.18.0), so the Bluetooth companion
 protocol is exactly MeshCore's; everything MeshSonar-specific goes over the radio's Wi-Fi (local app API) and is tied to
 the Bluetooth link by MeshCore's own signing commands.
@@ -18,7 +18,7 @@ MeshCore's `CMD_DEVICE_QUERY` reply (`RESP_CODE_DEVICE_INFO`) carries three stri
 
 | DEVICE_INFO field | Stock MeshCore | MeshSonar firmware |
 |---|---|---|
-| firmware version (bytes 60-79) | `v1.18.0` | `v1.18.0-ms0.1.0` (`<MeshCore version>-ms<MeshSonar version>`) |
+| firmware version (bytes 60-79) | `v1.18.0` | `v1.18.0-ms0.2.0` (`<MeshCore version>-ms<MeshSonar version>`) |
 | manufacturer (bytes 20-59) | board class name | unchanged: `Heltec V4 TFT`, `Heltec V4.3 TFT` or `Heltec V4 R8 TFT` |
 | build date (bytes 8-19) | `15 Oct 2026` | unchanged |
 
@@ -36,7 +36,7 @@ carries only name, type and position. None can carry MeshSonar data without patc
 - mDNS host `meshsonar-<first 4 bytes of the radio's public key, lower-case hex>.local`, e.g. `meshsonar-a1b2c3d4.local`.
   The app can compute it from the key it reads over Bluetooth (SELF_INFO) and open it directly, with no browsing.
 - DNS-SD service `_meshsonar._tcp`, instance `meshsonar-a1b2c3d4`, port 80, TXT:
-  `v=1`, `api=/api/app/v1`, `fw=0.1.0`, `core=v1.18.0`, `board=heltec_v4_touch`, `pk=a1b2c3d4`.
+  `v=1`, `api=/api/app/v1`, `fw=0.2.0`, `core=v1.18.0`, `board=heltec_v4_touch`, `pk=a1b2c3d4`.
 - `GET /api/app/v1/info` (no token).
 
 The responder is our own (one UDP socket polled from the web server task, buffers in PSRAM): ESP-IDF's mdns component
@@ -46,11 +46,11 @@ needs its own 4 KB task in internal RAM, which this radio does not have to spare
 ### In the uplink status message
 Every 5 minutes the MQTT `status` message (topic `meshcore/<IATA>/<KEY>/status`) now also carries
 ```json
-"meshsonar": {"fw":"0.1.0","core":"v1.18.0","board":"heltec_v4_touch","capture":true,"share":true,"wardrive":false,"linked":true,"app_api":1}
+"meshsonar": {"fw":"0.2.0","core":"v1.18.0","board":"heltec_v4_touch","capture":true,"share":true,"wardrive":false,"linked":true,"app_api":1}
 ```
 The broker only checks the topic, `origin_id` and size; the ingest (`meshsonar-infra stack/ingest/src/normalise.ts`)
 reads only the fields it knows from a status message and ignores the rest, so this never counts as a bad message. The
-raw capture keeps it. `firmware_version` and `model` are unchanged (`meshsonar-fw 0.1.0 (MeshCore companion-v1.18.0)`).
+raw capture keeps it. `firmware_version` and `model` are unchanged (`meshsonar-fw 0.2.0 (MeshCore companion-v1.18.0)`).
 
 ## 2. Transport rules
 - Base URL `http://<radio ip or meshsonar-xxxxxxxx.local>` port 80. Plain HTTP on the local network (the radio cannot
@@ -148,7 +148,7 @@ pair_sig   333f27fd8894418af75e4a661f5843e4e576a3b87f6e2e5c7c7bab5e8a5dc196258d0
 
 ### GET /info (open)
 ```json
-{"api":1,"product":"MeshSonar Firmware","fw":"0.1.0","core":"v1.18.0","fw_string":"v1.18.0-ms0.1.0",
+{"api":1,"product":"MeshSonar Firmware","fw":"0.2.0","core":"v1.18.0","fw_string":"v1.18.0-ms0.2.0",
  "board":"heltec_v4_touch","model":"Heltec V4 + Expansion Kit (MeshSonar)","key":"A1B2C3D4...","name":"KE4BFI Mobile",
  "host":"meshsonar-a1b2c3d4.local","ip":"192.168.1.77","pair":["sign","approve"],"paired":false,"web_console":true}
 ```
@@ -156,7 +156,7 @@ pair_sig   333f27fd8894418af75e4a661f5843e4e576a3b87f6e2e5c7c7bab5e8a5dc196258d0
 
 ### GET /status
 ```json
-{"device":{"name":"KE4BFI Mobile","key":"A1B2...","fw":"0.1.0","core":"v1.18.0","board":"heltec_v4_touch","model":"...",
+{"device":{"name":"KE4BFI Mobile","key":"A1B2...","fw":"0.2.0","core":"v1.18.0","board":"heltec_v4_touch","model":"...",
   "uptime_s":3600,"batt_mv":4012,"batt_pct":84,"clock_set":true,"time":1795000000,"clock_source":"GPS",
   "heap_internal":10432,"psram_free":180224},
  "radio":{"freq":910.525,"bw":62.5,"sf":7,"cr":5,"tx_dbm":22,"contacts":41},
@@ -278,12 +278,11 @@ The scan pauses mesh receive in bursts of at most ~12 ms and never transmits. `P
 {"scanning":true,"bins_available":true,
  "scan":{"f0":902.000,"f1":928.000,"step":0.200,"n":131,"sweeps":4,"seq":7,"last":[-118.5,-120.0,null,...],"peak":[-110.0,...]}}
 ```
-Values are dBm (0.5 dB steps), `null` = not measured yet. `bins_available` is false (and `scan` null) until the accessor
-below is in `src/ui/MSUIRf.cpp`.
+Values are dBm (0.5 dB steps), `null` = not measured yet. `scan` is null until a scan has started. `bins_available` is true
+since 0.2.0 (the accessor in section 5 is in `src/ui/MSUIRf.cpp`); a firmware without it reports false.
 
-## 5. Integrator step: spectrum bins accessor
-`src/ui/MSUIRf.cpp` belongs to another branch, so this branch only declares the accessor (weak, `src/ui/MSAppHooks.h`).
-Add this at the end of `src/ui/MSUIRf.cpp` when merging (it was compiled and checked on this branch, then left out):
+## 5. Spectrum bins accessor
+`src/ui/MSAppHooks.h` declares the accessor (weak); `src/ui/MSUIRf.cpp` defines it (merged for 0.2.0, commit 693bba3):
 ```cpp
 // ================================================================== app API (src/ui/MSAppHooks.h): read-only view of the scan
 #include "MSAppHooks.h"
@@ -332,4 +331,4 @@ curl -s -H "$A" -d 'share=true' http://$R/api/app/v1/uplink                     
 ```
 Expected: every call answers within a second or two; the radio keeps receiving mesh traffic; `stats` on the serial
 console shows the internal heap unchanged by idle mDNS, and `web` shows the web task's `stack_free` staying above 1 KB.
-Bluetooth check: a stock MeshCore app shows the firmware as `v1.18.0-ms0.1.0` and works normally.
+Bluetooth check: a stock MeshCore app shows the firmware as `v1.18.0-ms0.2.0` and works normally.

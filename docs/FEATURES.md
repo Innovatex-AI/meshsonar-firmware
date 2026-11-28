@@ -129,11 +129,11 @@ SNR it heard us x4, RSSI (127 = not known).
   (`launch_go`, `launch_status`) and feed both the Home and the Tools grid.
 - **Home**: a compact header (clock; date and battery; node name and radio settings, alternating with the running Lua
   app's line; unread, GPS, Wi-Fi, uplink, app link), then a tile for every screen: Chats, Nodes, Map, Discover,
-  RF monitor, Spectrum, Signal probe, Trace, Radio, Radio stats, Terminal, GPS, Sensors, Apps, MeshSonar, Wi-Fi,
+  Packets, Spectrum, Signal probe, Trace, Radio, Radio stats, Terminal, GPS, Sensors, Apps, MeshSonar, Wi-Fi,
   Web console, Updates, Settings, Advert here, Advert flood, Screen off; then one tile per installed Lua app (up to 12;
   tap starts it), then the Status sections below. Built once per rotation; the 2-second refresh only changes labels
   (an app tile row is rebuilt only when the app list or running app changes).
-- **Tools** tab: Nodes, Discover, RF monitor, Spectrum, Signal probe, Trace, Radio, Radio stats, Terminal, GPS, Sensors,
+- **Tools** tab: Nodes, Discover, Packets, Spectrum, Signal probe, Trace, Radio, Radio stats, Terminal, GPS, Sensors,
   Apps, MeshSonar, Advert here, Advert flood; the radio statistics card under the grid (the Radio stats tile asks the
   radio and scrolls to it). Trace opens Nodes: pick a contact, then Trace.
 - **More** keeps the device items: Settings, Bluetooth, Brightness, Screen off, Device info, Rotation, Calibrate,
@@ -196,11 +196,11 @@ off, saved in NVS `mshome` (`mask`, bit 0 clock ... bit 7 network; `chart` = cha
 - **No place names on online tiles.** The pack builder draws city names with a TrueType font on the computer. The radio has no font rasteriser for map text, so online tiles have no place-name labels. Marker names still show.
 - **Online tiles only from zoom 11.** Basemap tiles below z11 are 70-200 KB each, too big to fetch and render in the PSRAM that is free at run time. Below z11 the map shows the pack (if any) or plain land. Each tile is only fetched when enough PSRAM is free for the download, the 32 KB tile and 12 KB of working memory, keeping 48 KB spare.
 - **No bounding-box query on the server.** MeshSonar's public `public-coverage` and `region-repeaters` endpoints take no bbox. The firmware asks for coverage at H3 resolution 8 with gzip (about 28 KB on the wire for CMH), parses it as a stream, and keeps cells within 80 km of the map centre (up to 2000) and up to 300 repeaters.
-- **Heard-packet pulses need "Log what this radio hears"** (Sonar page, on by default). Raw packets reach the firmware only through the capture tap. Sent, received, delivered (ACK) and channel pulses come from the message store and always work. Adverts from contacts with a position also pulse when the contact list updates.
+- **Heard-packet pulses need "Log what this radio hears"** (MeshSonar page, on by default). Raw packets reach the firmware only through the capture tap. Sent, received, delivered (ACK) and channel pulses come from the message store and always work. Adverts from contacts with a position also pulse when the contact list updates.
 - **The download task uses about 6 KB of internal RAM while it runs** (TLS handshake). It is created only when there is something to fetch, closes its TLS session after 4 s idle and ends after 8 s idle; every buffer (download, tile, inflate window, JSON read buffer) is freed after each job. It waits while the uplink is (re)connecting so two TLS handshakes never overlap (it goes ahead if the uplink has been down for 2 minutes). If internal RAM is too low it does not start, and `mapinfo` shows the reason.
 
-## App integration (branch feat/appapi) — `src/net/MSAppApi.*`, `src/net/MSMdns.*`, `src/net/MSFwId.h`
-Reference: docs/APP-INTEGRATION.md. Prompt for the app builder: docs/IOS-BUILDER-PROMPT.md.
+## App integration — `src/net/MSAppApi.*`, `src/net/MSMdns.*`, `src/net/MSFwId.h`
+Reference: docs/APP-INTEGRATION.md. Prompt that built the app side (MeshSonar app build 78, More > Radio > MeshSonar radio): docs/IOS-BUILDER-PROMPT.md.
 - **Bluetooth identification without patching MeshCore**: `FIRMWARE_VERSION` (DEVICE_INFO, CLI `ver`) is built as
   `v1.18.0-ms<version>` (MeshCore's MyMesh.h only sets it when undefined). Board from DEVICE_INFO's manufacturer string.
   BLE name prefix unchanged. Custom vars (SensorManager), the fixed CLI and adverts cannot carry MeshSonar data.
@@ -215,7 +215,6 @@ Reference: docs/APP-INTEGRATION.md. Prompt for the app builder: docs/IOS-BUILDER
   host with dnspython against a socket shim (PTR, SRV, TXT, A, service enumeration, legacy unicast). No AAAA.
 - **Uplink status** carries `"meshsonar":{fw,core,board,capture,share,wardrive,linked,app_api}`; the ingest ignores unknown
   status fields (normalise.ts), so it is never a bad-format reject. Unit test `test_status_meshsonar_extra`.
-- **Limit**: spectrum bins need `MSRf::scanView` in `src/ui/MSUIRf.cpp` (owned by another branch; code in
-  APP-INTEGRATION.md section 5, compiled and checked on this branch). Until it is merged `/spectrum` reports
-  `bins_available: false`; start / stop work.
+- Spectrum bins come from `MSRf::scanView` in `src/ui/MSUIRf.cpp` (merged for 0.2.0, APP-INTEGRATION.md section 5), so
+  `/spectrum` reports `bins_available: true` and the last and peak levels of the running scan.
 - Console: `appapi`, `appapi tokens|token|revoke N|all|mdns on|off|signpair NONCE APPNONCE`.

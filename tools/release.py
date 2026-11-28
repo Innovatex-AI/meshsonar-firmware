@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BASE = "https://meshsonar.com/firmware/"
 
 # Every board MeshSonar publishes. slug = folder on the site; env = PlatformIO env. marker = the board id the firmware
-# embeds (src/net/MSOta.cpp ms_fw_marker); today both builds carry "heltec_v4_touch".
+# embeds (src/net/MSOta.cpp ms_fw_marker, set per board by MS_FW_BOARD in platformio.ini).
 BOARDS = [
     {
         "key": "v4", "slug": "heltec-v4-touch", "env": "meshsonar_heltec_v4_touch", "marker": "heltec_v4_touch",
@@ -51,7 +51,7 @@ BOARDS = [
         "untested": False, "note": "",
     },
     {
-        "key": "r8", "slug": "heltec-v4-r8-touch", "env": "meshsonar_heltec_v4_r8_touch", "marker": "heltec_v4_touch",
+        "key": "r8", "slug": "heltec-v4-r8-touch", "env": "meshsonar_heltec_v4_r8_touch", "marker": "heltec_v4_r8_touch",
         "name": "Heltec V4-R8 + Expansion Kit V2",
         "hw": "Heltec WiFi LoRa 32 V4-R8 (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM) in the Expansion Kit V2 (2.8\" touch, microSD, GNSS, buzzer).",
         "untested": True,

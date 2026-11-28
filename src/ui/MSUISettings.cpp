@@ -576,3 +576,32 @@ void refresh_terminal() {
 }
 
 }  // namespace MSUI
+
+// ================================================================== app API accessors (src/net/MSAppApi.cpp, UI loop)
+#include "MSAppHooks.h"
+namespace MSUI {
+
+bool lock_is_set() { return lock_set; }
+void lock_now() { if (lock_set) { locked = true; lock_show(); } }
+
+bool lock_set_pin(const char* t) {
+  if (lock_set || !t) return false;
+  int n = strlen(t); bool digits = n >= 4 && n <= 8;
+  for (int i = 0; i < n; i++) if (t[i] < '0' || t[i] > '9') digits = false;
+  if (!digits) return false;
+  pin_hash(t, lock_hash); lock_set = true; save_settings();
+  refresh_page(P_SETTINGS, false);
+  return true;
+}
+
+int lock_clear(const char* t) {
+  if (!lock_set) return -2;
+  uint8_t h[8]; pin_hash(t ? t : "", h);
+  if (memcmp(h, lock_hash, 8) != 0) return -1;
+  lock_set = false; save_settings();
+  if (locked) { locked = false; if (lk_ov) { lv_obj_delete(lk_ov); lk_ov = nullptr; } }
+  refresh_page(P_SETTINGS, false);
+  return 0;
+}
+
+}  // namespace MSUI

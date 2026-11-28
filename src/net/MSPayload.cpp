@@ -39,6 +39,20 @@ int statusBody(char* body, size_t n, const Status& s) {
     "\"stats\":{\"uptime_secs\":%lu,\"battery_mv\":%u,\"packets_received\":%lu}}",
     s.name, s.key_hex, s.ts_iso, s.model, s.fw_version, s.freq, s.bw, s.sf, s.cr, (unsigned long)s.uptime_s,
     s.battery_mv, (unsigned long)s.packets_received);
+  if (o < 0 || (size_t)o >= n) return -1;
+  if (s.meshsonar_json && s.meshsonar_json[0]) {   // replace the closing brace with ,"meshsonar":{...}}
+    size_t x = strlen(s.meshsonar_json);
+    if ((size_t)o + x + 14 >= n) return -1;
+    o--;
+    o += snprintf(body + o, n - o, ",\"meshsonar\":%s}", s.meshsonar_json);
+  }
+  return o;
+}
+
+int statusExtra(char* out, size_t n, const char* fw, const char* core, const char* board, bool capture, bool share,
+                bool wardrive, bool linked, int app_api) {
+  int o = snprintf(out, n, "{\"fw\":\"%s\",\"core\":\"%s\",\"board\":\"%s\",\"capture\":%s,\"share\":%s,\"wardrive\":%s,\"linked\":%s,\"app_api\":%d}",
+                   fw, core, board, capture ? "true" : "false", share ? "true" : "false", wardrive ? "true" : "false", linked ? "true" : "false", app_api);
   return (o < 0 || (size_t)o >= n) ? -1 : o;
 }
 

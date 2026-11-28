@@ -420,8 +420,15 @@ static void publish_status() {
   NodePrefs* p = the_mesh.getNodePrefs();
   MSPayload::Status st = { name, key_hex, ts, MS_FW_VERSION, MS_MODEL_NAME, p->freq, p->bw, p->sf, p->cr,
                            (uint32_t)(millis() / 1000), (unsigned)board.getBattMilliVolts(), heard_total };
-  char body[600];
-  int o = MSPayload::statusBody(body, sizeof(body), st);
+  // MeshSonar identity and flags for the app and the server ("meshsonar" object, ignored by the ingest's status row).
+  // Both buffers in PSRAM, allocated once (UI loop only).
+  static char* extra = nullptr; static char* body = nullptr;
+  const size_t EXTRA_N = 200, BODY_N = 800;
+  if (!body) { extra = (char*) heap_caps_malloc(EXTRA_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); body = (char*) heap_caps_malloc(BODY_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+  if (!body || !extra) return;
+  if (MSPayload::statusExtra(extra, EXTRA_N, MS_FW_VERSION, MS_CORE_VERSION, MS_FW_BOARD, cap_on, share_on, wd_on, linked(), MS_APP_API_VERSION) > 0)
+    st.meshsonar_json = extra;
+  int o = MSPayload::statusBody(body, BODY_N, st);
   if (o > 0) esp_mqtt_client_publish(client, topic, body, o, 0, 0);
 }
 

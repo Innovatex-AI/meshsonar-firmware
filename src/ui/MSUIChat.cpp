@@ -313,7 +313,7 @@ void refresh_thread() {
     lv_obj_set_style_pad_hor(b, 8, 0);
     lv_obj_set_style_pad_ver(b, 5, 0);
     flex(b, LV_FLEX_FLOW_COLUMN, 1, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
-    if (!mine && t_kind == 1 && m->sender[0]) label(b, &ms_font_11, C_BEACON, m->sender);
+    if (!mine && (t_kind == 1 || m->kind == MK_ROOM_IN) && m->sender[0]) label(b, &ms_font_11, C_BEACON, m->sender);   // channel or room author
     bool is_card = (m->kind == MK_DM_IN || m->kind == MK_DM_OUT || m->kind == MK_CH_IN || m->kind == MK_CH_OUT || m->kind == MK_ROOM_IN) && card_render(b, m, mine, bw);
     if (!is_card) {
       char cli[172];

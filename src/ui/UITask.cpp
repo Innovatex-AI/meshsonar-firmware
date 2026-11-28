@@ -307,6 +307,24 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   memcpy(m->key, from.id.pub_key, 6);
   strncpy(m->peer, from.name, sizeof(m->peer) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
+  if (txt_type == TXT_TYPE_SIGNED_PLAIN && pkt && pkt->payload_len > 2 + CIPHER_MAC_SIZE) {
+    // room post: MeshCore passes the author only to the phone queue, so read it from the packet itself
+    // (payload = dest hash, src hash, MAC + cipher; plain = timestamp 4, flags 1, author key prefix 4, text)
+    uint8_t* plain = (uint8_t*) heap_caps_malloc(MAX_PACKET_PAYLOAD, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (plain) {
+      int n = mesh::Utils::MACThenDecrypt(from.getSharedSecret(the_mesh.self_id), plain, &pkt->payload[2], pkt->payload_len - 2);
+      if (n >= 9) {
+        const uint8_t* pre = &plain[5];
+        if (memcmp(pre, the_mesh.self_id.pub_key, 4) == 0) strncpy(m->sender, "You", sizeof(m->sender) - 1);
+        else {
+          ContactInfo* a = the_mesh.lookupContactByPubKey(pre, 4);
+          if (a) strncpy(m->sender, a->name, sizeof(m->sender) - 1);
+          else snprintf(m->sender, sizeof(m->sender), "%02X%02X%02X%02X", pre[0], pre[1], pre[2], pre[3]);
+        }
+      }
+      heap_caps_free(plain);
+    }
+  }
   m->ts = rtc_clock.getCurrentTime();
   m->sender_ts = sender_timestamp;
   persistAdd(*m);

@@ -1,7 +1,91 @@
+<div align="center">
+
 # MeshSonar Firmware
 
-Touch firmware for the Heltec WiFi LoRa 32 V4 + Expansion Kit (Touch), branded MeshSonar, built on the
-official MeshCore firmware. Plan: `InnoKnowledge/Claude outputs/INX-AI-01/2026-11-27_INX-AI-01_meshsonar-firmware-plan.md`.
+**A full MeshCore radio in your hand. No phone, no internet, no app required.**
+
+Touch firmware for the **Heltec WiFi LoRa 32 V4 + Expansion Kit (Touch)** and the **V4-R8 + Expansion Kit V2**,
+built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1.18.0, MIT).
+
+[**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com)
+
+<img src="web/flasher/shots/home.png" width="320" alt="Home: every tool one tap away"> <img src="web/flasher/shots/spectrum.png" width="320" alt="Spectrum scan with waterfall">
+
+</div>
+
+---
+
+MeshSonar Firmware turns the Heltec touch kit into an **offline MeshCore companion** and a **MeshSonar observer** at the
+same time. Read and send messages, administer repeaters, look at the RF around you and map coverage, all from the
+touch screen. The mesh side is stock MeshCore, so it talks to every other MeshCore node exactly as normal, and the
+MeshCore phone apps still pair over Bluetooth whenever you want them.
+
+Made for the community, free and open source (MIT).
+
+## Install
+
+1. Open **<https://meshsonar.com/firmware/>** in **Chrome or Edge** on a computer.
+2. Plug the radio in with a USB-C **data** cable and press **Install** (first time; erases the radio) or **Update** (keeps everything).
+3. Tap the targets to calibrate the touch screen. Done in about a minute.
+
+Web installs include an offline **Columbus, OH** base map. Updates after that can come over Wi-Fi from the radio itself
+(More > Updates).
+
+| Board | Status |
+|---|---|
+| Heltec WiFi LoRa 32 **V4** + Expansion Kit (Touch) | tested on hardware |
+| Heltec WiFi LoRa 32 **V4-R8** + Expansion Kit V2 | new, not yet tested on hardware: tell us how it goes |
+
+## What it does
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Messaging, offline**
+- DMs, channels and rooms from the touch screen, saved across power-off
+- Unread counts, filters (Unread, Not replied, Direct, Channels), per-chat mute
+- Join `#hashtag` channels by name, add private ones by key
+- Delivery you can see: retries, flood fallback, "heard N repeats", tap to resend
+- Full keyboard (or a CardKB), quick replies, `@[name]` replies, contact cards
+
+**Nodes and repeater admin**
+- Contacts, repeaters and rooms with search, filters and distance
+- Log in, Status, Telemetry, Neighbours, Trace, Command line, Reset path
+- Repeater ping: how well it hears you, battery, uptime, round trip
+
+**Maps, offline**
+- Map stored in the radio's own flash; markers, packet pulses
+- MeshSonar coverage and repeater overlays, kept for offline use
+- Online vector tiles drawn on the radio when on Wi-Fi
+
+</td>
+<td width="50%" valign="top">
+
+**RF tools**
+- **Packets**: every packet heard, decoded (type, route, hops, SNR, RSSI)
+- **Spectrum**: band sweep with peak hold and an SDR-style **waterfall**; listen only
+- **Signal probe**: zero-hop coverage probes, by hand or as you move
+- Discover nearby, Trace, radio stats and airtime
+
+**MeshSonar observer**
+- Logs what it hears to flash, shares live to meshsonar.com over Wi-Fi
+- **Wardrive** GPS track; **offline backlog** uploads when you're back online
+
+**Apps and more**
+- **Lua apps** in a sandbox (they can never transmit), plus an app catalog
+- **Web console**: messages, live screen, files, settings, from a browser
+- Local **app API** with Bluetooth-signed pairing and mDNS
+- Updates over Wi-Fi with rollback, sounds and quiet hours, PIN lock, large text
+
+</td>
+</tr>
+</table>
+
+<p align="center">
+<img src="web/flasher/shots/chats.png" width="240" alt="Chats"> <img src="web/flasher/shots/map.png" width="240" alt="Offline map"> <img src="web/flasher/shots/tools.png" width="240" alt="Tools"><br>
+<img src="web/flasher/shots/packets.png" width="240" alt="Packets"> <img src="web/flasher/shots/nodes.png" width="240" alt="Nodes"> <img src="web/flasher/shots/sonar.png" width="240" alt="MeshSonar uplink">
+</p>
 
 ## How it is put together
 
@@ -47,7 +131,7 @@ official MeshCore firmware. Plan: `InnoKnowledge/Claude outputs/INX-AI-01/2026-1
 | `docs/DISCORD-ANNOUNCEMENT.md` | the 0.2.0 launch post (`tools/post_discord.py`) |
 | `THIRD_PARTY_NOTICES.md` | every component in the binary and its licence |
 
-## Release (publishes to https://meshsonar.com/firmware/)
+## Release (maintainers; publishes to https://meshsonar.com/firmware/)
 
 1. Bump `MS_FW_VERSION` in `platformio.ini`, update `CHANGELOG.md`, commit.
 2. `~/.venvs/inx/bin/python tools/release.py --channel stable --notes "..." --site <meshcore-insights checkout>/public/firmware`
@@ -113,3 +197,13 @@ No GPL code. No wadamesh code: wadamesh was used only as a feature checklist.
 Settings > MeshSonar account: choose your own radio (from contacts, or type its key) and this radio's broker login
 token names it in the `owner` claim. MeshSonar shows the owner an offer on meshsonar.com/me/observers (ID step 5).
 Console: `owner`, `owner <64 hex>`, `owner clear`, `token` (prints the claims of the next login).
+
+## Credits
+
+Built on [MeshCore](https://github.com/meshcore-dev/MeshCore) by Scott Powell and contributors. Uses
+[LVGL](https://lvgl.io), [LovyanGFX](https://github.com/lovyan03/LovyanGFX), [Lua](https://www.lua.org),
+[Tabler Icons](https://tabler.io/icons), the [Barlow](https://github.com/jpt/barlow) typeface, map data
+© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors and place names from [GeoNames](https://www.geonames.org).
+Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with Heltec or the MeshCore project.
+
+Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).

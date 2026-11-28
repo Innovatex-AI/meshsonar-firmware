@@ -44,7 +44,7 @@ header, app descriptor, app-slot size from the built partition table, marker = v
 the landing page `index.html` (pick a board, Install or Update), `ewt/` (ESP Web Tools, once), and per board
 `<board>/index.html`, `<board>/{stable,beta}.json` feeds, `<board>/{stable,beta}-{update,install}.json` manifests and
 `<board>/<version>/` (app, bootloader, partitions, boot_app0, SHA256SUMS, release.json). Offsets in the manifests come
-from the built partition table. `--site` copies it into the website's `public/firmware/`: current files are replaced,
+from the built partition table. `tools/verify_site.py <site>` checks a deployed copy (pages, feeds, manifests, bins, SHA-256, headless Chromium). `--site` copies it into the website's `public/firmware/`: current files are replaced,
 older version folders stay. A stable release also becomes a board's beta build when beta has nothing newer.
 `--channel beta` publishes only the beta feeds and manifests. `--boards v4` or `--boards r8` limits the build.
 Then commit in the website repo (meshcore-insights, see its `docs/firmware-hosting.md`), merge to main and deploy with

@@ -1,6 +1,7 @@
 // Firmware updates: MeshSonar feed check, HTTPS download into the inactive app slot, local upload (POST /update),
 // rollback safety. See MSOta.h for the design. Only the other app slot is written; nvs, spiffs (MeshCore identity,
 // contacts, settings, messages) and the maps partition are never touched.
+#include "MSNetGate.h"
 #include "MSOta.h"
 #include "MSWifi.h"
 #include "MyMesh.h"            // FIRMWARE_VERSION (MeshCore core version) for the status line
@@ -451,12 +452,14 @@ static void do_install(bool force) {
 
 enum Job { J_CHECK = 1, J_CHECK_QUIET, J_INSTALL, J_INSTALL_FORCE };
 static void ota_task(void* arg) {
+  bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   Job j = (Job)(intptr_t)arg;
   if (j == J_CHECK || j == J_CHECK_QUIET) do_check(j == J_CHECK_QUIET);
   else do_install(j == J_INSTALL_FORCE);
   if (st == CHECKING || st == DOWNLOADING) st = IDLE;
   set_text("");
   task = nullptr;
+  if (gated) MSNetGate::give();
   vTaskDelete(nullptr);
 }
 

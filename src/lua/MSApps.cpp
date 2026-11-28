@@ -1,5 +1,6 @@
 // App platform: installed apps, built-in apps, the MeshSonar catalog, the web upload page, web requests and the console.
 // See MSApps.h. The Lua state itself is in MSLuaHost.cpp, the screens in src/ui/MSUIApps.cpp.
+#include "../net/MSNetGate.h"
 #include "MSApps.h"
 #include "MSLuaHost.h"
 #include "MSJson.h"
@@ -300,6 +301,7 @@ static esp_err_t on_evt(esp_http_client_event_t* e) {
 }
 
 static void task(void*) {
+  bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   esp_http_client_config_t c = {};
   c.url = R->url;
   c.event_handler = on_evt;
@@ -318,6 +320,7 @@ static void task(void*) {
   R->body[R->len] = 0;
   __sync_synchronize();   // everything above is visible before the UI task sees state 2
   R->state = 2;
+  if (gated) MSNetGate::give();
   vTaskDelete(nullptr);
 }
 

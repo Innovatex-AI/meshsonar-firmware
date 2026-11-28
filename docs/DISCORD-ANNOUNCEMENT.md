@@ -21,6 +21,8 @@ The parser reads only the blocks below: each starts with a `<!-- message N -->` 
 
 MeshSonar firmware is an offline MeshCore companion *and* a MeshSonar observer in one. It runs **unmodified MeshCore v1.18.0** (MIT) underneath; we only built the touch screen, tools and uplink around it, so the mesh side behaves exactly like stock MeshCore. The phone app still pairs over Bluetooth whenever you want it.
 
+**Home is a launcher**: every tool one tap away, with live status on each tile (unread, contacts, last packet, Wi-Fi, uplink)
+
 **Messaging, offline**
 - DMs and channels typed and sent from the touch screen, saved across power-off
 - Join #hashtag channels by name or add private ones with a key
@@ -42,7 +44,7 @@ MeshSonar firmware is an offline MeshCore companion *and* a MeshSonar observer i
 <!-- attach: tools.png, packets.png, spectrum.png, sonar.png -->
 **RF tools**
 - **Packets**: every packet heard, with type, route, hops, SNR and RSSI
-- **Spectrum**: sweep 902-928 MHz (or your own range) with peak hold. Listen only, it never transmits
+- **Spectrum**: sweep 902-928 MHz (or your own range) with peak hold and an **SDR-style waterfall**. Listen only, it never transmits
 - **Signal probe**: zero-hop probes by hand or as you move, logged with GPS, kept inside your TX budget
 - **Discover** nearby, **Trace** a path, radio stats, airtime, advert here or flood
 

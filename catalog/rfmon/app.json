@@ -1,6 +1,6 @@
 {
- "name": "RF Monitor",
- "version": "1.0.1",
+ "name": "Packet stats",
+ "version": "1.0.3",
  "icon": "RF",
  "description": "Every packet this radio hears, newest first",
  "permissions": {

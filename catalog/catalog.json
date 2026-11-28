@@ -64,8 +64,8 @@
   },
   {
    "id": "rfmon",
-   "name": "RF Monitor",
-   "version": "1.0.1",
+   "name": "Packet stats",
+   "version": "1.0.3",
    "icon": "RF",
    "description": "Every packet this radio hears, newest first",
    "permissions": {
@@ -73,8 +73,8 @@
    },
    "memory_kb": 64,
    "url": "rfmon/main.lua",
-   "size": 2721,
-   "sha256": "fdd6f2e1c57d8840148554eb9461a377366c034fedea63a2432cebd2e49e3755",
+   "size": 2723,
+   "sha256": "54f8a172b80918c75cd7b819e8c13d5110332bade6288907e7f4dca44f34f045",
    "min_firmware": "0.1.0"
   }
  ]

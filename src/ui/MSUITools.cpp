@@ -23,7 +23,7 @@ static const char* L_ICON[L_COUNT] = {
   LV_SYMBOL_UPLOAD, LV_SYMBOL_WIFI, LV_SYMBOL_DRIVE, LV_SYMBOL_DOWNLOAD, LV_SYMBOL_SETTINGS, LV_SYMBOL_BELL, LV_SYMBOL_SHUFFLE,
   LV_SYMBOL_POWER };
 static const char* L_NAME[L_COUNT] = {
-  "Chats", "Nodes", "Map", "Discover", "RF monitor", "Spectrum", "Signal probe", "Trace", "Radio", "Radio stats", "Terminal", "GPS",
+  "Chats", "Nodes", "Map", "Discover", "Packets", "Spectrum", "Signal probe", "Trace", "Radio", "Radio stats", "Terminal", "GPS",
   "Sensors", "Apps", "MeshSonar", "Wi-Fi", "Web console", "Updates", "Settings", "Advert here", "Advert flood", "Screen off" };
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
@@ -196,7 +196,7 @@ static void rf_pause(lv_event_t* e) { (void)e; rf_paused = !rf_paused; lv_label_
 
 void build_rfmon() {
   lv_obj_t* p = pages[P_RFMON] = make_page(true);
-  lv_obj_t* h = header(p, "RF monitor", rf_back, nullptr, nullptr, &rf_sub);
+  lv_obj_t* h = header(p, "Packets", rf_back, nullptr, nullptr, &rf_sub);
   lv_obj_t* b = button(h, 40, 28, C_SURF_HI, C_TEXT, LV_SYMBOL_PAUSE, rf_pause, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   rf_list = scroll_list(p, SW, FH() - 34);

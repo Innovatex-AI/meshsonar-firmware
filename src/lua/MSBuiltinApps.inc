@@ -67,7 +67,7 @@ show()
 timer.every(5000, show)
 )MSAPP" },
   { "coverage",
-    R"MSAPP({"name":"Coverage","version":"1.0.1","icon":"CV","description":"Best signal of the packets heard, over time","permissions":{"http":false},"memory_kb":64,"src":"builtin"})MSAPP",
+    R"MSAPP({"name":"Coverage","version":"1.0.0","icon":"CV","description":"Best signal of the packets heard, over time","permissions":{"http":false},"memory_kb":64,"src":"builtin"})MSAPP",
     R"MSAPP(-- Coverage meter: the best SNR and RSSI of the packets heard in the last minute, every 5 s, with a 10-minute chart.
 -- Walk or drive with it to see where the mesh reaches you. Reads the recent-packet ring only; never transmits.
 
@@ -118,7 +118,7 @@ local function sample()
     home.set(string.format("Best SNR %+.1f dB", best))
   else
     big:set("--")
-    rating:set(mesh.logging() and "Nothing heard in the last minute" or "Turn on \"Log what this radio hears\" in Tools > MeshSonar")
+    rating:set(mesh.logging() and "Nothing heard in the last minute" or "Turn on \"Log what this radio hears\" in More > MeshSonar")
     rating:color("muted")
     snr_bar:set(0, 35)
     hist[#hist + 1] = -20
@@ -138,7 +138,7 @@ timer.every(5000, sample)
     R"MSAPP({"name":"MeshSonar Region","version":"1.0.0","icon":"MS","description":"Your MeshSonar region's figures (needs Wi-Fi)","permissions":{"http":true},"memory_kb":64,"src":"builtin"})MSAPP",
     R"MSAPP(-- MeshSonar region dashboard: the public figures of a MeshSonar region (drives, coverage, repeaters) from
 -- https://<region>.meshsonar.com/api/cmh/public-stats. Needs Wi-Fi. The region is the radio's MeshSonar
--- airport code (Tools > MeshSonar) unless you pick another one here.
+-- airport code (More > MeshSonar) unless you pick another one here.
 
 local region = store.get("region")
 if not region or region == "" then
@@ -233,11 +233,11 @@ timer.every(60000, function()        -- retry sooner while there is no Wi-Fi
 end)
 )MSAPP" },
   { "rfmon",
-    R"MSAPP({"name":"RF Monitor","version":"1.0.2","icon":"RF","description":"Every packet this radio hears, newest first","permissions":{"http":false},"memory_kb":64,"src":"builtin"})MSAPP",
+    R"MSAPP({"name":"Packet stats","version":"1.0.3","icon":"RF","description":"Every packet this radio hears, newest first","permissions":{"http":false},"memory_kb":64,"src":"builtin"})MSAPP",
     R"MSAPP(-- RF Monitor: the packets this radio hears (newest first) with signal, route and hops, and a count by kind.
--- Needs "Log what this radio hears" (Tools > MeshSonar), which keeps the recent-packet ring filled.
+-- Needs "Log what this radio hears" (More > MeshSonar), which keeps the recent-packet ring filled.
 
-ui.title("RF Monitor")
+ui.title("Packet stats")
 local FILTERS = { { "All", nil }, { "Adverts", "advert" }, { "Channel", "channel" }, { "Text", "text" }, { "Paths", "path" } }
 local filter = 1
 local paused = false
@@ -295,7 +295,7 @@ function refresh()
   table.sort(parts)
   local seen = mesh.packets_seen()
   if #pk == 0 then
-    summary:set(mesh.logging() and "Listening. Nothing heard yet." or "Turn on \"Log what this radio hears\" in Tools > MeshSonar to see packets.")
+    summary:set(mesh.logging() and "Listening. Nothing heard yet." or "Turn on \"Log what this radio hears\" in More > MeshSonar to see packets.")
   else
     summary:set(string.format("%d heard since start. Last %d: %s", seen, #pk, table.concat(parts, ", ")))
   end

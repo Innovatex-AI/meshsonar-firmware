@@ -1,7 +1,7 @@
 -- RF Monitor: the packets this radio hears (newest first) with signal, route and hops, and a count by kind.
 -- Needs "Log what this radio hears" (More > MeshSonar), which keeps the recent-packet ring filled.
 
-ui.title("RF Monitor")
+ui.title("Packet stats")
 local FILTERS = { { "All", nil }, { "Adverts", "advert" }, { "Channel", "channel" }, { "Text", "text" }, { "Paths", "path" } }
 local filter = 1
 local paused = false

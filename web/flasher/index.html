@@ -43,6 +43,44 @@ esp-web-install-button{display:block}
 esp-web-install-button[install-unsupported] .btn{display:none}
 .unsup{display:block;color:var(--warn)}
 footer{margin-top:28px;font-size:13px;color:var(--muted)}
+/* What's on the radio: gallery + feature list */
+.radio{margin:40px 0 0}
+.kicker{font:12px/1 "IBM Plex Mono",ui-monospace,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 8px}
+.radio h2.big{font-size:clamp(24px,4vw,32px);line-height:1.15;letter-spacing:-.015em;margin:0 0 8px}
+.radio h2.big em{font-style:normal;color:var(--accent)}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.facts span{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:3px 11px;color:var(--muted);background:var(--surf)}
+.facts b{color:var(--text);font-weight:600}
+.strip-wrap{position:relative;margin:18px -16px 0}
+.strip{display:flex;align-items:flex-start;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 16px 18px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.shot{flex:0 0 auto;scroll-snap-align:start;margin:0;width:min(330px,82vw);cursor:zoom-in}
+.shot.tall{width:min(192px,52vw)}
+.bezel{position:relative;background:#000;border:1px solid var(--line);border-radius:14px;padding:8px;
+  box-shadow:0 0 0 1px #000 inset,0 10px 30px -12px rgba(41,224,176,.35)}
+.bezel img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:6px;background:#0a0f18;image-rendering:auto}
+.shot.tall .bezel img{aspect-ratio:3/4}
+.shot:hover .bezel,.shot:focus-visible .bezel{border-color:var(--accent);outline:none}
+.shot figcaption{font-size:14px;line-height:1.4;margin-top:9px;color:var(--muted)}
+.shot figcaption b{display:block;color:var(--text);font-size:15px}
+.nav{position:absolute;top:calc(50% - 40px);width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:rgba(11,21,34,.92);
+  color:var(--text);font-size:20px;line-height:1;cursor:pointer;display:none}
+.nav.l{left:4px}.nav.r{right:4px}
+@media (hover:hover) and (min-width:700px){.nav{display:block}}
+.feat{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px}
+@media (max-width:640px){.feat{grid-template-columns:1fr}}
+.feat section{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.feat h3{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:16px}
+.feat h3 i{font:600 11px/1 "IBM Plex Mono",ui-monospace,Menlo,monospace;font-style:normal;color:var(--on-accent);background:var(--accent);border-radius:5px;padding:4px 6px;letter-spacing:.06em}
+.feat ul{margin:0;padding-left:18px;font-size:14.5px;line-height:1.5}
+.feat li{margin:4px 0}
+.feat .wide{grid-column:1/-1}
+.built{font-size:14px;color:var(--muted);margin:16px 0 0}
+dialog.lb{border:1px solid var(--line);border-radius:14px;background:var(--surf);color:var(--text);padding:12px;max-width:min(96vw,980px);width:auto}
+dialog.lb::backdrop{background:rgba(2,4,8,.85)}
+dialog.lb img{display:block;max-width:100%;max-height:78vh;width:auto;height:auto;margin:0 auto;border-radius:8px;image-rendering:pixelated}
+dialog.lb p{margin:10px 4px 2px;font-size:14px;color:var(--muted)}dialog.lb p b{color:var(--text)}
+dialog.lb .row{justify-content:space-between;margin-top:8px}
+dialog.lb button{font:inherit;font-size:14px;color:var(--text);background:var(--surf-hi);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -76,8 +114,124 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
   "Erase device", leave it <b>unticked</b> and press Next. A radio already on Wi-Fi can also update itself: <b>More &gt; Updates &gt; Check now</b>.</p>
 </div>
 
+<section class="radio" id="features" aria-labelledby="radio-h">
+  <p class="kicker">What's on the radio</p>
+  <h2 class="big" id="radio-h">The whole mesh in your hand. <em>No phone needed.</em></h2>
+  <p class="muted">MeshSonar turns the Heltec V4 touch kit into a complete MeshCore companion: messages, nodes, maps and radio tools
+  on its own touch screen, with no phone and no internet. With Wi-Fi it is also a MeshSonar observer, sharing what it hears
+  to the live coverage maps on meshsonar.com. The phone app still works over Bluetooth whenever you want it.</p>
+  <div class="facts">
+    <span><b>MeshCore v1.18.0</b>, unmodified (MIT)</span>
+    <span><b>Offline</b> maps, chat and logs</span>
+    <span><b>Lua 5.4</b> apps</span>
+    <span>Heltec V4: <b>tested</b></span>
+    <span>V4-R8: <b>not yet tested</b> on hardware</span>
+  </div>
+
+  <div class="strip-wrap" id="shots-wrap">
+    <button class="nav l" type="button" aria-label="Previous screenshots" data-dir="-1">&lsaquo;</button>
+    <div class="strip" id="shots" tabindex="0" aria-label="Screenshots from the radio"></div>
+    <button class="nav r" type="button" aria-label="More screenshots" data-dir="1">&rsaquo;</button>
+  </div>
+
+  <div class="feat">
+    <section>
+      <h3><i>MSG</i>Messaging, offline</h3>
+      <ul>
+        <li>Direct messages and channels from the touch screen, with no phone. Messages and read markers survive power-off.</li>
+        <li>Join a hashtag channel by name, add a private channel with its key, or start a chat with a contact (favourites first).</li>
+        <li>Filters: All, Unread, Not replied, Direct, Channels. Unread badges, mark all read.</li>
+        <li>Delivery you can see: a DM retries, then resets the path and floods; "Not delivered" if it still fails, tap to resend. Your channel posts show "heard N repeats".</li>
+        <li>Full-width QWERTY with key popovers, quick replies and auto capitals. Reply with <code>@[name]</code>, mute a chat, share contact cards.</li>
+      </ul>
+    </section>
+    <section>
+      <h3><i>NODE</i>Nodes and repeater admin</h3>
+      <ul>
+        <li>Contacts, repeaters and rooms with filters (Fav, People, Repeaters, Rooms, Heard), search and distance.</li>
+        <li>Each node: key, last heard, path and position.</li>
+        <li>Log in, Status, Telemetry, Neighbours, Trace, repeater Command line, Reset path, Share, Favourite, Remove.</li>
+        <li>Repeater ping: the SNR and RSSI it heard you at, its battery, uptime and round trip, written into the thread.</li>
+        <li>Room posts show their author.</li>
+      </ul>
+    </section>
+    <section>
+      <h3><i>MAP</i>Maps, offline</h3>
+      <ul>
+        <li>The map lives in the radio's own flash: web installs include a Columbus, Ohio base map, street level across about 50 km.</li>
+        <li>Drag, zoom, centre on me; node markers, and pulses as packets are heard.</li>
+        <li>MeshSonar coverage and repeater overlays, cached for offline use.</li>
+        <li>On Wi-Fi: online vector tiles from zoom 11, drawn on the radio. Map packs for other areas can be uploaded from a browser.</li>
+      </ul>
+    </section>
+    <section>
+      <h3><i>RF</i>RF tools</h3>
+      <ul>
+        <li><b>Packets</b>: every packet heard, with type, route, hops, SNR and RSSI. Pause to read.</li>
+        <li><b>Spectrum</b>: sweep 902-928 MHz, around the mesh frequency, 863-870 MHz or your own range, with peak hold. Listen only, it never transmits.</li>
+        <li><b>Signal probe</b>: zero-hop probes by hand or automatically as you move, logged with GPS, kept inside your TX budget.</li>
+        <li><b>Discover</b> nearby nodes, <b>Trace</b> a path, radio stats, airtime, Advert here or flood.</li>
+      </ul>
+    </section>
+    <section class="wide">
+      <h3><i>UP</i>MeshSonar uplink, wardrive and offline backlog</h3>
+      <ul>
+        <li>Logs every packet it hears to flash with time and GPS position, with no network needed: heard, sent, best SNR, repeaters heard, a 24-hour chart.</li>
+        <li>Share live to MeshSonar over Wi-Fi: a secure connection, signed with the radio's own key, in the standard observer format.</li>
+        <li>Wardrive mode adds a GPS point every 15 seconds.</li>
+        <li>Offline backlog: what it hears while out of range is kept and uploaded when it is back online, up to 7 days later, and is never shown as live traffic.</li>
+        <li>Home shows your MeshSonar region's numbers: repeaters and companions active today, packets in 24 hours.</li>
+      </ul>
+    </section>
+    <section>
+      <h3><i>LUA</i>Lua apps</h3>
+      <ul>
+        <li>Small Lua 5.4 apps run on the radio in a sandbox. They read mesh data and draw their own screen; they can never transmit.</li>
+        <li>Built in: Airtime, Coverage, Packet stats and MeshSonar Region.</li>
+        <li>Get more from the MeshSonar catalog over Wi-Fi (size and SHA-256 checked), or upload your own from a browser.</li>
+        <li>An app can keep running in the background with a line on Home.</li>
+      </ul>
+    </section>
+    <section>
+      <h3><i>WEB</i>Web console and app API</h3>
+      <ul>
+        <li>Open the radio in a browser on the same Wi-Fi and approve it on the radio's screen.</li>
+        <li>Tabs: Dashboard, Messages (read and send), Screen (live picture; tap it to tap the radio), Files, Settings, Map pack. The radio's keys and contact files are never served.</li>
+        <li>A local app API with pairing signed over Bluetooth or approved on screen, and mDNS (<code>meshsonar-xxxxxxxx.local</code>).</li>
+      </ul>
+    </section>
+    <section>
+      <h3><i>OTA</i>Updates and web flasher</h3>
+      <ul>
+        <li>This page: Install or Update over USB from Chrome or Edge.</li>
+        <li>On the radio: More &gt; Updates &gt; Check now over Wi-Fi, Stable or Beta. Size, SHA-256 and board are checked before anything is switched.</li>
+        <li>Automatic rollback: if new firmware does not run for a minute, the radio goes back to the old one.</li>
+        <li>A daily check shows a banner, and it never installs on its own. A .bin can also be uploaded from a browser.</li>
+      </ul>
+    </section>
+    <section>
+      <h3><i>DEV</i>Device</h3>
+      <ul>
+        <li>Sounds for DMs, mentions, delivered and failed messages and low battery, with quiet hours. Uses the plug-in buzzer module, or flashes the screen.</li>
+        <li>Lock screen with a PIN. While locked, banners only say "New message".</li>
+        <li>CardKB keyboard support, Normal or Large text, auto-rotate with a lock, and a dim-clock screensaver.</li>
+        <li>Up to 5 saved Wi-Fi networks, with Wi-Fi and Bluetooth running together. Plus time zones, battery calibration and touch calibration.</li>
+      </ul>
+    </section>
+  </div>
+  <p class="built">Built on unmodified <a href="https://github.com/meshcore-dev/MeshCore">MeshCore</a> companion v1.18.0 (MIT). MeshSonar adds only the screen, tools and uplink around it, so the
+  radio's mesh behaviour is MeshCore's own. Screens are 320&times;240, shown here at 2&times;.</p>
+</section>
+
+<dialog class="lb" id="lb" aria-label="Screenshot">
+  <img id="lb-img" alt="">
+  <p id="lb-cap"></p>
+  <div class="row"><button type="button" id="lb-prev">&lsaquo; Previous</button><button type="button" id="lb-close">Close</button><button type="button" id="lb-next">Next &rsaquo;</button></div>
+</dialog>
+
 <footer>Flasher: <a href="https://github.com/esphome/esp-web-tools">ESP Web Tools</a> 10.4.0 (Apache-2.0), served from this site.
-Release files and SHA-256 sums are in each board's version folder. MeshCore is MIT licensed.</footer>
+Release files and SHA-256 sums are in each board's version folder. MeshCore is MIT licensed.
+Map screenshots: map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL).</footer>
 </main>
 <script type="module" src="/*MS_EWT*/ewt/install-button.js"></script>
 <script>
@@ -135,6 +289,65 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
   chan.onchange = render;
   if (location.hash === '#beta') chan.value = 'beta';
   render();
+})();
+</script>
+<script>
+// Screenshot gallery. release.py lists the files found in web/flasher/shots/ in MS.shots; when the page is opened
+// straight from the repo (no list) every name is tried and missing ones are dropped quietly.
+(function () {
+  var SHOTS = [
+    ['home.png', 'Home', 'Every screen one tap away, with live status: clock and nearest town, unread, last node heard, 24 h sensor chart.'],
+    ['chats.png', 'Chats', 'Direct messages and channels with filters, unread badges and delivery status, all from the screen.'],
+    ['nodes.png', 'Nodes', 'Contacts, repeaters and rooms with search and distance. Log in, status, telemetry, neighbours, CLI.'],
+    ['map.png', 'Offline map', 'Stored in the radio\'s flash. Node markers and MeshSonar coverage, no internet needed.'],
+    ['tools.png', 'Tools', 'Packets, Spectrum, Signal probe, Discover, Trace, Terminal, GPS, Sensors and Apps.'],
+    ['packets.png', 'Packets', 'Every packet the radio hears: type, route, hops, SNR and RSSI.'],
+    ['spectrum.png', 'Spectrum', 'Sweep the band with peak hold and the mesh frequency marked. Listen only.'],
+    ['sonar.png', 'MeshSonar', 'Log, share live and wardrive. Heard, sent and waiting backlog, with a 24 h chart.'],
+    ['app-airtime.png', 'Airtime app', 'A built-in Lua app: how much of the time this radio transmits and receives.'],
+    ['settings.png', 'Settings', 'Screen, lock PIN, sounds and quiet hours, Bluetooth, time zone, who can read your position.']
+  ];
+  var MSc = window.MS || {}, base = (MSc.base || '') + 'shots/';
+  var have = Array.isArray(MSc.shots) ? MSc.shots : null;
+  var list = SHOTS.filter(function (s) { return !have || have.indexOf(s[0]) >= 0; });
+  var strip = document.getElementById('shots'), wrap = document.getElementById('shots-wrap');
+  var lb = document.getElementById('lb'), lbImg = document.getElementById('lb-img'), lbCap = document.getElementById('lb-cap');
+  var shown = [], cur = 0;
+  function done() { if (!strip.children.length) wrap.hidden = true; }
+  if (!list.length) { wrap.hidden = true; return; }
+  list.forEach(function (s) {
+    var f = document.createElement('figure'); f.className = 'shot'; f.tabIndex = 0; f.setAttribute('role', 'button');
+    f.setAttribute('aria-label', s[1] + ': open larger');
+    var bz = document.createElement('div'); bz.className = 'bezel';
+    var im = new Image(); im.loading = 'lazy'; im.decoding = 'async'; im.alt = s[1] + ' screen on the radio';
+    im.width = 640; im.height = 480;
+    im.onload = function () { if (im.naturalHeight > im.naturalWidth) { f.classList.add('tall'); im.width = 480; im.height = 640; } };
+    im.onerror = function () { f.remove(); shown = shown.filter(function (x) { return x.f !== f; }); done(); };
+    im.src = base + s[0];
+    bz.appendChild(im); f.appendChild(bz);
+    var cap = document.createElement('figcaption'); var b = document.createElement('b'); b.textContent = s[1];
+    cap.appendChild(b); cap.appendChild(document.createTextNode(s[2])); f.appendChild(cap);
+    var item = { f: f, src: im.src, t: s[1], d: s[2] }; shown.push(item);
+    function open() { cur = shown.indexOf(item); show(); }
+    f.onclick = open;
+    f.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    strip.appendChild(f);
+  });
+  function show() {
+    var it = shown[cur]; if (!it) return;
+    lbImg.src = it.src; lbImg.alt = it.t + ' screen on the radio';
+    lbCap.innerHTML = ''; var b = document.createElement('b'); b.textContent = it.t + '. '; lbCap.appendChild(b); lbCap.appendChild(document.createTextNode(it.d));
+    if (lb.showModal) { if (!lb.open) lb.showModal(); } else { window.open(it.src, '_blank'); }
+  }
+  function step(d) { if (!shown.length) return; cur = (cur + d + shown.length) % shown.length; show(); }
+  document.getElementById('lb-prev').onclick = function () { step(-1); };
+  document.getElementById('lb-next').onclick = function () { step(1); };
+  document.getElementById('lb-close').onclick = function () { lb.close(); };
+  lb.addEventListener('click', function (e) { if (e.target === lb) lb.close(); });
+  lb.addEventListener('keydown', function (e) { if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+  [].forEach.call(wrap.querySelectorAll('.nav'), function (btn) {
+    btn.onclick = function () { strip.scrollBy({ left: +btn.getAttribute('data-dir') * strip.clientWidth * 0.8, behavior: 'smooth' }); };
+  });
 })();
 </script>
 </body>

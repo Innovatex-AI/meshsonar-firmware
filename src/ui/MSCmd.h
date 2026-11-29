@@ -73,13 +73,17 @@ namespace MSCmd {
   void shareContact(const uint8_t* pub);
   void setFavourite(const ContactInfo& c, bool fav);
   void setChannel(int idx, const char* name, const uint8_t secret16[16]);
-  void setRadio(float freq_mhz, float bw_khz, uint8_t sf, uint8_t cr);
+  void setRadio(float freq_mhz, float bw_khz, uint8_t sf, uint8_t cr, bool repeat);   // repeat: this radio also repeats (1.18, allowed bands only)
+  void setAutoAdd(uint8_t config, uint8_t max_hops);   // CMD_SET_AUTOADD_CONFIG: AUTO_ADD_* bits
+  void setFloodScope(const char* name);                 // CMD_SET_DEFAULT_FLOOD_SCOPE: region name (key = SHA-256 of it), "" = none
   void setTxPower(int8_t dbm);
   void setName(const char* name);
   void advert(bool flood);
   void stats(uint8_t type);   // 0 core, 1 radio, 2 packets
   void localCli(const char* cmd);       // this radio's own CLI (MeshCore 1.18 CMD_RUN_CLI_COMMAND); the reply is printed on Serial
+  void clearLogins();                    // forget every saved repeater/room login (NVS too)
   void setBlePin(uint32_t pin);          // 0 = default, or 6 digits
+  void setPathHashMode(uint8_t mode);    // outgoing path hash size: 0 = 1 byte, 1 = 2 bytes, 2 = 3 bytes (CMD_SET_PATH_HASH_MODE)
   // sharing and contact options (CMD_SET_OTHER_PARAMS): telemetry modes 0 deny, 1 contacts with permission, 2 everyone
   void setOther(uint8_t manual_add, uint8_t tm_base, uint8_t tm_loc, uint8_t tm_env, uint8_t loc_policy, uint8_t multi_acks);
   void reboot();

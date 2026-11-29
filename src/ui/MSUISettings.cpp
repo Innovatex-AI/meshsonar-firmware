@@ -270,7 +270,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[32];
+static lv_obj_t* st_val[40];
 static void st_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
 
 static void pin_new_done(const char* t) {
@@ -360,7 +360,29 @@ static void st_cb(lv_event_t* e) {
     case 5: T->setBle(!T->bleOn()); break;
     case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done); return;
     case 7: n.advert_loc_policy = p->advert_loc_policy ? 0 : 1; send_other(&n); break;
-    case 8: n.manual_add_contacts = p->manual_add_contacts ? 0 : 1; send_other(&n); break;
+    case 8: {   // Automatically (all) -> Companions -> Repeaters -> Companions and rooms -> Ask me (none)
+      static const uint8_t PRE[4] = { 0x02, 0x04, 0x0A, 0x00 };
+      uint8_t keep = p->autoadd_config & 0x01;   // "replace the oldest when full" stays as it was
+      int cur = -1;
+      if (p->manual_add_contacts & 1) for (int i = 0; i < 4; i++) if ((p->autoadd_config & 0x1E) == PRE[i]) cur = i;
+      int nx = cur + 1;   // -1 (automatic) -> 0 ... 3 (ask me) -> back to automatic
+      if (nx >= 4) { n.manual_add_contacts = 0; send_other(&n); }
+      else {
+        n.manual_add_contacts = 1; send_other(&n);
+        MSCmd::setAutoAdd(PRE[nx] | keep, p->autoadd_max_hops); p->autoadd_config = PRE[nx] | keep;
+      }
+      break;
+    }
+    case 30: {
+      bool on = !p->isRepeatEn();
+      MSCmd::setRadio(p->freq, p->bw, p->sf, p->cr, on);
+      toast("Repeat packets", on ? "Asked the radio to repeat. It refuses outside the bands where companion repeating is allowed." : "Off: this radio no longer repeats", -1);
+      break;
+    }
+    case 31: promptText("Flood scope: a region name like #ohio, empty for none", p->default_scope_name, [](const char* t) {
+      MSCmd::setFloodScope(t ? t : "");
+      toast("Flood scope", t && *t ? "Floods now carry this region's scope" : "No scope: floods go everywhere", -1);
+    }); return;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
     case 10: n.telemetry_mode_loc = next_mode(p->telemetry_mode_loc); send_other(&n); break;
     case 11: n.telemetry_mode_env = next_mode(p->telemetry_mode_env); send_other(&n); break;
@@ -390,6 +412,12 @@ static void st_cb(lv_event_t* e) {
     case 25:
       if (!fem_adjustable()) { toast("Front-end amplifier", "This radio's front end has no adjustable receive amplifier", -1); return; }
       MSCmd::localCli(fem_on() ? "set radio.fem.rxgain off" : "set radio.fem.rxgain on"); toast("Front-end amplifier", "Sent to the radio", -1); break;
+    case 29: {   // 1 -> 2 -> 3 bytes per repeater in the paths this radio's floods collect; repeaters on older firmware
+      uint8_t m = (uint8_t)((p->path_hash_mode + 1) % 3);   // only pass on 1-byte paths
+      MSCmd::setPathHashMode(m); p->path_hash_mode = m;
+      toast("Path hash size", m == 0 ? "1 byte: works with every repeater" : m == 1 ? "2 bytes: fewer mix-ups; needs repeaters on MeshCore 1.14+" : "3 bytes: fewest mix-ups; needs repeaters on MeshCore 1.14+", -1);
+      break;
+    }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
@@ -468,6 +496,8 @@ void build_settings() {
   row(body, 5, "Bluetooth"); row(body, 6, "Pairing PIN");
   section(body, "RADIO");
   row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier");
+  row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)");
+  row(body, 31, "Flood scope (region)");
   note(body, "Name, frequency, bandwidth, SF, CR and TX power: Tools > Radio.");
   section(body, "POSITION AND PRIVACY");
   row(body, 7, "Position in my adverts"); row(body, 10, "Who can read my position"); row(body, 9, "Who can read my battery");
@@ -507,7 +537,11 @@ void refresh_settings() {
   sv(5, T->bleOn() ? (T->appConnected() ? "On · connected" : "On") : "Off");
   svf(6, "%06u%s", (unsigned)the_mesh.getBLEPin(), p->ble_pin ? "" : " (default)");
   sv(7, p->advert_loc_policy ? "Shared" : "Hidden");
-  sv(8, p->manual_add_contacts ? "Ask me" : "Automatically");
+  if (!(p->manual_add_contacts & 1)) sv(8, "Automatically");
+  else switch (p->autoadd_config & 0x1E) { case 0x02: sv(8, "Companions only"); break; case 0x04: sv(8, "Repeaters only"); break;
+                                           case 0x0A: sv(8, "Companions and rooms"); break; case 0: sv(8, "Ask me"); break; default: sv(8, "Custom"); }
+  sv(30, p->isRepeatEn() ? "On" : "Off");
+  sv(31, p->default_scope_name[0] ? p->default_scope_name : "None");
   sv(9, WHO[p->telemetry_mode_base % 3]);
   sv(10, WHO[p->telemetry_mode_loc % 3]);
   sv(11, WHO[p->telemetry_mode_env % 3]);
@@ -531,6 +565,7 @@ void refresh_settings() {
   { int mv = T->board()->getBattMilliVolts(); svf(23, "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv)); }
   sv(24, p->rx_boosted_gain ? "Boosted" : "Power saving");
   sv(25, fem_adjustable() ? (fem_on() ? "On" : "Off") : "Fixed");
+  { static const char* const HS[3] = { "1 byte", "2 bytes", "3 bytes" }; sv(29, HS[p->path_hash_mode % 3]); }
   static const char* DBL[3] = { "Nothing", "Screen off", "Send advert" };
   sv(26, DBL[btn_double_action % 3]);
   sv(27, MSKbd::present() ? "Connected" : "Not found");

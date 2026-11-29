@@ -46,19 +46,18 @@ Next to the flasher files, on the site's `/firmware/` tree, shared by both board
                                             slug|name|lat|lon|west|south|east|north|size|sha256|file
     /firmware/<board>/partitions.json       the maps partition's offset and size (for the flasher's area picker)
 
-`tools/release.py` publishes them: `--map-dir dist/maps` (the default when it exists) copies the packs and both catalog
-files to `dist/firmware/maps/`, and `--site` copies only packs that changed. The board's static Install manifest still
+`tools/release.py --map-dir dist/maps` (the default when it exists) checks the packs against the catalog and uses the
+default region's pack in the Install manifests; the upload to the server is `fwmaps-sync.sh` (below). The board's static Install manifest still
 writes the Columbus pack (`--default-region cmh`, now from `../maps/` instead of a per-board copy); the static Update
 manifest no longer writes any map, so Update keeps the map the radio has.
 
-**Hosting cost (decision for the site owner).** The site's `public/firmware/` is in the meshcore-insights git repo and
-each deploy builds it into the app image, so 1.3 GB of packs there means 1.3 GB more in the repo, in every deploy
-upload and in each kept image. The URL contract (`https://meshsonar.com/firmware/maps/...`, used by the radio and the
-flasher) does not depend on where the files sit. Default taken here: publish them under `/firmware/maps/` as the brief
-says (`release.py --site` copies them); the better home is a plain directory on the server served at the same path
-(Caddy `handle /firmware/maps/*` + `file_server`, files synced with rsync, Cloudflare caching), which needs an infra
-change and a deploy, so it is left to Andy. Until packs are published, More > Updates says it cannot load the list and
-the flasher hides the area card.
+**Hosting (Andy, Nov 29 2026: "server").** The packs are not in the website repo: they live in `/mnt/msdata/fwmaps/` on
+meshsonar-1 and a small Caddy container (meshsonar-infra `stack/fwmaps`) serves them at the same URL through a Cloudflare
+tunnel path rule for `^/firmware/maps/`; the rest of `/firmware/` still comes from the website. Packs are cached for a
+year (the name carries the basemap date), the index files for 5 minutes. Upload and outside check:
+meshsonar-infra `scripts/deploy/fwmaps-sync.sh dist/maps` (packs first, index last). `release.py --site` no longer
+copies `maps/` into the site; the Install manifests still point at `../maps/<default pack>`, which that route serves.
+Setup steps (one `sudo` and one Cloudflare dashboard rule) are in the meshsonar-infra README, "Firmware map packs".
 
 Build: `~/.venvs/inx/bin/python tools/regionpacks.py build --out dist/maps` (3 at a time, about 2-3 hours for all,
 network bound on `api.meshsonar.com/basemap`; packs already in `--out` are kept, so it resumes). Only zoom 8-10 source

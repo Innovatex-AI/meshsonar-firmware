@@ -148,7 +148,7 @@ void UITask::loadStore() {
   // anything still "sending" at power-off did not finish
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
-    if (m->kind == MK_DM_OUT && (m->status == MS_SENDING || m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT)) m->status = MS_FAILED;
+    if ((m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT) && (m->status == MS_SENDING || m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT)) m->status = MS_FAILED;
   }
 }
 
@@ -330,6 +330,18 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   m->sender_ts = sender_timestamp;
   persistAdd(*m);
   _last_rx_ms = millis();
+  if (m->kind == MK_CLI_IN) {
+    // the reply answers the oldest command to that node still waiting (a node answers its commands in order)
+    for (int i = 0; i < _msg_count; i++) {
+      MSMessage* o = (MSMessage*) message(i);
+      if (o->kind != MK_CLI_OUT || memcmp(o->key, m->key, 6) != 0) continue;
+      if (o->status != MS_SENT_FLOOD && o->status != MS_SENT_DIRECT) continue;
+      o->status = MS_DELIVERED;
+      o->timeout_ms = millis() - o->sent_ms;   // round trip
+      persistUpdate(*o);
+      break;
+    }
+  }
   if (m->kind != MK_CLI_IN) MSUI::onIncoming(m);
   MSUI::onEvent(MSUI::EV_MESSAGE);
 }
@@ -394,11 +406,14 @@ void UITask::onControlDataRecv(const mesh::Packet* pkt) {
 
 void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, uint8_t flags, const uint8_t* path_snrs, const uint8_t* path_hashes, uint8_t path_len) {
   (void)auth_code; (void)flags;
-  if (tag != _trace.tag) return;
-  _trace.len = path_len > 16 ? 16 : path_len;
-  memcpy(_trace.hashes, path_hashes, _trace.len);
-  for (int i = 0; i < _trace.len; i++) _trace.snrs[i] = (int8_t)path_snrs[i];
-  _trace.snrs[_trace.len] = (int8_t)(pkt->getSNR() * 4);
+  if (tag != _trace.tag || _trace.started_ms == 0) return;
+  // path_len = bytes of hashes; one SNR per entry for 1-byte hashes (flags 0, which is what startTrace sends)
+  uint8_t sz = 1 << (flags & 3);
+  int n = path_len / sz;
+  if (n > TRACE_MAX) n = TRACE_MAX;
+  _trace.len = n;
+  for (int i = 0; i < n; i++) { _trace.hashes[i] = path_hashes[i * sz]; _trace.snrs[i] = (int8_t)path_snrs[i]; }
+  _trace.snrs[n] = (int8_t)(pkt->getSNR() * 4);
   _trace.at_ms = millis();
   _seq++;
   MSUI::onEvent(MSUI::EV_NODES);
@@ -489,7 +504,11 @@ bool UITask::sendCLI(const uint8_t* key_prefix, const char* cmd) {
   m->ts = rtc_clock.getCurrentTimeUnique();
   uint32_t est = 0;
   int rc = the_mesh.sendCommandData(*c, m->ts, 0, TXT_TYPE_CLI_DATA, m->text, est);
-  m->status = rc == MSG_SEND_FAILED ? MS_FAILED : MS_SENT_FLOOD;
+  m->status = rc == MSG_SEND_FAILED ? MS_FAILED : rc == MSG_SEND_SENT_FLOOD ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+  m->sent_ms = millis();
+  // a reply (MK_CLI_IN) is expected within MeshCore's estimate plus 20 %, plus 2 s: a node waits a moment
+  // (CLI_REPLY_DELAY_MILLIS) before it answers a command. No reply by then: checkTimeouts marks it failed ("no reply").
+  m->timeout_ms = rc == MSG_SEND_FAILED ? 0 : MSRetry::timeoutFor(est) + 2000;
   persistAdd(*m);
   _seq++;
   return rc != MSG_SEND_FAILED;
@@ -499,6 +518,12 @@ void UITask::checkTimeouts() {
   uint32_t now = millis();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
+    if (m->kind == MK_CLI_OUT) {   // commands are not retried (a repeat could run twice): no reply in time = failed
+      if ((m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT) && m->timeout_ms && now - m->sent_ms > m->timeout_ms) {
+        m->status = MS_FAILED; persistUpdate(*m); _seq++; MSUI::onEvent(MSUI::EV_MESSAGE);
+      }
+      continue;
+    }
     if (m->kind != MK_DM_OUT) continue;
     bool waiting = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
     MSRetry::Action a = MSRetry::decide(waiting, m->attempt, now, m->sent_ms, m->timeout_ms);
@@ -523,8 +548,13 @@ bool UITask::startDiscovery() {
   mesh::Packet* req = the_mesh.createControlData(cmd, sizeof(cmd));
   if (!req) return false;
   the_mesh.sendZeroHop(req);
+  _disc_started_ms = millis(); if (_disc_started_ms == 0) _disc_started_ms = 1;
   _seq++;
   return true;
+}
+
+bool UITask::traceWaiting() const {
+  return _trace.started_ms && !_trace.at_ms && millis() - _trace.started_ms < _trace.timeout_ms;
 }
 
 int UITask::discovered(Discovered* out, int max) const {
@@ -533,13 +563,19 @@ int UITask::discovered(Discovered* out, int max) const {
   return n;
 }
 
-bool UITask::startTrace(const uint8_t* path, uint8_t len) {
-  if (len == 0 || len > 16) return false;
+bool UITask::startTrace(const uint8_t* path, uint8_t len, const uint8_t* key6) {
+  if (len == 0 || len > TRACE_MAX) return false;   // each hop adds one SNR byte to a 64-byte packet path
   uint32_t auth = 0;
-  the_mesh.getRNG()->random((uint8_t*)&_trace.tag, 4);
-  _trace.len = 0; _trace.at_ms = 0;
-  mesh::Packet* pkt = the_mesh.createTrace(_trace.tag, auth, 0);
+  mesh::Packet* pkt = the_mesh.createTrace(0, auth, 0);   // flags 0: 1-byte hashes
   if (!pkt) return false;
+  the_mesh.getRNG()->random((uint8_t*)&_trace.tag, 4);
+  memcpy(pkt->payload, &_trace.tag, 4);
+  _trace.len = 0; _trace.at_ms = 0;
+  memset(_trace.key, 0, 6); if (key6) memcpy(_trace.key, key6, 6);
+  _trace.sent_len = len;
+  _trace.started_ms = millis(); if (_trace.started_ms == 0) _trace.started_ms = 1;
+  // about 10 s per hop out (the path holds each hop twice, plus the far end)
+  _trace.timeout_ms = 10000UL * ((len + 1) / 2) + 2000;
   the_mesh.sendDirect(pkt, path, len);
   _seq++;
   return true;
@@ -576,6 +612,7 @@ void UITask::loop() {
 #endif
   static uint32_t next_check = 0;
   if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
+  MSCmd::loop();   // one companion request at a time, with timeouts
   MSConsole::loop();
   MSUplink::loop();
   MSTcp::loop();

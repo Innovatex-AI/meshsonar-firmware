@@ -156,7 +156,15 @@ static void run(char* cmd) {
     while (*p == ' ') p++;
     if (!ssid[0]) Serial.println("ERR wifi join <ssid> <password>");
     else { MSWifi::setEnabled(true); MSWifi::connectTo(ssid, p); Serial.printf("OK wifi joining %s (password %u characters)\n", ssid, (unsigned)strlen(p)); }
-  } else if (strcmp(cmd, "wifi") == 0 && arg) {
+  } else if (strcmp(cmd, "wifi") == 0 && arg && strncmp(arg, "forget ", 7) == 0) {   // wifi forget <ssid>
+    MSWifi::forget(arg + 7);
+    Serial.printf("OK wifi forgot '%s'\n", arg + 7);
+  } else if (strcmp(cmd, "wifi") == 0 && arg && strcmp(arg, "list") == 0) {
+    for (int i = 0; i < MSWifi::savedCount(); i++) Serial.printf("WIFI saved %d '%s'\n", i, MSWifi::savedSsid(i));
+  } else if (strcmp(cmd, "logins") == 0 && arg && strcmp(arg, "clear") == 0) {   // forget every repeater/room login
+    MSCmd::clearLogins();
+    Serial.println("OK logins cleared");
+  } else if (strcmp(cmd, "wifi") == 0 && arg && (strcmp(arg, "on") == 0 || strcmp(arg, "off") == 0)) {
     MSWifi::setEnabled(strcmp(arg, "on") == 0);
     Serial.printf("OK wifi %s\n", arg);
   } else if (strcmp(cmd, "web") == 0) {   // web server status: URL, running, screen code

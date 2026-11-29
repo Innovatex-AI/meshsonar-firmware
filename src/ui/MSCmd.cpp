@@ -71,6 +71,7 @@ static void logins_save() {
   Preferences pf; if (!pf.begin("mscmd", false)) return;
   pf.putBytes("logins", r, sizeof(LoginRec) * nlog); pf.end();
 }
+void clearLogins() { nlog = 0; logins_loaded = true; Preferences pf; if (pf.begin("mscmd", false)) { pf.remove("logins"); pf.end(); } }
 static void logins_load() {
   if (logins_loaded) return;
   logins_loaded = true;

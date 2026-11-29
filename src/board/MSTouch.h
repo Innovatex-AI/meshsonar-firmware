@@ -35,6 +35,7 @@ class MSTouch {
   int _ox = 0, _oy = 0;        // reported position (held inside the dead zone)
   uint8_t _down_reads = 0;
   bool _ck_seen = false;       // controller sends a checksum in byte 7: enforce it
+  uint8_t _ck_run = 0;         // matching touch reports in a row before _ck_seen
   bool _frame_bad = false;     // last read was a torn / failed frame (not a clean "no contact")
   uint8_t _bad_run = 0;        // torn frames in a row while a finger is down
   int _sx = 0, _sy = 0;        // raw position where the contact last moved

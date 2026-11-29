@@ -1,5 +1,5 @@
 // Small accessors the local app API (src/net/MSAppApi.cpp) uses to read and change settings that the touch UI owns.
-// All of them run on the UI loop only (the app API hands its work to the UI loop, like the web console does).
+// All of them run on the UI loop only (the app API hands its work to the UI loop).
 #pragma once
 #include <stdint.h>
 
@@ -24,9 +24,3 @@ namespace MSUI {
   int  lock_clear(const char* pin);          // 0 cleared, -1 wrong PIN, -2 no PIN set
 }
 
-// Spectrum bins for the app API. Weak: MSUIRf.cpp provides it (docs/APP-INTEGRATION.md, "Spectrum bins accessor");
-// without it the API reports the scan state but no bins.
-namespace MSRf {
-  struct ScanView { float f0, f1, step; int n; uint32_t sweeps, seq; const int16_t* last; const int16_t* peak; };   // half-dB, INT16_MIN = no value
-  bool scanView(ScanView& v) __attribute__((weak));
-}

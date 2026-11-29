@@ -10,8 +10,7 @@ import serial
 
 HERE = __file__.rsplit("/", 1)[0]
 PAGES = ["home", "chats", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "tools", "rfmon", "radio",
-         "discover", "settings", "gps", "sensors", "terminal", "spectrum", "probe", "notify", "apps", "update",
-         "webcon", "link"]
+         "discover", "settings", "gps", "sensors", "notify", "update", "link"]
 MIN_HEAP = 7000      # internal RAM bytes
 MIN_PSRAM = 60000
 

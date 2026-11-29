@@ -2,11 +2,14 @@
 #include "MSUI.h"
 #include "MSConsole.h"
 #include "MSUplink.h"
+#include "MSHandoff.h"
 #include "MSRetry.h"
+#include "MSCmd.h"
 #include "MSTcp.h"
 #include "MSSd.h"
+#include "MSDrive.h"
 #ifdef BLE_PIN_CODE
-#include <helpers/esp32/SerialBLEInterface.h>
+#include "MSBleNimble.h"   // NimBLE companion link; MeshCore main.cpp's SerialBLEInterface maps to it (src/board/ble_shim)
 #endif
 #include <helpers/TxtDataHelpers.h>
 #include <helpers/AdvertDataHelpers.h>
@@ -15,11 +18,32 @@
 #include <esp_heap_caps.h>
 #include <Utils.h>
 
+// Internal RAM: this ESP-IDF build (CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL 4096) puts every plain malloc() under 4 KB in
+// internal RAM, so with Bluetooth and Wi-Fi up it was full of small blocks (14 KB free, largest 7.6 KB) and every TLS
+// task (update check, drive upload, map tiles, MeshSonar summary) failed to start. Lowering the threshold to 256 bytes,
+// before setup() runs, sends those allocations to PSRAM. Buffers that must be internal (DMA, ISR) are allocated with
+// explicit caps by their drivers and are not affected.
+#include <esp_heap_caps.h>
+// TLS (mbedTLS) allocates its record buffers and handshake state with heap_caps_calloc(INTERNAL) in this framework
+// build (CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC): ~40 KB a connection. With "Share live" holding one connection open, the
+// V4 (2 MB PSRAM) had no internal RAM left for a second one (update check, driver key, drive upload). Blocks of 256 bytes
+// and up now go to PSRAM (falling back to internal RAM), the way ESP-IDF's CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC does.
+#include <mbedtls/platform.h>
+static void* tls_calloc(size_t n, size_t size) {
+  size_t b = n * size;
+  void* p = b >= 256 ? heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : nullptr;
+  return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+static void tls_free(void* p) { heap_caps_free(p); }
+static struct ExtmemThreshold {
+  ExtmemThreshold() { heap_caps_malloc_extmem_enable(256); mbedtls_platform_set_calloc_free(tls_calloc, tls_free); }
+} s_extmem_threshold;
+
 static UITask* s_self = nullptr;
 static void raw_rx_hook(const uint8_t* raw, size_t len, int8_t snr4) { if (s_self) s_self->onRawRx(raw, len, snr4); }
 
 #ifdef BLE_PIN_CODE
-extern SerialBLEInterface bluetooth_interface;
+extern MSBleNimble bluetooth_interface;
 #endif
 extern MyMesh the_mesh;
 
@@ -33,6 +57,49 @@ static const char* MSG_PATH = "/msgs.bin";
 static const char* READ_PATH = "/msread.bin";
 static const size_t MSG_FILE_MAX = 420 * 1024;
 
+// ------------------------------------------------------------------ message details (MSMsgX)
+#define MSX_N 96
+static const char* MSX_PATH = "/msgx.bin";
+const MSMsgX* UITask::msgX(uint32_t id) const {
+  if (!_x || !id) return nullptr;
+  for (int i = 0; i < MSX_N; i++) if (_x[i].id == id) return &_x[i];
+  return nullptr;
+}
+MSMsgX* UITask::xFor(uint32_t id) {
+  if (!_x || !id) return nullptr;
+  for (int i = 0; i < MSX_N; i++) if (_x[i].id == id) return &_x[i];
+  MSMsgX* x = &_x[_x_head]; _x_head = (_x_head + 1) % MSX_N;
+  memset(x, 0, sizeof(*x)); x->id = id; x->path_len = 0xFF;
+  return x;
+}
+void UITask::xLoad() {
+  if (!_x) return;
+  File f = SPIFFS.open(MSX_PATH, "r");
+  if (!f) return;
+  if (f.size() == (size_t)(4 + MSX_N * sizeof(MSMsgX))) {
+    uint32_t head = 0; f.read((uint8_t*)&head, 4); _x_head = head % MSX_N;
+    f.read((uint8_t*)_x, MSX_N * sizeof(MSMsgX));
+  }
+  f.close();
+}
+void UITask::xSaveIfDue() {
+  if (!_x || !_x_dirty_ms || millis() - _x_dirty_ms < 5000) return;
+  _x_dirty_ms = 0;
+  File f = SPIFFS.open(MSX_PATH, "w");
+  if (!f) return;
+  uint32_t head = _x_head; f.write((const uint8_t*)&head, 4);
+  f.write((const uint8_t*)_x, MSX_N * sizeof(MSMsgX));
+  f.close();
+}
+static void x_from_packet(MSMsgX* x, mesh::Packet* pkt) {
+  if (!x || !pkt) return;
+  x->route = pkt->isRouteDirect() ? 2 : 1;
+  uint8_t bl = pkt->getPathByteLen();
+  if (bl <= sizeof(x->path)) { x->path_len = pkt->path_len; memcpy(x->path, pkt->path, bl); }
+  x->rssi = (int8_t)radio_driver.getLastRSSI();
+  x->len = (uint8_t)(pkt->payload_len + 2 + bl);
+}
+
 // ------------------------------------------------------------------ start-up
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
@@ -45,6 +112,8 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _msgs = (MSMessage*) heap_caps_calloc(MS_MAX_MESSAGES, sizeof(MSMessage), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (_msgs == nullptr) _msgs = (MSMessage*) calloc(MS_MAX_MESSAGES, sizeof(MSMessage));
   _reads = (ReadMark*) heap_caps_calloc(64, sizeof(ReadMark), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  _x = (MSMsgX*) heap_caps_calloc(MSX_N, sizeof(MSMsgX), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  xLoad();
   _disc = (Discovered*) heap_caps_calloc(24, sizeof(Discovered), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
 
@@ -56,6 +125,10 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   MSConsole::begin(this);
   MSUplink::begin(_interfaceManager);
   MSTcp::begin(_interfaceManager);
+#ifdef BLE_PIN_CODE
+  MSHandoff::begin(_interfaceManager, &bluetooth_interface);   // BLE hand-off decorator (docs/handoff-protocol.md)
+#endif
+  MSDrive::begin(this);   // after MSUplink: the drive listens to raw packets through its tap
 }
 
 #ifdef BLE_PIN_CODE
@@ -147,7 +220,7 @@ void UITask::loadStore() {
   // anything still "sending" at power-off did not finish
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
-    if (m->kind == MK_DM_OUT && (m->status == MS_SENDING || m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT)) m->status = MS_FAILED;
+    if ((m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT) && (m->status == MS_SENDING || m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT)) m->status = MS_FAILED;
   }
 }
 
@@ -304,6 +377,7 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   else m->kind = MK_DM_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
   m->hops = pkt ? pkt->getPathHashCount() : 0;
+  x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1;
   memcpy(m->key, from.id.pub_key, 6);
   strncpy(m->peer, from.name, sizeof(m->peer) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
@@ -329,15 +403,44 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   m->sender_ts = sender_timestamp;
   persistAdd(*m);
   _last_rx_ms = millis();
+  if (m->kind == MK_CLI_IN) {
+    // the reply answers the oldest command to that node still waiting (a node answers its commands in order)
+    for (int i = 0; i < _msg_count; i++) {
+      MSMessage* o = (MSMessage*) message(i);
+      if (o->kind != MK_CLI_OUT || memcmp(o->key, m->key, 6) != 0) continue;
+      if (o->status != MS_SENT_FLOOD && o->status != MS_SENT_DIRECT) continue;
+      o->status = MS_DELIVERED;
+      o->timeout_ms = millis() - o->sent_ms;   // round trip
+      persistUpdate(*o);
+      break;
+    }
+  }
   if (m->kind != MK_CLI_IN) MSUI::onIncoming(m);
   MSUI::onEvent(MSUI::EV_MESSAGE);
 }
 
+// A drive ping ("<name>: MS:<10 of 0-9a-z>") on #wardriving. Once the radio has joined the channel for its own drives,
+// every other driver's pings arrive as channel messages: dozens an hour of unread counts and banners (2026-11-29: 81
+// unread overnight). They are not chat, so they are not stored; the drive engine reads repeats from raw packets.
+static bool is_drive_ping(const ChannelDetails& ch, const char* text) {
+  if (strcasecmp(ch.name, "#wardriving") != 0) return false;
+  const char* sep = strstr(text, ": ");
+  const char* t = sep ? sep + 2 : text;
+  // MeshSonar's "MS:" + 10 [0-9a-z], and other wardriving apps' pings of the same shape ("MM:T1V2XUPB0g"): two capital
+  // letters, a colon, then 6 to 24 letters, digits, '_' or '-' (base64url) and nothing else
+  if (!(t[0] >= 'A' && t[0] <= 'Z' && t[1] >= 'A' && t[1] <= 'Z' && t[2] == ':')) return false;
+  int n = 0;
+  for (const char* c = t + 3; *c; c++, n++) if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || *c == '_' || *c == '-')) return false;
+  return n >= 6 && n <= 24;
+}
+
 void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const char* text) {
+  if (is_drive_ping(ch, text)) return;
   MSMessage* m = pushMessage();
   m->kind = MK_CH_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
   m->hops = pkt ? pkt->getPathHashCount() : 0;
+  x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1;
   int idx = the_mesh.findChannelIdx(ch.channel);
   m->key[0] = idx < 0 ? 0 : idx;
   strncpy(m->peer, ch.name, sizeof(m->peer) - 1);
@@ -393,11 +496,14 @@ void UITask::onControlDataRecv(const mesh::Packet* pkt) {
 
 void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, uint8_t flags, const uint8_t* path_snrs, const uint8_t* path_hashes, uint8_t path_len) {
   (void)auth_code; (void)flags;
-  if (tag != _trace.tag) return;
-  _trace.len = path_len > 16 ? 16 : path_len;
-  memcpy(_trace.hashes, path_hashes, _trace.len);
-  for (int i = 0; i < _trace.len; i++) _trace.snrs[i] = (int8_t)path_snrs[i];
-  _trace.snrs[_trace.len] = (int8_t)(pkt->getSNR() * 4);
+  if (tag != _trace.tag || _trace.started_ms == 0) return;
+  // path_len = bytes of hashes; one SNR per entry for 1-byte hashes (flags 0, which is what startTrace sends)
+  uint8_t sz = 1 << (flags & 3);
+  int n = path_len / sz;
+  if (n > TRACE_MAX) n = TRACE_MAX;
+  _trace.len = n;
+  for (int i = 0; i < n; i++) { _trace.hashes[i] = path_hashes[i * sz]; _trace.snrs[i] = (int8_t)path_snrs[i]; }
+  _trace.snrs[n] = (int8_t)(pkt->getSNR() * 4);
   _trace.at_ms = millis();
   _seq++;
   MSUI::onEvent(MSUI::EV_NODES);
@@ -415,6 +521,15 @@ bool UITask::sendAttempt(MSMessage* m) {
   m->timeout_ms = MSRetry::timeoutFor(est_timeout);   // firmware estimate plus 20 %
   if (rc == MSG_SEND_FAILED) m->status = MS_FAILED;
   else m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+  if (MSMsgX* x = xFor(m->id)) {
+    x->route = rc == MSG_SEND_SENT_FLOOD ? 1 : rc == MSG_SEND_FAILED ? 0 : 2;
+    x->path_len = 0xFF;
+    if (x->route == 2 && c->out_path_len != 0xFF) {
+      uint8_t bl = (uint8_t)((c->out_path_len & 63) * ((c->out_path_len >> 6) + 1));
+      if (bl <= sizeof(x->path)) { x->path_len = c->out_path_len; memcpy(x->path, c->out_path, bl); }
+    }
+    _x_dirty_ms = millis() | 1;
+  }
   return rc != MSG_SEND_FAILED;
 }
 
@@ -458,6 +573,8 @@ bool UITask::sendChannel(int channel_idx, const char* text) {
   bool ok = the_mesh.sendGroupMessage(m->ts, d.channel, _prefs->node_name, m->text, strlen(m->text));
   m->status = ok ? MS_SENT_FLOOD : MS_FAILED;
   m->sent_ms = millis();
+  if (MSMsgX* x = xFor(m->id)) { x->route = 1; _x_dirty_ms = millis() | 1; }
+  if (ok) { MSUplink::setTapForced(true, 2); _ch_listen_until = millis() + 120000UL; }   // hear the repeats even with logging off
   persistAdd(*m);
   uint8_t k[6] = { (uint8_t)channel_idx, 0, 0, 0, 0, 0 };
   markRead(1, k);
@@ -488,7 +605,11 @@ bool UITask::sendCLI(const uint8_t* key_prefix, const char* cmd) {
   m->ts = rtc_clock.getCurrentTimeUnique();
   uint32_t est = 0;
   int rc = the_mesh.sendCommandData(*c, m->ts, 0, TXT_TYPE_CLI_DATA, m->text, est);
-  m->status = rc == MSG_SEND_FAILED ? MS_FAILED : MS_SENT_FLOOD;
+  m->status = rc == MSG_SEND_FAILED ? MS_FAILED : rc == MSG_SEND_SENT_FLOOD ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+  m->sent_ms = millis();
+  // a reply (MK_CLI_IN) is expected within MeshCore's estimate plus 20 %, plus 2 s: a node waits a moment
+  // (CLI_REPLY_DELAY_MILLIS) before it answers a command. No reply by then: checkTimeouts marks it failed ("no reply").
+  m->timeout_ms = rc == MSG_SEND_FAILED ? 0 : MSRetry::timeoutFor(est) + 2000;
   persistAdd(*m);
   _seq++;
   return rc != MSG_SEND_FAILED;
@@ -498,6 +619,12 @@ void UITask::checkTimeouts() {
   uint32_t now = millis();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
+    if (m->kind == MK_CLI_OUT) {   // commands are not retried (a repeat could run twice): no reply in time = failed
+      if ((m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT) && m->timeout_ms && now - m->sent_ms > m->timeout_ms) {
+        m->status = MS_FAILED; persistUpdate(*m); _seq++; MSUI::onEvent(MSUI::EV_MESSAGE);
+      }
+      continue;
+    }
     if (m->kind != MK_DM_OUT) continue;
     bool waiting = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
     MSRetry::Action a = MSRetry::decide(waiting, m->attempt, now, m->sent_ms, m->timeout_ms);
@@ -522,8 +649,13 @@ bool UITask::startDiscovery() {
   mesh::Packet* req = the_mesh.createControlData(cmd, sizeof(cmd));
   if (!req) return false;
   the_mesh.sendZeroHop(req);
+  _disc_started_ms = millis(); if (_disc_started_ms == 0) _disc_started_ms = 1;
   _seq++;
   return true;
+}
+
+bool UITask::traceWaiting() const {
+  return _trace.started_ms && !_trace.at_ms && millis() - _trace.started_ms < _trace.timeout_ms;
 }
 
 int UITask::discovered(Discovered* out, int max) const {
@@ -532,13 +664,19 @@ int UITask::discovered(Discovered* out, int max) const {
   return n;
 }
 
-bool UITask::startTrace(const uint8_t* path, uint8_t len) {
-  if (len == 0 || len > 16) return false;
+bool UITask::startTrace(const uint8_t* path, uint8_t len, const uint8_t* key6) {
+  if (len == 0 || len > TRACE_MAX) return false;   // each hop adds one SNR byte to a 64-byte packet path
   uint32_t auth = 0;
-  the_mesh.getRNG()->random((uint8_t*)&_trace.tag, 4);
-  _trace.len = 0; _trace.at_ms = 0;
-  mesh::Packet* pkt = the_mesh.createTrace(_trace.tag, auth, 0);
+  mesh::Packet* pkt = the_mesh.createTrace(0, auth, 0);   // flags 0: 1-byte hashes
   if (!pkt) return false;
+  the_mesh.getRNG()->random((uint8_t*)&_trace.tag, 4);
+  memcpy(pkt->payload, &_trace.tag, 4);
+  _trace.len = 0; _trace.at_ms = 0;
+  memset(_trace.key, 0, 6); if (key6) memcpy(_trace.key, key6, 6);
+  _trace.sent_len = len;
+  _trace.started_ms = millis(); if (_trace.started_ms == 0) _trace.started_ms = 1;
+  // about 10 s per hop out (the path holds each hop twice, plus the far end)
+  _trace.timeout_ms = 10000UL * ((len + 1) / 2) + 2000;
   the_mesh.sendDirect(pkt, path, len);
   _seq++;
   return true;
@@ -547,12 +685,84 @@ bool UITask::startTrace(const uint8_t* path, uint8_t len) {
 // ------------------------------------------------------------------ loop
 void UITask::notify(UIEventType t) { (void)t; _seq++; }
 
+#ifdef BLE_PIN_CODE
+// Pairing PIN: 000000 unless the user set one (Andy, 2026-11-28). A stored PIN, including 123456, is kept (Andy:
+// "keep gregs 123456 but the sw default is 000000"). MeshCore applies the PIN before this code runs; with nothing stored
+// the build default BLE_PIN_CODE 0 gives passkey 000000. The static passkey is a GAP parameter, so a PIN changed in
+// Settings is used by the next pairing without restarting Bluetooth. Phones already paired keep their bond.
+void ble_apply_pin(uint32_t pin) {
+  the_mesh.setBLEPin(pin);
+  bluetooth_interface.setPin(pin);   // NimBLE static passkey; security mode (SC + MITM + bonding) is set once in begin()
+}
+static void ble_pin_default_once() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  NodePrefs* p = the_mesh.getNodePrefs();
+  uint32_t want = p->ble_pin == 0 ? (uint32_t)BLE_PIN_CODE : p->ble_pin;
+  if (the_mesh.getBLEPin() != want) ble_apply_pin(want);
+}
+#endif
+
+// One-time clean-up after the upgrade to 0.3, which removed Lua apps, the spectrum/probe tools and the web console:
+// their settings (NVS "msapps", "msrf", "msweb") and the installed app files (SPIFFS "apps/...") are deleted so they
+// do not sit in flash for ever. Runs once (NVS "msui"/"mig3").
+#include <Preferences.h>
+#include <dirent.h>
+static void cleanup_removed_once() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  Preferences p;
+  if (p.begin("msui", true)) { bool m = p.getBool("mig3", false); p.end(); if (m) return; }
+  const char* ns[] = { "msapps", "msrf", "msweb" };
+  for (const char* n : ns) { Preferences q; if (q.begin(n, false)) { q.clear(); q.end(); } }
+  int files = 0;
+  DIR* d = opendir("/spiffs");
+  if (d) {
+    char names[24][40]; int n = 0; struct dirent* e;
+    while ((e = readdir(d)) && n < 24) {
+      const char* nm = e->d_name; if (*nm == '/') nm++;
+      if (strncmp(nm, "apps/", 5) == 0) { strncpy(names[n], nm, 39); names[n][39] = 0; n++; }
+    }
+    closedir(d);
+    for (int i = 0; i < n; i++) { char path[48]; snprintf(path, sizeof(path), "/spiffs/%s", names[i]); if (::remove(path) == 0) files++; }
+  }
+  if (p.begin("msui", false)) { p.putBool("mig3", true); p.end(); }
+  Serial.printf("CLEANUP removed-feature settings cleared, %d app files deleted\n", files);
+}
+
+static void s_self_mark_read(const uint8_t* key6) { if (s_self) s_self->markRead(1, key6); }
+
+// drive pings stored before they were filtered (is_drive_ping): mark the #wardriving chat read, once
+static void wardriving_read_once() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  Preferences p;
+  if (p.begin("msui", true)) { bool m = p.getBool("mig3w2", false); p.end(); if (m) return; }
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    ChannelDetails cd;
+    if (the_mesh.getChannel(i, cd) && strcasecmp(cd.name, "#wardriving") == 0) { uint8_t k[6] = { (uint8_t)i, 0, 0, 0, 0, 0 }; s_self_mark_read(k); }
+  }
+  if (p.begin("msui", false)) { p.putBool("mig3w2", true); p.end(); }
+}
+
 void UITask::loop() {
+  cleanup_removed_once();
+  wardriving_read_once();
+#ifdef BLE_PIN_CODE
+  ble_pin_default_once();
+#endif
   static uint32_t next_check = 0;
   if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
+  MSCmd::loop();   // one companion request at a time, with timeouts
   MSConsole::loop();
   MSUplink::loop();
   MSTcp::loop();
+  MSDrive::loop(millis());
+  if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
+  xSaveIfDue();
   MSUI::loop();
 }
 
@@ -582,6 +792,18 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
     if (!body || strncmp(body + 2, m->text, strlen(m->text)) != 0) continue;
     if (m->status != MS_HEARD) { m->status = MS_HEARD; m->hops = 0; m->snr4 = snr4; }
     if (m->hops < 255) m->hops++;
+    if (MSMsgX* x = xFor(m->id)) {
+      if (x->nrep < MSX_REPS) {
+        MSRepeat& r = x->rep[x->nrep];
+        uint8_t hsz = pk.getPathHashSize(), cnt = pk.getPathHashCount();
+        r.hsz = hsz > 3 ? 3 : hsz; r.hops = cnt;
+        if (cnt) memcpy(r.hop, &pk.path[(cnt - 1) * hsz], r.hsz);   // the repeater we heard it from
+        r.snr4 = snr4; r.rssi = MSUplink::lastRawRssi();
+        uint32_t dt = (millis() - m->sent_ms) / 100; r.dt100 = dt > 65535 ? 65535 : (uint16_t)dt;
+      }
+      if (x->nrep < 255) x->nrep++;
+      _x_dirty_ms = millis() | 1;
+    }
     m->timeout_ms = m->hops;   // saved with the update record (unused for channel sends)
     if (snr4 > m->snr4) m->snr4 = snr4;
     persistUpdate(*m);

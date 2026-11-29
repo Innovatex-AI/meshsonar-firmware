@@ -1,20 +1,20 @@
 #include "MSConsole.h"
+#include "MSCmd.h"
 #include "MSUI.h"
 #include "MSTouch.h"
 #include "MSImu.h"
 #include "MSUplink.h"
 #include "MSWifi.h"
-#include "MSWebCon.h"
-#include "MSRf.h"
 #include "MSOta.h"
+#include "MSMapDl.h"
 #include "MSSd.h"
 #include "MSTcp.h"
 #include "UITask.h"
 #include "MSUIPriv.h"
 #include "MSBuzzer.h"
 #include "MSKeyboard.h"
-#include "lua/MSApps.h"
 #include "MSAppApi.h"
+#include "MSDrive.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
@@ -59,6 +59,39 @@ static void run(char* cmd) {
     Serial.printf("OK touch %s addr=0x%02X ok=%d checksum=%d stuck=%d stuck_events=%lu cal=%d a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f\n",
                   arg, t->address(), t->isOk(), t->checksumSeen(), t->stuck(), (unsigned long)t->stuckEvents(), c.valid,
                   c.a, c.b, c.c, c.d, c.e, c.f);
+  } else if (strcmp(cmd, "addcontact") == 0 && arg) {
+    // addcontact <64 hex key> <type 1 chat|2 repeater|3 room|4 sensor> <name>: add a known node without waiting for its
+    // advert (no path: the first message goes by flood and the reply brings the path back)
+    char hex[65] = ""; int n = 0; const char* p = arg;
+    while (*p && *p != ' ' && n < 64) hex[n++] = *p++;
+    while (*p == ' ') p++;
+    int type = atoi(p); while (*p && *p != ' ') p++; while (*p == ' ') p++;
+    uint8_t pub[32]; bool ok = n == 64 && type >= 1 && type <= 4 && *p;
+    for (int i = 0; ok && i < 32; i++) { char b[3] = { hex[2 * i], hex[2 * i + 1], 0 }; char* e; pub[i] = (uint8_t) strtoul(b, &e, 16); ok = e == b + 2; }
+    if (!ok) Serial.println("ERR addcontact <64 hex key> <type 1-4> <name>");
+    else { MSCmd::addContactByKey(pub, (uint8_t) type, p); Serial.printf("OK addcontact %s type %d\n", p, type); }
+  } else if (strcmp(cmd, "login") == 0 && arg) {
+    // login <key prefix hex> <password>: log in to a repeater or room from a computer (typed by the owner). The password
+    // goes to MeshCore like one typed on the contact page and is never printed.
+    char hex[17] = ""; int n = 0; const char* p = arg;
+    while (*p && *p != ' ' && n < 16) hex[n++] = *p++;
+    hex[n] = 0; while (*p == ' ') p++;
+    uint8_t pre[8]; int pl = 0;
+    for (int i = 0; i + 1 < n && pl < 8; i += 2) { char b[3] = { hex[i], hex[i + 1], 0 }; pre[pl++] = (uint8_t) strtoul(b, nullptr, 16); }
+    ContactInfo* c = pl >= 2 ? the_mesh.lookupContactByPubKey(pre, pl) : nullptr;
+    if (!c) Serial.println("ERR login <key prefix hex> <password>: no such contact");
+    else { MSCmd::login(c->id.pub_key, p); Serial.printf("OK login sent to %s (password %u characters)\n", c->name, (unsigned)strlen(p)); }
+  } else if (strcmp(cmd, "mem") == 0) {   // internal RAM: free, largest block, and every task's stack size left
+    Serial.printf("MEM internal free=%u largest=%u min=%u | psram free=%u largest=%u\n",
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+#if configUSE_TRACE_FACILITY
+    static TaskStatus_t ts[32]; UBaseType_t n = uxTaskGetSystemState(ts, 32, nullptr);
+    for (UBaseType_t i = 0; i < n; i++)
+      Serial.printf("TASK %-16s prio=%u stack_left=%u base=%p\n", ts[i].pcTaskName, (unsigned)ts[i].uxCurrentPriority, (unsigned)ts[i].usStackHighWaterMark, ts[i].pxStackBase);
+#endif
+    heap_caps_print_heap_info(MALLOC_CAP_INTERNAL);
   } else if (strcmp(cmd, "tstream") == 0 && arg) {
     MSUI::setTouchStream(strcmp(arg, "on") == 0);
     Serial.printf("OK tstream %s irq=%lu pin=%d\n", arg, (unsigned long)MSTouch::irqCount(), digitalRead(PIN_TOUCH_INT));
@@ -112,29 +145,46 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "bkmax") == 0 && arg) {
     MSUplink::setBacklogMax(atoi(arg));
     Serial.printf("OK backlog max age %d s (saved)\n", atoi(arg));
-  } else if (strcmp(cmd, "wifi") == 0 && arg) {
+  } else if (strcmp(cmd, "wifi") == 0 && arg && strncmp(arg, "join ", 5) == 0) {
+    // wifi join <ssid> <password>  (or wifi join "ssid with spaces" <password>): typed by the owner on a computer,
+    // easier than the on-screen keyboard. The password is saved like one typed on the screen and never printed.
+    char ssid[33] = ""; const char* p = arg + 5;
+    while (*p == ' ') p++;
+    int n = 0;
+    if (*p == '"') { p++; while (*p && *p != '"' && n < 32) ssid[n++] = *p++; if (*p == '"') p++; }
+    else while (*p && *p != ' ' && n < 32) ssid[n++] = *p++;
+    ssid[n] = 0;
+    while (*p == ' ') p++;
+    if (!ssid[0]) Serial.println("ERR wifi join <ssid> <password>");
+    else { MSWifi::setEnabled(true); MSWifi::connectTo(ssid, p); Serial.printf("OK wifi joining %s (password %u characters)\n", ssid, (unsigned)strlen(p)); }
+  } else if (strcmp(cmd, "wifi") == 0 && arg && strncmp(arg, "forget ", 7) == 0) {   // wifi forget <ssid>
+    MSWifi::forget(arg + 7);
+    Serial.printf("OK wifi forgot '%s'\n", arg + 7);
+  } else if (strcmp(cmd, "wifi") == 0 && arg && strcmp(arg, "list") == 0) {
+    for (int i = 0; i < MSWifi::savedCount(); i++) Serial.printf("WIFI saved %d '%s'\n", i, MSWifi::savedSsid(i));
+  } else if (strcmp(cmd, "gpio") == 0 && arg) {   // gpio <pin> <0|1>: drive a pin (diagnostics) ; gpio <pin>: read it
+    int pin = -1, lv = -1; sscanf(arg, "%d %d", &pin, &lv);
+    if (pin >= 0 && lv >= 0) { pinMode(pin, OUTPUT); digitalWrite(pin, lv ? HIGH : LOW); }
+    Serial.printf("OK gpio %d = %d\n", pin, pin >= 0 ? digitalRead(pin) : -1);
+  } else if (strcmp(cmd, "gpscmd") == 0 && arg && arg[0] == '$') {   // gpscmd $PCAS... : send a sentence to the GNSS receiver (checksum added)
+    LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
+    if (lp) { lp->sendSentence(arg); Serial.printf("OK gps sent %s\n", arg); } else Serial.println("ERR no GPS");
+  } else if (strcmp(cmd, "logins") == 0 && arg && strcmp(arg, "clear") == 0) {   // forget every repeater/room login
+    MSCmd::clearLogins();
+    Serial.println("OK logins cleared");
+  } else if (strcmp(cmd, "wifi") == 0 && arg && (strcmp(arg, "on") == 0 || strcmp(arg, "off") == 0)) {
     MSWifi::setEnabled(strcmp(arg, "on") == 0);
     Serial.printf("OK wifi %s\n", arg);
-  } else if (strcmp(cmd, "web") == 0) {
-    if (arg && (strcmp(arg, "on") == 0 || strcmp(arg, "off") == 0)) { MSWebCon::setEnabled(strcmp(arg, "on") == 0); Serial.printf("OK web %s\n", arg); }
-    else MSWeb::consoleStatus();
-  } else if (strcmp(cmd, "webapprove") == 0) {
-    if (arg && strcmp(arg, "new") == 0) { char tok[33]; MSWeb::consoleNewSession(tok); Serial.printf("OK web session cookie mst=%s\n", tok); }
-    else {
-      uint32_t ip; char ua[28];
-      if (!MSWebCon::pending(ip, ua, sizeof(ua))) Serial.println("ERR no browser is waiting for approval");
-      else { bool yes = !(arg && strcmp(arg, "no") == 0); MSWebCon::answer(yes); Serial.printf("OK web %s\n", yes ? "allowed" : "refused"); }
-    }
-  } else if (strcmp(cmd, "webrevoke") == 0 && arg) {
-    if (strcmp(arg, "all") == 0) { MSWebCon::revokeAll(); Serial.println("OK all web sessions revoked"); }
-    else Serial.println(MSWebCon::revoke(atoi(arg)) ? "OK revoked" : "ERR no such session");
-  } else if (strcmp(cmd, "webcode") == 0 && arg) {
-    if (strcmp(arg, "clear") == 0) { MSWebCon::setCode(nullptr); Serial.println("OK access code cleared"); }
-    else {
-      size_t n = strlen(arg); bool ok = n >= 4 && n <= 8;
-      for (size_t i = 0; i < n && ok; i++) if (arg[i] < '0' || arg[i] > '9') ok = false;
-      if (ok) { MSWebCon::setCode(arg); Serial.println("OK access code set"); } else Serial.println("ERR use 4 to 8 digits");
-    }
+  } else if (strcmp(cmd, "web") == 0) {   // web server status: URL, running, screen code
+    MSWeb::consoleStatus();
+  } else if (strcmp(cmd, "mapdl") == 0) {   // map pack download: "mapdl", "mapdl list", "mapdl get <slug>"
+    if (arg && strcmp(arg, "list") == 0) Serial.println(MSMapDl::fetchList() ? "OK mapdl list" : MSMapDl::lastResult());
+    else if (arg && strncmp(arg, "get ", 4) == 0) {
+      int k = -1;
+      for (int i = 0; i < MSMapDl::count(); i++) if (strcmp(MSMapDl::at(i)->slug, arg + 4) == 0) k = i;
+      if (k < 0) Serial.println("ERR unknown region (run mapdl list first)");
+      else Serial.println(MSMapDl::install(k) ? "OK mapdl get" : MSMapDl::lastResult());
+    } else MSMapDl::consoleStatus();
   } else if (strcmp(cmd, "ota") == 0) {
     MSOta::console(arg ? arg : "status");
   } else if (strcmp(cmd, "up") == 0) {
@@ -142,10 +192,6 @@ static void run(char* cmd) {
     Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),
       (unsigned long)st.heard_total, (unsigned long)st.sent_total, (unsigned long)st.pending_old, (unsigned long)MSUplink::backlogSent(),
       (unsigned long)st.logged, (unsigned long)(st.log_bytes / 1024));
-  } else if (strcmp(cmd, "scan") == 0) {
-    MSRf::consoleScan(arg);
-  } else if (strcmp(cmd, "probe") == 0) {
-    MSRf::consoleProbe(arg);
   } else if (strcmp(cmd, "owner") == 0) {   // MeshSonar account link: "owner", "owner <64 hex>", "owner clear"
     if (arg && strcmp(arg, "clear") == 0) { MSUplink::clearOwner(); Serial.println("OK owner cleared"); }
     else if (arg && *arg) {
@@ -160,9 +206,6 @@ static void run(char* cmd) {
     Serial.printf("SD %s: %s\n", MSSd::present() ? "slot" : "none", MSSd::stateText());
   } else if (strcmp(cmd, "tcp") == 0) {
     Serial.printf("TCP %s listening=%d client=%d port=%u\n", MSTcp::built() ? "built" : "not built", MSTcp::listening(), MSTcp::clientConnected(), MSTcp::port());
-  } else if (strcmp(cmd, "cal") == 0) {
-    MSUI::startCalibration();
-    Serial.println("OK calibration started");
   } else if (strcmp(cmd, "stats") == 0) {
     static const char* reasons[] = { "unknown", "power-on", "external", "software", "panic", "int-wdt", "task-wdt", "wdt", "deep-sleep", "brownout", "sdio", "usb", "jtag" };
     int rr = (int)esp_reset_reason();
@@ -199,8 +242,8 @@ static void run(char* cmd) {
     Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");
   } else if (MSUI::mapConsole(cmd, arg)) {
     // map commands: mapgo, mapz, mapsrc, mapov, mappulse, maptile, mapinfo (MSUIMap.cpp)
-  } else if (strcmp(cmd, "app") == 0) {
-    MSApps::console(arg);
+  } else if (strcmp(cmd, "drive") == 0) {   // drive start [label]|stop|now|status|list|upload|key [new]|set K N
+    MSDrive::console(arg);
   } else if (strcmp(cmd, "appapi") == 0) {   // local app API: status, tokens, test token, revoke, mDNS, pairing signature
     MSAppApi::console(arg);
   } else if (!MSUI::consoleExtra(cmd, arg)) {   // Home and chat extras (MSUIHome.cpp, MSUIChatExtras.cpp)

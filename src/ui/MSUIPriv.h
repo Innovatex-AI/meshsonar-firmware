@@ -9,7 +9,10 @@
 extern MyMesh the_mesh;
 
 LV_FONT_DECLARE(ms_font_11);
-LV_FONT_DECLARE(ms_font_13);
+LV_FONT_DECLARE(ms_font_13)
+LV_FONT_DECLARE(ms_emoji_13)
+LV_FONT_DECLARE(ms_emoji_16)
+LV_FONT_DECLARE(ms_emoji_18);
 LV_FONT_DECLARE(ms_font_15b);
 LV_FONT_DECLARE(ms_font_22c);
 LV_FONT_DECLARE(ms_font_52c);
@@ -21,6 +24,8 @@ static const uint32_t C_BG = 0x0A1620, C_SURF = 0x0F1E2A, C_SURF_HI = 0x152836, 
 static const uint32_t C_OUTLINE_V = 0x263E4E, C_TEXT = 0xE8F1F4, C_MUTED = 0x9FB6C2;
 static const uint32_t C_ACCENT = 0x3EE0CF, C_ON_ACCENT = 0x00201C, C_ACCENT_CT = 0x0E4B47, C_ON_ACCENT_CT = 0xA8F5EB;
 static const uint32_t C_DANGER = 0xFF6B5B, C_BEACON = 0xFFB547;
+static const uint32_t C_HEARD = 0x3FB950;   // a drive ping heard (Map trail, Drive tab)
+static const uint32_t C_GOOD = 0x5BD67A, C_DIM = 0x5E7584;   // fresh (heard < 1 h) / old (heard > 3 days)
 static const uint32_t NONE = 0xFFFFFFFF;
 
 extern UITask* T;
@@ -49,6 +54,15 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
 lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h);
 lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right);
 void nav_cb(lv_event_t* e);
+// dense fact grids (GPS, Device info, Radio stats): a wrapping grid of cells, each a small muted key over a one-line
+// value (LONG_DOT, fixed height from the font line heights, so Large text never overlaps). Two cells per row; F_FULL
+// spans the row, F_WIDE is half in landscape and full width in portrait (values that need the room).
+enum FactSpan { F_HALF = 1, F_FULL = 2, F_WIDE = 3 };
+lv_obj_t* fact_grid(lv_obj_t* parent, int w);
+lv_obj_t* fact(lv_obj_t* grid, int span, const char* key);   // returns the value label
+lv_obj_t* fact_caption(lv_obj_t* parent, const char* t);     // section caption (accent)
+bool lbl_set(lv_obj_t* l, const char* t);                   // changes the label only when the text differs
+void lbl_color(lv_obj_t* l, uint32_t c);
 // launcher tiles (MSUI.cpp): one look for the Home, Tools and More grids. A tile is a card with a big icon, its name
 // and a small live status line; 4 columns in landscape, 3 in portrait.
 static const int TILE_GAP = 6;
@@ -62,8 +76,8 @@ void tile_set_status(lv_obj_t* st, const char* txt, bool hot = false);   // touc
 bool tile_console(const char* cmd, const char* arg);   // serial: "tiles", "tile <n|name> [show]"
 const char* page_name(Page p);
 // launcher entries (MSUITools.cpp): every screen, shared by the Home and Tools grids
-enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_SPECTRUM, L_PROBE, L_TRACE, L_RADIO, L_STATS, L_TERMINAL, L_GPS,
-              L_SENSORS, L_APPS, L_SONAR, L_WIFI, L_WEBCON, L_UPDATE, L_SETTINGS, L_ADVERT, L_FLOOD, L_SCREEN_OFF, L_COUNT };
+enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_TRACE, L_RADIO, L_STATS, L_GPS,
+              L_SENSORS, L_SONAR, L_WIFI, L_UPDATE, L_SETTINGS, L_ADVERT, L_FLOOD, L_SCREEN_OFF, L_COUNT };
 const char* launch_icon(int id);
 const char* launch_name(int id);
 void launch_go(int id);
@@ -90,8 +104,21 @@ void thread_compose_open();
 void build_nodes(); void refresh_nodes();
 void build_map(); void refresh_map();
 void map_loop(uint32_t now);   // every UI loop: pack reload, map downloads, traffic pulses, follow mode
+// open the Map tab centred (zoom >= 14) on a contact with its card open; toast "No position shared" when it has none
+void map_show_node(const uint8_t* key6);
+// open the Map tab on a point (a Discover or Drive result) with a pin and a card titled label
+void map_show_point(double lat, double lon, const char* label);
 void build_contact(); void refresh_contact();
 void open_contact(const uint8_t* pubkey_prefix);
+void trace_contact(const uint8_t* key6);   // opens the contact page and starts a trace along its stored path
+void cli_state(const MSMessage* m, char* out, size_t n);   // command line: "sent direct, waiting", "answered in 1.2 s", "no reply"
+void nodes_loop(uint32_t now);  // every UI loop: contact page countdowns and answers, discovery runs (MSUINodes.cpp)
+// discovery (MSUINodes.cpp): repeaters found by the newest discovery runs that were never seen before and not yet
+// acknowledged (for the status bar); discover_ack_new() clears the count
+int  discover_new_count();
+void discover_ack_new();
+// map (MSUIMap.cpp on the map branch): open the map centred on a contact; MSUINodes has a weak stand-in until then
+void map_show_node(const uint8_t* key6);
 void build_tools(); void refresh_tools();
 void build_rfmon(); void refresh_rfmon();
 void build_radio(); void refresh_radio();
@@ -99,21 +126,14 @@ void build_discover(); void refresh_discover();
 void build_settings(); void refresh_settings();
 void build_gps(); void refresh_gps();
 void build_sensors(); void refresh_sensors();
-void build_terminal(); void refresh_terminal();
-void build_spectrum(); void refresh_spectrum(bool lists);
-void build_probe(); void refresh_probe(bool lists);
 void build_notify(); void refresh_notify(bool lists);
-void build_apps(); void refresh_apps(bool lists);
-void build_app(); void refresh_app(bool lists);
-void app_home_preset(lv_obj_t* lbl, const char* normal);   // home card line: radio settings, alternating with the running app's line
 void build_update(); void refresh_update(bool lists);
-void build_webcon(); void refresh_webcon(bool lists);
 void build_link(); void refresh_link(bool lists);
 // modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
-void set_screen_timeout(uint32_t ms);   // sets and saves (web console)
+void set_screen_timeout(uint32_t ms);   // sets and saves (phone app API)
 extern bool channel_banners;
 void settings_load();
 void apply_time_zone();
@@ -152,6 +172,13 @@ void compose_open_with(const char* to_name, const char* initial);
 void compose_open_for_thread(const char* to_name);
 // the thread module sends what was typed
 void thread_send_text(const char* text);
+// the newest message heard in the open chat (for "{hops} hops" / "SNR {snr}" quick replies); false = none yet
+bool thread_last_rx(int8_t& snr4, uint8_t& hops);
+// Drive tab controls on the map page (MSUIDrive.cpp)
+void drive_ui_build(lv_obj_t* page);
+void drive_ui_tick(bool force);
+void drive_coverage_loop(uint32_t now, bool drive_tab);   // "Coverage now" samples (every UI loop, from map_loop)
+int drive_bar_height();
 // Home (MSUIHome.cpp)
 void build_home(); void refresh_home();
 void home_loop();                 // sensor samples, network stats, nearest place

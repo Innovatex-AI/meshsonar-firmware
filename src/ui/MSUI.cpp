@@ -7,10 +7,14 @@
 #include "MSImu.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
+#include "MSNetStats.h"
 #include "MSOta.h"
+#include "MSHandoff.h"
 #include "MSKeyboard.h"
-#include "MSWebCon.h"
-#include "MSRf.h"
+#include "MSHomeData.h"
+#include "MSDrive.h"
+#include "MSSd.h"
+#include <SPIFFS.h>
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
 #include <src/core/lv_obj_draw_private.h>
@@ -51,8 +55,8 @@ static bool touch_log = false;
 static bool finger_down = false;
 static uint32_t last_touch_ms = 0;
 
-// calibration (see "touch calibration" below)
-static bool calibrating = false;
+// touch calibration was removed in 0.3 (the mapping is fixed, MSTouch::map); kept false so the guards below stay simple
+static const bool calibrating = false;
 
 // screen power
 uint32_t last_activity = 0;
@@ -60,12 +64,11 @@ static bool screen_off = false;
 
 // ---- UI objects (rebuilt on rotation) ----
 lv_obj_t* scr;
-static lv_obj_t *status_time, *status_icons, *status_ble, *status_lock, *status_wifi;
+static lv_obj_t *status_time, *status_icons, *status_ble, *status_unread, *status_newrpt, *status_drive;
 static lv_obj_t* nav; static lv_obj_t* nav_btn[5]; static lv_obj_t* nav_badge;
 lv_obj_t* pages[P_COUNT];
 Page cur_page = P_HOME;
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
-static lv_obj_t* i_text;
 
 static uint32_t last_seq = 0, last_list_refresh = 0, last_status = 0, last_label_refresh = 0;
 bool list_dirty = true;
@@ -119,6 +122,45 @@ lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const
   if (txt) { lv_obj_t* l = label(b, &ms_font_13, fg, txt); lv_obj_center(l); }
   if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
   return b;
+}
+
+// ------------------------------------------------------------------ fact grids (GPS, Device info, Radio stats)
+static const int FACT_GAP = 4;
+lv_obj_t* fact_grid(lv_obj_t* parent, int w) {
+  lv_obj_t* g = box(parent, w, LV_SIZE_CONTENT, NONE);
+  flex(g, LV_FLEX_FLOW_ROW_WRAP, FACT_GAP, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_user_data(g, (void*)(intptr_t)w);   // coords are not laid out yet when cells are added
+  return g;
+}
+lv_obj_t* fact(lv_obj_t* grid, int span, const char* key) {
+  int gw = (int)(intptr_t) lv_obj_get_user_data(grid);
+  bool full = span == F_FULL || (span == F_WIDE && portrait());
+  int w = full ? gw : (gw - FACT_GAP) / 2;
+  int lk = lv_font_get_line_height(&ms_font_11), lv = lv_font_get_line_height(&ms_font_13);
+  lv_obj_t* c = box(grid, w, 3 + lk + lv + 3, C_SURF, 6);
+  lv_obj_t* k = label(c, &ms_font_11, C_MUTED, key);
+  lv_obj_set_size(k, w - 12, lk); lv_label_set_long_mode(k, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(k, 7, 2);
+  lv_obj_t* v = label(c, &ms_font_13, C_TEXT, "-");
+  lv_obj_set_size(v, w - 12, lv); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(v, 7, 2 + lk);
+  return v;
+}
+lv_obj_t* fact_caption(lv_obj_t* parent, const char* t) {
+  lv_obj_t* l = label(parent, &ms_font_11, C_ACCENT, t);
+  lv_obj_set_style_pad_top(l, 4, 0);
+  lv_obj_set_style_pad_left(l, 2, 0);
+  return l;
+}
+bool lbl_set(lv_obj_t* l, const char* t) {
+  if (!l || !strcmp(lv_label_get_text(l), t)) return false;
+  lv_label_set_text(l, t);
+  return true;
+}
+void lbl_color(lv_obj_t* l, uint32_t c) {
+  if (!l) return;
+  lv_color_t want = C(c);
+  if (!lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), want)) lv_obj_set_style_text_color(l, want, 0);
 }
 
 // ------------------------------------------------------------------ launcher tiles (Home, Tools, More)
@@ -321,10 +363,6 @@ static void ui_to_base(int ux, int uy, int& bx, int& by) {
   }
 }
 
-static void cal_feed(bool down, int nx, int ny);
-static bool cal_checking();
-static void cal_check_point(bool down, int x, int y);
-
 // "tstream on": every controller frame that differs from the last one, with the time, how many identical frames came
 // in between, and the interrupt count (to see whether the controller signals new data on PIN_TOUCH_INT)
 static bool tstream = false;
@@ -355,26 +393,6 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     return;
   }
   if (inj_x >= 0) { inj_x = -1; data->state = LV_INDEV_STATE_RELEASED; return; }
-
-  if (calibrating && cal_checking()) {   // the check screen uses exactly the path the rest of the UI uses
-    int x = -1, y = -1;
-    bool down = TOUCH.read(x, y);
-    touch_stream();
-    cal_check_point(down, x, y);
-    data->state = LV_INDEV_STATE_RELEASED;
-    wake();
-    return;
-  }
-  if (calibrating) {
-    int nx, ny;
-    bool down = TOUCH.readRaw(nx, ny);
-    touch_stream();
-    if (!down && TOUCH.frameBad()) { data->state = LV_INDEV_STATE_RELEASED; return; }   // torn frame: not a lift
-    cal_feed(down, nx, ny);
-    data->state = LV_INDEV_STATE_RELEASED;
-    wake();
-    return;
-  }
 
   int x = -1, y = -1;
   bool down = TOUCH.read(x, y);
@@ -424,7 +442,7 @@ static void show_page(Page p, bool exact) {
   if (is_tab(p)) origin_tab = p;
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_TERMINAL || p == P_SPECTRUM || p == P_PROBE || p == P_NOTIFY || p == P_APPS || p == P_APP || p == P_UPDATE || p == P_WEBCON || p == P_LINK);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == origin_tab ? C_ACCENT : C_MUTED), 0);
@@ -432,11 +450,11 @@ static void show_page(Page p, bool exact) {
   refresh_page(p, true);
 }
 
-static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "terminal", "spectrum", "probe", "notify", "apps", "app", "update", "webcon", "link" };
+static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "notify", "update", "link" };
 const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] : "?"; }
 
 bool pageByName(const char* n) {
-  for (int i = 0; i < P_COUNT; i++) if (strcmp(n, PAGE_NAMES[i]) == 0) { show_page((Page)i, true); return true; }
+  for (int i = 0; i < P_COUNT; i++) if (strcmp(n, PAGE_NAMES[i]) == 0) { wake(); show_page((Page)i, true); return true; }   // the console page command also wakes a dark or dimmed screen
   return false;
 }
 
@@ -459,6 +477,9 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   flex(col, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
   lv_obj_t* t = label(col, &ms_font_15b, C_TEXT, title);
   lv_obj_t* s = label(col, &ms_font_11, C_MUTED, "");
+  // one line each, cut with dots: a wrapped subtitle (portrait, Large text) pushed the title out of the bar
+  lv_obj_set_size(t, lv_pct(100), lv_font_get_line_height(&ms_font_15b)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(s, lv_pct(100), lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
   if (title_out) *title_out = t;
   if (sub_out) *sub_out = s;
   return h;
@@ -563,19 +584,23 @@ static void build_chrome() {
   lv_obj_t* sb = box(scr, SW, 18, C_BG);
   status_time = label(sb, &ms_font_11, C_TEXT, "--:--");
   lv_obj_align(status_time, LV_ALIGN_LEFT_MID, 6, 0);
-  status_lock = label(sb, &ms_font_11, C_MUTED, "");
-  lv_obj_align(status_lock, LV_ALIGN_LEFT_MID, 46, 0);
+  // what changed while you were not looking: unread messages, newly heard repeaters, a drive in progress
+  lv_obj_t* mid = box(sb, SW - 150, 18, NONE);
+  lv_obj_set_pos(mid, 44, 0);
+  flex(mid, LV_FLEX_FLOW_ROW, 8, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  status_unread = label(mid, &ms_font_11, C_ACCENT, "");
+  status_newrpt = label(mid, &ms_font_11, C_BEACON, "");
+  status_drive = label(mid, &ms_font_11, C_DANGER, "");
   status_icons = label(sb, &ms_font_11, C_MUTED, "");
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   status_ble = label(sb, &ms_font_11, C_MUTED, "");
-  status_wifi = label(sb, &ms_font_11, C_MUTED, "");
 
   nav = box(scr, SW, 36, C_SURF);
   lv_obj_set_pos(nav, 0, SH - 36);
   lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(nav, 1, 0);
-  static const char* names[5] = { LV_SYMBOL_HOME "\nHome", LV_SYMBOL_ENVELOPE "\nChats", LV_SYMBOL_GPS "\nMap", LV_SYMBOL_LIST "\nTools", LV_SYMBOL_SETTINGS "\nMore" };
+  static const char* names[5] = { LV_SYMBOL_HOME "\nHome", LV_SYMBOL_ENVELOPE "\nChats", LV_SYMBOL_GPS "\nDrive", LV_SYMBOL_LIST "\nTools", LV_SYMBOL_SETTINGS "\nMore" };
   int bw = SW / 5;
   for (int i = 0; i < 5; i++) {
     lv_obj_t* b = box(nav, bw, 36, NONE);
@@ -595,23 +620,39 @@ static void build_chrome() {
   lv_obj_add_flag(nav_badge, LV_OBJ_FLAG_HIDDEN);
 }
 
+// weak defaults: the Discover code supplies the real "new repeaters" count
+__attribute__((weak)) int discover_new_count() { return 0; }
+
+static void status_set(lv_obj_t* l, const char* t) {
+  lv_label_set_text(l, t);
+  if (*t) lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void update_status() {
   char buf[64];
   fmt_clock(buf, sizeof(buf), rtc_clock.getCurrentTime());
   lv_label_set_text(status_time, buf);
-  lv_label_set_text(status_lock, rot_locked ? LV_SYMBOL_REFRESH " locked" : "");
+  int un = T->unread();
+  if (un > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_ENVELOPE " %d", un > 99 ? 99 : un); else buf[0] = 0;
+  status_set(status_unread, buf);
+  int nr = discover_new_count();
+  if (nr > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_WIFI " +%d new", nr); else buf[0] = 0;
+  status_set(status_newrpt, buf);
+  if (MSDrive::state() == MSDrive::RUNNING) {
+    int n = MSDrive::pointCount(), pings = 0, heard = 0; MSDrive::Point pt;
+    for (int i = 0; i < n; i++) if (MSDrive::point(i, pt) && pt.ping) { pings++; if (pt.heard == 1) heard++; }
+    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " DRIVE %d/%d", heard, pings);
+  } else buf[0] = 0;
+  status_set(status_drive, buf);
   int p = batt_pct();
   const char* batt = p > 80 ? LV_SYMBOL_BATTERY_FULL : p > 55 ? LV_SYMBOL_BATTERY_3 : p > 30 ? LV_SYMBOL_BATTERY_2 : p > 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
-  bool gps = T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid();
-  snprintf(buf, sizeof(buf), "%s  %s %d%%", gps ? LV_SYMBOL_GPS : "", batt, p);
+  snprintf(buf, sizeof(buf), "%s %d%%", batt, p);
   lv_label_set_text(status_icons, buf);
+  lv_obj_set_style_text_color(status_icons, C(p <= 15 ? C_DANGER : C_MUTED), 0);
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   lv_label_set_text(status_ble, T->bleOn() ? LV_SYMBOL_BLUETOOTH : "");
   lv_obj_set_style_text_color(status_ble, C(T->appConnected() ? C_ACCENT : C_MUTED), 0);
   lv_obj_align_to(status_ble, status_icons, LV_ALIGN_OUT_LEFT_MID, -6, 0);
-  lv_label_set_text(status_wifi, MSWifi::enabled() ? LV_SYMBOL_WIFI : "");
-  lv_obj_set_style_text_color(status_wifi, C(MSWifi::connected() ? C_ACCENT : C_MUTED), 0);
-  lv_obj_align_to(status_wifi, status_ble, LV_ALIGN_OUT_LEFT_MID, -6, 0);
 
   int u = T->unread();
   if (u > 0 && cur_page != P_CHATS && cur_page != P_THREAD) {
@@ -660,8 +701,51 @@ static char k_ssid[33] = "";
 static char k_toname[40] = "";
 static char k_title[48] = "";
 static void (*k_done)(const char*) = nullptr;
-static const char* QUICK[] = { "OK", "Yes", "No", "On my way", "Copy", "Where are you?", "Be right there", "Heading home", "Call me", "All good here" };
-static lv_obj_t* k_hint = nullptr;
+// Quick messages, ranked by what MeshCore users really send on public channels (MeshSonar data, 354k channel messages,
+// 30 days to 2026-11-28; bot commands left out). {hops} and {snr} fill in from the last message heard in this chat,
+// {near} from the nearest town to your position; a phrase whose value is not known is not offered.
+struct QuickMsg { const char* text; uint8_t group; bool chip; };
+enum { QG_ACK, QG_YES, QG_HELLO, QG_SIGNAL, QG_ASK, QG_STATUS, QG_COUNT };
+static const char* QG_NAMES[QG_COUNT] = { "Test and copy", "Yes, no, thanks", "Hello", "Signal report", "Questions", "Status" };
+static const QuickMsg QUICK[] = {
+  { "Test", QG_ACK, true }, { "Copy", QG_ACK, true }, { "Ack", QG_ACK, true }, { "Received", QG_ACK, false },
+  { "Testing, anyone copy?", QG_ACK, false }, { "Loud and clear", QG_ACK, false }, { "Roger", QG_ACK, false }, { "Ping", QG_ACK, false },
+  { "\xF0\x9F\x91\x8D", QG_YES, true }, { "\xF0\x9F\x91\x8B", QG_HELLO, true }, { "\xF0\x9F\x98\x82", QG_YES, false },
+  { "Yes", QG_YES, true }, { "No", QG_YES, true }, { "OK", QG_YES, true }, { "Thanks!", QG_YES, true }, { "Yep", QG_YES, false },
+  { "Thank you", QG_YES, false }, { "Nice", QG_YES, false }, { "lol", QG_YES, false },
+  { "Hello", QG_HELLO, true }, { "Good morning", QG_HELLO, true }, { "Hi", QG_HELLO, false }, { "Morning all", QG_HELLO, false },
+  { "Good evening", QG_HELLO, false }, { "Hello mesh", QG_HELLO, false }, { "Howdy", QG_HELLO, false }, { "Good night", QG_HELLO, false },
+  { "Welcome!", QG_HELLO, false }, { "73", QG_HELLO, false },
+  { "{hops} hops", QG_SIGNAL, true }, { "Heard you {hops} hops", QG_SIGNAL, false }, { "SNR {snr} dB", QG_SIGNAL, true },
+  { "SNR {snr}, {hops} hops", QG_SIGNAL, false }, { "Weak signal here", QG_SIGNAL, false },
+  { "Anyone around?", QG_ASK, true }, { "Anyone hear me?", QG_ASK, false }, { "Copy?", QG_ASK, false }, { "Where are you?", QG_ASK, false },
+  { "How are you?", QG_ASK, false }, { "What's up?", QG_ASK, false }, { "New here, hi all", QG_ASK, false },
+  { "All good here", QG_STATUS, false }, { "On my way", QG_STATUS, true }, { "Near {near}", QG_STATUS, false }, { "Heading home", QG_STATUS, false },
+  { "Be right back", QG_STATUS, false },
+};
+static const int QUICK_N = sizeof(QUICK) / sizeof(QUICK[0]);
+static lv_obj_t *k_qrow = nullptr, *k_qpanel = nullptr;
+
+// Fill the placeholders. false = a value is not known here (the phrase is then not offered).
+static bool quick_expand(const char* in, char* out, size_t n) {
+  int8_t snr4 = 0; uint8_t hops = 0;
+  bool rx = k_mode == 0 && thread_last_rx(snr4, hops);
+  size_t o = 0;
+  for (const char* p = in; *p && o < n - 1; ) {
+    if (*p != '{') { out[o++] = *p++; continue; }
+    char v[48] = "";
+    if (strncmp(p, "{hops}", 6) == 0) { if (!rx) return false; snprintf(v, sizeof(v), "%u", hops); p += 6; }
+    else if (strncmp(p, "{snr}", 5) == 0) { if (!rx) return false; snprintf(v, sizeof(v), "%.1f", snr4 / 4.0f); p += 5; }
+    else if (strncmp(p, "{near}", 6) == 0) {
+      double la, lo; const char *nm, *st; float km;
+      if (!my_position(la, lo) || !MSPlaces::nearest(la, lo, &nm, &st, &km)) return false;
+      snprintf(v, sizeof(v), "%s, %s", nm, st); p += 6;
+    } else { out[o++] = *p++; continue; }
+    for (const char* q = v; *q && o < n - 1; q++) out[o++] = *q;
+  }
+  out[o] = 0;
+  return true;
+}
 
 static void compose_close() { lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
 
@@ -711,12 +795,55 @@ static void kb_cb(lv_event_t* e) {
   else if (code == LV_EVENT_VALUE_CHANGED) { last_activity = millis(); auto_shift(); }
 }
 
+static void quick_panel_show(bool on);
+// tap: add the phrase to the message; hold: add it and send at once
 static void quick_cb(lv_event_t* e) {
-  const char* q = (const char*) lv_event_get_user_data(e);
+  int i = (int)(intptr_t) lv_event_get_user_data(e);
+  if (i < 0 || i >= QUICK_N) return;
+  char q[64];
+  if (!quick_expand(QUICK[i].text, q, sizeof(q))) return;
   const char* cur = lv_textarea_get_text(k_ta);
   if (cur && *cur && cur[strlen(cur) - 1] != ' ') lv_textarea_add_char(k_ta, ' ');
   lv_textarea_add_text(k_ta, q);
+  quick_panel_show(false);
+  if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { compose_send(); return; }
   auto_shift();
+}
+static void quick_more_cb(lv_event_t* e) { (void)e; quick_panel_show(k_qpanel && lv_obj_has_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN)); }
+
+// the chip row (most used) and the full grouped panel; rebuilt on every open so {hops}/{snr}/{near} are current
+static void quick_fill() {
+  if (!k_qrow || !k_qpanel) return;
+  lv_obj_clean(k_qrow);
+  lv_obj_t* more = button(k_qrow, LV_SIZE_CONTENT, 26, C_SURF_HI, C_TEXT, LV_SYMBOL_LIST " All", quick_more_cb, nullptr);
+  lv_obj_set_style_pad_hor(more, 10, 0); lv_obj_set_style_radius(more, 13, 0);
+  char q[64];
+  for (int i = 0; i < QUICK_N; i++) {
+    if (!QUICK[i].chip || !quick_expand(QUICK[i].text, q, sizeof(q))) continue;
+    lv_obj_t* b = button(k_qrow, LV_SIZE_CONTENT, 26, C_ACCENT_CT, C_ON_ACCENT_CT, q, quick_cb, (void*)(intptr_t)i);
+    lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
+    lv_obj_set_style_pad_hor(b, 10, 0); lv_obj_set_style_radius(b, 13, 0);
+  }
+  lv_obj_t* list = lv_obj_get_child(k_qpanel, 1);
+  lv_obj_clean(list);
+  int bw = portrait() ? (SW - 18) / 2 : (SW - 24) / 3;
+  for (int g = 0; g < QG_COUNT; g++) {
+    lv_obj_t* cap = label(list, &ms_font_11, C_MUTED, QG_NAMES[g]);
+    lv_obj_set_width(cap, SW - 12);
+    for (int i = 0; i < QUICK_N; i++) {
+      if (QUICK[i].group != g || !quick_expand(QUICK[i].text, q, sizeof(q))) continue;
+      // sized to the phrase (a fixed grid wrapped and clipped the longer ones), at least a comfortable tap width
+      lv_obj_t* b = button(list, LV_SIZE_CONTENT, 32, C_SURF_HI, C_TEXT, q, quick_cb, (void*)(intptr_t)i);
+      lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
+      lv_obj_set_style_min_width(b, bw / 2, 0);
+      lv_obj_set_style_pad_hor(b, 12, 0);
+    }
+  }
+}
+static void quick_panel_show(bool on) {
+  if (!k_qpanel) return;
+  if (on) { lv_obj_remove_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(k_qpanel); }
+  else lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); if (k_mode != 0) { k_mode = 0; lv_textarea_set_text(k_ta, ""); } }
@@ -734,8 +861,8 @@ static void compose_open(lv_event_t* e) {
   lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
   if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : (k_mode == 2 ? "" : "Message"));
-  lv_obj_t* qrow = lv_obj_get_child(k_overlay, 4);
-  if (qrow) { if (k_mode != 0) lv_obj_add_flag(qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(qrow, LV_OBJ_FLAG_HIDDEN); }
+  quick_panel_show(false);
+  if (k_qrow) { if (k_mode != 0) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else { lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); quick_fill(); } }
   lv_obj_t* sendb = lv_obj_get_child(k_overlay, 2);
   if (sendb && lv_obj_get_child(sendb, 0)) lv_label_set_text(lv_obj_get_child(sendb, 0), k_mode == 0 ? "Send" : (k_mode == 1 ? "Join" : "OK"));
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -795,22 +922,32 @@ void promptText(const char* title, const char* initial, void (*done)(const char*
   compose_open(nullptr);
 }
 
+// Compose: the same layout in both orientations (Andy, 2026-11-28: "it needs to work in port or landscape mode").
+// Top bar (close, recipient, Send), the text field, a row of quick-message chips (most used first, "All" opens the
+// grouped list over the keyboard), then a full QWERTY keyboard. Landscape keys are about 32 x 34 px; portrait keys are
+// 24 px wide but about 46 px tall, which keeps them hittable on the 2.4"/2.8" glass.
 static void build_compose() {
   k_overlay = box(scr, SW, SH, C_BG);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_CLICKABLE);
-  k_kb = nullptr; k_hint = nullptr;
+  k_kb = nullptr; k_qrow = nullptr; k_qpanel = nullptr;
+  bool por = portrait();
 
   // top bar: close, recipient, send
   lv_obj_t* close = button(k_overlay, 40, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, compose_cancel_cb, nullptr);
   lv_obj_set_pos(close, 4, 3);
   k_to = label(k_overlay, &ms_font_11, C_MUTED, "To");
   lv_obj_set_pos(k_to, 50, 10);
+  lv_obj_set_width(k_to, SW - 50 - 72);
+  lv_label_set_long_mode(k_to, LV_LABEL_LONG_DOT);
   lv_obj_t* send = button(k_overlay, 64, 30, C_ACCENT, C_ON_ACCENT, "Send", compose_send_cb, nullptr);
   lv_obj_set_pos(send, SW - 68, 3);
 
+  int ta_h = por ? 52 : 30;
   k_ta = lv_textarea_create(k_overlay);
   lv_obj_set_pos(k_ta, 4, 36);
+  lv_obj_set_size(k_ta, SW - 8, ta_h);
+  lv_textarea_set_one_line(k_ta, !por);
   lv_textarea_set_max_length(k_ta, 150);
   lv_textarea_set_placeholder_text(k_ta, "Message");
   lv_obj_set_style_text_font(k_ta, &ms_font_13, 0);
@@ -820,66 +957,58 @@ static void build_compose() {
   lv_obj_set_style_border_width(k_ta, 1, 0);
   lv_obj_set_style_pad_all(k_ta, 5, 0);
 
-  // quick replies: one tap adds the phrase
-  int qy = portrait() ? 36 + 64 + 4 : 36 + 30 + 3;
-  lv_obj_t* qrow = box(k_overlay, SW, portrait() ? LV_SIZE_CONTENT : 30, NONE);
-  lv_obj_set_pos(qrow, 0, qy);
-  if (portrait()) {
-    lv_textarea_set_one_line(k_ta, false);
-    lv_obj_set_size(k_ta, SW - 8, 64);
-    lv_obj_set_size(qrow, SW, SH - qy - 26);
-    lv_obj_add_flag(qrow, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(qrow, LV_DIR_VER);
-    flex(qrow, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_hor(qrow, 4, 0);
-    for (unsigned i = 0; i < sizeof(QUICK) / sizeof(QUICK[0]); i++) {
-      lv_obj_t* b = button(qrow, (SW - 14) / 2, 40, C_SURF_HI, C_TEXT, QUICK[i], quick_cb, (void*)QUICK[i]);
-      (void)b;
-    }
-    k_hint = label(k_overlay, &ms_font_11, C_MUTED, LV_SYMBOL_REFRESH "  Turn the radio sideways for the keyboard");
-    lv_obj_align(k_hint, LV_ALIGN_BOTTOM_MID, 0, -6);
-  } else {
-    lv_textarea_set_one_line(k_ta, true);
-    lv_obj_set_size(k_ta, SW - 8, 30);
-    lv_obj_add_flag(qrow, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(qrow, LV_DIR_HOR);
-    lv_obj_set_scrollbar_mode(qrow, LV_SCROLLBAR_MODE_OFF);
-    flex(qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(qrow, 4, 0);
-    for (unsigned i = 0; i < sizeof(QUICK) / sizeof(QUICK[0]); i++) {
-      lv_obj_t* b = button(qrow, LV_SIZE_CONTENT, 26, C_ACCENT_CT, C_ON_ACCENT_CT, QUICK[i], quick_cb, (void*)QUICK[i]);
-      lv_obj_set_style_pad_hor(b, 10, 0);
-      lv_obj_set_style_radius(b, 13, 0);
-    }
-    int ky = qy + 30 + 2;
-    k_kb = lv_keyboard_create(k_overlay);
-    lv_obj_set_size(k_kb, SW, SH - ky);
-    lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER, KM_LOWER, KC_ROWS);
-    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER, KM_UPPER, KC_ROWS);
-    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_SPECIAL, KM_SPECIAL, KC_ROWS);
-    lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
-    lv_keyboard_set_popovers(k_kb, true);
-    lv_keyboard_set_textarea(k_kb, k_ta);
-    lv_obj_set_style_bg_color(k_kb, C(C_SURF), 0);
-    lv_obj_set_style_pad_all(k_kb, 2, 0);
-    lv_obj_set_style_pad_gap(k_kb, 3, 0);
-    lv_obj_set_style_text_font(k_kb, &ms_font_15b, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(k_kb, C(C_SURF_HST), LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(k_kb, C(C_ACCENT), LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_set_style_text_color(k_kb, C(C_TEXT), LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(k_kb, C(C_SURF_HI), LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(k_kb, C(C_MUTED), LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_border_width(k_kb, 0, LV_PART_ITEMS);
-    lv_obj_set_style_radius(k_kb, 5, LV_PART_ITEMS);
-    lv_obj_set_style_shadow_width(k_kb, 0, LV_PART_ITEMS);
-    lv_obj_add_event_cb(k_kb, kb_cb, LV_EVENT_ALL, nullptr);
-  }
+  // quick-message chips: one tap adds the phrase, hold sends it
+  int qy = 36 + ta_h + 3;
+  k_qrow = box(k_overlay, SW, 30, NONE);
+  lv_obj_set_pos(k_qrow, 0, qy);
+  lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(k_qrow, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(k_qrow, LV_SCROLLBAR_MODE_OFF);
+  flex(k_qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(k_qrow, 4, 0);
+
+  int ky = qy + 30 + 2;
+  k_kb = lv_keyboard_create(k_overlay);
+  lv_obj_set_size(k_kb, SW, SH - ky);
+  lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER, KM_LOWER, KC_ROWS);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER, KM_UPPER, KC_ROWS);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_SPECIAL, KM_SPECIAL, KC_ROWS);
+  lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
+  lv_keyboard_set_popovers(k_kb, true);
+  lv_keyboard_set_textarea(k_kb, k_ta);
+  lv_obj_set_style_bg_color(k_kb, C(C_SURF), 0);
+  lv_obj_set_style_pad_all(k_kb, por ? 1 : 2, 0);
+  lv_obj_set_style_pad_gap(k_kb, por ? 2 : 3, 0);
+  lv_obj_set_style_text_font(k_kb, por ? &ms_font_13 : &ms_font_15b, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(k_kb, C(C_SURF_HST), LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(k_kb, C(C_ACCENT), LV_PART_ITEMS | LV_STATE_PRESSED);
+  lv_obj_set_style_text_color(k_kb, C(C_TEXT), LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(k_kb, C(C_SURF_HI), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_text_color(k_kb, C(C_MUTED), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_border_width(k_kb, 0, LV_PART_ITEMS);
+  lv_obj_set_style_radius(k_kb, 5, LV_PART_ITEMS);
+  lv_obj_set_style_shadow_width(k_kb, 0, LV_PART_ITEMS);
+  lv_obj_add_event_cb(k_kb, kb_cb, LV_EVENT_ALL, nullptr);
+
+  // the full quick-message list, over the keyboard
+  k_qpanel = box(k_overlay, SW, SH - ky, C_BG);
+  lv_obj_set_pos(k_qpanel, 0, ky);
+  lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED, "Tap adds to the message · hold sends now");
+  lv_obj_set_pos(hint, 6, 2);
+  lv_obj_t* list = box(k_qpanel, SW, SH - ky - 18, NONE);
+  lv_obj_set_pos(list, 0, 18);
+  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(list, LV_DIR_VER);
+  flex(list, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_style_pad_all(list, 4, 0);
+  lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN);
 }
 
 // ------------------------------------------------------------------ more (device and settings) and info
 // The tools are on the Tools tab and the Home grid; More keeps the device items.
-enum { MO_SETTINGS, MO_BLE, MO_BRIGHT, MO_SCREEN, MO_INFO, MO_ROT, MO_CAL, MO_WIFI, MO_UPDATE, MO_WEBCON, MO_COUNT };
+enum { MO_SETTINGS, MO_BLE, MO_BRIGHT, MO_SCREEN, MO_INFO, MO_ROT, MO_CAL, MO_WIFI, MO_UPDATE, MO_COUNT };
 static lv_obj_t* mo_st[MO_COUNT];
 
 static void more_cb(lv_event_t* e) {
@@ -890,11 +1019,9 @@ static void more_cb(lv_event_t* e) {
     case MO_BRIGHT: { uint8_t b = D->getBrightness(); b = b >= 250 ? 40 : (b < 110 ? 120 : (b < 190 ? 200 : 255)); D->setBrightness(b); break; }
     case MO_SCREEN: sleep_screen(true); return;
     case MO_INFO: showPage(P_INFO); return;
-    case MO_ROT: if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
-    case MO_CAL: startCalibration(); return;
+    case MO_ROT: if (!IMU.isOk()) setRotation((rot + 1) % 4, true); else if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
     case MO_WIFI: launch_go(L_WIFI); return;
     case MO_UPDATE: showPage(P_UPDATE); return;
-    case MO_WEBCON: showPage(P_WEBCON); return;
   }
   refresh_page(P_MORE, false);
 }
@@ -907,9 +1034,9 @@ static void build_more() {
   lv_obj_t* grid = tile_grid(list, SW - 12);
   int w = tile_w(SW - 12);
   static const char* icons[MO_COUNT] = { MSI_SETTINGS, MSI_BLUETOOTH, MSI_BRIGHT, MSI_POWER, MSI_INFO,
-                                         MSI_ROTATE, MSI_CALIBRATE, MSI_WIFI, MSI_UPDATES, MSI_WEB };
+                                         MSI_ROTATE, MSI_CALIBRATE, MSI_WIFI, MSI_UPDATES };
   static const char* names[MO_COUNT] = { "Settings", "Bluetooth", "Brightness", "Screen off", "Device info", "Rotation", "Calibrate",
-                                         "Wi-Fi", "Updates", "Web console" };
+                                         "Wi-Fi", "Updates" };
   for (int i = 0; i < MO_COUNT; i++) {
     if (i == MO_CAL) { mo_st[i] = nullptr; continue; }   // no touch calibration: the mapping is fixed (MSTouch::map)
     tile(grid, w, icons[i], names[i], more_cb, (void*)(intptr_t)i, &mo_st[i], &ms_icons_22, i == MO_SCREEN ? C_MUTED : C_ACCENT);
@@ -919,49 +1046,163 @@ static void build_more() {
 static void refresh_more() {
   char b[48]; bool hot = false;
   tile_set_status(mo_st[MO_SETTINGS], "All settings");
-  tile_set_status(mo_st[MO_BLE], T->bleOn() ? (T->appConnected() ? "Connected" : "On") : "Off", T->appConnected());
+  { char bs[24]; if (!T->bleOn()) snprintf(bs, sizeof(bs), "Off"); else if (T->appConnected()) snprintf(bs, sizeof(bs), "Connected");
+    else snprintf(bs, sizeof(bs), "PIN %06u", (unsigned)the_mesh.getBLEPin());
+    tile_set_status(mo_st[MO_BLE], bs, T->appConnected()); }
   snprintf(b, sizeof(b), "%d %%", D->getBrightness() * 100 / 255);
   tile_set_status(mo_st[MO_BRIGHT], b);
   tile_set_status(mo_st[MO_SCREEN], "Saves power");
   tile_set_status(mo_st[MO_INFO], "v" MS_FW_VERSION);
-  tile_set_status(mo_st[MO_ROT], rot_locked ? "Locked" : (IMU.isOk() ? "Auto" : "Auto (no sensor)"));
+  tile_set_status(mo_st[MO_ROT], !IMU.isOk() ? (rot & 1 ? "Portrait" : "Landscape") : (rot_locked ? "Locked" : "Auto"));
   launch_status(L_WIFI, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WIFI], b, hot);
   launch_status(L_UPDATE, b, sizeof(b), &hot); tile_set_status(mo_st[MO_UPDATE], b, hot);
-  launch_status(L_WEBCON, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WEBCON], b, hot);
 }
+
+// Device info: a dense two-column table in groups, what people check first on top: Radio (name, key, frequency and
+// modulation, TX power, airtime, noise), Connections (Bluetooth and its PIN, phone app, Wi-Fi and IP, web page,
+// MeshSonar uplink and account, drive driver key), Device (board, firmware, MeshCore, battery, uptime, memory, storage,
+// SD card, touch, motion sensor, rotation), Contacts and messages. Cells are made once; refresh changes their text.
+enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
+       I_BLE, I_APP, I_WIFI, I_IP, I_WEB, I_UPLINK, I_OWNER, I_DRIVEKEY,
+       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP,
+       I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
+static lv_obj_t* i_v[I_COUNT];
 
 static void info_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
 
 static void build_info() {
   lv_obj_t* p = pages[P_INFO] = make_page(true);
-  header(p, "Device info", info_back, nullptr, nullptr, nullptr);
-  lv_obj_t* l = scroll_list(p, SW, FH() - 34);
-  lv_obj_set_pos(l, 0, 34);
-  lv_obj_set_style_pad_all(l, 8, 0);
-  i_text = label(l, &ms_font_13, C_TEXT, "");
-  lv_obj_set_width(i_text, SW - 16);
-  lv_label_set_long_mode(i_text, LV_LABEL_LONG_WRAP);
+  lv_obj_t* sub = nullptr;
+  header(p, "Device info", info_back, nullptr, nullptr, &sub);
+  lv_label_set_text(sub, "MeshSonar " MS_FW_VERSION " · MeshCore " MS_CORE_VERSION);
+  lv_obj_set_width(sub, SW - 56); lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
+  lv_obj_t* body = scroll_list(p, SW, FH() - 34);
+  lv_obj_set_pos(body, 0, 34);
+  lv_obj_set_style_pad_all(body, 6, 0);
+  lv_obj_set_style_pad_row(body, 4, 0);
+  int iw = SW - 12;
+  fact_caption(body, "RADIO");
+  lv_obj_t* g = fact_grid(body, iw);
+  i_v[I_NAME] = fact(g, F_WIDE, "Name");               i_v[I_KEY] = fact(g, F_WIDE, "Public key");
+  i_v[I_FREQ] = fact(g, F_HALF, "Frequency");          i_v[I_MOD] = fact(g, F_HALF, "Bandwidth · SF · CR");
+  i_v[I_TX] = fact(g, F_HALF, "TX power");             i_v[I_AIR] = fact(g, F_HALF, "Airtime since start");
+  i_v[I_NOISE] = fact(g, F_HALF, "Noise floor");       i_v[I_LAST] = fact(g, F_HALF, "Last packet");
+  fact_caption(body, "CONNECTIONS");
+  g = fact_grid(body, iw);
+  i_v[I_BLE] = fact(g, F_HALF, "Bluetooth");           i_v[I_APP] = fact(g, F_HALF, "Phone app");
+  i_v[I_WIFI] = fact(g, F_HALF, "Wi-Fi");              i_v[I_IP] = fact(g, F_HALF, "IP address");
+  i_v[I_WEB] = fact(g, F_FULL, "Web page (upload code)");
+  i_v[I_UPLINK] = fact(g, F_HALF, "MeshSonar uplink"); i_v[I_OWNER] = fact(g, F_HALF, "MeshSonar account");
+  i_v[I_DRIVEKEY] = fact(g, F_FULL, "Drive upload (driver key)");
+  fact_caption(body, "DEVICE");
+  g = fact_grid(body, iw);
+  i_v[I_BOARD] = fact(g, F_FULL, "Board");
+  i_v[I_FW] = fact(g, F_HALF, "MeshSonar firmware");   i_v[I_CORE] = fact(g, F_HALF, "MeshCore");
+  i_v[I_BATT] = fact(g, F_HALF, "Battery");            i_v[I_UP] = fact(g, F_HALF, "Uptime");
+  i_v[I_RAM] = fact(g, F_WIDE, "Internal RAM free · largest block"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
+  i_v[I_FLASH] = fact(g, F_WIDE, "Flash storage (SPIFFS)"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
+  i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
+  i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temperature");
+  button(body, iw, 34, C_SURF_HST, C_TEXT, "Sensor readings and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
+  fact_caption(body, "CONTACTS AND MESSAGES");
+  g = fact_grid(body, iw);
+  i_v[I_CONTACTS] = fact(g, F_HALF, "Contacts");       i_v[I_HEARD1H] = fact(g, F_HALF, "Heard recently");
+  i_v[I_MSGS] = fact(g, F_HALF, "Messages stored");    i_v[I_UNREAD] = fact(g, F_HALF, "Unread");
+}
+
+static void fmt_kb(char* out, size_t n, uint32_t bytes) {
+  if (bytes >= 1048576) snprintf(out, n, "%.1f MB", bytes / 1048576.0f); else snprintf(out, n, "%u KB", (unsigned)(bytes / 1024));
 }
 
 static void refresh_info() {
   NodePrefs* pr = T->prefs();
   const uint8_t* pk = the_mesh.self_id.pub_key;
-  const MSTouchCal& tc = TOUCH.cal();
-  char buf[700];
-  snprintf(buf, sizeof(buf),
-    "MeshSonar firmware %s\nMeshCore core companion-v1.18.0 (unchanged)\n\n"
-    "Name: %s\nKey: %02X%02X%02X%02X%02X%02X...\nRadio: %.3f MHz, BW %g kHz, SF%d, CR%d\n"
-    "Bluetooth: %s, PIN %06u\nBattery: %.2f V (%d %%)\nContacts: %d of %d\n"
-    "Uptime: %lu min\nFree heap: %u KB, PSRAM: %u KB\nTouch: %s (I2C 0x%02X), %s\nMotion sensor: %s\nRotation: %d°, %s",
-    MS_FW_VERSION, pr->node_name, pk[0], pk[1], pk[2], pk[3], pk[4], pk[5],
-    pr->freq, pr->bw, pr->sf, pr->cr,
-    T->bleOn() ? (T->appConnected() ? "on, connected" : "on") : "off", (unsigned)the_mesh.getBLEPin(),
-    T->board()->getBattMilliVolts() / 1000.0f, batt_pct(), the_mesh.getNumContacts(), MAX_CONTACTS,
-    (unsigned long)(millis() / 60000), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
-    TOUCH.isOk() ? "found" : "not found", TOUCH.address(), tc.valid ? "calibrated" : "not calibrated",
-    IMU.isOk() ? "DA217 found" : "not found", rot * 90, rot_locked ? "locked" : "auto");
-  lv_label_set_text(i_text, buf);
+  char b[128], x[24], y[24];
+  static uint32_t asked = 0, fs_at = 0;
+  static char fs_txt[40] = "-";
+  uint32_t now = millis();
+  if (!asked || now - asked > 15000) { asked = now; MSCmd::stats(1); }
+  // radio
+  lbl_set(i_v[I_NAME], pr->node_name);
+  snprintf(b, sizeof(b), "%02X%02X%02X%02X %02X%02X%02X%02X...", pk[0], pk[1], pk[2], pk[3], pk[4], pk[5], pk[6], pk[7]);
+  lbl_set(i_v[I_KEY], b);
+  snprintf(b, sizeof(b), "%.3f MHz", pr->freq); lbl_set(i_v[I_FREQ], b);
+  snprintf(b, sizeof(b), "%g kHz · SF%d · CR%d", pr->bw, pr->sf, pr->cr); lbl_set(i_v[I_MOD], b);
+  snprintf(b, sizeof(b), "%d dBm", pr->tx_power_dbm); lbl_set(i_v[I_TX], b);
+  const MSCmd::Reply* rr = MSCmd::lastRadio();
+  if (rr) {
+    uint32_t up = now / 1000; if (!up) up = 1;
+    snprintf(b, sizeof(b), "TX %.2f %% · RX %.1f %%", rr->air_tx_s * 100.0f / up, rr->air_rx_s * 100.0f / up); lbl_set(i_v[I_AIR], b);
+    snprintf(b, sizeof(b), "%d dBm", rr->noise_floor); lbl_set(i_v[I_NOISE], b);
+    { int8_t lr, ls; uint32_t la;
+      if (MSUplink::lastHeard(lr, ls, la)) snprintf(b, sizeof(b), "%d dBm · SNR %+.1f", lr, ls / 4.0f);
+      else if (MSUplink::tapOn()) snprintf(b, sizeof(b), "None yet");
+      else snprintf(b, sizeof(b), "%d dBm · SNR %+.1f", rr->last_rssi, rr->last_snr4 / 4.0f); } lbl_set(i_v[I_LAST], b);
+  } else { lbl_set(i_v[I_AIR], "Asking..."); lbl_set(i_v[I_NOISE], "Asking..."); lbl_set(i_v[I_LAST], "-"); }
+  // connections
+  if (!T->bleOn()) lbl_set(i_v[I_BLE], "Off");
+  else { snprintf(b, sizeof(b), "On · PIN %06u", (unsigned)the_mesh.getBLEPin()); lbl_set(i_v[I_BLE], b); }
+  lbl_set(i_v[I_APP], T->appConnected() ? "Connected" : "Not connected");
+  lbl_color(i_v[I_APP], T->appConnected() ? C_GOOD : C_TEXT);
+  bool wc = MSWifi::connected();
+  String ip = MSWifi::ip();
+  if (wc) { snprintf(b, sizeof(b), "%s · %d dBm", MSWifi::ssid(), MSWifi::rssi()); lbl_set(i_v[I_WIFI], b); }
+  else lbl_set(i_v[I_WIFI], MSWifi::enabled() ? MSWifi::stateText() : "Off");
+  lbl_set(i_v[I_IP], wc && ip.length() ? ip.c_str() : "-");
+  if (wc && ip.length()) { snprintf(b, sizeof(b), "http://%s · code %s", ip.c_str(), MSWeb::code()); lbl_set(i_v[I_WEB], b); }
+  else lbl_set(i_v[I_WEB], "Waiting for Wi-Fi");
+  lbl_set(i_v[I_UPLINK], MSUplink::shareOn() ? (MSUplink::mqttConnected() ? "Sharing" : MSUplink::stateText()) : (MSUplink::captureOn() ? "Off (logging only)" : "Off"));
+  lbl_color(i_v[I_UPLINK], MSUplink::shareOn() && MSUplink::mqttConnected() ? C_GOOD : C_TEXT);
+  lbl_set(i_v[I_OWNER], MSUplink::linked() ? (MSUplink::ownerName()[0] ? MSUplink::ownerName() : "Linked") : "Not linked");
+  MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
+  const char* ks = us.key == MSDrive::KEY_OK ? "key OK" : us.key == MSDrive::KEY_REQUESTING ? "asking for a key" : us.key == MSDrive::KEY_BAD ? "key refused" : "no key yet (needs Wi-Fi)";
+  if (us.key == MSDrive::KEY_OK && us.key_prefix && us.key_prefix[0]) snprintf(b, sizeof(b), "Key %s... · %lu waiting · %s", us.key_prefix, (unsigned long)us.pending, us.last ? us.last : "");
+  else snprintf(b, sizeof(b), "%c%s · %lu waiting", toupper(ks[0]), ks + 1, (unsigned long)us.pending);
+  lbl_set(i_v[I_DRIVEKEY], b);
+  lbl_color(i_v[I_DRIVEKEY], us.key == MSDrive::KEY_BAD ? C_DANGER : C_TEXT);
+  // device
+  lbl_set(i_v[I_BOARD], MS_MODEL_NAME);
+  lbl_set(i_v[I_FW], MS_FW_VERSION);
+  lbl_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
+  { int mv = T->board()->getBattMilliVolts(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }
+  { uint32_t m = now / 60000;
+    if (m < 60) snprintf(b, sizeof(b), "%lu min", (unsigned long)m);
+    else if (m < 1440) snprintf(b, sizeof(b), "%lu h %lu min", (unsigned long)(m / 60), (unsigned long)(m % 60));
+    else snprintf(b, sizeof(b), "%lu d %lu h", (unsigned long)(m / 1440), (unsigned long)(m / 60 % 24));
+    lbl_set(i_v[I_UP], b); }
+  fmt_kb(x, sizeof(x), heap_caps_get_free_size(MALLOC_CAP_INTERNAL)); fmt_kb(y, sizeof(y), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  snprintf(b, sizeof(b), "%s · %s", x, y); lbl_set(i_v[I_RAM], b);
+  lbl_color(i_v[I_RAM], heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 10240 ? C_BEACON : C_TEXT);
+  if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM)) {
+    fmt_kb(x, sizeof(x), heap_caps_get_free_size(MALLOC_CAP_SPIRAM)); fmt_kb(y, sizeof(y), heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
+    snprintf(b, sizeof(b), "%s of %s", x, y); lbl_set(i_v[I_PSRAM], b);
+  } else lbl_set(i_v[I_PSRAM], "No PSRAM");
+  if (!fs_at || now - fs_at > 10000) {   // filesystem info: every 10 s, not every refresh
+    fs_at = now ? now : 1;
+    size_t tot = SPIFFS.totalBytes(), used = SPIFFS.usedBytes();
+    if (tot) { fmt_kb(x, sizeof(x), used); fmt_kb(y, sizeof(y), tot); snprintf(fs_txt, sizeof(fs_txt), "%s of %s used", x, y); }
+    else snprintf(fs_txt, sizeof(fs_txt), "Not mounted");
+  }
+  lbl_set(i_v[I_FLASH], fs_txt);
+  lbl_set(i_v[I_SD], MSSd::stateText());   // worked out when the card is mounted (reading the FAT usage is slow)
+  static const char* const SENS[] = { "low", "medium", "high" };
+  snprintf(b, sizeof(b), "%s", TOUCH.isOk() ? "OK" : "Not found");
+  if (TOUCH.isOk()) snprintf(b, sizeof(b), "OK · sensitivity %s", SENS[TOUCH.sensitivity() % 3]);
+  lbl_set(i_v[I_TOUCH], b);
+  lbl_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
+  snprintf(b, sizeof(b), "%.1f C (not air)", temperatureRead()); lbl_set(i_v[I_TEMP], b);
+  snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); lbl_set(i_v[I_ROT], b);
+  // contacts and messages
+  snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); lbl_set(i_v[I_CONTACTS], b);
+  snprintf(b, sizeof(b), "%d", T->messageCount()); lbl_set(i_v[I_MSGS], b);
+  snprintf(b, sizeof(b), "%d", T->unread()); lbl_set(i_v[I_UNREAD], b);
+  lbl_color(i_v[I_UNREAD], T->unread() ? C_ACCENT : C_TEXT);
+  { static AdvertPath* hb = nullptr;   // PSRAM
+    if (!hb) hb = (AdvertPath*) heap_caps_calloc(16, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    int n = hb ? the_mesh.getRecentlyHeard(hb, 16) : 0, h1 = 0;
+    uint32_t t = rtc_clock.getCurrentTime();
+    for (int i = 0; i < n; i++) if (hb[i].recv_timestamp && t - hb[i].recv_timestamp < 3600) h1++;
+    snprintf(b, sizeof(b), "%d in the last hour", h1); lbl_set(i_v[I_HEARD1H], b); }
 }
 
 // ------------------------------------------------------------------ Wi-Fi page
@@ -1013,9 +1254,14 @@ static void build_wifi() {
   lv_obj_set_style_bg_opa(w_web, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(w_web, 8, 0);
   lv_obj_set_style_pad_all(w_web, 8, 0);
+  pressable(w_web);   // "Phone/computer transfer": opens the radio's web server for 10 min idle, or closes it
+  lv_obj_add_event_cb(w_web, [](lv_event_t* e) { (void)e; if (MSWeb::isOpen()) MSWeb::close(); else MSWeb::open(10); refresh_page(P_WIFI, false); },
+                      LV_EVENT_CLICKED, nullptr);
 
   lv_obj_t* hdr = box(body, SW - 12, 28, NONE);
-  lv_obj_t* hl = label(hdr, &ms_font_13, C_MUTED, "Networks · hold a saved one to forget it");
+  lv_obj_t* hl = label(hdr, &ms_font_13, C_MUTED, "Networks · hold one to forget it");
+  lv_obj_set_size(hl, SW - 12 - 64, lv_font_get_line_height(&ms_font_13));   // stops short of Scan (Large text ran under it)
+  lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT);
   lv_obj_align(hl, LV_ALIGN_LEFT_MID, 2, 0);
   lv_obj_t* sb = button(hdr, 56, 26, C_SURF_HI, C_ACCENT, "Scan", wifi_scan, nullptr);
   lv_obj_align(sb, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -1033,13 +1279,12 @@ static void refresh_wifi() {
   if (MSWifi::connected()) snprintf(st, sizeof(st), "%s · %s · %d dBm%s", MSWifi::stateText(), MSWifi::ip().c_str(), MSWifi::rssi(), MSWifi::timeSynced() ? " · time set" : "");
   else snprintf(st, sizeof(st), "%s", MSWifi::stateText());
   lv_label_set_text(w_state, st);
-  if (MSWifi::connected() && !MSWebCon::enabled()) {
-    lv_label_set_text(w_web, "The web console is off (More, Web console).");
-    lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
-  } else if (MSWifi::connected()) {
+  if (MSWifi::connected()) {
     if (MSWeb::busy()) lv_label_set_text_fmt(w_web, "Receiving map pack... %d %%", MSWeb::progress());
-    else lv_label_set_text_fmt(w_web, "Load maps from a computer on this network:\nopen  http://%s  and enter code  %s%s%s",
-                               MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
+    else if (MSWeb::isOpen())
+      lv_label_set_text_fmt(w_web, "Phone/computer transfer is on (closes after %u min idle, tap to close):\nopen  http://%s  and enter code  %s%s%s",
+                            (unsigned)MSWeb::minutesLeft(), MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
+    else lv_label_set_text(w_web, LV_SYMBOL_UPLOAD "  Phone/computer transfer\nTap to open the radio's web page on this network (maps, updates, the app over Wi-Fi) for 10 min.");
     lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
   } else lv_obj_add_flag(w_web, LV_OBJ_FLAG_HIDDEN);
 
@@ -1079,7 +1324,10 @@ static void sonar_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
 static void sonar_toggle(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i == 0) MSUplink::setCapture(!MSUplink::captureOn());
-  if (i == 1) MSUplink::setShare(!MSUplink::shareOn());
+  if (i == 1) {   // Hand off -> Live -> Off -> Hand off
+    uint8_t m = MSUplink::shareMode();
+    MSUplink::setShareMode(m == MSUplink::SHARE_HANDOFF ? MSUplink::SHARE_LIVE : m == MSUplink::SHARE_LIVE ? MSUplink::SHARE_OFF : MSUplink::SHARE_HANDOFF);
+  }
   if (i == 2) MSUplink::setWardrive(!MSUplink::wardriveOn());
   refresh_page(P_SONAR, false);
 }
@@ -1091,17 +1339,18 @@ static void build_sonar() {
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 6, 0);
-  static const char* titles[3] = { "Log what this radio hears", "Share live to MeshSonar", "Wardrive: GPS track" };
+  static const char* titles[3] = { "Log what this radio hears", "Share with MeshSonar (tap: mode)", "Wardrive: GPS track" };
   for (int i = 0; i < 3; i++) {
     lv_obj_t* c = card(body, SW - 12, 42);
     pressable(c);
     lv_obj_add_event_cb(c, sonar_toggle, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     s_sw_lbl[i] = label(c, &ms_font_13, C_TEXT, titles[i]);
+    lv_obj_set_size(s_sw_lbl[i], SW - 100, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(s_sw_lbl[i], LV_LABEL_LONG_DOT);   // clear of the On/Off pill
     lv_obj_align(s_sw_lbl[i], LV_ALIGN_TOP_LEFT, 10, 4);
     s_sw_sub[i] = label(c, &ms_font_11, C_MUTED, "");
-    lv_obj_set_width(s_sw_sub[i], SW - 90); lv_label_set_long_mode(s_sw_sub[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_width(s_sw_sub[i], SW - 100); lv_label_set_long_mode(s_sw_sub[i], LV_LABEL_LONG_DOT);
     lv_obj_align(s_sw_sub[i], LV_ALIGN_BOTTOM_LEFT, 10, -4);
-    lv_obj_t* pill = box(c, 48, 22, C_SURF_HI, 11);
+    lv_obj_t* pill = box(c, 62, 22, C_SURF_HI, 11);
     lv_obj_align(pill, LV_ALIGN_RIGHT_MID, -8, 0);
     label(pill, &ms_font_11, C_TEXT, "");
     lv_obj_center(lv_obj_get_child(pill, 0));
@@ -1143,11 +1392,14 @@ static void refresh_sonar() {
     lv_obj_t* pill = lv_obj_get_child(lv_obj_get_parent(s_sw_lbl[i]), 2);
     lv_obj_set_style_bg_color(pill, C(on[i] ? C_ACCENT : C_SURF_HI), 0);
     lv_obj_t* pl = lv_obj_get_child(pill, 0);
-    lv_label_set_text(pl, on[i] ? "On" : "Off");
+    lv_label_set_text(pl, i == 1 ? MSUplink::shareModeName(MSUplink::shareMode()) : on[i] ? "On" : "Off");
     lv_obj_set_style_text_color(pl, C(on[i] ? C_ON_ACCENT : C_MUTED), 0);
   }
   MSUplink::Stats st; MSUplink::getStats(st);
-  if (MSUplink::shareOn() && !MSWifi::connected())
+  if (MSUplink::shareMode() == MSUplink::SHARE_HANDOFF && !MSUplink::mqttConnected())
+    lv_label_set_text_fmt(s_state, "Hand off: kept in the log and uploaded by the MeshSonar app over Bluetooth, or in a short burst every 15 min on Wi-Fi. %lu to upload.",
+                          (unsigned long)MSUplink::pendingCount());
+  else if (MSUplink::shareOn() && !MSWifi::connected())
     lv_label_set_text(s_state, "Sharing is on. The radio uploads when it is on Wi-Fi; until then everything is kept in its log.");
   else if (MSUplink::shareOn())
     lv_label_set_text_fmt(s_state, "%s · region %s · as observer %02X%02X%02X%02X", MSUplink::stateText(), MSUplink::iata(),
@@ -1178,11 +1430,12 @@ static void refresh_sonar() {
 }
 
 // ------------------------------------------------------------------ refresh
-static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP || p == P_NEWCHAT || p == P_RFMON || p == P_DISCOVER; }
+// Packets is not a list page: its rows are made once and refresh with the 2 s label refresh
+static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP || p == P_NEWCHAT || p == P_DISCOVER; }
 
 void refresh_page(Page p, bool lists) {
   switch (p) {
-    case P_HOME: refresh_home(); break;
+    case P_HOME: MSNetStats::refreshIfOlder(15 * 60); refresh_home(); break;
     case P_CHATS: if (lists) refresh_chats(); break;
     case P_THREAD: if (lists) refresh_thread(); break;
     case P_NODES: if (lists) refresh_nodes(); break;
@@ -1194,20 +1447,14 @@ void refresh_page(Page p, bool lists) {
     case P_NEWCHAT: if (lists) refresh_newchat(); break;
     case P_CONTACT: refresh_contact(); break;
     case P_TOOLS: refresh_tools(); break;
-    case P_RFMON: if (lists) refresh_rfmon(); break;
+    case P_RFMON: refresh_rfmon(); break;
     case P_RADIO: refresh_radio(); break;
     case P_DISCOVER: if (lists) refresh_discover(); break;
     case P_SETTINGS: refresh_settings(); break;
     case P_GPS: refresh_gps(); break;
     case P_SENSORS: refresh_sensors(); break;
-    case P_TERMINAL: refresh_terminal(); break;
-    case P_SPECTRUM: refresh_spectrum(lists); break;
-    case P_PROBE: refresh_probe(lists); break;
     case P_NOTIFY: refresh_notify(lists); break;
-    case P_APPS: refresh_apps(lists); break;
-    case P_APP: refresh_app(lists); break;
     case P_UPDATE: refresh_update(lists); break;
-    case P_WEBCON: refresh_webcon(lists); break;
     case P_LINK: refresh_link(lists); break;
     default: break;
   }
@@ -1228,8 +1475,8 @@ static void build_ui() {
   build_chrome();
   build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi(); build_sonar();
   build_newchat(); build_contact(); build_tools(); build_rfmon(); build_radio(); build_discover();
-  build_settings(); build_gps(); build_sensors(); build_terminal();
-  build_spectrum(); build_probe(); build_notify(); build_apps(); build_app(); build_update(); build_webcon(); build_link();
+  build_settings(); build_gps(); build_sensors();
+  build_notify(); build_update(); build_link();
   build_compose();
   showPage(cur_page);
   update_status();
@@ -1278,280 +1525,6 @@ static void imu_poll() {
   if (dir < 0) { imu_candidate = -1; return; }
   if (dir != imu_candidate) { imu_candidate = dir; imu_since = now; return; }
   if (now - imu_since > 700 && rot_map[dir] != rot) apply_rotation(rot_map[dir]);
-}
-
-// ------------------------------------------------------------------ touch calibration (always in the base landscape frame)
-// Rewritten 2026-11-28 after Greg's V4-R8 (Kit V2) would not calibrate: its controller jumps by 100+ raw units within one
-// press now and then, and the old routine averaged everything into one point and restarted all 5 targets on any error.
-//   1. 9 targets (3 x 3). For each one the finger must be held still: samples from 120 ms after touch-down until 80 ms
-//      before lift-off; the point is their median. A press shorter than 250 ms, or whose samples scatter more than
-//      CAL_SPREAD raw units, is refused and only that target is asked again ("hold it still").
-//   2. Affine fit over all 9. If one target is more than CAL_GOOD px off the fit, only that target is asked again
-//      (twice at most), then the fit is accepted up to CAL_OK px. A fit with an implausible scale starts over.
-//   3. Check: a dot follows the finger with the new calibration; Save keeps it, Redo starts over, Cancel (only when a
-//      calibration was already saved) goes back to the old one. The IO button also cancels.
-static const int CAL_N = 9;
-static const int CAL_T[CAL_N][2] = { { 28, 28 }, { 292, 212 }, { 292, 28 }, { 28, 212 }, { 160, 120 },
-                                     { 160, 28 }, { 160, 212 }, { 28, 120 }, { 292, 120 } };
-static const int CAL_SPREAD = 10;     // raw units (median absolute deviation) allowed while the finger is held
-static const float CAL_GOOD = 12.0f;  // px: a target further off the fit than this is asked again
-static const float CAL_OK = 18.0f;    // px: after the re-asks, the worst target must be within this (a fingertip
-                                      // lands within about +-10 px of a cross on this glass: Greg's R8, 2026-11-28)
-static const int CAL_MAXS = 160;
-enum { CS_TAPS, CS_CHECK };
-static int cal_phase = CS_TAPS, cal_step = 0, cal_redo_rounds = 0, cal_redo_one = -1;
-static float cal_raw[CAL_N][2];
-static bool cal_have[CAL_N];
-static int16_t* cal_sx = nullptr; static int16_t* cal_sy = nullptr; static uint32_t* cal_st = nullptr; static int cal_ns = 0;
-static MSTouchCal cal_prev; static bool cal_prev_ok = false;
-static int rot_before_cal = 0;
-static lv_obj_t *cal_layer = nullptr, *cal_target = nullptr, *cal_text = nullptr, *cal_note = nullptr, *cal_dot = nullptr;
-static lv_obj_t *cal_btn[3] = { nullptr, nullptr, nullptr };
-static const int CB_Y = 184, CB_H = 48;
-static const int CB_X[3] = { 8, 116, 216 }, CB_W[3] = { 96, 92, 96 };   // Redo, Cancel, Save
-
-static void cal_set_text(const char* main, const char* note, uint32_t note_color) {
-  lv_label_set_text(cal_text, main);
-  lv_label_set_text(cal_note, note ? note : "");
-  lv_obj_set_style_text_color(cal_note, C(note_color), 0);
-  // keep the words away from the target: below it when it is in the top half, above it otherwise
-  int ty = cal_phase == CS_TAPS ? CAL_T[cal_step][1] : 0;
-  int y = cal_phase == CS_CHECK ? 70 : (ty < 100 ? 150 : (ty > 140 ? 60 : 175));
-  lv_obj_align(cal_text, LV_ALIGN_TOP_MID, 0, y - 20);
-  lv_obj_align(cal_note, LV_ALIGN_TOP_MID, 0, y + 14);
-}
-
-static void cal_target_style(bool held) {
-  lv_obj_set_style_border_color(cal_target, C(held ? C_BEACON : C_ACCENT), 0);
-  lv_obj_set_style_border_width(cal_target, held ? 4 : 2, 0);
-}
-
-static void cal_show_step(const char* note, uint32_t note_color) {
-  lv_obj_remove_flag(cal_target, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_set_pos(cal_target, CAL_T[cal_step][0] - 22, CAL_T[cal_step][1] - 22);
-  cal_target_style(false);
-  int done = 0; for (int i = 0; i < CAL_N; i++) if (cal_have[i]) done++;
-  char m[96];
-  if (cal_redo_one >= 0) snprintf(m, sizeof(m), "Touch calibration\nThis one was off: touch it again");
-  else snprintf(m, sizeof(m), "Touch calibration  (%d of %d)\nPress the centre, hold still, let go", done + 1, CAL_N);
-  cal_set_text(m, note, note_color);
-}
-
-static void cal_free_samples() {
-  if (cal_sx) { heap_caps_free(cal_sx); heap_caps_free(cal_sy); heap_caps_free(cal_st); cal_sx = nullptr; cal_sy = nullptr; cal_st = nullptr; }
-}
-
-static void cal_close() {
-  calibrating = false;
-  if (cal_layer) { lv_obj_delete(cal_layer); cal_layer = nullptr; }
-  cal_target = cal_text = cal_note = cal_dot = nullptr;
-  for (auto& b : cal_btn) b = nullptr;
-  cal_free_samples();
-  apply_rotation(rot_before_cal);
-}
-
-static void cal_begin_taps() {
-  cal_phase = CS_TAPS; cal_step = 0; cal_redo_rounds = 0; cal_redo_one = -1; cal_ns = 0;
-  for (int i = 0; i < CAL_N; i++) cal_have[i] = false;
-  lv_obj_add_flag(cal_dot, LV_OBJ_FLAG_HIDDEN);
-  for (auto b : cal_btn) lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
-  cal_show_step(cal_prev_ok ? "IO button: cancel" : nullptr, C_MUTED);
-}
-
-static lv_obj_t* cal_button(int i, const char* txt, uint32_t bg) {
-  lv_obj_t* b = box(cal_layer, CB_W[i], CB_H, bg, 10);
-  lv_obj_set_pos(b, CB_X[i], CB_Y);
-  lv_obj_t* l = label(b, &ms_font_15b, i == 2 ? C_BG : C_TEXT, txt); lv_obj_center(l);
-  lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
-  return b;
-}
-
-void startCalibration() {
-  wake();
-  if (calibrating) cal_close();
-  rot_before_cal = rot;
-  if (rot != 0) apply_rotation(0);
-  calibrating = true;
-  cal_prev = TOUCH.cal();
-  cal_prev_ok = cal_prev.valid >= 2;
-  if (!cal_sx) {
-    cal_sx = (int16_t*) heap_caps_malloc(CAL_MAXS * 2, MALLOC_CAP_SPIRAM);
-    cal_sy = (int16_t*) heap_caps_malloc(CAL_MAXS * 2, MALLOC_CAP_SPIRAM);
-    cal_st = (uint32_t*) heap_caps_malloc(CAL_MAXS * 4, MALLOC_CAP_SPIRAM);
-  }
-  cal_layer = box(lv_layer_top(), 320, 240, C_BG);
-  cal_text = label(cal_layer, &ms_font_13, C_TEXT, "");
-  lv_obj_set_style_text_align(cal_text, LV_TEXT_ALIGN_CENTER, 0);
-  cal_note = label(cal_layer, &ms_font_13, C_MUTED, "");
-  lv_obj_set_style_text_align(cal_note, LV_TEXT_ALIGN_CENTER, 0);
-  cal_target = box(cal_layer, 44, 44, NONE, 22);
-  lv_obj_t* hz = box(cal_target, 44, 2, C_ACCENT); lv_obj_center(hz);
-  lv_obj_t* vt = box(cal_target, 2, 44, C_ACCENT); lv_obj_center(vt);
-  lv_obj_t* dotc = box(cal_target, 6, 6, C_BEACON, 3); lv_obj_center(dotc);
-  cal_dot = box(cal_layer, 18, 18, C_BEACON, 9);
-  cal_btn[0] = cal_button(0, "Redo", C_SURF_HI);
-  cal_btn[1] = cal_button(1, "Cancel", C_SURF_HI);
-  cal_btn[2] = cal_button(2, "Save", C_ACCENT);
-  Serial.println("CAL start (9 targets)");
-  cal_begin_taps();
-}
-
-// IO button while calibrating: cancel when there is a calibration to go back to
-void cal_cancel_button() {
-  if (!calibrating || !cal_prev_ok) return;
-  TOUCH.setCal(cal_prev);
-  Serial.println("CAL cancelled: previous calibration kept");
-  cal_close();
-}
-
-static int cmp_i16(const void* a, const void* b) { return *(const int16_t*)a - *(const int16_t*)b; }
-static float median_of(int16_t* v, int n, int16_t* tmp) {
-  memcpy(tmp, v, n * 2); qsort(tmp, n, 2, cmp_i16);
-  return n & 1 ? tmp[n / 2] : (tmp[n / 2 - 1] + tmp[n / 2]) / 2.0f;
-}
-
-// Median point of the samples taken while the finger was held still. Returns false (and why) when the press was too
-// short or the finger moved / the controller scattered.
-static bool cal_point(float& rx, float& ry, const char*& why, float& spread) {
-  if (cal_ns == 0) { why = "Press the target"; return false; }
-  uint32_t t0 = cal_st[0], t1 = cal_st[cal_ns - 1];
-  if (t1 - t0 < 250) { why = "Hold it a little longer"; return false; }
-  static int16_t xs[CAL_MAXS], ys[CAL_MAXS], tmp[CAL_MAXS], dev[CAL_MAXS]; int n = 0;
-  for (int i = 0; i < cal_ns; i++)
-    if (cal_st[i] - t0 >= 120 && t1 - cal_st[i] >= 80) { xs[n] = cal_sx[i]; ys[n] = cal_sy[i]; n++; }
-  if (n < 4) { why = "Hold it a little longer"; return false; }
-  rx = median_of(xs, n, tmp); ry = median_of(ys, n, tmp);
-
-  for (int i = 0; i < n; i++) dev[i] = (int16_t)max(fabsf(xs[i] - rx), fabsf(ys[i] - ry));
-  spread = median_of(dev, n, tmp);
-  if (spread > CAL_SPREAD) { why = "Keep your finger still while you hold"; return false; }
-  return true;
-}
-
-static void cal_start_check() {
-  cal_phase = CS_CHECK;
-  lv_obj_add_flag(cal_target, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(cal_dot, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_remove_flag(cal_btn[0], LV_OBJ_FLAG_HIDDEN);
-  if (cal_prev_ok) lv_obj_remove_flag(cal_btn[1], LV_OBJ_FLAG_HIDDEN);
-  lv_obj_remove_flag(cal_btn[2], LV_OBJ_FLAG_HIDDEN);
-  cal_set_text("Check it\nDrag your finger around: the dot should stay under it", "Then tap Save, or Redo", C_MUTED);
-}
-
-// all targets in: fit, then ask again for a target that is off, or go to the check
-static void cal_fit() {
-  int t[CAL_N][2]; float r[CAL_N][2];
-  for (int i = 0; i < CAL_N; i++) { t[i][0] = CAL_T[i][0]; t[i][1] = CAL_T[i][1]; r[i][0] = cal_raw[i][0]; r[i][1] = cal_raw[i][1]; }
-  bool ok = TOUCH.solveCal(t, r, CAL_N);
-  const MSTouchCal& c = TOUCH.cal();
-  // screen px per raw unit, measured through the fitted map around the middle of the raw points
-  float mx = 0, my = 0; for (int i = 0; i < CAL_N; i++) { mx += r[i][0] / CAL_N; my += r[i][1] / CAL_N; }
-  int x0, y0, x1, y1, x2, y2;
-  TOUCH.map(mx, my, x0, y0); TOUCH.map(mx + 20, my, x1, y1); TOUCH.map(mx, my + 20, x2, y2);
-  float scale = sqrtf(fabsf((float)(x1 - x0) * (y2 - y0) - (float)(x2 - x0) * (y1 - y0))) / 20.0f;
-  if (!ok || scale < 0.3f || scale > 5.0f) {
-    Serial.printf("CAL fit refused (scale %.2f): starting over\n", scale);
-    TOUCH.setCal(cal_prev);
-    cal_begin_taps();
-    cal_set_text("Touch calibration  (1 of 9)\nPress the centre, hold still, let go", "That did not work out: once more from the start", C_BEACON);
-    return;
-  }
-  int worst = 0; float we = 0;
-  for (int i = 0; i < CAL_N; i++) {
-    int x, y; TOUCH.map(r[i][0], r[i][1], x, y);
-    float e = hypotf(x - t[i][0], y - t[i][1]);
-    Serial.printf("CAL target %d (%d,%d) raw=%.1f,%.1f -> %d,%d off %.1fpx\n", i, t[i][0], t[i][1], r[i][0], r[i][1], x, y, e);
-    if (e > we) { we = e; worst = i; }
-  }
-  Serial.printf("CAL fit a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f quad=%.2f,%.2f,%.2f / %.2f,%.2f,%.2f scale=%.2f worst=%.1fpx (target %d)\n",
-                c.a, c.b, c.c, c.d, c.e, c.f, c.g, c.h, c.i, c.j, c.k, c.l, scale, we, worst);
-  if (we > CAL_GOOD && cal_redo_rounds < 2) {
-    cal_redo_rounds++;
-    cal_redo_one = worst; cal_have[worst] = false; cal_step = worst;
-    TOUCH.setCal(cal_prev);
-    cal_show_step(nullptr, C_MUTED);
-    return;
-  }
-  if (we > CAL_OK) {
-    Serial.println("CAL still off after re-asks: starting over");
-    TOUCH.setCal(cal_prev);
-    cal_begin_taps();
-    cal_set_text("Touch calibration  (1 of 9)\nPress the centre, hold still, let go", "Some taps were off: once more from the start", C_BEACON);
-    return;
-  }
-  cal_redo_one = -1;
-  cal_start_check();
-}
-
-static bool cal_checking() { return cal_phase == CS_CHECK; }
-static void cal_check_point(bool down, int sx, int sy) {
-  static bool was_down = false; static int press_btn = -1; static int lx = 0, ly = 0; static uint32_t last_down = 0;
-  auto btn_at = [&](int x, int y) {
-    for (int i = 0; i < 3; i++) {
-      if (lv_obj_has_flag(cal_btn[i], LV_OBJ_FLAG_HIDDEN)) continue;
-      if (x >= CB_X[i] - 4 && x < CB_X[i] + CB_W[i] + 4 && y >= CB_Y - 4 && y < CB_Y + CB_H + 4) return i;
-    }
-    return -1;
-  };
-  if (down) {
-    int x = sx, y = sy;
-    lx = x; ly = y; last_down = millis();
-    if (!was_down) press_btn = btn_at(x, y);
-    was_down = true;
-    lv_obj_remove_flag(cal_dot, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_pos(cal_dot, x - 9, y - 9);
-    return;
-  }
-  if (!was_down || millis() - last_down < 100) return;
-  was_down = false;
-  lv_obj_add_flag(cal_dot, LV_OBJ_FLAG_HIDDEN);   // finger gone: no dot
-  int b = btn_at(lx, ly);
-  if (b < 0 || b != press_btn) return;
-  if (b == 2) {
-    TOUCH.saveCal();
-    const MSTouchCal& c = TOUCH.cal();
-    Serial.printf("CAL saved a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f\n", c.a, c.b, c.c, c.d, c.e, c.f);
-    cal_close();
-    toast("Touch", "Calibration saved", -1);
-  } else if (b == 1) {
-    TOUCH.setCal(cal_prev);
-    Serial.println("CAL cancelled: previous calibration kept");
-    cal_close();
-  } else {
-    Serial.println("CAL redo");
-    TOUCH.setCal(cal_prev);
-    cal_begin_taps();
-  }
-}
-
-static void cal_feed(bool down, int nx, int ny) {
-  static bool was_down = false;
-  static uint32_t last_down = 0;
-  if (down) {
-    uint32_t now = millis();
-    if (!was_down) { cal_ns = 0; }
-    if (cal_ns < CAL_MAXS) { cal_sx[cal_ns] = nx; cal_sy[cal_ns] = ny; cal_st[cal_ns] = now; cal_ns++; }
-    if (!was_down || (cal_ns > 1 && now - cal_st[0] >= 250 && now - cal_st[0] < 300)) cal_target_style(now - cal_st[0] >= 250);
-    was_down = true; last_down = now;
-    return;
-  }
-  // a lift counts only after 100 ms with no contact: a short gap in the reports must not split one press into two
-  if (!was_down || millis() - last_down < 100) return;
-  was_down = false;
-  float rx, ry, spread = 0; const char* why = nullptr;
-  if (!cal_point(rx, ry, why, spread)) {
-    Serial.printf("CAL target %d refused: %s (samples %d, spread %.1f)\n", cal_step, why, cal_ns, spread);
-    cal_show_step(why, C_BEACON);
-    return;
-  }
-  Serial.printf("CAL target %d raw=%.1f,%.1f samples=%d spread=%.1f\n", cal_step, rx, ry, cal_ns, spread);
-  cal_raw[cal_step][0] = rx; cal_raw[cal_step][1] = ry; cal_have[cal_step] = true;
-  if (cal_redo_one >= 0) { cal_redo_one = -1; cal_fit(); return; }
-  int next = -1;
-  for (int i = 0; i < CAL_N; i++) if (!cal_have[i]) { next = i; break; }
-  if (next < 0) { cal_fit(); return; }
-  cal_step = next;
-  cal_show_step(nullptr, C_MUTED);
 }
 
 // ------------------------------------------------------------------ public
@@ -1609,10 +1582,9 @@ static Page parent_of(Page p) {
     case P_THREAD: case P_NEWCHAT: return P_CHATS;
     case P_CONTACT: return P_NODES;
     case P_DISCOVER: return discover_back;
-    case P_NODES: case P_RFMON: case P_GPS: case P_SENSORS: case P_TERMINAL: case P_SPECTRUM: case P_PROBE:
-    case P_RADIO: case P_SONAR: case P_APPS: return P_TOOLS;   // back to the tab it came from (show_page)
-    case P_APP: return P_APPS;
-    case P_INFO: case P_WIFI: case P_SETTINGS: case P_UPDATE: case P_WEBCON: return P_MORE;
+    case P_NODES: case P_RFMON: case P_GPS: case P_SENSORS:
+    case P_RADIO: case P_SONAR: return P_TOOLS;   // back to the tab it came from (show_page)
+    case P_INFO: case P_WIFI: case P_SETTINGS: case P_UPDATE: return P_MORE;
     case P_NOTIFY: case P_LINK: return P_SETTINGS;
     default: return P_HOME;                                    // the five tabs
   }
@@ -1630,7 +1602,6 @@ static void button_double() {
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
-  if (calibrating) { if (!pressed && down) cal_cancel_button(); down = pressed; return; }
   if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
@@ -1722,12 +1693,22 @@ void loop() {
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MSWifi::loop();
   MSOta::loop();
-  MSWeb::serviceUI();                              // web console requests that need UI/mesh data run here
+  {   // Bluetooth file transfer (MSHandoff): progress banner, keep the screen on, then the outcome
+    static int fx_last = -1; static uint32_t fx_shown = 0;
+    char b[96];
+    if (MSHandoff::progressText(b, sizeof(b))) {
+      last_activity = now;
+      int p = MSHandoff::progress();
+      if (p != fx_last || now - fx_shown > 3000) { fx_last = p; fx_shown = now; toast("Bluetooth transfer", b, -1); }
+    } else fx_last = -1;
+    if (MSHandoff::takeResult(b, sizeof(b))) toast("Bluetooth transfer", b, -1);
+  }
+  MSWeb::serviceUI();                              // phone app API calls that need UI/mesh data run here
   home_loop();
   chat_loop();
+  nodes_loop(now);                                 // contact page answers and countdowns, discovery history
   map_loop(now);                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }
-  MSRf::loop();                                   // spectrum scan bursts and signal probes (MSUIRf.cpp)
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;

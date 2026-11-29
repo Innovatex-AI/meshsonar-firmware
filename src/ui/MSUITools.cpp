@@ -139,7 +139,8 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       break;
     }
     case L_SONAR:
-      if (MSUplink::shareOn()) { snprintf(out, n, "%s", MSUplink::mqttConnected() ? "Sharing" : "Share waiting"); *hot = MSUplink::mqttConnected(); }
+      if (MSUplink::shareMode() == MSUplink::SHARE_LIVE) { snprintf(out, n, "%s", MSUplink::mqttConnected() ? "Live" : "Live waiting"); *hot = MSUplink::mqttConnected(); }
+      else if (MSUplink::shareMode() == MSUplink::SHARE_HANDOFF) { snprintf(out, n, "Hand off"); *hot = true; }
       else snprintf(out, n, "%s", MSUplink::captureOn() ? "Logging" : "Off");
       break;
     case L_WIFI:

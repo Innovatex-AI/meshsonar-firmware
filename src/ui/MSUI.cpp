@@ -691,6 +691,7 @@ static const char* QG_NAMES[QG_COUNT] = { "Test and copy", "Yes, no, thanks", "H
 static const QuickMsg QUICK[] = {
   { "Test", QG_ACK, true }, { "Copy", QG_ACK, true }, { "Ack", QG_ACK, true }, { "Received", QG_ACK, false },
   { "Testing, anyone copy?", QG_ACK, false }, { "Loud and clear", QG_ACK, false }, { "Roger", QG_ACK, false }, { "Ping", QG_ACK, false },
+  { "\xF0\x9F\x91\x8D", QG_YES, true }, { "\xF0\x9F\x91\x8B", QG_HELLO, true }, { "\xF0\x9F\x98\x82", QG_YES, false },
   { "Yes", QG_YES, true }, { "No", QG_YES, true }, { "OK", QG_YES, true }, { "Thanks!", QG_YES, true }, { "Yep", QG_YES, false },
   { "Thank you", QG_YES, false }, { "Nice", QG_YES, false }, { "lol", QG_YES, false },
   { "Hello", QG_HELLO, true }, { "Good morning", QG_HELLO, true }, { "Hi", QG_HELLO, false }, { "Morning all", QG_HELLO, false },

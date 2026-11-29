@@ -187,3 +187,7 @@ section. MeshCore (MIT), LVGL (MIT), LovyanGFX (FreeBSD) and the Barlow fonts (S
 | Name | Version | Licence | URL | Where |
 |---|---|---|---|---|
 | Tabler Icons (webfont) | 3.53.0 | MIT (`assets/icons/tabler-icons-LICENSE.txt`) | https://tabler.io/icons | 27 glyphs converted to `src/fonts/ms_icons_22.c` (map in `src/ui/MSIcons.h`) |
+
+## Noto Emoji (assets/fonts/NotoEmoji-wght.ttf, src/fonts/ms_emoji_*.c)
+Copyright 2021 Google Inc. SIL Open Font License 1.1 (assets/fonts/NotoEmoji-OFL.txt). About 55 monochrome emoji are
+converted with lv_font_conv 1.5.3 at 13, 16 and 18 px (2 bpp) as fallbacks of the text fonts.

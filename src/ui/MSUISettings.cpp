@@ -54,6 +54,11 @@ void fonts_apply(bool large) {
   *f11 = large ? ms_font_11_l : n11;
   *f13 = large ? ms_font_13_l : n13;
   *f15 = large ? ms_font_15b_l : n15;
+  // emoji (Noto Emoji, OFL: the ~55 most used on the mesh) behind the text fonts, sized to match; they in turn fall back
+  // to Montserrat for the LVGL symbols. Before this, received 👍 and 👋 (the top two replies on the mesh) were boxes.
+  f11->fallback = large ? &ms_emoji_13 : &ms_emoji_13;
+  f13->fallback = large ? &ms_emoji_16 : &ms_emoji_13;
+  f15->fallback = large ? &ms_emoji_18 : &ms_emoji_16;
 }
 
 // ------------------------------------------------------------------ battery scale

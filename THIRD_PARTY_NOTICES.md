@@ -25,6 +25,7 @@ Keep this file current: every new library, font or data set gets a row (name, ve
 | LVGL | 9.2.2 | MIT | https://github.com/lvgl/lvgl | yes |
 | LVGL `lv_qrcode` (bundles Nayuki QR Code generator) | with LVGL 9.2.2 | MIT | https://github.com/nayuki/QR-Code-generator | yes (MeshSonar account page) |
 | LovyanGFX | 1.2.7 | FreeBSD (BSD-2-Clause); parts derived from Adafruit_ILI9341 (MIT) and Adafruit_GFX (BSD), see its `license.txt` | https://github.com/lovyan03/LovyanGFX | yes (display driver, its built-in `Font0` for the boot splash) |
+| NimBLE-Arduino (h2zero) | 2.5.1 | Apache-2.0 | https://github.com/h2zero/NimBLE-Arduino | yes (Bluetooth companion link on the touch builds, `src/board/MSBleNimble.cpp`; replaces the framework's Bluedroid `BLE` library) |
 | RadioLib | 7.7.1 (git 6d8934836678d8894e3d556550475b37dce3e2b6) | MIT | https://github.com/jgromes/RadioLib | yes |
 | Crypto (rweather arduinolibs) | 0.4.0 | MIT | https://github.com/rweather/arduinolibs | yes (AES, SHA256, HMAC in MeshCore) |
 | RTClib (Adafruit) | 2.1.4 | MIT | https://github.com/adafruit/RTClib | yes |
@@ -37,16 +38,9 @@ Keep this file current: every new library, font or data set gets a row (name, ve
 | Adafruit BME280 Library | 2.3.0 | BSD-3-Clause | https://github.com/adafruit/Adafruit_BME280_Library | yes |
 | Adafruit BMP280 Library | 2.6.8 | BSD-3-Clause | https://github.com/adafruit/Adafruit_BMP280_Library | yes |
 | Adafruit BME680 Library | 2.0.6 | BSD-3-Clause (includes Bosch BME68x API, BSD-3-Clause) | https://github.com/adafruit/Adafruit_BME680 | yes |
-| Adafruit BMP085 Library | 1.2.4 | BSD | https://github.com/adafruit/Adafruit-BMP085-Library | yes |
 | Adafruit SHTC3 Library | 1.0.2 | BSD | https://github.com/adafruit/Adafruit_SHTC3 | yes |
-| Adafruit INA219 | 1.2.3 | BSD | https://github.com/adafruit/Adafruit_INA219 | yes |
-| Adafruit INA260 Library | 1.5.4 | BSD | https://github.com/adafruit/Adafruit_INA260 | yes |
-| Adafruit INA3221 Library | 1.0.1 | MIT | https://github.com/adafruit/Adafruit_INA3221 | yes |
-| Adafruit MLX90614 Library | 2.1.7 | BSD | https://github.com/adafruit/Adafruit-MLX90614-Library | yes |
-| Adafruit_VL53L0X | 1.2.5 | BSD (includes the ST VL53L0X API, BSD-3-Clause) | https://github.com/adafruit/Adafruit_VL53L0X | yes |
 | Adafruit BusIO | 1.17.4 | MIT | https://github.com/adafruit/Adafruit_BusIO | yes (used by the Adafruit sensor drivers) |
 | Adafruit Unified Sensor | 1.1.15 | Apache-2.0 | https://github.com/adafruit/Adafruit_Sensor | yes |
-| INA226 (Rob Tillaart) | 0.6.6 | MIT | https://github.com/RobTillaart/INA226 | yes |
 | Sensirion I2C SHT4x | 1.1.2 | BSD-3-Clause | https://github.com/Sensirion/arduino-i2c-sht4x | yes |
 | Sensirion Core | 0.7.3 | BSD-3-Clause | https://github.com/Sensirion/arduino-core | yes |
 
@@ -169,21 +163,11 @@ all Apache-2.0.
 Libraries and data compiled into MeshSonar Firmware, with version, licence and source. Each feature adds its own
 section. MeshCore (MIT), LVGL (MIT), LovyanGFX (FreeBSD) and the Barlow fonts (SIL OFL 1.1) are listed in README.md.
 
-## Lua 5.4.9 (app platform)
-
-- Name: Lua, version 5.4.9 (released 2026-08-10)
-- Licence: MIT. Copyright (C) 1994-2026 Lua.org, PUC-Rio. Full text: `lib/lua54/LICENSE`.
-- Source: https://www.lua.org/ftp/lua-5.4.9.tar.gz, SHA-256
-  `2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6`, which matches the checksum lua.org publishes
-  on https://www.lua.org/ftp/ (checked 2026-11-27).
-- Where: `lib/lua54/src/`, the release's `src/` folder unmodified. `lib/lua54/library.json` builds the core and the
-  base, string, table, math, utf8 and coroutine libraries only (no `lua.c`, `luac.c`, io, os, package or debug
-  library), with `LUAI_MAXCCALLS=24` (real apps need about 14 levels; the host also checks the real stack pointer).
-- Modified file: `src/lua/ms_lstrlib.c` is Lua's `lstrlib.c` with one marked line added (a time-budget call in the
-  pattern matcher, plus its declaration); `library.json` leaves the release's own `lstrlib.c` out of the build.
-- Used by: `src/lua/` (app host) and `src/ui/MSUIApps.cpp` (app screens).
-
 ## Tool icons
 | Name | Version | Licence | URL | Where |
 |---|---|---|---|---|
 | Tabler Icons (webfont) | 3.53.0 | MIT (`assets/icons/tabler-icons-LICENSE.txt`) | https://tabler.io/icons | 27 glyphs converted to `src/fonts/ms_icons_22.c` (map in `src/ui/MSIcons.h`) |
+
+## Noto Emoji (assets/fonts/NotoEmoji-wght.ttf, src/fonts/ms_emoji_*.c)
+Copyright 2021 Google Inc. SIL Open Font License 1.1 (assets/fonts/NotoEmoji-OFL.txt). About 55 monochrome emoji are
+converted with lv_font_conv 1.5.3 at 13, 16 and 18 px (2 bpp) as fallbacks of the text fonts.

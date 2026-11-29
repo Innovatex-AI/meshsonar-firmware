@@ -63,5 +63,13 @@ namespace MSOta {
   bool pendingVerify();        // new image not yet marked good
   uint32_t validInSeconds();   // seconds until it is marked good (0 when not pending)
 
+  // Bluetooth upload (MSHandoff file transfer, docs/handoff-protocol.md): the same writer and checks as POST /update.
+  // Arduino loop task only. err gets a plain line on false.
+  bool bleBegin(uint32_t size, const uint8_t sha256[32], char* err, size_t n);
+  bool bleWrite(const uint8_t* b, size_t len, char* err, size_t n);
+  bool bleFinish(bool restart, char* err, size_t n);   // checks, selects it for the next boot; restart in 3 s or ask on screen
+  void bleAbort();
+  const char* readyVersion();  // version of the build waiting for a restart (READY)
+
   void console(const char* arg);   // "ota status|check|install [force]|channel stable|beta|auto on|off|feed URL|restart"
 }

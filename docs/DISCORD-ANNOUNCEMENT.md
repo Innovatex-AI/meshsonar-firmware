@@ -41,11 +41,9 @@ MeshSonar firmware is an offline MeshCore companion *and* a MeshSonar observer i
 - On Wi-Fi: online vector tiles drawn on the radio
 
 <!-- message 2 -->
-<!-- attach: tools.png, packets.png, spectrum.png, sonar.png -->
+<!-- attach: tools.png, packets.png, sonar.png -->
 **RF tools**
 - **Packets**: every packet heard, with type, route, hops, SNR and RSSI
-- **Spectrum**: sweep 902-928 MHz (or your own range) with peak hold and an **SDR-style waterfall**. Listen only, it never transmits
-- **Signal probe**: zero-hop probes by hand or as you move, logged with GPS, kept inside your TX budget
 - **Discover** nearby, **Trace** a path, radio stats, airtime, advert here or flood
 
 **MeshSonar uplink, wardrive and offline backlog**
@@ -55,16 +53,9 @@ MeshSonar firmware is an offline MeshCore companion *and* a MeshSonar observer i
 - **Offline backlog**: what you hear out of range uploads when you're back online, up to 7 days later, and never shows as live traffic
 - Home shows your region's numbers: repeaters and companions active today, packets in 24 h
 
-**Lua apps**
-- Lua 5.4 apps in a sandbox: they read the mesh and draw their own screen, and they can **never transmit**
-- Built in: Airtime, Coverage, Packet stats, MeshSonar Region
-- Get more from the MeshSonar catalog over Wi-Fi, or upload your own from a browser
-
 <!-- message 3 -->
-<!-- attach: app-airtime.png, nodes.png, settings.png -->
-**Web console and app API**
-- Open the radio in a browser on your Wi-Fi and approve it on the radio's screen
-- Dashboard, Messages (read and send), a live **Screen** you can tap, Files, Settings, Map pack
+<!-- attach: nodes.png, settings.png -->
+**App API**
 - A local app API with pairing signed over Bluetooth, plus mDNS
 
 **Updates**

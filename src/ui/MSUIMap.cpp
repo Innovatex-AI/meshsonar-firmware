@@ -1,6 +1,7 @@
 // Map page: offline tiles from the 'maps' partition, MeshSonar basemap tiles over Wi-Fi where the pack has none,
 // markers for you and every contact with a position, traffic pulses, MeshSonar coverage and repeater overlays,
-// follow mode and a map options sheet.
+// the current or last drive's trail and pings (MSDrive), a scale bar, a legend (tap the chip), follow mode and a map
+// options sheet. Other screens open the map on a contact or a point with map_show_node() / map_show_point().
 //
 // Drag to pan, +/- or double-tap to zoom, the target button centres on you and follows you until you drag.
 // Where a zoom level has no tile the parent tile is shown enlarged (up to 4 levels), so the map never goes blank
@@ -8,8 +9,10 @@
 #include "MSUIPriv.h"
 #include "MSMapPack.h"
 #include "MSWifi.h"
+#include "MSHandoff.h"
 #include "MSUplink.h"
 #include "MSMapNet.h"
+#include "MSDrive.h"
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
 #include <esp_heap_caps.h>
@@ -33,6 +36,7 @@ static MSMapPack& pack_ref() {
 #define PACK pack_ref()
 static const int ONLINE_MIN_Z = 11;    // lower zoom basemap tiles are 70-200 KB: too big to fetch and render here
 static const int MAX_NODES = 120, MAX_MARKS = 60, MAX_PULSES = 10, RAW_RING = 16;
+static const int MAX_DRV = 3000;      // drive points kept for drawing (a long drive is thinned to this, pings first)
 
 // colours of the marker types and pulse kinds
 static const uint32_t C_CHAT = 0x5AA9FF, C_ROOM = 0xB48CFF, C_SENSOR = 0x8BE07A, C_ACK = 0x7BE07A, C_CHAN = 0xC07BFF;
@@ -40,8 +44,15 @@ static const uint32_t C_CHAT = 0x5AA9FF, C_ROOM = 0xB48CFF, C_SENSOR = 0x8BE07A,
 // ------------------------------------------------------------------ state
 static int mz = 12; static double mcx = 0, mcy = 0;   // zoom and centre in world pixels at zoom mz
 static bool m_init = false;
-static lv_obj_t* m_page; static lv_obj_t* m_view; static lv_obj_t* m_slot[9]; static lv_obj_t* m_img[9]; static uint32_t m_slot_key[9];
+static lv_obj_t* m_page; static lv_obj_t* m_view; static lv_obj_t* m_fb_img = nullptr;
+// The base map is drawn into one screen-sized RGB565 buffer (in PSRAM, made once at the largest size) from the
+// 4-bit tiles in MSMapPack's cache: ~150 KB instead of a full-colour copy of every tile (128 KB each).
+static uint16_t* m_fb = nullptr; static lv_image_dsc_t m_fb_dsc; static bool m_fb_dirty = true;
+static double m_fb_left = 1e18, m_fb_top = 1e18; static int m_fb_z = -1, m_fb_w = 0, m_fb_h = 0;
 static lv_obj_t *m_ovl, *m_pulse_layer, *m_marks, *m_chip, *m_attr, *m_card, *m_opts, *m_opts_list;
+static lv_obj_t *m_legend, *m_scale, *m_scale_lbl, *m_pin;
+static char m_chip_txt[96];                 // what the chip shows now (set only when it changes)
+static int m_scale_px = -1;                 // scale bar length now (-1 = not laid out yet)
 static lv_obj_t* m_btn[4];
 static uint32_t m_last_click = 0;
 static int m_drag = 0;                      // pixels dragged since the finger went down
@@ -49,14 +60,17 @@ static bool m_follow_dropped = false;       // this drag turned follow mode off
 static double m_marks_cx = 0, m_marks_cy = 0; static int m_marks_z = -1;
 static bool m_was_online = false;
 
-struct Opts { bool online, markers, pulses, coverage, rpts, follow; };
-static Opts opt = { true, true, true, true, true, false };
+// Saved one key per option in NVS namespace "msmap", so an option added later (trail) simply reads its default on a
+// radio that saved options before it existed. Never reuse or rename a key.
+struct Opts { bool online, markers, pulses, coverage, rpts, follow, trail; };
+static Opts opt = { true, true, true, true, true, false, true };
 
 struct Node { uint8_t key[6]; uint8_t type; uint8_t hops; int32_t lat, lon; uint32_t lastmod; float nx, ny; char name[20]; };
 struct Mark { int node; lv_obj_t* o; lv_obj_t* lbl; };   // node -1 = you
 struct Pulse { float nx, ny; uint32_t t0; uint32_t color; uint16_t dur; uint8_t size; bool on; };
 struct RawEv { uint8_t type; uint8_t hops; uint8_t hsz; uint8_t last[3]; bool adv; int32_t alat, alon; };
 struct XY { float nx, ny; };
+enum DrvKind : uint8_t { DK_TRAIL = 0, DK_HEARD, DK_MISSED, DK_PENDING };
 struct Mem {
   Node nodes[MAX_NODES]; int n_nodes;
   Mark marks[MAX_MARKS + 1]; int n_marks;
@@ -64,14 +78,18 @@ struct Mem {
   RawEv raw[RAW_RING];
   XY cell_xy[2000]; XY rpt_xy[300]; uint32_t xy_ver; int n_cell_xy, n_rpt_xy;
   uint32_t oldmod[MAX_NODES]; uint8_t oldkey[MAX_NODES][3];   // previous node table, to spot new adverts
+  XY drv_xy[MAX_DRV]; uint8_t drv_kind[MAX_DRV]; int n_drv;     // drive trail, normalised once per MSDrive::version()
+  uint32_t drv_ver; bool drv_loaded;
 };
 static Mem* M = nullptr;
 static portMUX_TYPE raw_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t raw_w = 0; static uint32_t raw_r = 0;
 static uint32_t pulse_raw_n = 0, pulse_msg_n = 0;
 
-// what the card shows: a contact (node index) or a MeshSonar repeater (overlay index)
+// what the card shows: 0 a contact (node index), 1 a MeshSonar repeater (overlay index), 2 you, 3 the pin
 static int card_kind = -1, card_idx = -1; static uint8_t card_key[6];
+// the pin dropped by map_show_point() (a Discover or Drive result); stays until cleared from its card
+static bool pin_on = false; static double pin_lat = 0, pin_lon = 0; static float pin_nx = 0, pin_ny = 0; static char pin_label[40];
 
 // ------------------------------------------------------------------ geometry
 // normalised Web Mercator (0..1); world pixels at zoom z = n * 256 * 2^z
@@ -111,13 +129,14 @@ static bool online_on() { return opt.online && MSWifi::connected(); }
 static int map_min_zoom() { return online_on() ? 6 : (PACK.isOpen() ? PACK.minZoom() : 6); }
 static int map_max_zoom() { return online_on() ? 16 : (PACK.isOpen() ? PACK.maxZoom() + 2 : 16); }
 static void map_center_on(double lat, double lon) { ll_to_world(lat, lon, mz, mcx, mcy); }
-static void reset_tiles() { for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; }
+static void reset_tiles() { m_fb_dirty = true; }
 
 static void opts_load() {
   Preferences p;
   if (!p.begin("msmap", true)) return;
   opt.online = p.getBool("online", true); opt.markers = p.getBool("marks", true); opt.pulses = p.getBool("pulses", true);
   opt.coverage = p.getBool("cov", true); opt.rpts = p.getBool("rpts", true); opt.follow = p.getBool("follow", false);
+  opt.trail = p.getBool("trail", true);   // added after the first release: older radios have no key and get On
   p.end();
 }
 static void opts_save() {
@@ -125,6 +144,7 @@ static void opts_save() {
   if (!p.begin("msmap", false)) return;
   p.putBool("online", opt.online); p.putBool("marks", opt.markers); p.putBool("pulses", opt.pulses);
   p.putBool("cov", opt.coverage); p.putBool("rpts", opt.rpts); p.putBool("follow", opt.follow);
+  p.putBool("trail", opt.trail);
   p.end();
 }
 
@@ -135,17 +155,47 @@ static bool mem_ok() {
 }
 
 // ------------------------------------------------------------------ chip, buttons
+// The chip always says zoom, how many contacts have a position, and where the tiles come from, short enough to fit
+// beside the buttons. It used to be sized to its content with dots for overflow, and on a device with nothing loaded
+// LVGL cut it to a bare "..." (the text was dotted while the label still had no width). Now its width is measured
+// from the text and set explicitly, and the text is only touched when it changes.
 static void map_update_chip() {
   if (!m_chip) return;
-  char s[96];
-  int pend = MSMapNet::tilesPending();
-  const char* dl = pend ? " · downloading" : "";
-  if (PACK.isOpen()) snprintf(s, sizeof(s), "%s · zoom %d%s%s", PACK.name(), mz, online_on() ? " · +online" : "", dl);
-  else if (online_on()) snprintf(s, sizeof(s), "Online map · zoom %d%s", mz, dl);
-  else if (opt.online) snprintf(s, sizeof(s), "No map pack · connect Wi-Fi for online map");
-  else snprintf(s, sizeof(s), "No map pack loaded · positions only");
-  lv_label_set_text(m_chip, s);
+  char s[96], src[40];
+  int nodes = M ? M->n_nodes : 0;
+  if (PACK.isOpen()) snprintf(src, sizeof(src), "pack %s%s", PACK.name(), online_on() ? "+web" : "");
+  else if (online_on()) snprintf(src, sizeof(src), "online");
+  else if (opt.online) snprintf(src, sizeof(src), "no tiles: Wi-Fi off");
+  else snprintf(src, sizeof(src), "no tiles: pack only");
+  snprintf(s, sizeof(s), "z%d · %d node%s · %s%s%s", mz, nodes, nodes == 1 ? "" : "s", src,
+           MSMapNet::tilesPending() ? " · loading" : "", MSDrive::state() == MSDrive::RUNNING ? " · driving" : "");
+  if (strcmp(s, m_chip_txt) != 0) {
+    strncpy(m_chip_txt, s, sizeof(m_chip_txt) - 1); m_chip_txt[sizeof(m_chip_txt) - 1] = 0;
+    lv_point_t sz; lv_text_get_size(&sz, s, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int maxw = SW - 64, w = sz.x + 17;   // 8 + 8 padding and a pixel of slack
+    lv_obj_set_size(m_chip, w < maxw ? w : maxw, lv_font_get_line_height(&ms_font_11) + 6);
+    lv_label_set_text(m_chip, s);
+  }
   if (m_attr) { if (PACK.isOpen() || online_on()) lv_obj_remove_flag(m_attr, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(m_attr, LV_OBJ_FLAG_HIDDEN); }
+}
+
+// metric scale bar at the centre latitude: the longest round distance that fits in 90 px
+static void map_update_scale() {
+  if (!m_scale) return;
+  double lat, lon; world_to_ll(mcx, mcy, mz, lat, lon);
+  double m_per_px = 40075016.686 * cos(lat * M_PI / 180.0) / world_n();
+  static const int steps[] = { 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000 };
+  int m = steps[0];
+  for (int i = 0; i < (int)(sizeof(steps) / sizeof(steps[0])); i++) { if (steps[i] / m_per_px > 90) break; m = steps[i]; }
+  int px = (int)lround(m / m_per_px);
+  if (px < 4) px = 4;
+  static int last_m = 0;
+  if (px == m_scale_px && m == last_m) return;
+  m_scale_px = px; last_m = m;
+  lv_obj_set_width(m_scale, px);
+  char t[16];
+  if (m >= 1000) snprintf(t, sizeof(t), "%d km", m / 1000); else snprintf(t, sizeof(t), "%d m", m);
+  lv_label_set_text(m_scale_lbl, t);
 }
 static void style_follow_btn() {
   if (!m_btn[2]) return;
@@ -164,41 +214,62 @@ static void map_layout() {
   int tx0 = (int)floor(left / 256.0), ty0 = (int)floor(top / 256.0);
   int n = 1 << mz;
   bool online = online_on();
-  for (int j = 0; j < 3; j++) {
-    for (int i = 0; i < 3; i++) {
-      int s = j * 3 + i;
-      int tx = tx0 + i, ty = ty0 + j;
-      int sx = (int)lround(tx * 256.0 - left), sy = (int)lround(ty * 256.0 - top);
-      bool visible = sx < W && sy < H && sx + 256 > 0 && sy + 256 > 0 && tx >= 0 && ty >= 0 && tx < n && ty < n;
-      if (!visible) { lv_obj_add_flag(m_slot[s], LV_OBJ_FLAG_HIDDEN); continue; }
-      lv_obj_remove_flag(m_slot[s], LV_OBJ_FLAG_HIDDEN);
-      lv_obj_set_pos(m_slot[s], sx, sy);
-      uint32_t key = ((uint32_t)mz << 27) | ((uint32_t)(tx & 0x1FFF) << 14) | (uint32_t)(ty & 0x3FFF);
-      if (key == m_slot_key[s]) continue;
-      m_slot_key[s] = key;
-      const lv_image_dsc_t* dsc = nullptr;
-      int r = -1, k = 0, z = mz, x = tx, y = ty;
-      for (k = 0; k <= 4 && z >= 0; k++) {
-        if (z <= 14) { r = PACK.get(z, x, y, &dsc); if (r >= 0) break; }
-        x >>= 1; y >>= 1; z--;
-      }
-      // online: ask for the tile at this zoom (or z14 when zoomed past it) when we only have a coarser one
-      if (online && r != 0) {
-        int oz = mz > 14 ? 14 : mz;
-        bool have_exact = r == 1 && z >= oz;
-        if (!have_exact && oz >= ONLINE_MIN_Z) {
-          int ox = tx >> (mz - oz), oy = ty >> (mz - oz);
-          if (!MSMapNet::tileMissing(oz, ox, oy)) MSMapNet::requestTile(oz, ox, oy);
+  // the frame buffer is redrawn only when the view moved, the zoom changed or a tile arrived
+  if (!m_fb) {
+    m_fb = (uint16_t*) heap_caps_malloc(320 * 240 * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!m_fb) m_fb = (uint16_t*) heap_caps_malloc(320 * 240 * 2, MALLOC_CAP_8BIT);
+  }
+  bool redraw = m_fb && m_fb_img && (m_fb_dirty || mz != m_fb_z || left != m_fb_left || top != m_fb_top || W != m_fb_w || H != m_fb_h);
+  if (redraw) {
+    m_fb_dirty = false; m_fb_z = mz; m_fb_left = left; m_fb_top = top; m_fb_w = W; m_fb_h = H;
+    static const uint16_t BG = ((0x0D >> 3) << 11) | ((0x1B >> 2) << 5) | (0x26 >> 3);   // 0x0D1B26, the view background
+    for (int i = 0; i < W * H; i++) m_fb[i] = BG;
+    const uint16_t* pal = PACK.pal565();
+    for (int j = 0; j < 3; j++) {
+      for (int i = 0; i < 3; i++) {
+        int tx = tx0 + i, ty = ty0 + j;
+        int sx = (int)lround(tx * 256.0 - left), sy = (int)lround(ty * 256.0 - top);
+        bool visible = sx < W && sy < H && sx + 256 > 0 && sy + 256 > 0 && tx >= 0 && ty >= 0 && tx < n && ty < n;
+        if (!visible) continue;
+        const uint8_t* t = nullptr;
+        int r = -1, k = 0, z = mz, x = tx, y = ty;
+        for (k = 0; k <= 4 && z >= 0; k++) {
+          if (z <= 14) { r = PACK.get(z, x, y, &t); if (r >= 0) break; }
+          x >>= 1; y >>= 1; z--;
+        }
+        // online: ask for the tile at this zoom (or z14 when zoomed past it) when we only have a coarser one
+        if (online && r != 0) {
+          int oz = mz > 14 ? 14 : mz;
+          bool have_exact = r == 1 && z >= oz;
+          if (!have_exact && oz >= ONLINE_MIN_Z) {
+            int qx = tx >> (mz - oz), qy = ty >> (mz - oz);
+            if (!MSMapNet::tileMissing(oz, qx, qy)) MSMapNet::requestTile(oz, qx, qy);
+          }
+        }
+        if (r != 1 || !t) continue;
+        // this screen tile is the (ox, oy) part of a tile k zoom levels coarser: each source pixel covers 2^k
+        int ox = (tx - (x << k)) * 256, oy = (ty - (y << k)) * 256;
+        int x0 = sx < 0 ? 0 : sx, x1 = sx + 256 > W ? W : sx + 256;
+        int y0 = sy < 0 ? 0 : sy, y1 = sy + 256 > H ? H : sy + 256;
+        for (int py = y0; py < y1; py++) {
+          const uint8_t* row = t + ((oy + py - sy) >> k) * 128;
+          uint16_t* d = m_fb + py * W;
+          for (int px = x0; px < x1; px++) {
+            int u = (ox + px - sx) >> k;
+            uint8_t b = row[u >> 1];
+            d[px] = pal[(u & 1) ? (b & 0x0F) : (b >> 4)];
+          }
         }
       }
-      if (r != 1) { lv_obj_add_flag(m_img[s], LV_OBJ_FLAG_HIDDEN); continue; }
-      lv_obj_remove_flag(m_img[s], LV_OBJ_FLAG_HIDDEN);
-      lv_image_set_src(m_img[s], dsc);
-      int ox = tx - (x << k), oy = ty - (y << k);
-      lv_image_set_pivot(m_img[s], 0, 0);
-      lv_image_set_scale(m_img[s], 256 << k);
-      lv_obj_set_pos(m_img[s], -ox * 256, -oy * 256);
     }
+    memset(&m_fb_dsc, 0, sizeof(m_fb_dsc));
+    m_fb_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    m_fb_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    m_fb_dsc.header.w = W; m_fb_dsc.header.h = H; m_fb_dsc.header.stride = W * 2;
+    m_fb_dsc.data_size = W * H * 2; m_fb_dsc.data = (const uint8_t*) m_fb;
+    lv_image_cache_drop(&m_fb_dsc);
+    lv_image_set_src(m_fb_img, &m_fb_dsc);
+    lv_obj_invalidate(m_fb_img);
   }
   // markers
   if (M) {
@@ -215,7 +286,13 @@ static void map_layout() {
       if (mk.lbl) { lv_obj_remove_flag(mk.lbl, LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(mk.lbl, px + 11, py - 8); }
     }
   }
+  if (m_pin) {
+    int px, py; norm_to_px(pin_nx, pin_ny, px, py);
+    if (pin_on && px > -20 && py > -20 && px < W + 20 && py < H + 20) { lv_obj_remove_flag(m_pin, LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(m_pin, px - 15, py - 15); }
+    else lv_obj_add_flag(m_pin, LV_OBJ_FLAG_HIDDEN);
+  }
   place_pulses();
+  map_update_scale();
   if (m_ovl) lv_obj_invalidate(m_ovl);
 }
 
@@ -255,11 +332,74 @@ static inline bool hits(const lv_area_t& a, const lv_area_t& clip) {
   return a.x2 >= clip.x1 && a.x1 <= clip.x2 && a.y2 >= clip.y1 && a.y1 <= clip.y2;
 }
 
+// Drive trail: the points are read from MSDrive and normalised once each time its version changes (not on every
+// frame), into the PSRAM table. A drive longer than MAX_DRV points keeps every ping and thins the plain trail points.
+static bool update_drive_xy() {
+  if (!M) return false;
+  uint32_t v = MSDrive::version();
+  if (M->drv_loaded && v == M->drv_ver) return false;
+  M->drv_loaded = true; M->drv_ver = v;
+  int cnt = MSDrive::pointCount(), pings = 0;
+  MSDrive::Point pt;
+  if (cnt > MAX_DRV) for (int i = 0; i < cnt; i++) if (MSDrive::point(i, pt) && pt.ping) pings++;
+  int room = MAX_DRV - pings;                       // slots left for trail-only points
+  int trail = cnt - pings, step = (cnt > MAX_DRV && room > 0) ? (trail + room - 1) / room : 1;
+  int n = 0, ti = 0;
+  for (int i = 0; i < cnt && n < MAX_DRV; i++) {
+    if (!MSDrive::point(i, pt) || (pt.lat_e6 == 0 && pt.lon_e6 == 0)) continue;
+    if (!pt.ping) { bool keep = cnt <= MAX_DRV || (room > 0 && (ti % step == 0 || i == cnt - 1)); ti++; if (!keep) continue; }
+    double a, b; ll_norm(pt.lat_e6 / 1e6, pt.lon_e6 / 1e6, a, b);
+    M->drv_xy[n] = { (float)a, (float)b };
+    M->drv_kind[n] = !pt.ping ? DK_TRAIL : pt.heard == 1 ? DK_HEARD : pt.heard == 2 ? DK_PENDING : DK_MISSED;
+    n++;
+  }
+  M->n_drv = n;
+  return true;
+}
+
+static uint32_t drv_color(uint8_t k) { return k == DK_HEARD ? C_HEARD : k == DK_PENDING ? C_BEACON : C_DANGER; }
+
+// trail line and ping dots in the overlay object: no LVGL objects, only what is inside the area being redrawn
+static void draw_drive(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t& oa) {
+  if (!opt.trail || M->n_drv == 0) return;
+  int W = SW, H = CH();
+  double n = world_n(), left = view_left(), top = view_top();
+  lv_draw_line_dsc_t ld; lv_draw_line_dsc_init(&ld);
+  ld.color = C(C_ACCENT); ld.width = 2; ld.opa = LV_OPA_70; ld.round_start = 1; ld.round_end = 1;
+  int lx = 0, ly = 0; bool have = false;
+  for (int i = 0; i < M->n_drv; i++) {
+    int px = (int)lround(M->drv_xy[i].nx * n - left), py = (int)lround(M->drv_xy[i].ny * n - top);
+    if (!have) { lx = px; ly = py; have = true; continue; }
+    int dx = px - lx, dy = py - ly;
+    if (dx * dx + dy * dy < 9 && i != M->n_drv - 1) continue;   // under 3 px from the last vertex: one segment is enough
+    lv_area_t a = { (int32_t)(oa.x1 + (lx < px ? lx : px) - 2), (int32_t)(oa.y1 + (ly < py ? ly : py) - 2),
+                    (int32_t)(oa.x1 + (lx > px ? lx : px) + 2), (int32_t)(oa.y1 + (ly > py ? ly : py) + 2) };
+    if (hits(a, clip) && !(lx < 0 && px < 0) && !(ly < 0 && py < 0) && !(lx > W && px > W) && !(ly > H && py > H)) {
+      ld.p1.x = oa.x1 + lx; ld.p1.y = oa.y1 + ly; ld.p2.x = oa.x1 + px; ld.p2.y = oa.y1 + py;
+      lv_draw_line(layer, &ld);
+    }
+    lx = px; ly = py;
+  }
+  lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+  d.bg_opa = LV_OPA_COVER; d.radius = LV_RADIUS_CIRCLE; d.border_width = 1; d.border_color = C(C_BG); d.border_opa = LV_OPA_COVER;
+  int r = mz >= 15 ? 5 : mz >= 13 ? 4 : 3;
+  for (int i = 0; i < M->n_drv; i++) {
+    if (M->drv_kind[i] == DK_TRAIL) continue;
+    int px = (int)lround(M->drv_xy[i].nx * n - left), py = (int)lround(M->drv_xy[i].ny * n - top);
+    if (px < -r || py < -r || px > W + r || py > H + r) continue;
+    lv_area_t a = { (int32_t)(oa.x1 + px - r), (int32_t)(oa.y1 + py - r), (int32_t)(oa.x1 + px + r), (int32_t)(oa.y1 + py + r) };
+    if (!hits(a, clip)) continue;
+    d.bg_color = C(drv_color(M->drv_kind[i]));
+    lv_draw_rect(layer, &d, &a);
+  }
+}
+
 static void ovl_draw_cb(lv_event_t* e) {
-  if (!M || MSMapNet::overlayBusy()) return;
+  if (!M) return;
   lv_layer_t* layer = lv_event_get_layer(e);
   const lv_area_t clip = layer->_clip_area;
   lv_area_t oa; lv_obj_get_coords(m_ovl, &oa);
+  if (MSMapNet::overlayBusy()) { draw_drive(layer, clip, oa); return; }   // the overlay tables are being rewritten
   int W = SW, H = CH();
   double n = world_n(), left = view_left(), top = view_top();
   if (opt.coverage && M->n_cell_xy > 0 && M->n_cell_xy == MSMapNet::cellCount()) {
@@ -296,6 +436,7 @@ static void ovl_draw_cb(lv_event_t* e) {
       lv_draw_rect(layer, &d, &a);
     }
   }
+  draw_drive(layer, clip, oa);
 }
 
 // ------------------------------------------------------------------ pulses
@@ -448,27 +589,42 @@ static void card_close() { if (m_card) lv_obj_add_flag(m_card, LV_OBJ_FLAG_HIDDE
 static void card_btn_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   if (id == 0) { card_close(); return; }
+  if (id == 4) { pin_on = false; card_close(); map_layout(); return; }   // clear the pin
   ContactInfo* c = the_mesh.lookupContactByPubKey(card_key, card_kind == 1 ? 4 : 6);
   card_close();
   if (!c) { toast("Map", "That node is not in your contacts", -1); return; }
   if (id == 1) open_contact(c->id.pub_key);
   else if (id == 2) open_thread(0, c->id.pub_key, c->name);
+  else if (id == 3) trace_contact(c->id.pub_key);
 }
 
+// " · 2.4 km NE" from you to a point (empty when you have no position)
 static void dist_text(double lat, double lon, char* out, size_t n) {
   double la, lo; out[0] = 0;
   if (!my_position(la, lo)) return;
   double dy = (lat - la) * 111.2, dx = (lon - lo) * 111.2 * cos(la * M_PI / 180.0);
   double km = sqrt(dx * dx + dy * dy);
-  if (km < 1) snprintf(out, n, " · %d m away", (int)(km * 1000)); else snprintf(out, n, " · %.1f km away", km);
+  if (km < 0.02) { snprintf(out, n, " · here"); return; }
+  static const char* dirs[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+  double brg = atan2(dx, dy) * 180.0 / M_PI;
+  if (brg < 0) brg += 360.0;
+  const char* d = dirs[(int)floor((brg + 22.5) / 45.0) & 7];
+  if (km < 1) snprintf(out, n, " · %d m %s", (int)(km * 1000), d); else snprintf(out, n, " · %.1f km %s", km, d);
 }
 
+// a node has a stored path (Trace goes out along it and back), and is a kind that answers a trace
+static bool can_trace(const ContactInfo* c) {
+  return c && c->out_path_len != 0xFF && (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_CHAT || c->type == ADV_TYPE_ROOM);
+}
+
+static void legend_close();
 static void card_show(int kind, int idx) {
   if (!m_card || !M) return;
+  legend_close();
   lv_obj_clean(m_card);
   card_kind = kind; card_idx = idx;
   char title[40], sub[140], age[12], dist[24];
-  bool can_open = false, can_msg = false;
+  bool can_open = false, can_msg = false, can_tr = false, can_clear = false;
   uint32_t dot = C_TEXT;
   if (kind == 0) {
     if (idx < 0 || idx >= M->n_nodes) return;
@@ -481,6 +637,7 @@ static void card_show(int kind, int idx) {
     snprintf(title, sizeof(title), "%s", nd.name);
     snprintf(sub, sizeof(sub), "%s · heard %s ago · %s%s", type_name(nd.type), age, hops, dist);
     can_open = true; can_msg = nd.type == ADV_TYPE_CHAT || nd.type == ADV_TYPE_ROOM;
+    can_tr = can_trace(the_mesh.lookupContactByPubKey(nd.key, 6));
     dot = nd.type == ADV_TYPE_REPEATER ? C_BEACON : nd.type == ADV_TYPE_ROOM ? C_ROOM : nd.type == ADV_TYPE_SENSOR ? C_SENSOR : C_CHAT;
   } else if (kind == 2) {   // you
     double la, lo;
@@ -489,6 +646,13 @@ static void card_show(int kind, int idx) {
     snprintf(title, sizeof(title), "%s (you)", T->prefs()->node_name);
     snprintf(sub, sizeof(sub), "%s · %.5f, %.5f", lp && lp->isValid() ? "GPS fix" : "Position set in Settings", la, lo);
     dot = C_ACCENT;
+  } else if (kind == 3) {   // the pin
+    if (!pin_on) return;
+    dist_text(pin_lat, pin_lon, dist, sizeof(dist));
+    snprintf(title, sizeof(title), "%s", pin_label[0] ? pin_label : "Pinned point");
+    snprintf(sub, sizeof(sub), "%.5f, %.5f%s", pin_lat, pin_lon, dist);
+    can_clear = true;
+    dot = C_DANGER;
   } else {
     if (idx < 0 || idx >= MSMapNet::rptCount()) return;
     const MSMapNet::Rpt& r = MSMapNet::rpts()[idx];
@@ -499,7 +663,8 @@ static void card_show(int kind, int idx) {
     snprintf(title, sizeof(title), "%s", r.name[0] ? r.name : "Repeater");
     snprintf(sub, sizeof(sub), "MeshSonar %s · %s · heard %s ago · %02X%02X%02X%02X%s", r.role ? "room" : "repeater", st[r.status > 4 ? 4 : r.status], age,
              r.key[0], r.key[1], r.key[2], r.key[3], dist);
-    can_open = the_mesh.lookupContactByPubKey(r.key, 4) != nullptr;
+    ContactInfo* rc = the_mesh.lookupContactByPubKey(r.key, 4);
+    can_open = rc != nullptr; can_tr = can_trace(rc);
     dot = C_BEACON;
   }
   int W = lv_obj_get_width(m_card);
@@ -510,9 +675,26 @@ static void card_show(int kind, int idx) {
   lv_obj_set_width(s, W - 20); lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP); lv_obj_set_pos(s, 10, 28);
   lv_obj_t* x = button(m_card, 34, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, card_btn_cb, (void*)0);
   lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -4, 4);
+  // buttons share the card width (3 fit in portrait at 240 px); the card grows with the text, never past the map
+  int nb = (can_open ? 1 : 0) + (can_msg ? 1 : 0) + (can_tr ? 1 : 0) + (can_clear ? 1 : 0);
+  int bw = nb ? (W - 20 - (nb - 1) * 6) / nb : 0;
+  if (bw > 96) bw = 96;
+  bool narrow = bw < 90;   // no room for the icons
   int bx = 10;
-  if (can_open) { lv_obj_t* b = button(m_card, 84, 32, C_SURF_HI, C_TEXT, "Open", card_btn_cb, (void*)1); lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, bx, -6); bx += 92; }
-  if (can_msg) { lv_obj_t* b = button(m_card, 96, 32, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_ENVELOPE " Message", card_btn_cb, (void*)2); lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, bx, -6); }
+  auto add_btn = [&](int id, const char* txt, bool primary) {
+    lv_obj_t* b = button(m_card, bw, 32, primary ? C_ACCENT : C_SURF_HI, primary ? C_ON_ACCENT : C_TEXT, txt, card_btn_cb, (void*)(intptr_t)id);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, bx, -6); bx += bw + 6;
+  };
+  if (can_open) add_btn(1, "Open", false);
+  if (can_tr) add_btn(3, narrow ? "Trace" : LV_SYMBOL_GPS " Trace", false);
+  if (can_msg) add_btn(2, narrow ? "Message" : LV_SYMBOL_ENVELOPE " Message", true);
+  if (can_clear) add_btn(4, narrow ? "Clear" : LV_SYMBOL_CLOSE " Clear pin", false);
+  lv_point_t ts; lv_text_get_size(&ts, sub, &ms_font_11, 0, 0, W - 20, LV_TEXT_FLAG_NONE);   // wrapped height (the card is still hidden)
+  int h = 28 + ts.y + 6 + (nb ? 32 + 8 : 0);
+  if (h < 64) h = 64;
+  if (h > CH() - 18 - drive_bar_height()) h = CH() - 18 - drive_bar_height();
+  lv_obj_set_height(m_card, h);
+  lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6 - drive_bar_height() - 6);   // above the drive strip
   lv_obj_remove_flag(m_card, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(m_card);
 }
@@ -555,6 +737,7 @@ static void map_view_cb(lv_event_t* e) {
     if (fabs(mcx - m_marks_cx) > SW / 2 || fabs(mcy - m_marks_cy) > CH() / 2) list_dirty = true;
   } else if (code == LV_EVENT_SHORT_CLICKED && in) {
     if (lv_event_get_target_obj(e) != m_view || m_drag > 10) return;   // marker taps bubble up here too
+    if (m_legend) { legend_close(); m_last_click = 0; return; }
     lv_point_t p; lv_indev_get_point(in, &p);
     lv_area_t a; lv_obj_get_coords(m_view, &a);
     int x = p.x - a.x1, y = p.y - a.y1;
@@ -613,6 +796,7 @@ static void opt_cb(lv_event_t* e) {
     case 5: if (!opt.follow) { center_me(true); } else opt.follow = false; style_follow_btn(); break;
     case 6: promptText("MeshSonar region (e.g. cmh)", MSMapNet::region(), region_done); return;
     case 7: { double la, lo; world_to_ll(mcx, mcy, mz, la, lo); MSMapNet::fetchOverlays(la, lo); break; }
+    case 8: opt.trail = !opt.trail; break;
     default: return;
   }
   opts_save();
@@ -641,6 +825,14 @@ static void opts_fill() {
   row(3, "Cov", opt.coverage, "MeshSonar coverage", "Green heard, amber partly, red not heard (from drives)");
   row(4, "Rpt", opt.rpts, "MeshSonar repeaters", "Repeater locations known to MeshSonar for the region");
   row(5, LV_SYMBOL_LOOP, opt.follow, "Follow my position", "Keeps you in the centre until you drag the map");
+  {
+    int np = MSDrive::pointCount();
+    MSDrive::State st = MSDrive::state();
+    if (st == MSDrive::RUNNING) snprintf(sub, sizeof(sub), "Drive running: %d points. Green heard, red not heard, amber waiting", np);
+    else if (np > 0) snprintf(sub, sizeof(sub), "Last drive: %d points. Green heard, red not heard, amber waiting", np);
+    else snprintf(sub, sizeof(sub), "Your drive's route and pings (start one from the Drive tab)");
+    row(8, LV_SYMBOL_SHUFFLE, opt.trail, "Drive trail", sub);
+  }
   snprintf(sub, sizeof(sub), "%s", MSMapNet::region()[0] ? MSMapNet::region() : "not set");
   r = list_row(m_opts_list, LV_SYMBOL_EDIT, C_SURF_HI, C_TEXT, "MeshSonar region", sub, nullptr);
   lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)6);
@@ -655,10 +847,65 @@ static void opts_fill() {
 static void opts_show() {
   if (!m_opts) return;
   card_close();
+  legend_close();
   opts_fill();
   lv_obj_remove_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(m_opts);
 }
+
+// ------------------------------------------------------------------ legend (tap the chip)
+// Made on the first tap and deleted on close: it is rarely open, so its ~50 objects are not kept around.
+static void legend_close() { if (m_legend) { lv_obj_delete_async(m_legend); m_legend = nullptr; } }
+static void legend_cb(lv_event_t* e) { (void)e; legend_close(); }
+enum Sw { SW_ME, SW_DOT, SW_SQ, SW_OUTLINE, SW_CELL, SW_PING, SW_LINE };
+static void legend_item(lv_obj_t* parent, int x, int y, int w, Sw kind, uint32_t col, const char* letter, const char* text) {
+  lv_obj_t* sw = nullptr;
+  switch (kind) {
+    case SW_ME: sw = box(parent, 12, 12, col, 6); lv_obj_set_style_border_color(sw, C(C_TEXT), 0); lv_obj_set_style_border_width(sw, 2, 0); break;
+    case SW_DOT: sw = box(parent, 11, 11, col, 6); break;
+    case SW_SQ: sw = box(parent, 12, 12, col, 3); break;
+    case SW_OUTLINE: sw = box(parent, 11, 11, C_BG, 2); lv_obj_set_style_border_color(sw, C(col), 0); lv_obj_set_style_border_width(sw, 2, 0); break;
+    case SW_CELL: sw = box(parent, 12, 12, col, 2); lv_obj_set_style_bg_opa(sw, LV_OPA_60, 0); break;
+    case SW_PING: sw = box(parent, 8, 8, col, 4); lv_obj_set_style_border_color(sw, C(C_BG), 0); lv_obj_set_style_border_width(sw, 1, 0); break;
+    case SW_LINE: sw = box(parent, 14, 2, col, 1); break;
+  }
+  lv_obj_set_pos(sw, x + 7 - lv_obj_get_style_width(sw, 0) / 2, y + 7 - lv_obj_get_style_height(sw, 0) / 2);
+  if (letter) { lv_obj_t* l = label(sw, &ms_font_11, C_BG, letter); lv_obj_center(l); }
+  lv_obj_t* t = label(parent, &ms_font_11, C_TEXT, text);
+  lv_obj_set_width(t, w - 18); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(t, x + 18, y);
+}
+static void legend_show() {
+  if (m_legend || !m_page) return;
+  card_close();
+  int W = portrait() ? SW - 12 : SW - 60;
+  m_legend = card(m_page, W, 40);
+  lv_obj_set_style_bg_color(m_legend, C(C_SURF_HI), 0);
+  lv_obj_set_pos(m_legend, 6, 6);
+  lv_obj_add_flag(m_legend, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(m_legend, legend_cb, LV_EVENT_CLICKED, nullptr);
+  int rh = lv_font_get_line_height(&ms_font_11) + 2, cw = (W - 16) / 2, y = 6;
+  struct It { Sw k; uint32_t c; const char* letter; const char* text; };
+  auto section = [&](const char* head, const It* it, int n) {
+    lv_obj_t* h = label(m_legend, &ms_font_11, C_MUTED, head); lv_obj_set_pos(h, 8, y); y += rh;
+    for (int i = 0; i < n; i++) { legend_item(m_legend, 8 + (i & 1) * cw, y, cw, it[i].k, it[i].c, it[i].letter, it[i].text); if (i & 1 || i == n - 1) y += rh; }
+  };
+  static const It marks[] = { { SW_ME, C_ACCENT, nullptr, "You" }, { SW_DOT, C_CHAT, nullptr, "Companion" }, { SW_SQ, C_BEACON, "R", "Repeater" },
+                              { SW_SQ, C_ROOM, "#", "Room" }, { SW_DOT, C_SENSOR, nullptr, "Sensor" }, { SW_ME, C_DANGER, nullptr, "Pinned point" } };
+  static const It sonar[] = { { SW_OUTLINE, C_BEACON, nullptr, "Repeater" }, { SW_OUTLINE, C_MUTED, nullptr, "Quiet repeater" },
+                              { SW_CELL, C_ACCENT, nullptr, "Heard" }, { SW_CELL, C_BEACON, nullptr, "Partly heard" }, { SW_CELL, C_DANGER, nullptr, "Not heard" } };
+  static const It drive[] = { { SW_PING, C_HEARD, nullptr, "Ping heard" }, { SW_PING, C_DANGER, nullptr, "Not heard" },
+                              { SW_PING, C_BEACON, nullptr, "Waiting" }, { SW_LINE, C_ACCENT, nullptr, "Route" } };
+  section("Contacts (tap one for details)", marks, 6);
+  section("MeshSonar coverage and repeaters", sonar, 5);
+  section("Drive pings", drive, 4);
+  int h = y + 6, maxh = CH() - 12;
+  lv_obj_set_height(m_legend, h < maxh ? h : maxh);
+  if (h > maxh) lv_obj_add_flag(m_legend, LV_OBJ_FLAG_SCROLLABLE);   // large text: scroll rather than run off the map
+  lv_obj_move_foreground(m_legend);
+}
+static void chip_cb(lv_event_t* e) { (void)e; if (m_legend) legend_close(); else legend_show(); }
+static void pin_cb(lv_event_t* e) { (void)e; if (m_drag > 10) return; m_last_click = 0; card_show(3, 0); }
 
 // ------------------------------------------------------------------ build / refresh
 void build_map() {
@@ -669,12 +916,10 @@ void build_map() {
   m_view = box(p, SW, CH(), 0x0D1B26);
   lv_obj_add_flag(m_view, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(m_view, map_view_cb, LV_EVENT_ALL, nullptr);
-  for (int i = 0; i < 9; i++) {
-    m_slot[i] = box(m_view, 256, 256, NONE);
-    m_img[i] = lv_image_create(m_slot[i]);
-    lv_obj_remove_flag(m_img[i], LV_OBJ_FLAG_CLICKABLE);
-    m_slot_key[i] = 0xFFFFFFFF;
-  }
+  m_fb_img = lv_image_create(m_view);
+  lv_obj_remove_flag(m_fb_img, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_pos(m_fb_img, 0, 0);
+  m_fb_dirty = true;
   m_ovl = box(m_view, SW, CH(), NONE);
   lv_obj_add_event_cb(m_ovl, ovl_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
   m_pulse_layer = box(m_view, SW, CH(), NONE);
@@ -685,21 +930,41 @@ void build_map() {
     M->pobj[i] = o;
   }
   m_marks = box(m_view, SW, CH(), NONE);
-  m_chip = label(p, &ms_font_11, C_TEXT, "");
+  // the pin for map_show_point(): one object, above the markers
+  m_pin = box(m_view, 30, 30, NONE);
+  lv_obj_add_flag(m_pin, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(m_pin, LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_add_event_cb(m_pin, pin_cb, LV_EVENT_CLICKED, nullptr);
+  { lv_obj_t* d = box(m_pin, 16, 16, C_DANGER, 8); lv_obj_set_style_border_color(d, C(C_TEXT), 0); lv_obj_set_style_border_width(d, 3, 0); lv_obj_center(d); }
+  lv_obj_add_flag(m_pin, LV_OBJ_FLAG_HIDDEN);
+  m_legend = nullptr; m_chip_txt[0] = 0; m_scale_px = -1;   // a rebuild (font size, rotation) made new objects
+  m_chip = label(p, &ms_font_11, C_TEXT, "Map");
   lv_obj_set_style_bg_color(m_chip, C(C_SURF), 0);
   lv_obj_set_style_bg_opa(m_chip, LV_OPA_80, 0);
   lv_obj_set_style_pad_hor(m_chip, 8, 0);
   lv_obj_set_style_pad_ver(m_chip, 3, 0);
   lv_obj_set_style_radius(m_chip, 10, 0);
-  lv_obj_set_width(m_chip, LV_SIZE_CONTENT);
-  lv_obj_set_style_max_width(m_chip, SW - 64, 0);
-  lv_label_set_long_mode(m_chip, LV_LABEL_LONG_DOT);
+  lv_label_set_long_mode(m_chip, LV_LABEL_LONG_DOT);   // width and height are set from the text in map_update_chip()
   lv_obj_set_pos(m_chip, 6, 6);
+  lv_obj_add_flag(m_chip, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_ext_click_area(m_chip, 6);
+  lv_obj_add_event_cb(m_chip, chip_cb, LV_EVENT_CLICKED, nullptr);
   m_attr = label(p, &ms_font_11, C_MUTED, "© OpenStreetMap");
   lv_obj_set_style_bg_color(m_attr, C(C_BG), 0);
   lv_obj_set_style_bg_opa(m_attr, LV_OPA_60, 0);
   lv_obj_set_style_pad_hor(m_attr, 3, 0);
-  lv_obj_align(m_attr, LV_ALIGN_BOTTOM_LEFT, 2, -1);
+  lv_obj_align(m_attr, LV_ALIGN_BOTTOM_LEFT, 2, -1 - drive_bar_height() - 8);
+  // scale bar above the attribution: an open bracket whose width is set in map_update_scale()
+  m_scale = box(p, 50, 6, NONE);
+  lv_obj_set_style_border_color(m_scale, C(C_TEXT), 0);
+  lv_obj_set_style_border_width(m_scale, 2, 0);
+  lv_obj_set_style_border_side(m_scale, (lv_border_side_t)(LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM), 0);
+  lv_obj_align(m_scale, LV_ALIGN_BOTTOM_LEFT, 6, -18 - drive_bar_height() - 8);
+  m_scale_lbl = label(p, &ms_font_11, C_TEXT, "");
+  lv_obj_set_style_bg_color(m_scale_lbl, C(C_BG), 0);
+  lv_obj_set_style_bg_opa(m_scale_lbl, LV_OPA_60, 0);
+  lv_obj_set_style_pad_hor(m_scale_lbl, 3, 0);
+  lv_obj_align(m_scale_lbl, LV_ALIGN_BOTTOM_LEFT, 10, -25 - drive_bar_height() - 8);
   static const char* syms[4] = { LV_SYMBOL_PLUS, LV_SYMBOL_MINUS, LV_SYMBOL_GPS, LV_SYMBOL_SETTINGS };
   for (int i = 0; i < 4; i++) {
     lv_obj_t* b = m_btn[i] = button(p, 40, 40, C_SURF, C_TEXT, syms[i], map_btn_cb, (void*)(intptr_t)i);
@@ -712,10 +977,11 @@ void build_map() {
   int cw = portrait() ? SW - 12 : SW - 60;
   m_card = card(p, cw, 104);
   lv_obj_set_style_bg_color(m_card, C(C_SURF_HI), 0);
-  lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6);
+  lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6 - drive_bar_height() - 6);   // above the drive strip
   lv_obj_add_flag(m_card, LV_OBJ_FLAG_CLICKABLE);   // taps on the card stay on the card
   lv_obj_add_flag(m_card, LV_OBJ_FLAG_HIDDEN);
   card_kind = -1;
+  drive_ui_build(p);   // Drive tab: control strip and sheet over the map
   // options sheet: the whole page
   m_opts = box(p, SW, CH(), C_BG);
   lv_obj_add_flag(m_opts, LV_OBJ_FLAG_CLICKABLE);
@@ -748,6 +1014,7 @@ void build_map() {
   m_marks_z = -1;
   style_follow_btn();
   map_update_chip();
+  map_update_scale();
 }
 
 static void make_marker(int node, double nx, double ny) {
@@ -821,15 +1088,18 @@ void refresh_map() {
   if (my_position(la, lo)) make_marker(-1, 0, 0);
   m_marks_cx = mcx; m_marks_cy = mcy; m_marks_z = mz;
   update_overlay_xy();
+  update_drive_xy();
   map_layout();
   map_update_chip();
 }
 
 // ------------------------------------------------------------------ loop
 void map_loop(uint32_t now) {
-  if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
-  if (MSWeb::takePackChanged()) { PACK.open(); reset_tiles(); list_dirty = true; }
+  if (MSWeb::busy() || MSHandoff::mapBusy()) PACK.close();   // never read tiles while the pack is being rewritten (Wi-Fi or Bluetooth)
+  if (MSWeb::takePackChanged() | MSHandoff::takePackChanged()) { PACK.open(); reset_tiles(); list_dirty = true; }
   bool visible = cur_page == P_MAP && m_view;
+  drive_coverage_loop(now, cur_page == P_MAP);   // Drive sheet "Coverage now": listens while the Drive tab is open
+  if (visible) drive_ui_tick(false);
 
   // finished online tile: into the cache, then lay the view out again
   int z, x, y, r; const uint8_t* i4;
@@ -857,14 +1127,27 @@ void map_loop(uint32_t now) {
     if (M) for (int i = 0; i < MAX_PULSES; i++) any |= M->pulses[i].on;
     if (any) place_pulses();
   }
-  if (opt.follow && now - last_follow > 1000) {
+  // follow: centre on you every second, twice a second while a drive is running (at 50 km/h that is ~7 m a step,
+  // so the trail's newest point stays under the "you" marker). Without follow, the "you" marker still moves.
+  bool driving = MSDrive::state() == MSDrive::RUNNING;
+  if (now - last_follow > (driving && opt.follow ? 500u : 1000u)) {
     last_follow = now;
     double la, lo, wx, wy;
+    static double me_wx = 0, me_wy = 0; static int me_z = -1;
     if (my_position(la, lo)) {
       ll_to_world(la, lo, mz, wx, wy);
-      if (fabs(wx - mcx) > 2 || fabs(wy - mcy) > 2) { mcx = wx; mcy = wy; map_layout(); }
-      if (fabs(mcx - m_marks_cx) > SW / 2 || fabs(mcy - m_marks_cy) > CH() / 2) list_dirty = true;
+      if (opt.follow) {
+        if (fabs(wx - mcx) > 2 || fabs(wy - mcy) > 2) { mcx = wx; mcy = wy; map_layout(); }
+        if (fabs(mcx - m_marks_cx) > SW / 2 || fabs(mcy - m_marks_cy) > CH() / 2) list_dirty = true;
+      } else if (me_z != mz || fabs(wx - me_wx) > 2 || fabs(wy - me_wy) > 2) map_layout();
+      me_wx = wx; me_wy = wy; me_z = mz;
     }
+  }
+  // drive trail: re-read the points when the drive engine says they changed (at most once a second)
+  static uint32_t last_drv = 0;
+  if (now - last_drv > 1000) {
+    last_drv = now;
+    if (update_drive_xy() && opt.trail && m_ovl) lv_obj_invalidate(m_ovl);
   }
   if (MSMapNet::overlayVersion() != last_ovv) {
     last_ovv = MSMapNet::overlayVersion();
@@ -887,6 +1170,40 @@ void map_loop(uint32_t now) {
   }
 }
 
+// ------------------------------------------------------------------ entry points for other screens
+// Opens the Map tab at a zoom where streets show (14, or the most the tiles allow), follow off so it stays put.
+static void map_goto(double lat, double lon) {
+  if (opt.follow) { opt.follow = false; opts_save(); }
+  style_follow_btn();
+  if (m_opts) lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
+  card_close();
+  int z = mz < 14 ? 14 : mz;
+  if (z > map_max_zoom()) z = map_max_zoom();
+  if (z < map_min_zoom()) z = map_min_zoom();
+  mz = z;
+  map_center_on(lat, lon);
+  reset_tiles();
+  if (cur_page != P_MAP) showPage(P_MAP); else refresh_map();   // showPage refreshes: markers are made around the new centre
+}
+
+void map_show_node(const uint8_t* key6) {
+  if (!m_init || !key6) return;
+  ContactInfo* c = the_mesh.lookupContactByPubKey(key6, 6);
+  if (!c || (c->gps_lat == 0 && c->gps_lon == 0)) { toast("Map", "No position shared", -1); return; }
+  map_goto(c->gps_lat / 1e6, c->gps_lon / 1e6);
+  if (!M) return;
+  for (int i = 0; i < M->n_nodes; i++) if (memcmp(M->nodes[i].key, c->id.pub_key, 6) == 0) { card_show(0, i); return; }
+}
+
+void map_show_point(double lat, double lon, const char* label) {
+  if (!m_init || (lat == 0 && lon == 0) || lat < -90 || lat > 90 || lon < -180 || lon > 180) { toast("Map", "No position for that", -1); return; }
+  pin_on = true; pin_lat = lat; pin_lon = lon;
+  double a, b; ll_norm(lat, lon, a, b); pin_nx = (float)a; pin_ny = (float)b;
+  snprintf(pin_label, sizeof(pin_label), "%s", label ? label : "");
+  map_goto(lat, lon);
+  card_show(3, 0);
+}
+
 // ------------------------------------------------------------------ console
 bool mapConsole(const char* cmd, const char* arg) {
   if (strncmp(cmd, "map", 3) != 0) return false;
@@ -904,6 +1221,17 @@ bool mapConsole(const char* cmd, const char* arg) {
   } else if (strcmp(cmd, "mapsrc") == 0 && arg) {
     opt.online = strcmp(arg, "online") == 0; opts_save(); reset_tiles(); map_set_zoom(mz); map_layout(); map_update_chip();
     Serial.printf("OK tiles %s\n", opt.online ? "pack then online" : "offline pack only");
+  } else if (strcmp(cmd, "mapnode") == 0 && arg) {   // mapnode <first 6 key bytes in hex>
+    uint8_t k[6] = {};
+    for (int i = 0; i < 6 && arg[i * 2] && arg[i * 2 + 1]; i++) { unsigned v = 0; sscanf(arg + i * 2, "%2x", &v); k[i] = (uint8_t)v; }
+    map_show_node(k);
+    Serial.printf("OK card %s\n", card_kind == 0 ? "shown" : "none (no such contact or no position)");
+  } else if (strcmp(cmd, "mappin") == 0) {   // mappin lat lon [label] | mappin clear
+    double la = 0, lo = 0; int used = 0;
+    if (arg && strcmp(arg, "clear") == 0) { pin_on = false; card_close(); map_layout(); Serial.println("OK pin cleared"); return true; }
+    if (!arg || sscanf(arg, "%lf %lf %n", &la, &lo, &used) < 2) { Serial.println("ERR mappin lat lon [label]"); return true; }
+    map_show_point(la, lo, used ? arg + used : "");
+    Serial.printf("OK pin %.5f %.5f z%d\n", la, lo, mz);
   } else if (strcmp(cmd, "mapme") == 0) {
     center_me(true); Serial.printf("OK follow=%d\n", opt.follow);
   } else if (strcmp(cmd, "mapopt") == 0) {
@@ -923,6 +1251,7 @@ bool mapConsole(const char* cmd, const char* arg) {
     else if (strncmp(a, "region ", 7) == 0) { MSMapNet::setRegion(a + 7); Serial.printf("OK region %s\n", MSMapNet::region()); }
     else if (strncmp(a, "cov ", 4) == 0) { opt.coverage = strcmp(a + 4, "on") == 0; opts_save(); lv_obj_invalidate(m_ovl); Serial.println("OK"); }
     else if (strncmp(a, "rpt ", 4) == 0) { opt.rpts = strcmp(a + 4, "on") == 0; opts_save(); lv_obj_invalidate(m_ovl); Serial.println("OK"); }
+    else if (strncmp(a, "trail ", 6) == 0) { opt.trail = strcmp(a + 6, "on") == 0; opts_save(); lv_obj_invalidate(m_ovl); Serial.println("OK"); }
     else {
       Serial.printf("MAPOV region=%s busy=%d ok=%d cells=%d rpts=%d fetched_at=%lu state=\"%s\" err=\"%s\"\n", MSMapNet::region(), MSMapNet::overlayBusy(),
                     MSMapNet::overlayOk(), MSMapNet::cellCount(), MSMapNet::rptCount(), (unsigned long)MSMapNet::overlayFetchedAt(), MSMapNet::overlayState(), MSMapNet::lastError());
@@ -950,8 +1279,10 @@ bool mapConsole(const char* cmd, const char* arg) {
     Serial.printf("%s maptile %d/%d/%d queued (result prints as MAPTILE)%s\n", ok ? "OK" : "ERR", z, x, y, ok ? "" : MSMapNet::lastError());
   } else if (strcmp(cmd, "mapinfo") == 0) {
     double la, lo; world_to_ll(mcx, mcy, mz, la, lo);
-    Serial.printf("MAP z=%d (limits %d-%d) centre=%.5f,%.5f pack=%s online=%d wifi=%d follow=%d markers=%d pulses=%d cov=%d rpts=%d\n", mz, map_min_zoom(), map_max_zoom(),
-                  la, lo, PACK.isOpen() ? PACK.name() : "-", opt.online, MSWifi::connected(), opt.follow, opt.markers, opt.pulses, opt.coverage, opt.rpts);
+    Serial.printf("MAP z=%d (limits %d-%d) centre=%.5f,%.5f pack=%s online=%d wifi=%d follow=%d markers=%d pulses=%d cov=%d rpts=%d trail=%d\n", mz, map_min_zoom(), map_max_zoom(),
+                  la, lo, PACK.isOpen() ? PACK.name() : "-", opt.online, MSWifi::connected(), opt.follow, opt.markers, opt.pulses, opt.coverage, opt.rpts, opt.trail);
+    Serial.printf("MAP drive state=%d points=%d drawn=%d ver=%lu pin=%d chip=\"%s\" scale_px=%d\n", (int)MSDrive::state(), MSDrive::pointCount(), M ? M->n_drv : 0,
+                  (unsigned long)MSDrive::version(), pin_on, m_chip_txt, m_scale_px);
     Serial.printf("MAP nodes=%d marks=%d slots=%d tiles_pending=%d fetched=%lu kb=%lu task=%d stack_free=%d err=\"%s\"\n", M ? M->n_nodes : 0, M ? M->n_marks : 0,
                   PACK.slotCount(), MSMapNet::tilesPending(), (unsigned long)MSMapNet::tilesFetched(), (unsigned long)(MSMapNet::tileBytes() / 1024),
                   MSMapNet::taskRunning(), MSMapNet::stackHighWater(), MSMapNet::lastError());

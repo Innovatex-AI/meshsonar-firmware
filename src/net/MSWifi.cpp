@@ -20,6 +20,7 @@ static uint32_t next_try = 0, connect_started = 0, last_ntp = 0;
 static bool connecting = false, synced = false, scan_running = false, want_scan_join = false;
 static volatile int last_reason = 0;
 static int join_idx = 0;
+static uint8_t auth_fails = 0;   // auth failures in a row (reset on connect)
 
 static void load() {
   Preferences p;
@@ -145,7 +146,8 @@ void forget(const char* s) {
   memmove(&saved[i], &saved[i + 1], sizeof(Saved) * (nsaved - i - 1));
   nsaved--;
   store();
-  if (strcmp(cur_ssid, s) == 0) { WiFi.disconnect(false, false); cur_ssid[0] = 0; }
+  if (strcmp(cur_ssid, s) == 0) { WiFi.disconnect(false, false); cur_ssid[0] = 0; connecting = false; }
+  if (nsaved == 0) strcpy(state, "No saved networks: tap Scan to join one");
 }
 
 // pick the strongest saved network from the last scan
@@ -195,19 +197,29 @@ void loop() {
     if (st == WL_CONNECTED) {
       connecting = false;
       snprintf(state, sizeof(state), "Connected to %s", cur_ssid);
-      MSWeb::begin();
-    } else if (st == WL_CONNECT_FAILED || now - connect_started > 20000 ||
+      auth_fails = 0;
+      // the web server (maps, updates, the app's Wi-Fi API, mDNS) no longer starts here: it opens on demand (MSWeb::open)
+    } else if ((st == WL_CONNECT_FAILED && (last_reason != 0 || now - connect_started > 8000)) || now - connect_started > 20000 ||
                last_reason == 15 || last_reason == 202 || last_reason == 204 || last_reason == 201) {
+      // WL_CONNECT_FAILED is left over from the previous attempt until the driver reports again: taken at face value,
+      // every retry after one real failure ended at 0 s and Wi-Fi never came back (Andy's V4, 2026-11-29). Only a
+      // disconnect reason reported since this attempt began (last_reason), or 8 s of it, counts.
       connecting = false;
       int r = last_reason;
-      if (r == 15 || r == 202 || r == 204 || r == 2 || st == WL_CONNECT_FAILED) snprintf(state, sizeof(state), "Wrong password for %s", cur_ssid);
+      bool auth = r == 15 || r == 202 || r == 204 || r == 2 || (st == WL_CONNECT_FAILED && r != 0);
+      // The first try after a boot often fails with an auth reason (202) on some routers and the second works
+      // (Greg's R8, 2026-11-29). A saved network: retry in 5 s, and only call it a wrong password after 3 in a row.
+      if (auth) auth_fails++; else auth_fails = 0;
+      if (auth && auth_fails < 3) snprintf(state, sizeof(state), "Connecting to %s (try %u)", cur_ssid, (unsigned)auth_fails + 1);
+      else if (auth) snprintf(state, sizeof(state), "%s refused the password: retrying (check it if this stays)", cur_ssid);
       else if (r == 201) snprintf(state, sizeof(state), "%s not found", cur_ssid);
       else snprintf(state, sizeof(state), "No answer from %s (reason %d)", cur_ssid, r);
       WiFi.disconnect(false, false);
-      next_try = now + 30000;
+      next_try = now + (auth && auth_fails < 3 ? 5000 : 30000);
+      if (auth && auth_fails < 3) join_idx = join_idx > 0 ? join_idx - 1 : 0;   // same network again
     }
   } else if (WiFi.status() != WL_CONNECTED) {
-    if (strncmp(state, "Connected", 9) == 0) { strcpy(state, "Connection lost"); next_try = now + 5000; }
+    if (strncmp(state, "Connected", 9) == 0) { strcpy(state, nsaved ? "Connection lost" : "No saved networks: tap Scan to join one"); next_try = now + 5000; }
     if (now > next_try && !scan_running && nsaved > 0) {
       int i = join_idx++ % nsaved;
       start_connect(saved[i].ssid, saved[i].pass);

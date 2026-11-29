@@ -1,7 +1,7 @@
 // Optional microSD card (Heltec WiFi LoRa 32 Expansion Kit V2). Built only with -D MS_HAS_SD (the V4-R8 target).
 // The card shares the display's SPI bus (SPI3: SCK 16, MOSI 15, MISO 45) with its own chip select (GPIO 3), per the
 // Kit V2 backboard schematic (Expansion_board_V2.03.pdf). Used as optional storage: a map pack at /maps/map.msmp is opened
-// when the flash 'maps' partition has none, and other features may keep app files under /apps.
+// when the flash 'maps' partition has none.
 #pragma once
 #include <stdint.h>
 

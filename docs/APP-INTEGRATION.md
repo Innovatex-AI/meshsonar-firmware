@@ -6,9 +6,9 @@ protocol is exactly MeshCore's; everything MeshSonar-specific goes over the radi
 the Bluetooth link by MeshCore's own signing commands.
 
 Code: `src/net/MSAppApi.*` (API, pairing, tokens), `src/net/MSMdns.*` (mDNS responder), `src/net/MSFwId.h`
-(identity, force-included), `src/ui/MSAppHooks.h` (settings accessors), hooks in `src/net/MSWeb.cpp`,
-`src/net/MSUplink.cpp`, `src/net/MSPayload.*`, `src/lua/MSApps.cpp`, `src/ui/MSUINotify.cpp`, `src/ui/MSUISettings.cpp`,
-`src/ui/MSConsole.cpp`.
+(identity, force-included), `src/net/MSJOut.h` (JSON writer), `src/net/MSJson.*` (JSON reader for POST bodies),
+`src/ui/MSAppHooks.h` (settings accessors), hooks in `src/net/MSWeb.cpp`, `src/net/MSUplink.cpp`, `src/net/MSPayload.*`,
+`src/ui/MSUINotify.cpp`, `src/ui/MSUISettings.cpp`, `src/ui/MSConsole.cpp`.
 
 ## 1. Identification
 
@@ -54,8 +54,7 @@ raw capture keeps it. `firmware_version` and `model` are unchanged (`meshsonar-f
 
 ## 2. Transport rules
 - Base URL `http://<radio ip or meshsonar-xxxxxxxx.local>` port 80. Plain HTTP on the local network (the radio cannot
-  hold a certificate). The web server runs while Wi-Fi is connected and the web console is On (Settings > Web console on
-  the radio; console `web on`). When it is Off the app API and mDNS are off too.
+  hold a certificate). The web server, the app API and mDNS run whenever Wi-Fi is connected (there is no on/off switch).
 - Every POST must carry the header `X-MS: 1` (a web page on another site cannot send it without a CORS preflight, which
   this server never grants).
 - Authorised calls carry `Authorization: Bearer <token>` (32 hex characters from pairing).
@@ -120,7 +119,7 @@ pair_sig   333f27fd8894418af75e4a661f5843e4e576a3b87f6e2e5c7c7bab5e8a5dc196258d0
 - `GET /api/app/v1/tokens` -> `{"tokens":[{"i":0,"app":"MeshSonar iOS","via":"sign","created":1795000000,"seen_s":3,"me":true}]}`
 - `POST /api/app/v1/tokens/revoke` `i=0` or `i=all`; `POST /api/app/v1/unpair` drops the caller's own token.
 - Serial console: `appapi tokens`, `appapi revoke N|all`.
-- A token also authorises the existing upload routes (`/maps`, `/apps/upload`, `/update`) in place of the screen code.
+- A token also authorises the upload routes (`/maps`, `/update`) in place of the screen code.
 
 ## 4. Endpoints (all under `/api/app/v1`, token unless marked open)
 
@@ -133,24 +132,19 @@ pair_sig   333f27fd8894418af75e4a661f5843e4e576a3b87f6e2e5c7c7bab5e8a5dc196258d0
 | GET / POST | `/tokens`, `/tokens/revoke` | paired apps |
 | GET | `/status` | everything at a glance |
 | GET / POST | `/uplink` | logging, sharing, wardrive, IATA |
-| GET | `/log`, `/log/file`, `/log/records`, `/probes` | on-radio log (packets, GPS points, probes) |
-| POST | `/probe/now` | one signal probe |
+| GET | `/log`, `/log/file`, `/log/records` | on-radio log (packets, GPS points) |
 | GET | `/maps` | offline map pack info (upload: `POST /maps`) |
-| GET | `/apps` | Lua apps and catalog (upload: `POST /apps/upload`) |
-| POST | `/apps/run`, `/apps/stop`, `/apps/remove`, `/apps/catalog`, `/apps/install` | Lua app actions |
 | GET | `/ota` | firmware update state and offer (upload: `POST /update`) |
 | POST | `/ota/check`, `/ota/install`, `/ota/channel`, `/ota/auto`, `/ota/restart` | firmware update actions |
 | GET / POST | `/settings` | name, brightness, screen timeout, sounds |
 | POST | `/lock` | lock screen PIN |
 | GET / POST | `/owner`, `/owner/clear` | MeshSonar account link |
-| GET | `/spectrum` | spectrum scan state and bins |
-| POST | `/spectrum/start`, `/spectrum/stop` | spectrum scan |
 
 ### GET /info (open)
 ```json
 {"api":1,"product":"MeshSonar Firmware","fw":"0.2.0","core":"v1.18.0","fw_string":"v1.18.0-ms0.2.0",
  "board":"heltec_v4_touch","model":"Heltec V4 + Expansion Kit (MeshSonar)","key":"A1B2C3D4...","name":"KE4BFI Mobile",
- "host":"meshsonar-a1b2c3d4.local","ip":"192.168.1.77","pair":["sign","approve"],"paired":false,"web_console":true}
+ "host":"meshsonar-a1b2c3d4.local","ip":"192.168.1.77","pair":["sign","approve"],"paired":false}
 ```
 `paired` is true when the request carried a valid token.
 
@@ -166,8 +160,6 @@ pair_sig   333f27fd8894418af75e4a661f5843e4e576a3b87f6e2e5c7c7bab5e8a5dc196258d0
   "dropped":0,"logged":5130,"log_bytes":412000,"gps_points":220,"best_snr":11},
  "ota":{"state":"","busy":false,"progress":0,"update_available":false},
  "maps":{"busy":false,"progress":0},
- "apps":{"count":4,"running":false,"current":""},
- "rf":{"scanning":false,"tx_budget_pct":100},
  "lock":{"set":false,"locked":false}}
 ```
 
@@ -183,24 +175,19 @@ while the fix is valid), `iata` (3 letters/digits); returns the new state. Examp
   `spiffs_used`, `spiffs_total`.
 - `GET /log/file?which=current|old`: the raw file (`application/octet-stream`). The current file grows while you read it;
   a record cut at the end is incomplete, stop there. At 1.2 MB `/mslog.bin` becomes `/mslog.old` (the older one is dropped).
-- `GET /log/records?which=current|old&off=0&limit=50[&kind=packet|gps|probe]`: decoded page, at most 100 records.
+- `GET /log/records?which=current|old&off=0&limit=50[&kind=packet|gps]`: decoded page, at most 100 records.
   ```json
   {"which":"current","size":412000,"off":0,"records":[
     {"seq":101,"kind":"packet","ts":1795000000,"ms":412,"lat":39.961234,"lon":-82.998765,"snr":7.25,"rssi":-96,"raw":"1500AB..."},
-    {"seq":102,"kind":"gps","ts":1795000015,"ms":0,"lat":39.961300,"lon":-82.998700},
-    {"seq":103,"kind":"probe","ts":1795000030,"ms":5,"lat":39.9614,"lon":-82.9986,"best_snr":9.5,"best_rssi":-90,
-     "probe":{"trigger":"manual","answered":3,"ping":"answered","ping_ms":840,"ping_repeater":"5F0A11B2",
-              "nodes":[{"key":"5F0A11B2","type":2,"snr":9.5,"snr_them":6.25,"rssi":-90}]}}],
+    {"seq":102,"kind":"gps","ts":1795000015,"ms":0,"lat":39.961300,"lon":-82.998700}],
    "next":1234,"end":false}
   ```
   Continue with `off=<next>` until `end` is true. `lat`/`lon` are left out when there was no fix. `bad_record: true` means
-  the file has a damaged record at `next`: stop reading that file.
-- Binary record (`/mslog.bin`, little-endian): 24-byte header `0xA5`, kind (0 packet, 1 GPS point, 2 probe), payload length,
-  SNR x4 (int8), seq (u32), time (u32, UTC s), ms (u16), RSSI (int8, 127 = unknown), 0, lat x1e6 (i32), lon x1e6 (i32),
-  then the payload (packet: the raw MeshCore packet; probe: see docs/FEATURES.md "Probe records").
-- `GET /probes?limit=20` (max 40): the newest probe records, newest first, same shape as above, plus `total`.
-- `POST /probe/now`: starts one probe (`{"ok":true,"listen_s":8}`); 409 with the reason when one is running or the scan
-  is on. Read the result with `/probes` about 10 s later (20 s with a repeater ping). Needs `capture` on to be logged.
+  the file has a damaged record at `next`: stop reading that file. Kind 2 records (signal probe results written by older
+  firmware) are listed as `"kind":"other"` with `seq`, `kind`, `ts`, `ms` and `lat`/`lon` only.
+- Binary record (`/mslog.bin`, little-endian): 24-byte header `0xA5`, kind (0 packet, 1 GPS point; 2 only from older
+  firmware), payload length, SNR x4 (int8), seq (u32), time (u32, UTC s), ms (u16), RSSI (int8, 127 = unknown), 0,
+  lat x1e6 (i32), lon x1e6 (i32), then the payload (packet: the raw MeshCore packet).
 
 Wardrive and the app: the radio's own wardrive log is a list of GPS points and every packet heard with position, SNR and
 RSSI. It is not the app's ping-based drive (the app's `MS:` pings and their repeats); import it as observed packets, never
@@ -218,16 +205,6 @@ so the app must not upload them again.
 multipart field `file`, header `Authorization: Bearer <token>` (no `X-MS` needed on this route). The file must start with `MSMP`
 and fit the partition. The reply is plain text (`Done: 3819 KB written...`). While it runs `/status` `maps.busy` and
 `progress` show it; the map reopens the pack when it is done. Packs are made with `tools/mappack.py`.
-
-### Lua apps
-`GET /apps`: `installed` (`id`, `name`, `version`, `icon`, `desc`, `source` builtin/catalog/upload, `http`, `memory_kb`, `size`),
-`running`, `failed`, `error`, `catalog` (`state` idle/loading/ok/error, `note`, `url`, `entries` with `installed_version`),
-`installing`, `install_note`, `upload`.
-- `POST /apps/catalog` loads the catalog (poll `/apps` until `catalog.state` is `ok`).
-- `POST /apps/install` `id=<id>`: installs from the catalog (SHA-256 checked); poll `installing` / `install_note`.
-- `POST /apps/run` `id=<id>` (opens it on the radio's screen), `POST /apps/stop`, `POST /apps/remove` `id=<id>`.
-- Upload your own: `POST /apps/upload?id=<id>&name=<name>&version=1.0.0&icon=AB&desc=...&http=0&mem=64&size=<bytes>`, multipart
-  field `file` = `main.lua` (32 KB max), with the token header. API for app authors: docs/LUA-APPS.md.
 
 ### Firmware updates
 `GET /ota`:
@@ -270,37 +247,12 @@ and MeshSonar shows the person who proved that radio an offer under My observers
 radio's own key (400). `POST /owner/clear` removes it. Both reconnect the uplink at once. Server side this is behind the
 `OWNER_HINTS` flag (off on production as of Nov 27 2026).
 
-### Spectrum
-`POST /spectrum/start` `f0=902&f1=928&step=0.2&seconds=15` (defaults shown; 5-600 s; at most 1024 steps; 150-960 MHz).
-The scan pauses mesh receive in bursts of at most ~12 ms and never transmits. `POST /spectrum/stop`.
-`GET /spectrum`:
-```json
-{"scanning":true,"bins_available":true,
- "scan":{"f0":902.000,"f1":928.000,"step":0.200,"n":131,"sweeps":4,"seq":7,"last":[-118.5,-120.0,null,...],"peak":[-110.0,...]}}
-```
-Values are dBm (0.5 dB steps), `null` = not measured yet. `scan` is null until a scan has started. `bins_available` is true
-since 0.2.0 (the accessor in section 5 is in `src/ui/MSUIRf.cpp`); a firmware without it reports false.
-
-## 5. Spectrum bins accessor
-`src/ui/MSAppHooks.h` declares the accessor (weak); `src/ui/MSUIRf.cpp` defines it (merged for 0.2.0, commit 693bba3):
-```cpp
-// ================================================================== app API (src/ui/MSAppHooks.h): read-only view of the scan
-#include "MSAppHooks.h"
-namespace MSRf {
-bool scanView(ScanView& v) {
-  if (!s_cur || !s_peak || s_n <= 0) return false;
-  v.f0 = s_f0; v.f1 = s_f1; v.step = s_step; v.n = s_n; v.sweeps = s_sweeps; v.seq = s_seq; v.last = s_cur; v.peak = s_peak;
-  return true;
-}
-}  // namespace MSRf
-```
-
-## 6. Serial console
+## 5. Serial console
 - `appapi` status (host, mDNS, tokens), `appapi tokens`, `appapi token` (makes a test token, prints it),
   `appapi revoke N|all`, `appapi mdns on|off`, `appapi signpair <nonce> <app_nonce>` (prints the text and the radio's
   signature, to test `/pair/finish` without Bluetooth).
 
-## 7. Test steps (integrator, radio on Wi-Fi, laptop on the same network)
+## 6. Test steps (integrator, radio on Wi-Fi, laptop on the same network)
 ```sh
 R=meshsonar-a1b2c3d4.local            # or the IP from the radio's Wi-Fi screen; serial: appapi -> host
 dns-sd -B _meshsonar._tcp             # macOS: the radio is listed; dns-sd -L meshsonar-a1b2c3d4 _meshsonar._tcp shows TXT
@@ -316,13 +268,10 @@ curl -s -H "$A" http://$R/api/app/v1/status
 curl -s -H "$A" -H 'X-MS: 1' -d 'wardrive=true' http://$R/api/app/v1/uplink
 curl -s -H "$A" "http://$R/api/app/v1/log/records?which=current&off=0&limit=5"
 curl -s -H "$A" -o mslog.bin "http://$R/api/app/v1/log/file?which=current"
-curl -s -H "$A" -H 'X-MS: 1' -X POST http://$R/api/app/v1/probe/now; sleep 12; curl -s -H "$A" "http://$R/api/app/v1/probes?limit=3"
 curl -s -H "$A" http://$R/api/app/v1/maps
 curl -s -H "$A" -F "file=@cmh.msmp" "http://$R/maps?size=$(stat -f%z cmh.msmp)"
-curl -s -H "$A" http://$R/api/app/v1/apps
 curl -s -H "$A" -H 'X-MS: 1' -X POST http://$R/api/app/v1/ota/check; sleep 5; curl -s -H "$A" http://$R/api/app/v1/ota
 curl -s -H "$A" -H 'X-MS: 1' -d 'screen_timeout_ms=300000&volume=3' http://$R/api/app/v1/settings
-curl -s -H "$A" -H 'X-MS: 1' -d 'f0=902&f1=928&step=0.5&seconds=10' http://$R/api/app/v1/spectrum/start; sleep 4; curl -s -H "$A" http://$R/api/app/v1/spectrum
 curl -s -H "$A" -H 'X-MS: 1' -d 'action=lock_now' http://$R/api/app/v1/lock      # needs a PIN set on the radio
 curl -s -H 'X-MS: 1' -d 'app=curl' http://$R/api/app/v1/pair/ask                    # tap Allow on the radio, then:
 curl -s "http://$R/api/app/v1/pair/ask?n=<n>"

@@ -1,6 +1,7 @@
 // Offline map pack reader. The pack lives in the 'maps' flash partition (see partitions_meshsonar_16MB.csv) and is
 // built by tools/mappack.py: 256x256 tiles, 4-bit palette, raw deflate, sorted index of (z,x,y) keys.
-// Tiles are expanded once to RGB565 into a 9-tile PSRAM cache. With a microSD card (Kit V2, MS_HAS_SD) a pack stored as
+// Tiles stay in the pack's 4-bit form (32 KB each) in a PSRAM cache: 12 on boards with 8 MB PSRAM, 6 with 2 MB; the
+// map screen draws the visible part straight into one screen-sized RGB565 buffer (MSUIMap compose_tiles). With a microSD card (Kit V2, MS_HAS_SD) a pack stored as
 // /maps/map.msmp on the card is used when the partition holds none. Header and index parsing: MSMapIndex (unit-tested).
 #pragma once
 #include <stdint.h>
@@ -21,14 +22,16 @@ public:
   uint32_t bytes() const { return _total; }
   bool fromCard() const { return _sd; }
 
-  // 1 = tile present (dsc filled), 0 = tile present but empty land (draw background), -1 = not in pack
-  // (tiles put with putI4 are found here too while they stay in the cache)
-  int get(int z, int x, int y, const lv_image_dsc_t** dsc);
-  // a tile from elsewhere (online basemap) in the pack's I4 format: expanded into the RGB565 cache.
+  // 1 = tile present (*i4: 256x256, 4 bits a pixel, left pixel in the high nibble, 128 bytes a row), 0 = tile present
+  // but empty land (draw background), -1 = not in pack. Tiles put with putI4 are found here too while cached.
+  // The pointer stays valid until the next get() or putI4().
+  int get(int z, int x, int y, const uint8_t** i4);
+  // a tile from elsewhere (online basemap) in the pack's I4 format, copied into the cache.
   // Works without a pack: cache slots are then allocated on first use while PSRAM allows (false if none).
   bool putI4(int z, int x, int y, const uint8_t* i4);
-  bool cached(int z, int x, int y) const;   // in the RGB565 cache right now
+  bool cached(int z, int x, int y) const;   // in the cache right now
   int  slotCount() const;                   // cache slots allocated
+  const uint16_t* pal565() const { return _pal565; }   // RGB565 colour of each 4-bit index
 
 private:
   bool _ok = false;
@@ -42,14 +45,14 @@ private:
   uint8_t _palette[64];
   uint32_t* _index = nullptr;    // 3 words per tile: key, offset, length
   uint8_t* _inbuf = nullptr;
-  uint8_t* _i4 = nullptr;
   uint16_t _pal565[16];
   bool _pal_set = false;
   void* _inflater = nullptr;
 
-  struct Slot { uint32_t key; uint32_t used; uint8_t* buf; lv_image_dsc_t dsc; };
-  static const int SLOTS = 6;   // the screen shows at most 3 x 2 tiles of 256 px (320x240 either way up)
-  Slot _slots[SLOTS];
+  struct Slot { uint32_t key; uint32_t used; uint8_t* buf; };   // buf: 32 KB of I4
+  static const int SLOTS = 12;   // the screen shows at most 3 x 2 tiles of 256 px; the rest keeps panning smooth
+  Slot _slots[SLOTS] = {};
+  int _nslots = 6;               // slots this board may use (set from the PSRAM size on open/first use)
   uint32_t _tick = 0;
 
   int find(uint32_t key) const;

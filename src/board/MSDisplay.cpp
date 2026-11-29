@@ -25,7 +25,10 @@ ColorVal UIColor::corp_blue     = 0x3F19;   // #3EE0CF
   #define MS_TFT_BUS_SHARED false
 #endif
 
-// ST7789 240x320 on its own SPI host (the LoRa radio uses SPI2/FSPI).
+// ST7789 240x320 on SPI2 (FSPI). The LoRa radio is on SPI3: MeshCore's targets make it with a default SPIClass, which
+// is HSPI = SPI3 on the ESP32-S3. The display was on SPI3_HOST too, which works on the V4 kit (the display has no MISO)
+// but on the Kit V2 its MISO (GPIO45, shared with the microSD) took the bus's one MISO input, so every read from the
+// SX1262 returned FF and the radio heard nothing (Greg's V4-R8, 2026-11-28).
 struct MSPanel : public lgfx::LGFX_Device {
   lgfx::Panel_ST7789 panel;
   lgfx::Bus_SPI bus;
@@ -34,7 +37,7 @@ struct MSPanel : public lgfx::LGFX_Device {
   MSPanel() {
     {
       auto cfg = bus.config();
-      cfg.spi_host = SPI3_HOST;
+      cfg.spi_host = SPI2_HOST;
       cfg.spi_mode = 0;
       cfg.freq_write = 40000000;
       cfg.freq_read = 16000000;
@@ -67,7 +70,7 @@ struct MSPanel : public lgfx::LGFX_Device {
       auto cfg = light.config();
       cfg.pin_bl = PIN_TFT_LEDA_CTL;
       cfg.invert = false;
-      cfg.freq = 12000;
+      cfg.freq = 44100;   // as Meshtastic's LGFX_HELTEC_V4_TFT
       cfg.pwm_channel = 7;
       light.config(cfg);
       panel.setLight(&light);
@@ -95,6 +98,14 @@ bool MSDisplay::begin() {
   _panel->setBrightness(_brightness);
   _isOn = true;
   return true;
+}
+
+void MSDisplay::reinit() {
+  if (_panel == nullptr) { begin(); return; }
+  _panel->init();   // pulses the panel reset line (GPIO 21 on Kit V2, shared with the touch controller)
+  _panel->setRotation(MS_DISPLAY_ROTATION);
+  _panel->setColorDepth(16);
+  if (_isOn) _panel->setBrightness(_brightness); else { _panel->setBrightness(0); _panel->sleep(); }
 }
 
 void MSDisplay::turnOn() {

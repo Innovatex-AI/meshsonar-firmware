@@ -1,4 +1,5 @@
 #include "MSNetGate.h"
+#include "MSTlsWdt.h"
 #include "MSNetStats.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
@@ -14,7 +15,8 @@ namespace MSNetStats {
 
 static const uint32_t VERSION = 2;
 static const char* HOST = "https://meshsonar.com";
-static const uint32_t EVERY_MS = 15UL * 60 * 1000, RETRY_MS = 2UL * 60 * 1000;
+// once an hour in the background, and when Home is opened with values older than 15 minutes (refreshIfOlder)
+static const uint32_t EVERY_MS = 60UL * 60 * 1000, RETRY_MS = 5UL * 60 * 1000;
 static const uint32_t STACK = 7168;   // TLS handshake + certificate check; the task exists only during a fetch
 
 static Data cur = {};                 // shown
@@ -34,6 +36,13 @@ static char* rbuf = nullptr;          // read chunk (PSRAM)
 const Data& data() { return cur; }
 const char* stateText() { return state; }
 bool busy() { return task_running; }
+void refreshIfOlder(uint32_t sec) {
+  if (task_running || force) return;
+  uint32_t t = rtc_clock.getCurrentTime();
+  if (cur.fetched_at && t > cur.fetched_at && t - cur.fetched_at < sec) return;
+  if (done_ms && millis() - done_ms < 60000) return;   // not again within a minute of the last try
+  force = true;
+}
 void refreshNow() { force = true; }
 void forgetRegion() { need_region = true; force = true; }
 
@@ -259,6 +268,7 @@ static bool fetch_summary() {
 }
 
 static void fetch_task(void*) {
+  MSTlsWdt::begin();   // see MSTlsWdt.h
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   bool ok = true;
   task_state[0] = 0;
@@ -268,6 +278,8 @@ static void fetch_task(void*) {
   task_hw = uxTaskGetStackHighWaterMark(nullptr);
   task_done = true;
   if (gated) MSNetGate::give();
+  MSTlsWdt::end();
+  MSUplink::jobEnd();
   vTaskDelete(nullptr);
 }
 
@@ -292,7 +304,7 @@ void loop() {
   if (!wifi_since) { wifi_since = now; if (!force) next_ms = now + 10000; }   // let Wi-Fi and time settle first
   if (!force && (int32_t)(now - next_ms) < 0) return;
   if (done_ms && now - done_ms < 5000) return;   // the previous task's memory is released by the idle task first
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < STACK + 3072) {
+  if (!MSUplink::makeRoom(STACK + 1536)) {
     snprintf(state, sizeof(state), "Waiting for free memory");
     next_ms = now + 30000; force = false;
     return;
@@ -304,8 +316,9 @@ void loop() {
   work = cur;
   task_running = true;
   snprintf(state, sizeof(state), "Updating");
+  MSUplink::jobStart();
   if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ nullptr, 0) != pdPASS) {
-    task_running = false; snprintf(state, sizeof(state), "Waiting for free memory"); next_ms = now + 30000;
+    MSUplink::jobEnd(); task_running = false; snprintf(state, sizeof(state), "Waiting for free memory"); next_ms = now + 30000;
   }
 }
 

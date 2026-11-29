@@ -1,11 +1,17 @@
-// Settings (display, lock, time zone, Bluetooth, sharing, notifications, about), GPS, own sensors, the radio's own
-// terminal, the lock screen and per-chat mute. Mesh settings go through MeshCore's companion commands (MSCmd), so
+// Settings (screen and text, notifications, Bluetooth, radio, position and privacy, clock, battery, device), GPS, own sensors,
+// the lock screen and per-chat mute. Mesh settings go through MeshCore's companion commands (MSCmd), so
 // MeshCore saves them itself; display, lock and notification settings are ours and live in NVS "msui".
 #include "MSUIPriv.h"
+void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE builds)
 #include "MSCmd.h"
 #include "MSKeyboard.h"
+#include "MSTouch.h"
+#include "MSImu.h"
 #include "MSWifi.h"
+#include "MSHomeData.h"
 #include <Preferences.h>
+#include <math.h>
+#include <stdarg.h>
 #include <SHA256.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <time.h>
@@ -52,6 +58,11 @@ void fonts_apply(bool large) {
   *f11 = large ? ms_font_11_l : n11;
   *f13 = large ? ms_font_13_l : n13;
   *f15 = large ? ms_font_15b_l : n15;
+  // emoji (Noto Emoji, OFL: the ~55 most used on the mesh) behind the text fonts, sized to match; they in turn fall back
+  // to Montserrat for the LVGL symbols. Before this, received 👍 and 👋 (the top two replies on the mesh) were boxes.
+  f11->fallback = large ? &ms_emoji_13 : &ms_emoji_13;
+  f13->fallback = large ? &ms_emoji_16 : &ms_emoji_13;
+  f15->fallback = large ? &ms_emoji_18 : &ms_emoji_16;
 }
 
 // ------------------------------------------------------------------ battery scale
@@ -68,14 +79,19 @@ int batt_percent(int mv) {
 // once the fix is valid), a jump while the phone app is connected = phone app (CMD_SET_DEVICE_TIME). A clock already
 // valid at start is an estimate (kept across a restart, or MeshCore's guess from the newest contact).
 static const uint32_t T2025 = 1735689600UL;   // 2025-01-01 00:00 UTC
-enum { CS_NONE, CS_EST, CS_GPS, CS_NTP, CS_APP, CS_MESH };
+enum { CS_NONE, CS_EST, CS_GPS, CS_NTP, CS_APP, CS_MESH, CS_SAVED, CS_MANUAL };
 static uint8_t clk_src = CS_NONE;
+static bool clk_manual_pending = false;
+// The clock survives a power-off without Wi-Fi: once it is set, the time is written to NVS (msui/clkt) every minute;
+// at start, a clock that is not set (a power-on loses the ESP32's own time) is restored from it ("Saved": it is behind by
+// however long the radio was off, until GPS, the phone app or Wi-Fi corrects it). Settings > Clock sets it by hand.
+static void clock_save(uint32_t t) { Preferences p; if (p.begin("msui", false)) { p.putUInt("clkt", t); p.end(); } }
 bool clock_set() { return rtc_clock.getCurrentTime() >= T2025; }
 const char* clock_source() {
   if (!clock_set()) return "Not set";
   switch (clk_src) {
     case CS_GPS: return "GPS"; case CS_NTP: return "Internet (NTP)"; case CS_APP: return "Phone app";
-    case CS_MESH: return "Mesh"; default: return "Estimated";
+    case CS_MESH: return "Mesh"; case CS_SAVED: return "Saved, may be behind"; case CS_MANUAL: return "Set by hand"; default: return "Estimated";
   }
 }
 void clock_watch(uint32_t now) {
@@ -86,8 +102,19 @@ void clock_watch(uint32_t now) {
   LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
   bool gps = lp && T->prefs()->gps_enabled && lp->isValid();
   if (gps) { if (!gps_since) gps_since = now ? now : 1; } else gps_since = 0;
-  if (!last_ms) { if (t >= T2025) clk_src = CS_EST; }
-  else {
+  static uint32_t saved_ms = 0;
+  if (!last_ms) {
+    // after a restart the ESP32 keeps only the time last *set* (MeshCore's RTC backup), which can be well behind;
+    // the time saved every 10 minutes is newer then, and a clock never runs backwards across a restart
+    Preferences p; uint32_t st = 0;
+    if (p.begin("msui", true)) { st = p.getUInt("clkt", 0); p.end(); }
+    if (st >= T2025 && st > t + 60) { rtc_clock.setCurrentTime(st); t = st; clk_src = CS_SAVED; Serial.printf("CLOCK restored from saved time %lu\n", (unsigned long)st); }
+    else if (t >= T2025) clk_src = CS_EST;
+    saved_ms = now ? now : 1;
+  } else if (clk_manual_pending) {
+    clk_manual_pending = false; clk_src = CS_MANUAL; clock_save(t); saved_ms = now ? now : 1;
+    Serial.printf("CLOCK set by hand: %lu\n", (unsigned long)t);
+  } else {
     int32_t drift = (int32_t)(t - (last_t + (now - last_ms) / 1000));
     if (drift > 5 || drift < -5) {
       if (ntp && !ntp_was) clk_src = CS_NTP;
@@ -98,7 +125,22 @@ void clock_watch(uint32_t now) {
     } else if (ntp && !ntp_was && t >= T2025) clk_src = CS_NTP;
   }
   if (gps_since && now - gps_since > 10000 && t >= T2025 && clk_src != CS_GPS) clk_src = CS_GPS;
+  if (t >= T2025 && now - saved_ms > 60000UL) { clock_save(t); saved_ms = now ? now : 1; }
   ntp_was = ntp; last_ms = now ? now : 1; last_t = t;
+}
+// Settings > Clock: "YYYY-MM-DD HH:MM" in the chosen time zone
+static void clock_manual_done(const char* text) {
+  int y, mo, d, h, mi;
+  if (!text || sscanf(text, "%d-%d-%d %d:%d", &y, &mo, &d, &h, &mi) != 5 || y < 2025 || y > 2099 || mo < 1 || mo > 12 ||
+      d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59) {
+    toast("Clock not changed", "Type it as 2026-11-29 14:05", -1); return;
+  }
+  struct tm lt = {}; lt.tm_year = y - 1900; lt.tm_mon = mo - 1; lt.tm_mday = d; lt.tm_hour = h; lt.tm_min = mi; lt.tm_isdst = -1;
+  time_t t = mktime(&lt);   // local time in the chosen zone (TZ is set by apply_time_zone)
+  if (t < (time_t)T2025) { toast("Clock not changed", "Type it as 2026-11-29 14:05", -1); return; }
+  rtc_clock.setCurrentTime((uint32_t)t);
+  clk_manual_pending = true; clock_save((uint32_t)t);
+  toast("Clock set", "GPS, Wi-Fi or the phone app will correct it if they know better", -1);
 }
 void set_screen_timeout(uint32_t ms) { screen_timeout_ms = ms; save_settings(); }
 
@@ -228,7 +270,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[32];
+static lv_obj_t* st_val[40];
 static void st_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
 
 static void pin_new_done(const char* t) {
@@ -246,9 +288,19 @@ static void pin_off_done(const char* t) {
 }
 static void ble_pin_done(const char* t) {
   uint32_t pin = strtoul(t, nullptr, 10);
-  if (!(pin == 0 || (pin >= 100000 && pin <= 999999))) { toast("Bluetooth PIN", "Use 6 digits, or 0 for the default", -1); return; }
+  if (!(pin == 0 || (pin >= 100000 && pin <= 999999))) { toast("Bluetooth PIN", "Use 6 digits (not starting with 0), or 0 for the default 000000", -1); return; }
   MSCmd::setBlePin(pin);
-  toast("Bluetooth PIN", "Saved. Phones pair with it after the next restart.", -1);
+#ifdef BLE_PIN_CODE
+  ::ble_apply_pin(pin ? pin : (uint32_t)BLE_PIN_CODE);
+#endif
+#ifdef BLE_PIN_CODE
+  const uint32_t def_pin = BLE_PIN_CODE;
+#else
+  const uint32_t def_pin = 0;   // the Wi-Fi companion build has no Bluetooth link
+#endif
+  char m[48]; snprintf(m, sizeof(m), "PIN %06u. New pairings use it now.", (unsigned)(pin ? pin : def_pin));
+  toast("Bluetooth PIN", m, -1);
+  refresh_page(P_SETTINGS, false);
 }
 static void reboot_done(const char* t) { if (strcmp(t, "reboot") == 0) MSCmd::reboot(); }
 static void batt_empty_done(const char* t) {
@@ -299,28 +351,55 @@ static void st_cb(lv_event_t* e) {
   switch (id) {
     case 0: { uint8_t b = D->getBrightness(); b = b >= 250 ? 64 : (b < 100 ? 128 : (b < 170 ? 192 : 255)); D->setBrightness(b); break; }
     case 1: { int i = 0; for (int k = 0; k < 6; k++) if (TIMEOUTS[k] == screen_timeout_ms) i = k; screen_timeout_ms = TIMEOUTS[(i + 1) % 6]; save_settings(); break; }
-    case 2: if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true); break;
+    case 2:   // no motion sensor (the V4-R8's Expansion Kit V2 has none): each tap turns the screen a quarter
+      if (!imu()->isOk()) setRotation((rotation() + 1) % 4, true);
+      else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
+      break;
     case 3: tz_idx = (tz_idx + 1) % 8; apply_time_zone(); save_settings(); break;
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done); return;
     case 5: T->setBle(!T->bleOn()); break;
-    case 6: promptText("Bluetooth PIN: 6 digits, or 0 for default", "", ble_pin_done); return;
+    case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done); return;
     case 7: n.advert_loc_policy = p->advert_loc_policy ? 0 : 1; send_other(&n); break;
-    case 8: n.manual_add_contacts = p->manual_add_contacts ? 0 : 1; send_other(&n); break;
+    case 8: {   // Automatically (all) -> Companions -> Repeaters -> Companions and rooms -> Ask me (none)
+      static const uint8_t PRE[4] = { 0x02, 0x04, 0x0A, 0x00 };
+      uint8_t keep = p->autoadd_config & 0x01;   // "replace the oldest when full" stays as it was
+      int cur = -1;
+      if (p->manual_add_contacts & 1) for (int i = 0; i < 4; i++) if ((p->autoadd_config & 0x1E) == PRE[i]) cur = i;
+      int nx = cur + 1;   // -1 (automatic) -> 0 ... 3 (ask me) -> back to automatic
+      if (nx >= 4) { n.manual_add_contacts = 0; send_other(&n); }
+      else {
+        n.manual_add_contacts = 1; send_other(&n);
+        MSCmd::setAutoAdd(PRE[nx] | keep, p->autoadd_max_hops); p->autoadd_config = PRE[nx] | keep;
+      }
+      break;
+    }
+    case 30: {
+      bool on = !p->isRepeatEn();
+      MSCmd::setRadio(p->freq, p->bw, p->sf, p->cr, on);
+      toast("Repeat packets", on ? "Asked the radio to repeat. It refuses outside the bands where companion repeating is allowed." : "Off: this radio no longer repeats", -1);
+      break;
+    }
+    case 31: promptText("Flood scope: a region name like #ohio, empty for none", p->default_scope_name, [](const char* t) {
+      MSCmd::setFloodScope(t ? t : "");
+      toast("Flood scope", t && *t ? "Floods now carry this region's scope" : "No scope: floods go everywhere", -1);
+    }); return;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
     case 10: n.telemetry_mode_loc = next_mode(p->telemetry_mode_loc); send_other(&n); break;
     case 11: n.telemetry_mode_env = next_mode(p->telemetry_mode_env); send_other(&n); break;
     case 12: n.multi_acks = p->multi_acks ? 0 : 1; send_other(&n); break;
     case 13: channel_banners = !channel_banners; save_settings(); break;
-    case 14: startCalibration(); return;
+    case 28: touch()->setSensitivity((touch()->sensitivity() + 1) % 3); break;   // Low -> Medium -> High
     case 15: promptText("Type reboot to restart the radio", "", reboot_done); return;
     case 16: showPage(P_NOTIFY); return;
     case 17: showPage(P_LINK); return;
     case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
     case 19: screensaver_on = !screensaver_on; save_settings(); break;
-    case 20:
-      if (clock_set()) { char b[64]; snprintf(b, sizeof(b), "Set by: %s", clock_source()); toast("Clock", b, -1); }
-      else toast("Clock not set", "Join Wi-Fi, get a GPS fix, or connect the phone app", -1);
+    case 20: {
+      char b[24] = "";
+      if (clock_set()) { time_t tt = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&tt, &lt); strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &lt); }
+      promptText("Date and time (YYYY-MM-DD HH:MM, local)", b, clock_manual_done);
       return;
+    }
     case 21: { char b[8]; snprintf(b, sizeof(b), "%u", batt_empty_mv); promptText("Empty battery voltage, mV (2900-3700)", b, batt_empty_done); return; }
     case 22: { char b[8]; snprintf(b, sizeof(b), "%u", batt_full_mv); promptText("Full battery voltage, mV (3800-4450)", b, batt_full_done); return; }
     case 23: {
@@ -333,246 +412,420 @@ static void st_cb(lv_event_t* e) {
     case 25:
       if (!fem_adjustable()) { toast("Front-end amplifier", "This radio's front end has no adjustable receive amplifier", -1); return; }
       MSCmd::localCli(fem_on() ? "set radio.fem.rxgain off" : "set radio.fem.rxgain on"); toast("Front-end amplifier", "Sent to the radio", -1); break;
+    case 29: {   // 1 -> 2 -> 3 bytes per repeater in the paths this radio's floods collect; repeaters on older firmware
+      uint8_t m = (uint8_t)((p->path_hash_mode + 1) % 3);   // only pass on 1-byte paths
+      MSCmd::setPathHashMode(m); p->path_hash_mode = m;
+      toast("Path hash size", m == 0 ? "1 byte: works with every repeater" : m == 1 ? "2 bytes: fewer mix-ups; needs repeaters on MeshCore 1.14+" : "3 bytes: fewest mix-ups; needs repeaters on MeshCore 1.14+", -1);
+      break;
+    }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
 }
 
+// Rows: title on the left, value on the right; when both do not fit on one line (long values, Large text, portrait)
+// the row grows to two lines, title above and value under it, so nothing ever overlaps.
+static lv_obj_t *st_ttl[32], *st_row[32];
+static int8_t st_two[32];
+static int st_rh1 = 36, st_rh2 = 44;
+
 static void section(lv_obj_t* body, const char* t) {
   lv_obj_t* l = label(body, &ms_font_11, C_ACCENT, t);
   lv_obj_set_style_pad_top(l, 6, 0);
 }
 static void row(lv_obj_t* body, int id, const char* title) {
-  lv_obj_t* r = card(body, SW - 12, 36);
+  lv_obj_t* r = card(body, SW - 12, st_rh1);
   pressable(r);
   lv_obj_add_event_cb(r, st_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
-  lv_obj_t* l = label(r, &ms_font_13, C_TEXT, title);
-  lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
+  st_ttl[id] = label(r, &ms_font_13, C_TEXT, title);
+  lv_obj_align(st_ttl[id], LV_ALIGN_LEFT_MID, 10, 0);
   st_val[id] = label(r, &ms_font_13, C_ACCENT, "");
   lv_obj_align(st_val[id], LV_ALIGN_RIGHT_MID, -10, 0);
+  st_row[id] = r; st_two[id] = -1;
+}
+static void fit_row(int id) {
+  lv_obj_t* r = st_row[id];
+  if (!r) return;
+  int inner = SW - 12 - 22;
+  const char* t = lv_label_get_text(st_ttl[id]); const char* v = lv_label_get_text(st_val[id]);
+  int tw = lv_text_get_width(t, strlen(t), &ms_font_13, 0), vw = lv_text_get_width(v, strlen(v), &ms_font_13, 0);
+  int two = tw + vw + 12 > inner;
+  if (st_two[id] == two) return;
+  st_two[id] = two;
+  lv_obj_set_height(r, two ? st_rh2 : st_rh1);
+  if (two) {
+    lv_obj_set_width(st_ttl[id], inner); lv_label_set_long_mode(st_ttl[id], LV_LABEL_LONG_DOT);
+    lv_obj_align(st_ttl[id], LV_ALIGN_TOP_LEFT, 10, 4);
+    lv_obj_set_width(st_val[id], inner); lv_label_set_long_mode(st_val[id], LV_LABEL_LONG_DOT);
+    lv_obj_align(st_val[id], LV_ALIGN_BOTTOM_LEFT, 10, -4);
+  } else {
+    lv_obj_set_width(st_ttl[id], LV_SIZE_CONTENT);
+    lv_obj_align(st_ttl[id], LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_set_width(st_val[id], LV_SIZE_CONTENT);
+    lv_obj_align(st_val[id], LV_ALIGN_RIGHT_MID, -10, 0);
+  }
+}
+static lv_obj_t* note(lv_obj_t* body, const char* t) {
+  lv_obj_t* l = label(body, &ms_font_11, C_MUTED, t);
+  lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  return l;
 }
 
+// Order: what people change most often first. Every setting from earlier builds is still here.
 static lv_obj_t* st_about;
 void build_settings() {
+  for (int i = 0; i < 32; i++) { st_row[i] = st_ttl[i] = st_val[i] = nullptr; st_two[i] = -1; }
+  int l13 = lv_font_get_line_height(&ms_font_13);
+  st_rh1 = l13 + 16 < 36 ? 36 : l13 + 16;
+  st_rh2 = 2 * l13 + 12;
   lv_obj_t* p = pages[P_SETTINGS] = make_page(true);
   header(p, "Settings", st_back, nullptr, nullptr, nullptr);
   lv_obj_t* body = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 4, 0);
-  section(body, "SCREEN");
-  row(body, 0, "Brightness"); row(body, 1, "Screen turns off after"); row(body, 2, "Rotation");
-  row(body, 3, "Time zone"); row(body, 20, "Clock"); row(body, 4, "Lock screen PIN"); row(body, 14, "Calibrate touch");
-  row(body, 18, "Text size"); row(body, 19, "Idle screen");
-  section(body, "BLUETOOTH");
-  row(body, 5, "Bluetooth"); row(body, 6, "Pairing PIN");
-  section(body, "SHARING AND CONTACTS");
-  row(body, 7, "Position in my adverts"); row(body, 8, "Add new contacts");
-  row(body, 9, "Who can read my battery"); row(body, 10, "Who can read my position"); row(body, 11, "Who can read my sensors");
-  row(body, 12, "Extra ACKs for DMs");
+  section(body, "SCREEN AND TEXT");
+  row(body, 0, "Brightness"); row(body, 1, "Screen turns off after"); row(body, 18, "Text size"); row(body, 2, "Rotation");
+  row(body, 19, "Idle screen"); row(body, 28, "Touch sensitivity"); row(body, 4, "Lock screen PIN");
   section(body, "NOTIFICATIONS");
   row(body, 13, "Channel message banners");
   row(body, 16, "Sounds and quiet hours");
-  lv_obj_t* mn = label(body, &ms_font_11, C_MUTED, "To silence one chat, open it and tap the bell.");
-  lv_obj_set_width(mn, SW - 12); lv_label_set_long_mode(mn, LV_LABEL_LONG_WRAP);
+  note(body, "To silence one chat, open it and tap the bell.");
+  section(body, "BLUETOOTH");
+  row(body, 5, "Bluetooth"); row(body, 6, "Pairing PIN");
+  section(body, "RADIO");
+  row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier");
+  row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)");
+  row(body, 31, "Flood scope (region)");
+  note(body, "Name, frequency, bandwidth, SF, CR and TX power: Tools > Radio.");
+  section(body, "POSITION AND PRIVACY");
+  row(body, 7, "Position in my adverts"); row(body, 10, "Who can read my position"); row(body, 9, "Who can read my battery");
+  row(body, 11, "Who can read my sensors"); row(body, 8, "Add new contacts");
+  section(body, "CLOCK");
+  row(body, 20, "Clock"); row(body, 3, "Time zone");
   section(body, "BATTERY");
   row(body, 21, "Empty at"); row(body, 22, "Full at"); row(body, 23, "Calibrate full");
-  section(body, "RADIO RECEIVE");
-  row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier");
-  section(body, "BUTTONS AND KEYBOARDS");
+  section(body, "DEVICE AND ADVANCED");
+  row(body, 12, "Extra ACKs for DMs");
   row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
-  lv_obj_t* bk = label(body, &ms_font_11, C_MUTED, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
-  lv_obj_set_width(bk, SW - 12); lv_label_set_long_mode(bk, LV_LABEL_LONG_WRAP);
-  section(body, "MESHSONAR");
+  note(body, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
   row(body, 17, "MeshSonar account");
-  section(body, "SYSTEM");
   row(body, 15, "Restart the radio");
   st_about = label(body, &ms_font_11, C_MUTED, "");
   lv_obj_set_width(st_about, SW - 12); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_pad_top(st_about, 6, 0);
 }
 
+static void sv(int id, const char* t) { lbl_set(st_val[id], t); }
+static void svf(int id, const char* fmt, ...) {
+  char b[64]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
+  lbl_set(st_val[id], b);
+}
+
 void refresh_settings() {
   static const char* WHO[3] = { "No one", "Allowed contacts", "Everyone" };
   NodePrefs* p = T->prefs();
   int ti = 0; for (int k = 0; k < 6; k++) if (TIMEOUTS[k] == screen_timeout_ms) ti = k;
-  lv_label_set_text_fmt(st_val[0], "%d %%", D->getBrightness() * 100 / 255);
-  lv_label_set_text(st_val[1], TIMEOUT_NAMES[ti]);
-  lv_label_set_text(st_val[2], rotationLocked() ? "Locked" : "Auto");
-  lv_label_set_text(st_val[3], TZ_NAMES[tz_idx]);
-  lv_label_set_text(st_val[4], lock_set ? "On" : "Off");
-  lv_label_set_text(st_val[5], T->bleOn() ? (T->appConnected() ? "On · connected" : "On") : "Off");
-  lv_label_set_text(st_val[6], p->ble_pin ? "Custom" : "Default");
-  lv_label_set_text(st_val[7], p->advert_loc_policy ? "Shared" : "Hidden");
-  lv_label_set_text(st_val[8], p->manual_add_contacts ? "Ask me" : "Automatically");
-  lv_label_set_text(st_val[9], WHO[p->telemetry_mode_base % 3]);
-  lv_label_set_text(st_val[10], WHO[p->telemetry_mode_loc % 3]);
-  lv_label_set_text(st_val[11], WHO[p->telemetry_mode_env % 3]);
-  lv_label_set_text(st_val[12], p->multi_acks ? "On" : "Off");
-  lv_label_set_text(st_val[13], channel_banners ? "On" : "Off");
-  lv_label_set_text(st_val[14], LV_SYMBOL_RIGHT);
-  lv_label_set_text(st_val[15], LV_SYMBOL_RIGHT);
-  lv_label_set_text(st_val[16], LV_SYMBOL_RIGHT);
-  lv_label_set_text(st_val[17], LV_SYMBOL_RIGHT);
-  lv_label_set_text(st_val[18], font_large ? "Large" : "Normal");
-  lv_label_set_text(st_val[19], screensaver_on ? "Dim clock" : "Turns off");
+  svf(0, "%d %%", D->getBrightness() * 100 / 255);
+  sv(1, TIMEOUT_NAMES[ti]);
+  { static const char* const RN[4] = { "Landscape", "Portrait", "Landscape, flipped", "Portrait, flipped" };
+    if (!imu()->isOk()) svf(2, "%s · tap to turn", RN[rotation() & 3]);
+    else sv(2, rotationLocked() ? "Locked" : "Auto"); }
+  sv(3, TZ_NAMES[tz_idx]);
+  sv(4, lock_set ? "On" : "Off");
+  sv(5, T->bleOn() ? (T->appConnected() ? "On · connected" : "On") : "Off");
+  svf(6, "%06u%s", (unsigned)the_mesh.getBLEPin(), p->ble_pin ? "" : " (default)");
+  sv(7, p->advert_loc_policy ? "Shared" : "Hidden");
+  if (!(p->manual_add_contacts & 1)) sv(8, "Automatically");
+  else switch (p->autoadd_config & 0x1E) { case 0x02: sv(8, "Companions only"); break; case 0x04: sv(8, "Repeaters only"); break;
+                                           case 0x0A: sv(8, "Companions and rooms"); break; case 0: sv(8, "Ask me"); break; default: sv(8, "Custom"); }
+  sv(30, p->isRepeatEn() ? "On" : "Off");
+  sv(31, p->default_scope_name[0] ? p->default_scope_name : "None");
+  sv(9, WHO[p->telemetry_mode_base % 3]);
+  sv(10, WHO[p->telemetry_mode_loc % 3]);
+  sv(11, WHO[p->telemetry_mode_env % 3]);
+  sv(12, p->multi_acks ? "On" : "Off");
+  sv(13, channel_banners ? "On" : "Off");
+  sv(15, LV_SYMBOL_RIGHT);
+  sv(16, LV_SYMBOL_RIGHT);
+  sv(17, LV_SYMBOL_RIGHT);
+  sv(18, font_large ? "Large" : "Normal");
+  sv(19, screensaver_on ? "Dim clock" : "Turns off");
   if (clock_set()) {
     char c[8]; fmt_clock(c, sizeof(c), rtc_clock.getCurrentTime());
-    lv_label_set_text_fmt(st_val[20], "%s · %s", c, clock_source());
-    lv_obj_set_style_text_color(st_val[20], C(C_ACCENT), 0);
+    svf(20, "%s · %s", c, clock_source());
+    lbl_color(st_val[20], C_ACCENT);
   } else {
-    lv_label_set_text(st_val[20], LV_SYMBOL_WARNING " Not set");
-    lv_obj_set_style_text_color(st_val[20], C(C_DANGER), 0);
+    sv(20, LV_SYMBOL_WARNING " Not set");
+    lbl_color(st_val[20], C_DANGER);
   }
-  lv_label_set_text_fmt(st_val[21], "%.2f V", batt_empty_mv / 1000.0f);
-  lv_label_set_text_fmt(st_val[22], "%.2f V", batt_full_mv / 1000.0f);
-  { int mv = T->board()->getBattMilliVolts(); lv_label_set_text_fmt(st_val[23], "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv)); }
-  lv_label_set_text(st_val[24], p->rx_boosted_gain ? "Boosted" : "Power saving");
-  lv_label_set_text(st_val[25], fem_adjustable() ? (fem_on() ? "On" : "Off") : "Fixed");
+  svf(21, "%.2f V", batt_empty_mv / 1000.0f);
+  svf(22, "%.2f V", batt_full_mv / 1000.0f);
+  { int mv = T->board()->getBattMilliVolts(); svf(23, "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv)); }
+  sv(24, p->rx_boosted_gain ? "Boosted" : "Power saving");
+  sv(25, fem_adjustable() ? (fem_on() ? "On" : "Off") : "Fixed");
+  { static const char* const HS[3] = { "1 byte", "2 bytes", "3 bytes" }; sv(29, HS[p->path_hash_mode % 3]); }
   static const char* DBL[3] = { "Nothing", "Screen off", "Send advert" };
-  lv_label_set_text(st_val[26], DBL[btn_double_action % 3]);
-  lv_label_set_text(st_val[27], MSKbd::present() ? "Connected" : "Not found");
+  sv(26, DBL[btn_double_action % 3]);
+  sv(27, MSKbd::present() ? "Connected" : "Not found");
+  sv(28, MSTouch::sensitivityName(touch()->sensitivity()));
+  for (int i = 0; i < 32; i++) fit_row(i);
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
-  lv_label_set_text_fmt(st_about, "MeshSonar firmware %s · built on MeshCore %s (MIT licence)\nNode key %s...\nHeltec V4 + Expansion Kit (touch)",
-                        MS_FW_VERSION, FIRMWARE_VERSION, key);
+  char ab[220];
+  snprintf(ab, sizeof(ab), "MeshSonar firmware %s · built on MeshCore %s (MIT licence)\nNode key %s...\n%s",
+           MS_FW_VERSION, FIRMWARE_VERSION, key, MS_MODEL_NAME);
+  lbl_set(st_about, ab);
 }
 
 // ------------------------------------------------------------------ GPS
-static lv_obj_t* gp_info;
+// Facts in two columns, most wanted first: fix and its age, satellites and receiver activity, latitude / longitude,
+// altitude, speed and heading, GPS time, what set the clock, whether adverts share the position, the advert position.
+// MeshCore's LocationProvider gives position, altitude, satellites, fix and time but no NMEA speed or course, so speed
+// and heading are worked out here from successive fixes (while this page is open). Fix age and receiver activity come
+// from the provider's diagnostics line (MicroNMEALocationProvider: "fa:" ms since the last valid GGA/RMC, "na:" ms
+// since the last good NMEA sentence, "ub:" bytes read); other providers show "-".
+static lv_obj_t *gp_sub, *gp_hint, *gp_btn_on, *gp_btn_share;
+static lv_obj_t *gp_fix, *gp_age, *gp_sats, *gp_rx, *gp_lat, *gp_lon, *gp_alt, *gp_speed, *gp_head, *gp_time, *gp_clock, *gp_share, *gp_adv;
+static double sp_lat = 0, sp_lon = 0; static uint32_t sp_ms = 0; static float sp_kmh = -1, sp_deg = -1;
+
 static void gp_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
 static void gp_toggle(lv_event_t* e) { (void)e; T->prefs()->gps_enabled = !T->prefs()->gps_enabled; the_mesh.applyGpsPrefs(); the_mesh.savePrefs(); refresh_page(P_GPS, false); }
-static void gp_share(lv_event_t* e) { (void)e; st_cb(e); }
+static void gp_share_cb(lv_event_t* e) {
+  (void)e;
+  NodePrefs* p = T->prefs(); NodePrefs n = *p;
+  n.advert_loc_policy = p->advert_loc_policy ? 0 : 1;
+  send_other(&n);
+  toast("Position in adverts", n.advert_loc_policy ? "Shared: your next advert carries it" : "Hidden from your adverts", -1);
+}
 
 void build_gps() {
   lv_obj_t* p = pages[P_GPS] = make_page(true);
-  header(p, "GPS", gp_back, nullptr, nullptr, nullptr);
+  header(p, "GPS", gp_back, nullptr, nullptr, &gp_sub);
+  lv_obj_set_width(gp_sub, SW - 60); lv_label_set_long_mode(gp_sub, LV_LABEL_LONG_DOT);
   lv_obj_t* body = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
-  lv_obj_set_style_pad_row(body, 6, 0);
-  gp_info = label(body, &ms_font_13, C_TEXT, "");
-  lv_obj_set_width(gp_info, SW - 12); lv_label_set_long_mode(gp_info, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_bg_color(gp_info, C(C_SURF), 0); lv_obj_set_style_bg_opa(gp_info, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(gp_info, 8, 0); lv_obj_set_style_pad_all(gp_info, 8, 0);
-  button(body, SW - 12, 36, C_SURF_HI, C_TEXT, LV_SYMBOL_GPS "  Turn GPS on or off", gp_toggle, nullptr);
-  lv_obj_t* sb = button(body, SW - 12, 36, C_SURF_HI, C_TEXT, LV_SYMBOL_EYE_OPEN "  Show or hide my position in adverts", gp_share, (void*)7);
-  (void)sb;
+  lv_obj_set_style_pad_row(body, 4, 0);
+  int iw = SW - 12, bw = (iw - 4) / 2, bh = lv_font_get_line_height(&ms_font_13) + 14;
+  // the two actions, compact, side by side (labels say what a tap does now)
+  lv_obj_t* br = box(body, iw, bh, NONE);
+  flex(br, LV_FLEX_FLOW_ROW, 4);
+  gp_btn_on = button(br, bw, bh, C_SURF_HI, C_TEXT, "", gp_toggle, nullptr);
+  gp_btn_share = button(br, bw, bh, C_SURF_HI, C_TEXT, "", gp_share_cb, nullptr);
+  lv_obj_t* bl[2] = { lv_obj_get_child(gp_btn_on, 0), lv_obj_get_child(gp_btn_share, 0) };
+  for (int i = 0; i < 2; i++) { lv_obj_set_width(bl[i], bw - 10); lv_label_set_long_mode(bl[i], LV_LABEL_LONG_DOT); lv_obj_set_style_text_align(bl[i], LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(bl[i]); }
+  gp_hint = label(body, &ms_font_11, C_BEACON, "Searching: the GPS needs open sky. Indoors it may never get a fix; try near a window or outside.");
+  lv_obj_set_width(gp_hint, iw); lv_label_set_long_mode(gp_hint, LV_LABEL_LONG_WRAP);
+  lv_obj_add_flag(gp_hint, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_t* g = fact_grid(body, iw);
+  gp_fix = fact(g, F_HALF, "Fix");                 gp_age = fact(g, F_HALF, "Last fix");
+  gp_sats = fact(g, F_HALF, "Satellites");         gp_rx = fact(g, F_HALF, "Receiver");
+  gp_lat = fact(g, F_HALF, "Latitude");            gp_lon = fact(g, F_HALF, "Longitude");
+  gp_alt = fact(g, F_HALF, "Altitude");            gp_speed = fact(g, F_HALF, "Speed (from fixes)");
+  gp_head = fact(g, F_HALF, "Heading");            gp_time = fact(g, F_HALF, "GPS time (UTC)");
+  gp_clock = fact(g, F_HALF, "Radio clock");       gp_share = fact(g, F_HALF, "Position in adverts");
+  gp_adv = fact(g, F_FULL, "Advert position (what adverts carry when shared)");
+  sp_ms = 0;
+}
+
+static bool diag_field(const char* d, const char* key, char* out, size_t n) {
+  const char* p = strstr(d, key);
+  if (!p || n == 0) return false;
+  p += strlen(key);
+  size_t i = 0;
+  while (p[i] && p[i] != ' ' && i + 1 < n) { out[i] = p[i]; i++; }
+  out[i] = 0;
+  return i > 0;
+}
+static void fmt_ms_age(char* out, size_t n, uint32_t ms) {
+  uint32_t s = ms / 1000;
+  if (s < 2) snprintf(out, n, "just now");
+  else if (s < 60) snprintf(out, n, "%u s ago", (unsigned)s);
+  else if (s < 3600) snprintf(out, n, "%u min ago", (unsigned)(s / 60));
+  else snprintf(out, n, "%u h ago", (unsigned)(s / 3600));
 }
 
 void refresh_gps() {
   NodePrefs* np = T->prefs();
   LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-  char buf[400]; int o = 0;
-  o += snprintf(buf + o, sizeof(buf) - o, "GPS: %s", np->gps_enabled ? "on" : "off");
-  if (!lp) o += snprintf(buf + o, sizeof(buf) - o, "\nNo GPS receiver found on this board.");
-  else if (np->gps_enabled) {
-    bool fix = lp->isValid();
-    o += snprintf(buf + o, sizeof(buf) - o, "\nFix: %s · satellites %ld", fix ? "yes" : "searching", lp->satellitesCount());
-    if (fix) o += snprintf(buf + o, sizeof(buf) - o, "\nPosition %.6f, %.6f\nAltitude %ld m", lp->getLatitude() / 1e6, lp->getLongitude() / 1e6, lp->getAltitude() / 1000);
+  bool on = np->gps_enabled && lp, fix = on && lp->isValid();
+  char b[96], f[16];
+  bool pt = portrait();   // portrait buttons are narrow: words only
+  lbl_set(lv_obj_get_child(gp_btn_on, 0), !lp ? "No GPS receiver" : np->gps_enabled ? (pt ? "Turn GPS off" : LV_SYMBOL_GPS "  Turn GPS off") : (pt ? "Turn GPS on" : LV_SYMBOL_GPS "  Turn GPS on"));
+  lbl_set(lv_obj_get_child(gp_btn_share, 0), np->advert_loc_policy ? (pt ? "Hide position" : LV_SYMBOL_EYE_CLOSE "  Hide my position") : (pt ? "Share position" : LV_SYMBOL_EYE_OPEN "  Share my position"));
+  // fix, age, receiver
+  long sats = on ? lp->satellitesCount() : 0;
+  if (!lp) { lbl_set(gp_fix, "No receiver"); lbl_color(gp_fix, C_MUTED); }
+  else if (!np->gps_enabled) { lbl_set(gp_fix, "GPS off"); lbl_color(gp_fix, C_MUTED); }
+  else if (fix) { lbl_set(gp_fix, "Fix"); lbl_color(gp_fix, C_GOOD); }
+  else { lbl_set(gp_fix, "Searching"); lbl_color(gp_fix, C_BEACON); }
+  if (on) { snprintf(b, sizeof(b), "%ld", sats); lbl_set(gp_sats, b); } else lbl_set(gp_sats, "-");
+  char d[160] = "";
+  if (on) lp->formatDiagnostics(d, sizeof(d));
+  if (on && diag_field(d, "fa:", f, sizeof(f))) {
+    if (!strcmp(f, "never")) lbl_set(gp_age, "Never");
+    else { fmt_ms_age(b, sizeof(b), strtoul(f, nullptr, 10)); lbl_set(gp_age, b); }
+  } else lbl_set(gp_age, fix ? "Now" : "-");
+  char ub[16];
+  if (on && diag_field(d, "na:", f, sizeof(f))) {
+    if (!strcmp(f, "never")) lbl_set(gp_rx, diag_field(d, "ub:", ub, sizeof(ub)) && strtoul(ub, nullptr, 10) ? "Data, no NMEA" : "No data");
+    else { uint32_t a = strtoul(f, nullptr, 10); if (a < 3000) lbl_set(gp_rx, "Talking"); else { fmt_ms_age(b, sizeof(b), a); char q[40]; snprintf(q, sizeof(q), "Quiet, %s", b); lbl_set(gp_rx, q); } }
+  } else lbl_set(gp_rx, "-");
+  // position, altitude, speed, heading, time
+  if (fix) {
+    double la = lp->getLatitude() / 1e6, lo = lp->getLongitude() / 1e6;
+    snprintf(b, sizeof(b), "%.6f", la); lbl_set(gp_lat, b);
+    snprintf(b, sizeof(b), "%.6f", lo); lbl_set(gp_lon, b);
+    long am = lp->getAltitude() / 1000;
+    snprintf(b, sizeof(b), "%ld m · %ld ft", am, (long)lroundf(am * 3.28084f)); lbl_set(gp_alt, b);
+    uint32_t now = millis();
+    if (!sp_ms || now - sp_ms > 30000) { sp_lat = la; sp_lon = lo; sp_ms = now; sp_kmh = -1; sp_deg = -1; }
+    else if (now - sp_ms >= 4000) {
+      double dy = (la - sp_lat) * 111320.0, dx = (lo - sp_lon) * 111320.0 * cos(la * M_PI / 180.0);
+      double dist = sqrt(dx * dx + dy * dy), dt = (now - sp_ms) / 1000.0;
+      sp_kmh = dist / dt * 3.6f;
+      if (sp_kmh < 2) sp_kmh = 0;                  // GPS jitter while standing still
+      sp_deg = dist >= 8 ? fmod(atan2(dx, dy) * 180.0 / M_PI + 360.0, 360.0) : -1;
+      sp_lat = la; sp_lon = lo; sp_ms = now;
+    }
+    if (sp_kmh < 0) lbl_set(gp_speed, "Measuring...");
+    else if (sp_kmh == 0) lbl_set(gp_speed, "Not moving");
+    else { snprintf(b, sizeof(b), "%.0f mph · %.0f km/h", sp_kmh / 1.609344f, sp_kmh); lbl_set(gp_speed, b); }
+    if (sp_deg < 0) lbl_set(gp_head, "-");
+    else {
+      static const char* DIR[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+      snprintf(b, sizeof(b), "%.0f° %s", sp_deg, DIR[((int)((sp_deg + 22.5f) / 45)) & 7]); lbl_set(gp_head, b);
+    }
+    time_t t = lp->getTimestamp(); struct tm u; gmtime_r(&t, &u);
+    snprintf(b, sizeof(b), "%02d:%02d:%02d", u.tm_hour, u.tm_min, u.tm_sec); lbl_set(gp_time, b);
+  } else {
+    sp_ms = 0;
+    lbl_set(gp_lat, "-"); lbl_set(gp_lon, "-"); lbl_set(gp_alt, "-"); lbl_set(gp_speed, "-"); lbl_set(gp_head, "-"); lbl_set(gp_time, "-");
   }
+  if (clock_set()) { char c[8]; fmt_clock(c, sizeof(c), rtc_clock.getCurrentTime()); snprintf(b, sizeof(b), "%s · %s", c, clock_source()); lbl_set(gp_clock, b); lbl_color(gp_clock, C_TEXT); }
+  else { lbl_set(gp_clock, "Not set"); lbl_color(gp_clock, C_DANGER); }
+  lbl_set(gp_share, np->advert_loc_policy ? "Shared" : "Hidden");
+  lbl_color(gp_share, np->advert_loc_policy ? C_ACCENT : C_TEXT);
   double la = T->sensors() ? T->sensors()->node_lat : 0, lo = T->sensors() ? T->sensors()->node_lon : 0;
-  if (la != 0 || lo != 0) o += snprintf(buf + o, sizeof(buf) - o, "\nAdvert position %.5f, %.5f", la, lo);
-  else o += snprintf(buf + o, sizeof(buf) - o, "\nNo advert position yet");
-  o += snprintf(buf + o, sizeof(buf) - o, "\nPosition in adverts: %s", np->advert_loc_policy ? "shared" : "hidden");
-  lv_label_set_text(gp_info, buf);
+  if (la != 0 || lo != 0) snprintf(b, sizeof(b), "%.5f, %.5f", la, lo); else snprintf(b, sizeof(b), "None yet");
+  lbl_set(gp_adv, b);
+  // header line and the indoor hint
+  if (!lp) snprintf(b, sizeof(b), "No GPS receiver on this board");
+  else if (!np->gps_enabled) snprintf(b, sizeof(b), "Off: adverts use the advert position");
+  else if (fix) snprintf(b, sizeof(b), "Fix · %ld satellites", sats);
+  else snprintf(b, sizeof(b), "Searching · %ld satellites seen", sats);
+  lbl_set(gp_sub, b);
+  if (on && !fix) lv_obj_remove_flag(gp_hint, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(gp_hint, LV_OBJ_FLAG_HIDDEN);
 }
 
 // ------------------------------------------------------------------ own sensors
-static lv_obj_t* sn_info;
+// One row per reading: name on the left, value with its unit on the right (portrait: name above, value under it).
+// Battery first (volts and percent on the Settings > Battery scale), then every reading MeshCore's sensor manager gives
+// (the same ones others can request as telemetry; position as latitude / longitude / altitude rows), then, when the
+// radio has no temperature sensor, the ESP32-S3 chip temperature, labelled as such (the chip runs warmer than the air).
+// Read when the page opens and every 10 s; the rows are made once and only their text changes.
+static const int SN_ROWS = 16;
+static lv_obj_t *sn_sub, *sn_foot;
+static lv_obj_t *sn_row[SN_ROWS], *sn_name[SN_ROWS], *sn_val[SN_ROWS];
+static uint32_t sn_read_ms = 0;
 static void sn_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
+
 void build_sensors() {
   lv_obj_t* p = pages[P_SENSORS] = make_page(true);
-  header(p, "Sensors", sn_back, nullptr, nullptr, nullptr);
+  header(p, "Sensors", sn_back, nullptr, nullptr, &sn_sub);
   lv_obj_t* body = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
-  sn_info = label(body, &ms_font_13, C_TEXT, "");
-  lv_obj_set_width(sn_info, SW - 12); lv_label_set_long_mode(sn_info, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_bg_color(sn_info, C(C_SURF), 0); lv_obj_set_style_bg_opa(sn_info, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(sn_info, 8, 0); lv_obj_set_style_pad_all(sn_info, 8, 0);
+  lv_obj_set_style_pad_row(body, 4, 0);
+  int iw = SW - 12, l11 = lv_font_get_line_height(&ms_font_11), l13 = lv_font_get_line_height(&ms_font_13);
+  bool pt = portrait();
+  for (int i = 0; i < SN_ROWS; i++) {
+    lv_obj_t* r = sn_row[i] = box(body, iw, pt ? 3 + l11 + l13 + 3 : l13 + 12, C_SURF, 6);
+    if (pt) {
+      sn_name[i] = label(r, &ms_font_11, C_MUTED, "");
+      lv_obj_set_size(sn_name[i], iw - 16, l11); lv_obj_set_pos(sn_name[i], 8, 2);
+      sn_val[i] = label(r, &ms_font_13, C_TEXT, "");
+      lv_obj_set_size(sn_val[i], iw - 16, l13); lv_obj_set_pos(sn_val[i], 8, 2 + l11);
+    } else {
+      int nw = (iw - 16) * 11 / 20;
+      sn_name[i] = label(r, &ms_font_13, C_MUTED, "");
+      lv_obj_set_size(sn_name[i], nw, l13); lv_obj_align(sn_name[i], LV_ALIGN_LEFT_MID, 8, 0);
+      sn_val[i] = label(r, &ms_font_13, C_TEXT, "");
+      lv_obj_set_size(sn_val[i], iw - 16 - nw - 6, l13); lv_obj_align(sn_val[i], LV_ALIGN_RIGHT_MID, -8, 0);
+      lv_obj_set_style_text_align(sn_val[i], LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    lv_label_set_long_mode(sn_name[i], LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(sn_val[i], LV_LABEL_LONG_DOT);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
+  }
+  sn_foot = label(body, &ms_font_11, C_MUTED, "");
+  lv_obj_set_width(sn_foot, iw); lv_label_set_long_mode(sn_foot, LV_LABEL_LONG_WRAP);
+  sn_read_ms = 0;
+}
+
+static int sn_n;
+static void sn_put(const char* name, const char* val) {
+  if (sn_n >= SN_ROWS) return;
+  lbl_set(sn_name[sn_n], name); lbl_set(sn_val[sn_n], val);
+  lv_obj_remove_flag(sn_row[sn_n], LV_OBJ_FLAG_HIDDEN);
+  sn_n++;
+}
+static void sn_name_ch(char* out, size_t n, const char* what, uint8_t ch) {
+  if (ch <= 1) snprintf(out, n, "%s", what); else snprintf(out, n, "%s (ch %u)", what, ch);
 }
 
 void refresh_sensors() {
-  char buf[600]; int o = 0;
-  o += snprintf(buf + o, sizeof(buf) - o, "Battery %.2f V", T->board()->getBattMilliVolts() / 1000.0f);
-  CayenneLPP lpp(160);
-  int found = 0;
-  if (T->sensors() && T->sensors()->querySensors(0xFF, lpp)) {
-    LPPReader rd(lpp.getBuffer(), lpp.getSize());
-    uint8_t ch, type;
-    while (rd.readHeader(ch, type) && o < (int)sizeof(buf) - 70) {
-      float v = 0;
-      found++;
-      switch (type) {
-        case LPP_VOLTAGE: rd.readVoltage(v); o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Voltage %.2f V", ch, v); break;
-        case LPP_CURRENT: rd.readCurrent(v); o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Current %.3f A", ch, v); break;
-        case LPP_POWER: rd.readPower(v); o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Power %.2f W", ch, v); break;
-        case LPP_TEMPERATURE: rd.readTemperature(v); o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Temperature %.1f C (%.1f F)", ch, v, v * 9 / 5 + 32); break;
-        case LPP_RELATIVE_HUMIDITY: rd.readRelativeHumidity(v); o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Humidity %.0f %%", ch, v); break;
-        case LPP_BAROMETRIC_PRESSURE: rd.readPressure(v); o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Pressure %.1f hPa", ch, v); break;
-        case LPP_ALTITUDE: rd.readAltitude(v); o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Altitude %.0f m", ch, v); break;
-        case LPP_GPS: { float la, lo, al; rd.readGPS(la, lo, al);
-          if (la == 0 && lo == 0) o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Position: no GPS fix yet", ch);
-          else o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Position %.5f, %.5f · altitude %.0f m", ch, la, lo, al);
-          break; }
-        default: rd.skipData(type); o += snprintf(buf + o, sizeof(buf) - o, "\n[%u] Type %u", ch, type); break;
+  static uint32_t last_call = 0;
+  uint32_t now = millis();
+  bool opened = !last_call || now - last_call > 5000;   // refreshes come every 2 s while the page is open
+  last_call = now;
+  if (opened || !sn_read_ms || now - sn_read_ms >= 10000) {
+    sn_read_ms = now ? now : 1;
+    sn_n = 0;
+    char nm[40], v[48];
+    int mv = T->board()->getBattMilliVolts();
+    snprintf(v, sizeof(v), "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv));
+    sn_put("Battery", v);
+    bool have_temp = false;
+    CayenneLPP lpp(160);
+    if (T->sensors() && T->sensors()->querySensors(0xFF, lpp)) {
+      LPPReader rd(lpp.getBuffer(), lpp.getSize());
+      uint8_t ch, type;
+      while (rd.readHeader(ch, type) && sn_n < SN_ROWS) {
+        float x = 0;
+        switch (type) {
+          case LPP_VOLTAGE: rd.readVoltage(x); sn_name_ch(nm, sizeof(nm), "Voltage", ch); snprintf(v, sizeof(v), "%.2f V", x); sn_put(nm, v); break;
+          case LPP_CURRENT: rd.readCurrent(x); sn_name_ch(nm, sizeof(nm), "Current", ch); snprintf(v, sizeof(v), "%.0f mA", x * 1000); sn_put(nm, v); break;
+          case LPP_POWER: rd.readPower(x); sn_name_ch(nm, sizeof(nm), "Power", ch); snprintf(v, sizeof(v), "%.2f W", x); sn_put(nm, v); break;
+          case LPP_TEMPERATURE: rd.readTemperature(x); have_temp = true; sn_name_ch(nm, sizeof(nm), "Temperature", ch);
+            snprintf(v, sizeof(v), "%.1f °C · %.1f °F", x, x * 9 / 5 + 32); sn_put(nm, v); break;
+          case LPP_RELATIVE_HUMIDITY: rd.readRelativeHumidity(x); sn_name_ch(nm, sizeof(nm), "Humidity", ch); snprintf(v, sizeof(v), "%.0f %%", x); sn_put(nm, v); break;
+          case LPP_BAROMETRIC_PRESSURE: rd.readPressure(x); sn_name_ch(nm, sizeof(nm), "Pressure", ch); snprintf(v, sizeof(v), "%.1f hPa", x); sn_put(nm, v); break;
+          case LPP_ALTITUDE: rd.readAltitude(x); sn_name_ch(nm, sizeof(nm), "Altitude", ch); snprintf(v, sizeof(v), "%.0f m", x); sn_put(nm, v); break;
+          case LPP_GPS: { float la, lo, al; rd.readGPS(la, lo, al);
+            if (la == 0 && lo == 0) { sn_name_ch(nm, sizeof(nm), "Position", ch); sn_put(nm, "No GPS fix yet"); break; }
+            sn_name_ch(nm, sizeof(nm), "Latitude", ch); snprintf(v, sizeof(v), "%.5f", la); sn_put(nm, v);
+            sn_name_ch(nm, sizeof(nm), "Longitude", ch); snprintf(v, sizeof(v), "%.5f", lo); sn_put(nm, v);
+            sn_name_ch(nm, sizeof(nm), "GPS altitude", ch); snprintf(v, sizeof(v), "%.0f m · %.0f ft", al, al * 3.28084f); sn_put(nm, v);
+            break; }
+          default: rd.skipData(type); sn_name_ch(nm, sizeof(nm), "Reading", ch); snprintf(v, sizeof(v), "type %u", type); sn_put(nm, v); break;
+        }
       }
     }
+    if (!have_temp) {
+      float t = temperatureRead();
+      if (!isnan(t) && t > -40 && t < 125) { snprintf(v, sizeof(v), "%.1f °C · %.1f °F", t, t * 9 / 5 + 32); sn_put("Chip temperature (not air)", v); }
+    }
+    for (int i = sn_n; i < SN_ROWS; i++) lv_obj_add_flag(sn_row[i], LV_OBJ_FLAG_HIDDEN);
+    snprintf(nm, sizeof(nm), "%d reading%s", sn_n, sn_n == 1 ? "" : "s");
+    lbl_set(sn_sub, nm);
   }
-  if (!found) o += snprintf(buf + o, sizeof(buf) - o, "\nNo other sensors found.");
-  o += snprintf(buf + o, sizeof(buf) - o, "\n\nOthers can request these readings as telemetry; Settings sets who may.");
-  lv_label_set_text(sn_info, buf);
-}
-
-// ------------------------------------------------------------------ terminal (this radio's own CLI)
-static lv_obj_t *tm_list;
-static int tm_shown = -1;
-static void tm_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
-static void tm_done(const char* t) { if (*t) { MSCmd::localCli(t); tm_shown = -1; } }
-static void tm_type(lv_event_t* e) { (void)e; promptText("Command for this radio", "", tm_done); }
-static void tm_chip(lv_event_t* e) { MSCmd::localCli((const char*) lv_event_get_user_data(e)); tm_shown = -1; }
-
-void build_terminal() {
-  lv_obj_t* p = pages[P_TERMINAL] = make_page(true);
-  header(p, "Terminal", tm_back, nullptr, nullptr, nullptr);
-  tm_list = scroll_list(p, SW, FH() - 34 - 80);
-  lv_obj_set_pos(tm_list, 0, 34);
-  lv_obj_set_style_pad_all(tm_list, 6, 0);
-  lv_obj_set_style_pad_row(tm_list, 2, 0);
-  lv_obj_t* bar = box(p, SW, 80, C_SURF);
-  lv_obj_set_pos(bar, 0, FH() - 80);
-  lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t* chips = box(bar, SW - 8, 34, NONE);
-  lv_obj_set_pos(chips, 4, 4);
-  flex(chips, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  lv_obj_add_flag(chips, LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(chips, LV_DIR_HOR);
-  static const char* CMDS[5] = { "ver", "board", "get name", "get tz.offset", "get wifi.status" };
-  for (int i = 0; i < 5; i++) {
-    lv_obj_t* b = button(chips, LV_SIZE_CONTENT, 30, C_SURF_HI, C_ACCENT, CMDS[i], tm_chip, (void*)CMDS[i]);
-    lv_obj_set_style_pad_hor(b, 10, 0);
-  }
-  button(bar, SW - 12, 36, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_KEYBOARD "  Type a command", tm_type, nullptr);
-  lv_obj_set_pos(lv_obj_get_child(bar, 1), 6, 40);
-}
-
-void refresh_terminal() {
-  int n = MSCmd::cliLines();
-  if (n == tm_shown && n) return;
-  tm_shown = n;
-  lv_obj_clean(tm_list);
-  if (!n) {
-    lv_obj_t* l = label(tm_list, &ms_font_13, C_MUTED, "This radio's own command line. Tap a command or type one; replies show here.");
-    lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    return;
-  }
-  for (int i = 0; i < n; i++) {
-    const char* s = MSCmd::cliLine(i);
-    lv_obj_t* l = label(tm_list, &ms_font_13, s[0] == '$' ? C_ACCENT : C_TEXT, s);
-    lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-  }
-  lv_obj_update_layout(tm_list);
-  lv_obj_scroll_to_y(tm_list, LV_COORD_MAX, LV_ANIM_OFF);
+  char f[200], ag[16];
+  uint32_t a = (now - sn_read_ms) / 1000;
+  if (a < 1) snprintf(ag, sizeof(ag), "just now"); else snprintf(ag, sizeof(ag), "%u s ago", (unsigned)a);
+  snprintf(f, sizeof(f), "Read %s, every 10 s. 24-hour chart: Home. Others can request these as telemetry; Settings > Position and privacy sets who may.", ag);
+  lbl_set(sn_foot, f);
 }
 
 }  // namespace MSUI

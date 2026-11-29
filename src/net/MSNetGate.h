@@ -1,4 +1,4 @@
-// One background HTTPS job at a time (map tiles/overlays, network stats, update check/download, Lua app requests).
+// One background HTTPS job at a time (map tiles/overlays, network stats, update check/download, drive uploads).
 // Each TLS session needs ~10-15 KB of internal RAM next to the MeshSonar uplink's own session; two at once took the
 // internal heap down to ~3 KB. Tasks take the gate when they start and give it back before they end.
 #pragma once

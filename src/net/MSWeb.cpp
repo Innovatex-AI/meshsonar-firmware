@@ -11,6 +11,7 @@
 #include "MSJOut.h"
 #include "MSWebPage.h"
 #include "MSOta.h"
+#include "MSHandoff.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <esp_partition.h>
@@ -82,6 +83,7 @@ static void handle_maps_upload() {
     expected = server->arg("size").toInt();
     if (!ok) { reject = true; return; }
     reject = false;
+    if (MSHandoff::mapBusy()) { snprintf(result, sizeof(result), "A map pack is being loaded over Bluetooth."); reject = true; return; }
     part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "maps");
     if (!part) { snprintf(result, sizeof(result), "This firmware has no map partition."); reject = true; return; }
     if (expected > part->size) { snprintf(result, sizeof(result), "File is larger than the map space (%u KB).", (unsigned)(part->size / 1024)); reject = true; return; }

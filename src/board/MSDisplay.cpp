@@ -67,7 +67,7 @@ struct MSPanel : public lgfx::LGFX_Device {
       auto cfg = light.config();
       cfg.pin_bl = PIN_TFT_LEDA_CTL;
       cfg.invert = false;
-      cfg.freq = 12000;
+      cfg.freq = 44100;   // as Meshtastic's LGFX_HELTEC_V4_TFT
       cfg.pwm_channel = 7;
       light.config(cfg);
       panel.setLight(&light);
@@ -95,6 +95,14 @@ bool MSDisplay::begin() {
   _panel->setBrightness(_brightness);
   _isOn = true;
   return true;
+}
+
+void MSDisplay::reinit() {
+  if (_panel == nullptr) { begin(); return; }
+  _panel->init();   // pulses the panel reset line (GPIO 21 on Kit V2, shared with the touch controller)
+  _panel->setRotation(MS_DISPLAY_ROTATION);
+  _panel->setColorDepth(16);
+  if (_isOn) _panel->setBrightness(_brightness); else { _panel->setBrightness(0); _panel->sleep(); }
 }
 
 void MSDisplay::turnOn() {

@@ -1074,6 +1074,7 @@ void map_loop(uint32_t now) {
   if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
   if (MSWeb::takePackChanged()) { PACK.open(); reset_tiles(); list_dirty = true; }
   bool visible = cur_page == P_MAP && m_view;
+  drive_coverage_loop(now, cur_page == P_MAP);   // Drive sheet "Coverage now": listens while the Drive tab is open
   if (visible) drive_ui_tick(false);
 
   // finished online tile: into the cache, then lay the view out again

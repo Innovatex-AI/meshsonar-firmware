@@ -1,10 +1,8 @@
-// Small JSON helpers for the app platform (our own code): a reader for app.json and the catalog, and json.decode /
-// json.encode for Lua apps. No heap of its own: the C reader walks the text in place.
+// Small JSON reader (our own code) for the local app API's request bodies (MSAppApi.cpp). No heap of its own: it walks
+// the text in place.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
-
-struct lua_State;
 
 namespace MSJson {
   // C reader. Every function takes the value start and the end of the buffer; null means "missing / not that type".
@@ -20,8 +18,4 @@ namespace MSJson {
   bool getStr(const char* obj, const char* e, const char* key, char* out, size_t cap);
   double getNum(const char* obj, const char* e, const char* key, double dflt);
   bool getBool(const char* obj, const char* e, const char* key, bool dflt);
-
-  // Lua side
-  int luaDecode(lua_State* L);   // json.decode(text) -> value (raises "bad JSON at byte N")
-  int luaEncode(lua_State* L);   // json.encode(value) -> text
 }

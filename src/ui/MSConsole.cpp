@@ -5,8 +5,6 @@
 #include "MSImu.h"
 #include "MSUplink.h"
 #include "MSWifi.h"
-#include "MSWebCon.h"
-#include "MSRf.h"
 #include "MSOta.h"
 #include "MSSd.h"
 #include "MSTcp.h"
@@ -14,7 +12,6 @@
 #include "MSUIPriv.h"
 #include "MSBuzzer.h"
 #include "MSKeyboard.h"
-#include "lua/MSApps.h"
 #include "MSAppApi.h"
 #include "MSDrive.h"
 #include <Arduino.h>
@@ -162,26 +159,8 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "wifi") == 0 && arg) {
     MSWifi::setEnabled(strcmp(arg, "on") == 0);
     Serial.printf("OK wifi %s\n", arg);
-  } else if (strcmp(cmd, "web") == 0) {
-    if (arg && (strcmp(arg, "on") == 0 || strcmp(arg, "off") == 0)) { MSWebCon::setEnabled(strcmp(arg, "on") == 0); Serial.printf("OK web %s\n", arg); }
-    else MSWeb::consoleStatus();
-  } else if (strcmp(cmd, "webapprove") == 0) {
-    if (arg && strcmp(arg, "new") == 0) { char tok[33]; MSWeb::consoleNewSession(tok); Serial.printf("OK web session cookie mst=%s\n", tok); }
-    else {
-      uint32_t ip; char ua[28];
-      if (!MSWebCon::pending(ip, ua, sizeof(ua))) Serial.println("ERR no browser is waiting for approval");
-      else { bool yes = !(arg && strcmp(arg, "no") == 0); MSWebCon::answer(yes); Serial.printf("OK web %s\n", yes ? "allowed" : "refused"); }
-    }
-  } else if (strcmp(cmd, "webrevoke") == 0 && arg) {
-    if (strcmp(arg, "all") == 0) { MSWebCon::revokeAll(); Serial.println("OK all web sessions revoked"); }
-    else Serial.println(MSWebCon::revoke(atoi(arg)) ? "OK revoked" : "ERR no such session");
-  } else if (strcmp(cmd, "webcode") == 0 && arg) {
-    if (strcmp(arg, "clear") == 0) { MSWebCon::setCode(nullptr); Serial.println("OK access code cleared"); }
-    else {
-      size_t n = strlen(arg); bool ok = n >= 4 && n <= 8;
-      for (size_t i = 0; i < n && ok; i++) if (arg[i] < '0' || arg[i] > '9') ok = false;
-      if (ok) { MSWebCon::setCode(arg); Serial.println("OK access code set"); } else Serial.println("ERR use 4 to 8 digits");
-    }
+  } else if (strcmp(cmd, "web") == 0) {   // web server status: URL, running, screen code
+    MSWeb::consoleStatus();
   } else if (strcmp(cmd, "ota") == 0) {
     MSOta::console(arg ? arg : "status");
   } else if (strcmp(cmd, "up") == 0) {
@@ -189,10 +168,6 @@ static void run(char* cmd) {
     Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),
       (unsigned long)st.heard_total, (unsigned long)st.sent_total, (unsigned long)st.pending_old, (unsigned long)MSUplink::backlogSent(),
       (unsigned long)st.logged, (unsigned long)(st.log_bytes / 1024));
-  } else if (strcmp(cmd, "scan") == 0) {
-    MSRf::consoleScan(arg);
-  } else if (strcmp(cmd, "probe") == 0) {
-    MSRf::consoleProbe(arg);
   } else if (strcmp(cmd, "owner") == 0) {   // MeshSonar account link: "owner", "owner <64 hex>", "owner clear"
     if (arg && strcmp(arg, "clear") == 0) { MSUplink::clearOwner(); Serial.println("OK owner cleared"); }
     else if (arg && *arg) {
@@ -246,8 +221,6 @@ static void run(char* cmd) {
     Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");
   } else if (MSUI::mapConsole(cmd, arg)) {
     // map commands: mapgo, mapz, mapsrc, mapov, mappulse, maptile, mapinfo (MSUIMap.cpp)
-  } else if (strcmp(cmd, "app") == 0) {
-    MSApps::console(arg);
   } else if (strcmp(cmd, "drive") == 0) {   // drive start [label]|stop|now|status|list|upload|key [new]|set K N
     MSDrive::console(arg);
   } else if (strcmp(cmd, "appapi") == 0) {   // local app API: status, tokens, test token, revoke, mDNS, pairing signature

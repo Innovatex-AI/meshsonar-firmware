@@ -56,7 +56,7 @@ struct Rec {
   uint16_t ms;
   int32_t lat, lon;      // 1e-6 degrees, 0 = no fix
   int8_t snr4, rssi;
-  uint8_t kind;          // 0 = packet, 1 = GPS point, 2 = signal probe (local only, see logProbe)
+  uint8_t kind;          // 0 = packet, 1 = GPS point (2 = signal probe, written by older firmware; readers skip it)
   uint8_t shared;        // sharing was on when it was heard: it must reach MeshSonar (live or backlog)
   uint8_t len;
   uint8_t raw[184];
@@ -136,21 +136,23 @@ static RfPkt* rf_ring = nullptr; static volatile uint32_t rf_n = 0;   // PSRAM
 // called from MeshCore's loop through the tap interface
 static void (*raw_hook)(const uint8_t*, size_t, int8_t) = nullptr;
 void setRawHook(void (*hook)(const uint8_t*, size_t, int8_t)) { raw_hook = hook; }
-static void (*raw_more[4])(const uint8_t*, size_t, int8_t) = {};
+static const int RAW_MORE = 6;
+static void (*raw_more[RAW_MORE])(const uint8_t*, size_t, int8_t) = {};
 bool addRawListener(void (*hook)(const uint8_t*, size_t, int8_t)) {
-  for (int i = 0; i < 4; i++) { if (raw_more[i] == hook) return true; if (!raw_more[i]) { raw_more[i] = hook; return true; } }
+  for (int i = 0; i < RAW_MORE; i++) { if (raw_more[i] == hook) return true; if (!raw_more[i]) { raw_more[i] = hook; return true; } }
   return false;
 }
 
 static int8_t last_rssi = 0;
-static bool tap_forced = false;
+static uint8_t tap_forced = 0;   // bit per user (setTapForced)
 int8_t lastRawRssi() { return last_rssi; }
-void setTapForced(bool on) { tap_forced = on; }
+void setTapForced(bool on, uint8_t who) { uint8_t b = (uint8_t)(1u << (who & 7)); if (on) tap_forced |= b; else tap_forced &= (uint8_t)~b; }
+bool tapOn() { return cap_on || tap_forced; }
 
 static void on_rx_frame(const uint8_t* f, size_t len) {
   last_rssi = (int8_t)f[2];
   if (raw_hook) raw_hook(f + 3, len - 3, (int8_t)f[1]);
-  for (int i = 0; i < 4 && raw_more[i]; i++) raw_more[i](f + 3, len - 3, (int8_t)f[1]);
+  for (int i = 0; i < RAW_MORE && raw_more[i]; i++) raw_more[i](f + 3, len - 3, (int8_t)f[1]);
   if (rf_ring) {   // RF monitor ring (newest 48 packets heard)
     RfPkt& p = rf_ring[rf_n % 48];
     p.ts = rtc_clock.getCurrentTime(); p.ms = millis(); p.snr4 = (int8_t)f[1]; p.rssi = (int8_t)f[2];
@@ -197,7 +199,7 @@ public:
   void disable() override { }
   // always enabled: the touch UI sends companion commands through here (MSCmd) and reads their replies
   bool isEnabled() const override { return true; }
-  bool isConnected() const override { return cap_on || tap_forced; }
+  bool isConnected() const override { return cap_on || tap_forced != 0; }
   bool isWriteBusy() const override { return false; }
   size_t writeFrame(const uint8_t src[], size_t len) override {
     if (tap_debug) Serial.printf("TAP frame 0x%02X len %u\n", src[0], (unsigned)len);
@@ -657,19 +659,3 @@ int uniqueLastHops(int window_s) {
 
 namespace MSUplink { void setTapDebug(bool on) { tap_debug = on; } }
 
-namespace MSUplink {
-// kind 2 never enters the live queue and the backlog reader only sends kind 0, so probe records stay on the radio
-bool logProbe(const uint8_t* data, uint8_t len, int8_t best_snr4, int8_t best_rssi) {
-  if (!cap_on || !pend || len > sizeof(((Rec*)0)->raw)) return false;
-  Rec r = {};
-  fill_position(r);
-  r.ts = rtc_clock.getCurrentTime(); r.ms = millis() % 1000;
-  r.kind = 2; r.shared = 0; r.snr4 = best_snr4; r.rssi = best_rssi; r.len = len;
-  memcpy(r.raw, data, len);
-  bool ok = false;
-  portENTER_CRITICAL(&q_mux);
-  if (pend_n < PEND_MAX) { r.seq = next_seq++; pend[pend_n++] = r; ok = true; }
-  portEXIT_CRITICAL(&q_mux);
-  return ok;
-}
-}  // namespace MSUplink

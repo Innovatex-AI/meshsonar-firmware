@@ -76,8 +76,8 @@ void tile_set_status(lv_obj_t* st, const char* txt, bool hot = false);   // touc
 bool tile_console(const char* cmd, const char* arg);   // serial: "tiles", "tile <n|name> [show]"
 const char* page_name(Page p);
 // launcher entries (MSUITools.cpp): every screen, shared by the Home and Tools grids
-enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_SPECTRUM, L_PROBE, L_TRACE, L_RADIO, L_STATS, L_TERMINAL, L_GPS,
-              L_SENSORS, L_APPS, L_SONAR, L_WIFI, L_WEBCON, L_UPDATE, L_SETTINGS, L_ADVERT, L_FLOOD, L_SCREEN_OFF, L_COUNT };
+enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_TRACE, L_RADIO, L_STATS, L_GPS,
+              L_SENSORS, L_SONAR, L_WIFI, L_UPDATE, L_SETTINGS, L_ADVERT, L_FLOOD, L_SCREEN_OFF, L_COUNT };
 const char* launch_icon(int id);
 const char* launch_name(int id);
 void launch_go(int id);
@@ -126,21 +126,14 @@ void build_discover(); void refresh_discover();
 void build_settings(); void refresh_settings();
 void build_gps(); void refresh_gps();
 void build_sensors(); void refresh_sensors();
-void build_terminal(); void refresh_terminal();
-void build_spectrum(); void refresh_spectrum(bool lists);
-void build_probe(); void refresh_probe(bool lists);
 void build_notify(); void refresh_notify(bool lists);
-void build_apps(); void refresh_apps(bool lists);
-void build_app(); void refresh_app(bool lists);
-void app_home_preset(lv_obj_t* lbl, const char* normal);   // home card line: radio settings, alternating with the running app's line
 void build_update(); void refresh_update(bool lists);
-void build_webcon(); void refresh_webcon(bool lists);
 void build_link(); void refresh_link(bool lists);
 // modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
-void set_screen_timeout(uint32_t ms);   // sets and saves (web console)
+void set_screen_timeout(uint32_t ms);   // sets and saves (phone app API)
 extern bool channel_banners;
 void settings_load();
 void apply_time_zone();
@@ -184,6 +177,7 @@ bool thread_last_rx(int8_t& snr4, uint8_t& hops);
 // Drive tab controls on the map page (MSUIDrive.cpp)
 void drive_ui_build(lv_obj_t* page);
 void drive_ui_tick(bool force);
+void drive_coverage_loop(uint32_t now, bool drive_tab);   // "Coverage now" samples (every UI loop, from map_loop)
 int drive_bar_height();
 // Home (MSUIHome.cpp)
 void build_home(); void refresh_home();

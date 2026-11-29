@@ -104,24 +104,6 @@ size_t takeFrame(uint8_t* dest) {
   return n;
 }
 
-// terminal log (PSRAM): 40 lines of up to 120 characters
-static char (*cli_log)[120] = nullptr; static int cli_n = 0;
-static void cli_add(const char* s) {
-  if (!cli_log) cli_log = (char (*)[120]) heap_caps_calloc(40, 120, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!cli_log) return;
-  // multi-line replies become several lines
-  while (*s) {
-    const char* nl = strchr(s, '\n');
-    size_t n = nl ? (size_t)(nl - s) : strlen(s);
-    char* dst = cli_log[cli_n % 40];
-    size_t m = n < 119 ? n : 119; memcpy(dst, s, m); dst[m] = 0;
-    cli_n++;
-    s += n; if (*s == '\n') s++;
-  }
-}
-int cliLines() { return cli_n < 40 ? cli_n : 40; }
-const char* cliLine(int i) { if (!cli_log) return ""; int first = cli_n < 40 ? 0 : cli_n - 40; return cli_log[(first + i) % 40]; }
-
 static void begin_reply(Kind k) { rep.kind = k; rep.at_ms = millis(); rep.seq = ++rseq; }
 
 const char* errText(uint8_t err) {
@@ -262,7 +244,7 @@ void onFrame(const uint8_t* f, size_t len) {
         begin_reply(RK_OK);
         char t[200]; size_t n = len - 1 < sizeof(t) - 1 ? len - 1 : sizeof(t) - 1;
         memcpy(t, f + 1, n); t[n] = 0;
-        cli_add(n ? t : "(no reply)");
+        Serial.printf("CLI %s\n", n ? t : "(no reply)");
         snprintf(note, sizeof(note), "Command done");
         break;
       }
@@ -484,7 +466,6 @@ void localCli(const char* cmd) {
   uint8_t f[160]; f[0] = CMD_RUN_CLI_COMMAND;
   size_t n = strnlen(cmd, 150); memcpy(f + 1, cmd, n);
   if (n < 2) { f[1 + n] = ' '; n++; }   // the handler wants at least 2 bytes of command
-  char echo[124]; snprintf(echo, sizeof(echo), "$ %s", cmd); cli_add(echo);
   push(f, 1 + n);
 }
 void setBlePin(uint32_t pin) { uint8_t f[5]; f[0] = CMD_SET_DEVICE_PIN; memcpy(f + 1, &pin, 4); push(f, 5); }

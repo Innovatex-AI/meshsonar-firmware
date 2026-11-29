@@ -25,8 +25,7 @@ MeshCore companion-v1.18.0 (git submodule `core/MeshCore`, MIT). Feature docs: `
    `~/MeshSonar/meshsonar-firmware` or other worktrees. The remote is GitHub `Innovatex-AI/meshsonar-firmware` (public, MIT); push only your own branch.
 6. Keep shared-file edits small (merge conflicts): own your new files; in shared files (MSUI.cpp, MSUIPriv.h, MSUI.h,
    MSConsole.cpp, platformio.ini) add only the hooks you need. Page slots, tiles and placeholder files already exist for
-   every feature (see `src/ui/MSUI.h` Page enum: P_SPECTRUM, P_PROBE, P_NOTIFY, P_APPS, P_APP, P_UPDATE, P_WEBCON,
-   P_LINK); replace the placeholder file you own entirely.
+   every feature (see `src/ui/MSUI.h` Page enum: P_NOTIFY, P_UPDATE, P_LINK); replace the placeholder file you own entirely.
 7. UI style: use the helpers in `src/ui/MSUIPriv.h` (box, card, label, button, header, scroll_list, list_row, toast,
    promptText, askYesNo) and the palette there. Pages must work in landscape 320x240 AND portrait 240x320 (SW/SH),
    be finger-sized (>= 30 px targets), and use plain English labels.
@@ -37,7 +36,7 @@ MeshCore companion-v1.18.0 (git submodule `core/MeshCore`, MIT). Feature docs: `
 - `src/ui/MSUI.cpp` core: chrome, compose keyboard (`promptText`), home, map, more, info, wifi, sonar pages, rotation,
   calibration, toast, `onIncoming`, button, screenshot, yes/no dialog.
 - `src/ui/MSUIChat.cpp` chats/thread/new chat; `MSUINodes.cpp` nodes/contact/discover; `MSUITools.cpp` tools hub,
-  RF monitor, radio; `MSUISettings.cpp` settings, GPS, sensors, terminal, lock, mute.
+  RF monitor, radio; `MSUISettings.cpp` settings, GPS, sensors, lock, mute.
 - `src/ui/UITask.*` message store, conversations, unread, sends, trace, discovery, raw RX hook.
 - `src/ui/MSCmd.*` local companion client. `src/ui/MSConsole.cpp` serial console. `src/ui/MSMapPack.*` offline tiles.
 - `src/net/MSWifi.*` Wi-Fi + NTP; `MSWeb.cpp` web page (WebServer, port 80, own task); `MSOta.*` update hook;

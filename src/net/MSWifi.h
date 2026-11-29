@@ -38,9 +38,7 @@ namespace MSWeb {
   int  progress();             // 0..100 while busy
   bool takePackChanged();      // true once after a pack upload finished (map should reopen the pack)
   const char* lastResult();
-  // web console (MSWeb.cpp, MSUIWebCon.cpp)
-  void serviceUI();                    // UI loop: runs the web task's request for UI/mesh data (thread-safe handoff)
-  bool authorized(WebServer& s);       // for other route owners (OTA): true when the current request has an approved browser's cookie
-  void consoleStatus();                // serial console: URL, sessions, pending approval, recent requests
-  void consoleNewSession(char* tok_out33);   // serial console: make an approved session for curl tests
+  void serviceUI();                    // UI loop: runs the app API's handed-over call (MSAppApi::serviceUI)
+  bool authorized(WebServer& s);       // for other route owners (OTA): true when the current request has a paired app's token
+  void consoleStatus();                // serial console "web": URL, running, screen code
 }

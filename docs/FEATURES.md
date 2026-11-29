@@ -74,49 +74,6 @@
   `beep stop`.
 - `kbd` CardKB status; `kbd scan`; `kbd 0x0D` injects one key code; `kbd type hello` injects text.
 - `clock` (time, set, source); `batt` (mV, %, scale); `font large|normal` (not saved).
-## RF tools (Tools > Spectrum, Tools > Signal probe) — `src/ui/MSUIRf.cpp`, `src/ui/MSRf.h`
-
-### Spectrum scan
-- Sweeps a band with the SX1262 and reads the instantaneous RSSI (GetRssiInst, best of 4 readings per step).
-  Bands: US 902-928 MHz (default, 0.2 MHz steps), around the mesh frequency (±1 MHz), EU 863-870, or any range typed
-  as `from to step` (150-960 MHz, at most 1024 steps). Step button cycles 0.025 / 0.05 / 0.1 / 0.2 / 0.5 / 1 MHz.
-- Chart: bars = last sweep, orange tick = peak hold (Clear resets it), red dashed line = mesh frequency.
-- The screen says that mesh receive is paused while the scan runs. The scan runs in bursts of at most ~12 ms with at
-  least 25 ms of normal mesh receive between them, only while MeshCore is idle-receiving (never during a transmit or while
-  a packet is arriving). After every burst the radio is put back on the mesh frequency in receive mode and checked.
-- Stops by itself after 60 s (console: the seconds given, default 15, at most 600), when the page closes, or on a
-  restore error. It never transmits.
-- On stop the radio is fully restored (image calibration for the mesh frequency, sync word / RX gain / Heltec RX patch
-  registers compared and rewritten if needed, `CustomSX1262::startReceive()`), every value is read back, and the screen
-  and console report when MeshCore receives its next packet.
-
-### Signal probe
-- A probe is a zero-hop node discovery (`UITask::startDiscovery`, answers collected for 8 s), optionally followed by a
-  status ping to the strongest repeater that answered and that this radio is logged in to (a repeater only answers
-  status requests from its clients).
-- Modes: Probe now; Auto (probe when GPS shows you moved the set distance, 50 m to 2 km, or at the set interval, 1 to 60
-  min or "only when moved"). Auto probes are at least 30 s apart and are skipped while the TX budget is under the set
-  percent (10/25/50/75). The airtime card shows MeshCore's TX budget (Dispatcher `getRemainingTxBudget`, aged with the
-  airtime factor's duty cycle) and the TX airtime from the companion radio stats (`MSCmd::stats(1)`).
-- Each result (time, GPS position, how many answered, best SNR, best RSSI when "Log what this radio hears" is on, the
-  nodes, ping result) goes into a 64-entry PSRAM list on the page and into `/mslog.bin` as record kind 2.
-
-### Probe records are local only (not uploaded)
-The MeshSonar ingest (`meshsonar-infra/stack/ingest/src/normalise.ts`) accepts only the `packets`, `status`, `raw`,
-`neighbors` and `serial/responses` subtopics; a `packets` message must carry a decodable MeshCore `raw` packet, and
-shape rejects count toward the observer's automatic `bad_format` quarantine. There is no probe or position message, so
-probe records are kept in the on-radio log only and are never published. The discovery answers themselves are ordinary
-received packets and upload like any other packet when sharing is on.
-
-Log record kind 2 (`/mslog.bin`, same 24-byte header as packets: 0xA5, kind, len, snr x4 = best SNR, seq, ts, ms,
-rssi = best RSSI (127 = not known), lat, lon in 1e-6 degrees): payload byte 0 format (1), 1 trigger (0 manual, 1 moved,
-2 interval, 3 console), 2 answered, 3 ping (0 off, 1 answered, 2 no answer, 3 no logged-in repeater), 4-5 ping ms (LE),
-6-9 ping repeater key prefix, 10 node count k (≤ 21), then k × 8 bytes: key prefix[4], node type, SNR we heard x4,
-SNR it heard us x4, RSSI (127 = not known).
-
-### Console
-- `scan 902 928 0.2 [seconds]`, `scan stop`, `scan status`, `scan dump` (every bin: `SCANBIN MHz last peak`).
-- `probe now`, `probe list`, `probe status`, `probe auto on|off`, `probe ping on|off`.
 
 ## Navigation and launcher (branch feat/ui2) — `src/ui/MSUI.cpp`, `MSUITools.cpp`, `MSUIHome.cpp`
 - Bottom bar: **Home | Chats | Map | Tools | More**. Tools replaced Nodes; Nodes opens from the Home grid and the Tools grid
@@ -127,18 +84,16 @@ SNR it heard us x4, RSSI (127 = not known).
 - One tile look everywhere (`tile()` in MSUI.cpp): icon, name, a live status line; 4 columns landscape, 3 portrait,
   60 px tall (64 with large text). The launcher entries (icon, name, action, status) live in one table in MSUITools.cpp
   (`launch_go`, `launch_status`) and feed both the Home and the Tools grid.
-- **Home**: a compact header (clock; date and battery; nearest place; GPS, Wi-Fi, uplink and app link, alternating with
-  the running Lua app's line), the attention row (see Home below), then a tile for every screen: Chats, Nodes, Map, Discover,
-  Packets, Spectrum, Signal probe, Trace, Radio, Radio stats, Terminal, GPS, Sensors, Apps, MeshSonar, Wi-Fi,
-  Web console, Updates, Settings, Advert here, Advert flood, Screen off; then one tile per installed Lua app (up to 12;
-  tap starts it), then the detail sections below. Built once per rotation; the 2-second refresh only changes labels
-  (an app tile row is rebuilt only when the app list or running app changes).
-- **Tools** tab: Nodes, Discover, Packets, Spectrum, Signal probe, Trace, Radio, Radio stats, Terminal, GPS, Sensors,
-  Apps, MeshSonar, Advert here, Advert flood; the radio statistics under the grid as a two-column fact table (noise
+- **Home**: a compact header (clock; date and battery; nearest place; GPS, Wi-Fi, uplink and app link), the attention
+  row (see Home below), then a tile for every screen: Chats, Nodes, Drive, Discover, Packets, Trace, Radio, Radio stats,
+  GPS, Sensors, MeshSonar, Wi-Fi, Updates, Settings, Advert here, Advert flood, Screen off; then the detail sections
+  below. Built once per rotation; the 2-second refresh only changes labels.
+- **Tools** tab: Nodes, Discover, Packets, Trace, Radio, Radio stats, GPS, Sensors, MeshSonar, Advert here, Advert
+  flood; the radio statistics under the grid as a two-column fact table (noise
   floor, last packet RSSI / SNR, TX and RX airtime, received flood / direct, receive errors, sent flood / direct, TX
   budget); the Radio stats tile asks the radio and scrolls to it. Trace opens Nodes: pick a contact, then Trace.
 - **More** keeps the device items: Settings, Bluetooth, Brightness, Screen off, Device info, Rotation, Calibrate,
-  Wi-Fi, Updates, Web console.
+  Wi-Fi, Updates.
 - Console: `tiles` lists the tiles on the current page (index, name, status, centre x/y, visible or scrolled off);
   `tile <n|name>` scrolls that tile into view and taps it (prints the page before and after); `tile <n|name> show` only
   scrolls it into view and prints its centre for a real `tap x y`.
@@ -147,15 +102,15 @@ SNR it heard us x4, RSSI (127 = not known).
 Order, "what matters now" first:
 1. **Header** (always shown): time; date and battery (red at 15 % or less); the nearest place ("Near <city>, <state> · N km"
    from the GPS fix, else the advert position set on the radio; "No position yet: GPS searching" otherwise); the links
-   (GPS fix / searching / off, Wi-Fi, uplink, phone app, plus the unread count when the attention row is hidden),
-   alternating every 4 s with the running Lua app's home line. Landscape: the clock with three lines beside it; portrait:
+   (GPS fix / searching / off, Wi-Fi, uplink, phone app, plus the unread count when the attention row is hidden).
+   Landscape: the clock with three lines beside it; portrait:
    clock with the date and battery right-aligned beside it, place and links under it.
 2. **Attention row**: unread count (how many direct / channel) with the newest unread message's chat, text and age (no
    unread: the newest conversation, "Last · ..."); tap opens that chat (else Chats). Under it three tiles: nodes heard in
    the last hour (MeshCore's recently-heard list holds 16, so it shows "16+" at most; tap: Nodes), new repeaters found
    by Discover and not yet looked at (`discover_new_count()`; tap: Discover), and the drive ("Off", or "Driving · N
    pings" with the heard %, "Paused" when a phone app connected mid-drive; tap: Drive).
-3. The **launcher grid** and the Lua app tiles.
+3. The **launcher grid**.
 4. **Details**: last message, last node heard, radio and Bluetooth, GPS and battery, the sensor chart, the MeshSonar
    network figures and a big clock.
 
@@ -215,7 +170,7 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
   the 2 s label refresh instead of rebuilding its list.
 - **Device info** (More > Device info): RADIO (name, public key, frequency, bandwidth · SF · CR, TX power, airtime since
   start, noise floor, last packet), CONNECTIONS (Bluetooth and pairing PIN, phone app, Wi-Fi and its signal, IP address,
-  web console address and upload code, MeshSonar uplink, MeshSonar account, drive upload with the driver key state and
+  web page address and upload code, MeshSonar uplink, MeshSonar account, drive upload with the driver key state and
   pings waiting), DEVICE (board `MS_MODEL_NAME`, firmware, MeshCore version, battery, uptime, internal RAM free and its
   largest block (orange under 10 KB), PSRAM free of total, flash storage (SPIFFS, read every 10 s), SD card (state from
   mounting), touch, motion sensor, rotation), CONTACTS AND MESSAGES (contacts of the maximum, heard in the last hour,
@@ -314,7 +269,7 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
 - Results strongest first (by the weaker direction), with a quality word (Excellent / Good / Fair / Weak / Marginal)
   and bars plus SNR for both directions (it heard us, we heard it). Tap opens a contact; repeaters have Ping (contacts)
   and Trace (any direct neighbour; a non-contact's trace result shows at the top of the list).
-- History of the last 10 runs (time, answered, new) under the results, including signal probe runs.
+- History of the last 10 runs (time, answered, new) under the results.
 - "NEW": a node that answered and was never seen in a run before and is not a contact. Seen keys are kept in NVS
   (`msdisc/seen`, 128). `discover_new_count()` = new repeaters from runs finished while Discover was not open, until
   `discover_ack_new()` (opening Discover or tapping Again clears it).
@@ -343,16 +298,13 @@ Reference: docs/APP-INTEGRATION.md. Prompt that built the app side (MeshSonar ap
 - **Local app API** `/api/app/v1/...` on the existing web server (port 80): info, signed pairing (MeshCore CMD_SIGN_* over
   Bluetooth proves the same radio; the radio also signs the app's nonce) or approval on the screen, up to 4 hashed app
   tokens (NVS `msapp`), status, sharing / wardrive / capture / IATA, log stats, log file download, decoded log records,
-  probe results and Probe now, map pack info, Lua apps (list, catalog, install, run, stop, remove), OTA (state, check,
-  install, channel, auto, restart), screen and sound settings, lock PIN, owner link, spectrum start / stop / bins.
-  A token also authorises the uploads `/maps`, `/apps/upload` and `/update`.
+  map pack info, OTA (state, check, install, channel, auto, restart), screen and sound settings, lock PIN, owner link.
+  A token also authorises the uploads `/maps` and `/update`.
 - **mDNS** `meshsonar-<key 4 bytes hex>.local`, `_meshsonar._tcp` with TXT (v, api, fw, core, board, pk): own responder on
   one UDP socket polled by the web task, buffers in PSRAM (ESP-IDF's mdns needs a 4 KB internal-RAM task). Checked on the
   host with dnspython against a socket shim (PTR, SRV, TXT, A, service enumeration, legacy unicast). No AAAA.
 - **Uplink status** carries `"meshsonar":{fw,core,board,capture,share,wardrive,linked,app_api}`; the ingest ignores unknown
   status fields (normalise.ts), so it is never a bad-format reject. Unit test `test_status_meshsonar_extra`.
-- Spectrum bins come from `MSRf::scanView` in `src/ui/MSUIRf.cpp` (merged for 0.2.0, APP-INTEGRATION.md section 5), so
-  `/spectrum` reports `bins_available: true` and the last and peak levels of the running scan.
 - Console: `appapi`, `appapi tokens|token|revoke N|all|mdns on|off|signpair NONCE APPNONCE`.
 
 ## Drive (src/drive/MSDrive.*; console `drive`)
@@ -373,8 +325,8 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
   any time while driving. GPS: MeshCore's LocationProvider, a valid fix (the GPS reports no accuracy, so
   `gps_accuracy_m` and `speed_mps` are null). The RTC must be set (2025 or later) before pinging.
 - **Skipped, never queued**: radio transmitting or a packet arriving (`radio_driver.isInRecvMode()` / `isReceiving()`),
-  a Spectrum scan running, a chat message sent in the last 2 s, or ping airtime (MeshCore's own estimate) over 2 % of a
-  rolling 10 minutes. A skipped ping is asked again 2 s later.
+  a chat message sent in the last 2 s, or ping airtime (MeshCore's own estimate) over 2 % of a rolling 10 minutes.
+  A skipped ping is asked again 2 s later.
 - **On air**: channel text `MS:` + 10 random characters `[0-9a-z]` (esp_random), sent with `UITask::sendChannel`, so it
   also shows in the #wardriving chat. The timestamp the companion put in the GRP_TXT is that message's `ts`.
 - **Listening**: 10 s by default (4-20 s; at most interval - 1 s, at least 7 s). While repeats keep arriving (the newest
@@ -383,10 +335,10 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
   (`mesh::Utils::MACThenDecrypt` with the slot's key), our timestamp, text equal to the ping or ending ": " + ping, and a
   non-empty path. Repeater = first path hop (hash size `(path_len>>6)+1` bytes), hops = `path_len & 63`. One echo per
   repeater: fewest hops, then best SNR. SNR and RSSI come from the companion's LOG_RX_DATA frame; delay = arrival - send.
-  Heard = at least one echo. A ping cut short by the radio (Spectrum scan, radio settings changed) with nothing heard
-  is not kept.
+  Heard = at least one echo. A ping cut short by radio settings changing with nothing heard is not kept.
 - **Raw packets with logging off**: MeshCore only pushes raw packets to the tap while it reports "connected" (capture on).
-  During a drive the tap is forced connected (`MSUplink::setTapForced`), with nothing logged or shared.
+  During a drive the tap is forced connected (`MSUplink::setTapForced`, under the drive engine's own bit), with nothing
+  logged or shared.
 - **pkt_hash**: MeshCore `calculatePacketHash` (8 bytes) of a heard repeat, else rebuilt from the sent packet
   (timestamp, node name and text, encrypted exactly as `BaseChatMesh::sendGroupMessage` does).
 - **Trail**: a position-only point every 25 m moved while driving (Map). Distance adds up GPS moves of 8 m or more.
@@ -456,6 +408,12 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
   far (pings, heard %, distance, time; tap the text to ping now), and a sheet with the numbers, the repeaters that heard
   you, settings (ping every, move at least, listen, upload while driving, upload every), MeshSonar upload and the radio's
   own driver key, and the drives kept on the radio. The engine is described in "Drive" above.
+- **Coverage now** (top of the Drive sheet, `src/ui/MSUIDrive.cpp`): the best SNR and best RSSI of the packets heard in
+  the last minute (worked out every 5 s), a grade (Good / Fair / Weak / Very weak) and the packet count, and a 10-minute
+  chart with one bar per 30 s (the best SNR in it, scale -20 to +15 dB; no bar when the radio was not listening, a short
+  stub when nothing was heard). It never transmits. It listens while the Drive tab is open even with "Log what this
+  radio hears" off: the MSUplink tap is forced under its own bit, next to the drive engine's. Packets come from an
+  MSUplink raw listener (up to 6: Nodes, Packets, map pulses, the drive engine, Coverage now).
 - **Bluetooth pairing PIN**: 000000 by default (MeshCore picks a random PIN on every boot for its 123456 default on
   display builds). A PIN the user set, including 123456, is kept. Settings shows the PIN; the More tab's Bluetooth tile
   shows it while no phone is connected; a new PIN is used by the next pairing without a restart.

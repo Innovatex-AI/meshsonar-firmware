@@ -43,7 +43,11 @@ static const uint32_t C_CHAT = 0x5AA9FF, C_ROOM = 0xB48CFF, C_SENSOR = 0x8BE07A,
 // ------------------------------------------------------------------ state
 static int mz = 12; static double mcx = 0, mcy = 0;   // zoom and centre in world pixels at zoom mz
 static bool m_init = false;
-static lv_obj_t* m_page; static lv_obj_t* m_view; static lv_obj_t* m_slot[9]; static lv_obj_t* m_img[9]; static uint32_t m_slot_key[9];
+static lv_obj_t* m_page; static lv_obj_t* m_view; static lv_obj_t* m_fb_img = nullptr;
+// The base map is drawn into one screen-sized RGB565 buffer (in PSRAM, made once at the largest size) from the
+// 4-bit tiles in MSMapPack's cache: ~150 KB instead of a full-colour copy of every tile (128 KB each).
+static uint16_t* m_fb = nullptr; static lv_image_dsc_t m_fb_dsc; static bool m_fb_dirty = true;
+static double m_fb_left = 1e18, m_fb_top = 1e18; static int m_fb_z = -1, m_fb_w = 0, m_fb_h = 0;
 static lv_obj_t *m_ovl, *m_pulse_layer, *m_marks, *m_chip, *m_attr, *m_card, *m_opts, *m_opts_list;
 static lv_obj_t *m_legend, *m_scale, *m_scale_lbl, *m_pin;
 static char m_chip_txt[96];                 // what the chip shows now (set only when it changes)
@@ -124,7 +128,7 @@ static bool online_on() { return opt.online && MSWifi::connected(); }
 static int map_min_zoom() { return online_on() ? 6 : (PACK.isOpen() ? PACK.minZoom() : 6); }
 static int map_max_zoom() { return online_on() ? 16 : (PACK.isOpen() ? PACK.maxZoom() + 2 : 16); }
 static void map_center_on(double lat, double lon) { ll_to_world(lat, lon, mz, mcx, mcy); }
-static void reset_tiles() { for (int i = 0; i < 9; i++) m_slot_key[i] = 0xFFFFFFFF; }
+static void reset_tiles() { m_fb_dirty = true; }
 
 static void opts_load() {
   Preferences p;
@@ -209,41 +213,62 @@ static void map_layout() {
   int tx0 = (int)floor(left / 256.0), ty0 = (int)floor(top / 256.0);
   int n = 1 << mz;
   bool online = online_on();
-  for (int j = 0; j < 3; j++) {
-    for (int i = 0; i < 3; i++) {
-      int s = j * 3 + i;
-      int tx = tx0 + i, ty = ty0 + j;
-      int sx = (int)lround(tx * 256.0 - left), sy = (int)lround(ty * 256.0 - top);
-      bool visible = sx < W && sy < H && sx + 256 > 0 && sy + 256 > 0 && tx >= 0 && ty >= 0 && tx < n && ty < n;
-      if (!visible) { lv_obj_add_flag(m_slot[s], LV_OBJ_FLAG_HIDDEN); continue; }
-      lv_obj_remove_flag(m_slot[s], LV_OBJ_FLAG_HIDDEN);
-      lv_obj_set_pos(m_slot[s], sx, sy);
-      uint32_t key = ((uint32_t)mz << 27) | ((uint32_t)(tx & 0x1FFF) << 14) | (uint32_t)(ty & 0x3FFF);
-      if (key == m_slot_key[s]) continue;
-      m_slot_key[s] = key;
-      const lv_image_dsc_t* dsc = nullptr;
-      int r = -1, k = 0, z = mz, x = tx, y = ty;
-      for (k = 0; k <= 4 && z >= 0; k++) {
-        if (z <= 14) { r = PACK.get(z, x, y, &dsc); if (r >= 0) break; }
-        x >>= 1; y >>= 1; z--;
-      }
-      // online: ask for the tile at this zoom (or z14 when zoomed past it) when we only have a coarser one
-      if (online && r != 0) {
-        int oz = mz > 14 ? 14 : mz;
-        bool have_exact = r == 1 && z >= oz;
-        if (!have_exact && oz >= ONLINE_MIN_Z) {
-          int ox = tx >> (mz - oz), oy = ty >> (mz - oz);
-          if (!MSMapNet::tileMissing(oz, ox, oy)) MSMapNet::requestTile(oz, ox, oy);
+  // the frame buffer is redrawn only when the view moved, the zoom changed or a tile arrived
+  if (!m_fb) {
+    m_fb = (uint16_t*) heap_caps_malloc(320 * 240 * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!m_fb) m_fb = (uint16_t*) heap_caps_malloc(320 * 240 * 2, MALLOC_CAP_8BIT);
+  }
+  bool redraw = m_fb && m_fb_img && (m_fb_dirty || mz != m_fb_z || left != m_fb_left || top != m_fb_top || W != m_fb_w || H != m_fb_h);
+  if (redraw) {
+    m_fb_dirty = false; m_fb_z = mz; m_fb_left = left; m_fb_top = top; m_fb_w = W; m_fb_h = H;
+    static const uint16_t BG = ((0x0D >> 3) << 11) | ((0x1B >> 2) << 5) | (0x26 >> 3);   // 0x0D1B26, the view background
+    for (int i = 0; i < W * H; i++) m_fb[i] = BG;
+    const uint16_t* pal = PACK.pal565();
+    for (int j = 0; j < 3; j++) {
+      for (int i = 0; i < 3; i++) {
+        int tx = tx0 + i, ty = ty0 + j;
+        int sx = (int)lround(tx * 256.0 - left), sy = (int)lround(ty * 256.0 - top);
+        bool visible = sx < W && sy < H && sx + 256 > 0 && sy + 256 > 0 && tx >= 0 && ty >= 0 && tx < n && ty < n;
+        if (!visible) continue;
+        const uint8_t* t = nullptr;
+        int r = -1, k = 0, z = mz, x = tx, y = ty;
+        for (k = 0; k <= 4 && z >= 0; k++) {
+          if (z <= 14) { r = PACK.get(z, x, y, &t); if (r >= 0) break; }
+          x >>= 1; y >>= 1; z--;
+        }
+        // online: ask for the tile at this zoom (or z14 when zoomed past it) when we only have a coarser one
+        if (online && r != 0) {
+          int oz = mz > 14 ? 14 : mz;
+          bool have_exact = r == 1 && z >= oz;
+          if (!have_exact && oz >= ONLINE_MIN_Z) {
+            int qx = tx >> (mz - oz), qy = ty >> (mz - oz);
+            if (!MSMapNet::tileMissing(oz, qx, qy)) MSMapNet::requestTile(oz, qx, qy);
+          }
+        }
+        if (r != 1 || !t) continue;
+        // this screen tile is the (ox, oy) part of a tile k zoom levels coarser: each source pixel covers 2^k
+        int ox = (tx - (x << k)) * 256, oy = (ty - (y << k)) * 256;
+        int x0 = sx < 0 ? 0 : sx, x1 = sx + 256 > W ? W : sx + 256;
+        int y0 = sy < 0 ? 0 : sy, y1 = sy + 256 > H ? H : sy + 256;
+        for (int py = y0; py < y1; py++) {
+          const uint8_t* row = t + ((oy + py - sy) >> k) * 128;
+          uint16_t* d = m_fb + py * W;
+          for (int px = x0; px < x1; px++) {
+            int u = (ox + px - sx) >> k;
+            uint8_t b = row[u >> 1];
+            d[px] = pal[(u & 1) ? (b & 0x0F) : (b >> 4)];
+          }
         }
       }
-      if (r != 1) { lv_obj_add_flag(m_img[s], LV_OBJ_FLAG_HIDDEN); continue; }
-      lv_obj_remove_flag(m_img[s], LV_OBJ_FLAG_HIDDEN);
-      lv_image_set_src(m_img[s], dsc);
-      int ox = tx - (x << k), oy = ty - (y << k);
-      lv_image_set_pivot(m_img[s], 0, 0);
-      lv_image_set_scale(m_img[s], 256 << k);
-      lv_obj_set_pos(m_img[s], -ox * 256, -oy * 256);
     }
+    memset(&m_fb_dsc, 0, sizeof(m_fb_dsc));
+    m_fb_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    m_fb_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    m_fb_dsc.header.w = W; m_fb_dsc.header.h = H; m_fb_dsc.header.stride = W * 2;
+    m_fb_dsc.data_size = W * H * 2; m_fb_dsc.data = (const uint8_t*) m_fb;
+    lv_image_cache_drop(&m_fb_dsc);
+    lv_image_set_src(m_fb_img, &m_fb_dsc);
+    lv_obj_invalidate(m_fb_img);
   }
   // markers
   if (M) {
@@ -890,12 +915,10 @@ void build_map() {
   m_view = box(p, SW, CH(), 0x0D1B26);
   lv_obj_add_flag(m_view, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(m_view, map_view_cb, LV_EVENT_ALL, nullptr);
-  for (int i = 0; i < 9; i++) {
-    m_slot[i] = box(m_view, 256, 256, NONE);
-    m_img[i] = lv_image_create(m_slot[i]);
-    lv_obj_remove_flag(m_img[i], LV_OBJ_FLAG_CLICKABLE);
-    m_slot_key[i] = 0xFFFFFFFF;
-  }
+  m_fb_img = lv_image_create(m_view);
+  lv_obj_remove_flag(m_fb_img, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_pos(m_fb_img, 0, 0);
+  m_fb_dirty = true;
   m_ovl = box(m_view, SW, CH(), NONE);
   lv_obj_add_event_cb(m_ovl, ovl_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
   m_pulse_layer = box(m_view, SW, CH(), NONE);

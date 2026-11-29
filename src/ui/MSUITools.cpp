@@ -22,7 +22,7 @@ static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool 
   MSI_GPS, MSI_SENSORS, MSI_SONAR, MSI_WIFI, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
   "Chats", "Nodes", "Drive", "Discover", "Packets", "Trace", "Radio", "Radio stats", "GPS",
-  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert here", "Advert flood", "Screen off" };
+  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert", "Advert flood", "Screen off" };
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
 
@@ -31,7 +31,32 @@ enum { TS_NOISE, TS_LAST, TS_TX, TS_RX, TS_RECV, TS_ERR, TS_SENT, TS_BUDGET, TS_
 static lv_obj_t* ts_v[TS_COUNT];
 static lv_obj_t* tl_st[L_COUNT];
 static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_RFMON, L_TRACE, L_RADIO, L_STATS, L_GPS,
-                                 L_SENSORS, L_SONAR, L_ADVERT, L_FLOOD };
+                                 L_SONAR, L_ADVERT };   // Sensors moved to Device info; Advert asks nearby or whole mesh
+
+// Advert: one tile, two choices (nearby = zero hop, whole mesh = flood)
+static lv_obj_t* adv_pop = nullptr;
+static void adv_close() { if (adv_pop) { lv_obj_delete(adv_pop); adv_pop = nullptr; } }
+static void adv_pick(lv_event_t* e) {
+  int k = (int)(intptr_t) lv_event_get_user_data(e);
+  adv_close();
+  if (k == 1) { MSCmd::advert(false); toast("Advert", "Sent to nodes in direct range (zero hop)", -1); }
+  else if (k == 2) { MSCmd::advert(true); toast("Advert", "Sent by flood across the mesh", -1); }
+}
+static void adv_open() {
+  adv_close();
+  adv_pop = box(lv_layer_top(), SW, SH, NONE);
+  lv_obj_set_style_bg_color(adv_pop, lv_color_black(), 0); lv_obj_set_style_bg_opa(adv_pop, LV_OPA_50, 0);
+  lv_obj_add_flag(adv_pop, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(adv_pop, [](lv_event_t* ev) { if (lv_event_get_target_obj(ev) == adv_pop) adv_close(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* c = box(adv_pop, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
+  lv_obj_center(c); lv_obj_set_style_pad_all(c, 8, 0);
+  flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  label(c, &ms_font_13, C_TEXT, "Send an advert");
+  int bw = SW - 56;
+  button(c, bw, 38, C_ACCENT, C_ON_ACCENT, "Nearby (zero hop)", adv_pick, (void*)1);
+  button(c, bw, 38, C_SURF_HST, C_TEXT, "Whole mesh (flood)", adv_pick, (void*)2);
+  button(c, bw, 34, C_SURF_HST, C_MUTED, "Cancel", adv_pick, (void*)0);
+}
 
 static void show_stats() {   // Radio stats: ask the radio, open Tools and bring the stats card into view
   MSCmd::stats(1); MSCmd::stats(2); MSCmd::stats(0);
@@ -55,7 +80,7 @@ void launch_go(int id) {
     case L_WIFI: if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); break;
     case L_UPDATE: showPage(P_UPDATE); break;
     case L_SETTINGS: showPage(P_SETTINGS); break;
-    case L_ADVERT: MSCmd::advert(false); toast("Advert", "Sent to nodes in direct range (zero hop)", -1); break;
+    case L_ADVERT: adv_open(); break;
     case L_FLOOD: MSCmd::advert(true); toast("Advert", "Sent by flood across the mesh", -1); break;
     case L_SCREEN_OFF: ui_sleep(); break;
   }
@@ -123,7 +148,7 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       else snprintf(out, n, "v" MS_FW_VERSION);
       break;
     case L_SETTINGS: snprintf(out, n, "All settings"); break;
-    case L_ADVERT: snprintf(out, n, "Nearby only"); break;
+    case L_ADVERT: snprintf(out, n, "Nearby or mesh"); break;
     case L_FLOOD: snprintf(out, n, "Whole mesh"); break;
     case L_SCREEN_OFF: snprintf(out, n, "Saves power"); break;
   }

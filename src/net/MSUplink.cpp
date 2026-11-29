@@ -62,7 +62,7 @@ struct Rec {
   uint8_t len;
   uint8_t raw[184];
 };
-static const int QMAX = 600;             // live queue, in PSRAM
+static int QMAX = 600;                   // live queue, in PSRAM: 200 on 2 MB boards (begin); the flash backlog keeps the rest
 static Rec* queue = nullptr;
 static volatile int q_head = 0, q_count = 0;
 static portMUX_TYPE q_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -551,6 +551,7 @@ static void bk_step() {
 // ------------------------------------------------------------------ public
 void begin(MultiSerialInterface* mux) {
   load_prefs();
+  if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) <= 4 * 1024 * 1024) QMAX = 200;
   queue = (Rec*) heap_caps_calloc(QMAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   pend = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   flushbuf = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

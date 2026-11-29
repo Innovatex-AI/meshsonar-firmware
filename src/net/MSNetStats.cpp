@@ -15,7 +15,8 @@ namespace MSNetStats {
 
 static const uint32_t VERSION = 2;
 static const char* HOST = "https://meshsonar.com";
-static const uint32_t EVERY_MS = 15UL * 60 * 1000, RETRY_MS = 2UL * 60 * 1000;
+// once an hour in the background, and when Home is opened with values older than 15 minutes (refreshIfOlder)
+static const uint32_t EVERY_MS = 60UL * 60 * 1000, RETRY_MS = 5UL * 60 * 1000;
 static const uint32_t STACK = 7168;   // TLS handshake + certificate check; the task exists only during a fetch
 
 static Data cur = {};                 // shown
@@ -35,6 +36,13 @@ static char* rbuf = nullptr;          // read chunk (PSRAM)
 const Data& data() { return cur; }
 const char* stateText() { return state; }
 bool busy() { return task_running; }
+void refreshIfOlder(uint32_t sec) {
+  if (task_running || force) return;
+  uint32_t t = rtc_clock.getCurrentTime();
+  if (cur.fetched_at && t > cur.fetched_at && t - cur.fetched_at < sec) return;
+  if (done_ms && millis() - done_ms < 60000) return;   // not again within a minute of the last try
+  force = true;
+}
 void refreshNow() { force = true; }
 void forgetRegion() { need_region = true; force = true; }
 

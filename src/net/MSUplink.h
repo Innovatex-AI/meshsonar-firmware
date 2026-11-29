@@ -20,7 +20,7 @@ namespace MSUplink {
     bool mqtt_connected;
   };
 
-  struct RfPkt { uint32_t ts, ms; int8_t snr4, rssi; uint8_t len; uint8_t raw[40]; };
+  struct RfPkt { uint32_t ts, ms; int8_t snr4, rssi; uint8_t len; uint8_t raw[184]; };   // whole packet (Packets popup decodes it)
   int  recentPackets(RfPkt* out, int max);   // newest first (needs "Log what this radio hears" on)
   uint32_t packetsSeen();
   // the newest packet in the ring (true when there is one): its own SNR and RSSI, unlike the companion's radio stats,

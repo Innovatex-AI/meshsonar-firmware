@@ -642,7 +642,7 @@ static void init() {
   String pend_ver, pend_part, from_ver;
   if (p.begin("msota", true)) {
     is_beta = p.getBool("beta", false);
-    auto_on = p.getBool("auto", true);
+    auto_on = false;   // no daily check or banner: More > Updates > Check now only (Andy, 2026-11-29: tools, not fluff)
     String f = p.getString("feed", "");
     strncpy(feed_override, f.c_str(), sizeof(feed_override) - 1);
     String r = p.getString("result", "");

@@ -70,7 +70,7 @@ static void tick(lv_timer_t* t) {
   if (MSOta::takeReady()) {
     char q[200];
     snprintf(q, sizeof(q), "MeshSonar %s is installed. Restart to start it. If it does not start, the radio goes back to %s by itself.",
-             MSOta::offer().version, MS_FW_VERSION);
+             MSOta::readyVersion(), MS_FW_VERSION);
     askYesNo("Restart now?", q, "Restart", "Later", restart_answer, nullptr);
   }
   int s = (int)MSOta::state(), p = MSOta::progress();

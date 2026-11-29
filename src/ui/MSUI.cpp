@@ -9,6 +9,7 @@
 #include "MSUplink.h"
 #include "MSNetStats.h"
 #include "MSOta.h"
+#include "MSHandoff.h"
 #include "MSKeyboard.h"
 #include "MSHomeData.h"
 #include "MSDrive.h"
@@ -1692,6 +1693,16 @@ void loop() {
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MSWifi::loop();
   MSOta::loop();
+  {   // Bluetooth file transfer (MSHandoff): progress banner, keep the screen on, then the outcome
+    static int fx_last = -1; static uint32_t fx_shown = 0;
+    char b[96];
+    if (MSHandoff::progressText(b, sizeof(b))) {
+      last_activity = now;
+      int p = MSHandoff::progress();
+      if (p != fx_last || now - fx_shown > 3000) { fx_last = p; fx_shown = now; toast("Bluetooth transfer", b, -1); }
+    } else fx_last = -1;
+    if (MSHandoff::takeResult(b, sizeof(b))) toast("Bluetooth transfer", b, -1);
+  }
   MSWeb::serviceUI();                              // phone app API calls that need UI/mesh data run here
   home_loop();
   chat_loop();

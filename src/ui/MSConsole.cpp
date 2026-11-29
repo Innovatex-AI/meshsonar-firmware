@@ -61,6 +61,17 @@ static void run(char* cmd) {
     Serial.printf("OK touch %s addr=0x%02X ok=%d checksum=%d stuck=%d stuck_events=%lu cal=%d a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f\n",
                   arg, t->address(), t->isOk(), t->checksumSeen(), t->stuck(), (unsigned long)t->stuckEvents(), c.valid,
                   c.a, c.b, c.c, c.d, c.e, c.f);
+  } else if (strcmp(cmd, "addcontact") == 0 && arg) {
+    // addcontact <64 hex key> <type 1 chat|2 repeater|3 room|4 sensor> <name>: add a known node without waiting for its
+    // advert (no path: the first message goes by flood and the reply brings the path back)
+    char hex[65] = ""; int n = 0; const char* p = arg;
+    while (*p && *p != ' ' && n < 64) hex[n++] = *p++;
+    while (*p == ' ') p++;
+    int type = atoi(p); while (*p && *p != ' ') p++; while (*p == ' ') p++;
+    uint8_t pub[32]; bool ok = n == 64 && type >= 1 && type <= 4 && *p;
+    for (int i = 0; ok && i < 32; i++) { char b[3] = { hex[2 * i], hex[2 * i + 1], 0 }; char* e; pub[i] = (uint8_t) strtoul(b, &e, 16); ok = e == b + 2; }
+    if (!ok) Serial.println("ERR addcontact <64 hex key> <type 1-4> <name>");
+    else { MSCmd::addContactByKey(pub, (uint8_t) type, p); Serial.printf("OK addcontact %s type %d\n", p, type); }
   } else if (strcmp(cmd, "login") == 0 && arg) {
     // login <key prefix hex> <password>: log in to a repeater or room from a computer (typed by the owner). The password
     // goes to MeshCore like one typed on the contact page and is never printed.

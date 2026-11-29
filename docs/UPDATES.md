@@ -78,7 +78,10 @@ Each board build checks its own feed and only accepts images with its own board 
 `heltec_v4_touch` / `heltec-v4-touch`, set for the V4-R8 in platformio.ini `[board_v4_r8]`
 (`heltec_v4_r8_touch` / `heltec-v4-r8-touch`). `tools/release.py` BOARDS carries the same markers.
 
-## Base map in the web installs (Nov 28 2026)
-`tools/release.py --map-pack` (default `assets/maps/cmh-20261108.msmp`, the Columbus OH pack) adds the pack to both
-boards' Install and Update manifests at the `maps` partition offset (0x610000), served from `<board>/maps/`. A radio
-installed from meshsonar.com/firmware has the offline map on first boot, no Wi-Fi needed. `--map-pack ''` leaves it out.
+## Base map in the web installs (Nov 28 2026; region packs Nov 29 2026)
+Region packs for every US MeshSonar region are published in the shared `/firmware/maps/` folder (`release.py --map-dir`,
+default `dist/maps` from `tools/regionpacks.py`), with `index.json` (web flasher) and `index.txt` (the radio). The
+Install manifests write the default pack (`--default-region cmh`, or `--map-pack` when there is no `--map-dir`) from
+`../maps/` at the `maps` partition offset (0x610000); the Update manifests write no map, so Update keeps the radio's
+map. The flasher page's area picker rewrites either manifest in the browser to write the chosen region's pack, or none.
+`<board>/partitions.json` gives the page the partition offset and size. More in `docs/map-packs.md`.

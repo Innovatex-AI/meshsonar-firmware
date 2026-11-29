@@ -28,8 +28,10 @@ Made for the community, free and open source (MIT).
 2. Plug the radio in with a USB-C **data** cable and press **Install** (first time; erases the radio) or **Update** (keeps everything).
 3. Tap the targets to calibrate the touch screen. Done in about a minute.
 
-Web installs include an offline **Columbus, OH** base map. Updates after that can come over Wi-Fi from the radio itself
-(More > Updates).
+Every US MeshSonar region has an offline street map: pick your area on the flasher page and Install or Update writes it,
+or download it on the radio over Wi-Fi (More > Updates > Offline map: the radio suggests your region, two taps). With no
+area picked, Install writes the **Columbus, OH** map. Firmware updates after that can come over Wi-Fi from the radio
+itself (More > Updates). See [docs/map-packs.md](docs/map-packs.md).
 
 | Board | Status |
 |---|---|
@@ -132,7 +134,7 @@ Web installs include an offline **Columbus, OH** base map. Updates after that ca
 1. Bump `MS_FW_VERSION` in `platformio.ini`, update `CHANGELOG.md`, commit.
 2. `~/.venvs/inx/bin/python tools/release.py --channel stable --notes "..." --site <meshcore-insights checkout>/public/firmware`
    (builds both boards, checks every image, writes feeds, manifests, the page, screenshots from `web/flasher/shots/`
-   and the Columbus base map).
+   and the region map packs from `dist/maps`, built with `tools/regionpacks.py build --out dist/maps`, about 3 hours).
 3. Commit in meshcore-insights, PR, merge.
 4. Deploy the site: `meshsonar-infra/docs/deploy-runbook.md` (`scripts/deploy/release.sh`), then `scripts/release/smoke.sh`
    and `tools/verify_site.py https://meshsonar.com`. Never run two deploys at once.

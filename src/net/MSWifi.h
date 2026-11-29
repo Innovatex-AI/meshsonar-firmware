@@ -40,7 +40,7 @@ namespace MSWeb {
   bool running();              // listening on port 80
   uint16_t minutesLeft();      // until it closes for being idle
   const char* code();          // 6-digit code shown on the screen; required to upload
-  bool busy();                 // true while a map pack is being written
+  bool busy();                 // true while a map pack is being written (browser upload or MSMapDl download)
   int  progress();             // 0..100 while busy
   bool takePackChanged();      // true once after a pack upload finished (map should reopen the pack)
   const char* lastResult();

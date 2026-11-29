@@ -62,9 +62,8 @@ BOARDS = [
         "key": "r8", "slug": "heltec-v4-r8-touch", "env": "meshsonar_heltec_v4_r8_touch", "marker": "heltec_v4_r8_touch",
         "name": "Heltec V4-R8 + Expansion Kit V2",
         "hw": "Heltec WiFi LoRa 32 V4-R8 (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM) in the Expansion Kit V2 (2.8\" touch, microSD, GNSS, buzzer).",
-        "untested": True,
-        "note": "This build is new and has not been tested on a V4-R8 yet. Use Install (fresh) the first time and tell us what works. "
-                "A V4-R8 still on 0.1.0 must not use More > Updates (0.1.0 checks the V4 feed): update it from this page. From 0.2.0 on, More > Updates uses this board's own feed.",
+        "untested": False,
+        "note": "A V4-R8 still on 0.1.0 must not use More > Updates (0.1.0 checks the V4 feed): update it from this page. From 0.2.0 on, More > Updates uses this board's own feed.",
     },
 ]
 

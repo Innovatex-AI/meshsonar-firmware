@@ -70,6 +70,7 @@ static char running_label[8] = "";
 static uint32_t last_chk_epoch = 0, last_auto_ms = 0;
 static bool auto_tried = false;
 static uint32_t bad_codes = 0, bad_until = 0;
+static char ready_ver[24] = "";
 
 static void* ps_alloc(size_t n) {
   void* p = heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -448,6 +449,7 @@ static void do_install(bool force) {
   if (!ok) { save_result("Install failed: %s", W->err); return; }
   prog = 100;
   save_result("MeshSonar %s is installed. Restart to use it.", W->found ? W->ver : ver);
+  snprintf(ready_ver, sizeof(ready_ver), "%s", W->found ? W->ver : ver);
   st = READY;
   ready_flag = true;
 }
@@ -702,6 +704,57 @@ void loop() {
       checkNow(true);
     }
   }
+}
+
+// ------------------------------------------------------------------ Bluetooth upload (MSHandoff file transfer)
+const char* readyVersion() { return ready_ver[0] ? ready_ver : offer().version; }
+
+bool bleBegin(uint32_t size, const uint8_t sha256[32], char* err, size_t n) {
+  if (busy() || task || st == REBOOTING) { snprintf(err, n, "The radio is busy with another update."); return false; }
+  if (!w_begin(size)) { snprintf(err, n, "%s", W ? W->err : "Not enough memory."); return false; }
+  for (int i = 0; i < 32; i++) sprintf(up_sha + i * 2, "%02x", sha256[i]);
+  prog = 0; st = RECEIVING;
+  set_text("Receiving firmware over Bluetooth...");
+  Serial.printf("OTA Bluetooth upload started (%u bytes)\n", (unsigned)size);
+  return true;
+}
+
+bool bleWrite(const uint8_t* b, size_t len, char* err, size_t n) {
+  if (st != RECEIVING || !W || !W->open) { snprintf(err, n, "No firmware upload is open."); return false; }
+  if (w_write(b, len)) return true;
+  snprintf(err, n, "%s", W->err);
+  w_abort(); st = IDLE; set_text("");
+  save_result("Bluetooth upload refused: %s", err);
+  return false;
+}
+
+bool bleFinish(bool restart, char* err, size_t n) {
+  if (st != RECEIVING || !W || !W->open) { snprintf(err, n, "No firmware upload is open."); return false; }
+  set_text("Checking the new firmware...");
+  if (!w_finish(up_sha, false)) {
+    snprintf(err, n, "%s", W->err);
+    st = IDLE; set_text("");
+    save_result("Bluetooth upload refused: %s", err);
+    return false;
+  }
+  prog = 100;
+  snprintf(ready_ver, sizeof(ready_ver), "%s", W->found ? W->ver : "?");
+  if (restart) {
+    save_result("Installed MeshSonar %s over Bluetooth. Restarting...", ready_ver);
+    st = REBOOTING; set_text("Restarting into the new firmware...");
+    reboot_at = millis() + 3000;
+  } else {
+    save_result("MeshSonar %s is installed (over Bluetooth). Restart to use it.", ready_ver);
+    set_text("");
+    st = READY; ready_flag = true;
+  }
+  return true;
+}
+
+void bleAbort() {
+  if (st != RECEIVING) return;
+  w_abort(); st = IDLE; set_text("");
+  save_result("Bluetooth upload stopped. Nothing was changed; send the file again.");
 }
 
 // ------------------------------------------------------------------ console

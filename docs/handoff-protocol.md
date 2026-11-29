@@ -29,7 +29,7 @@ All frames ride the normal MeshCore companion BLE characteristic. First byte is 
 | 5 | u32 | oldest_ts (UTC seconds of the oldest pending record; 0 when none) |
 | 9 | u32 | first_seq (start of the first range; 0 when none) |
 | 13 | u32 | last_seq (end of the last range; 0 when none) |
-| 17 | u8 | share_mode: 0 Off, 1 Hand off, 2 Live |
+| 17 | u8 | share_mode bitmask: `0x01` radio uploads over its own Wi-Fi (batch or live), `0x02` hand off to the phone. Hand off = `0x03`, Live = `0x01`, Off = `0x00` (app PROTOCOL.md section 18) |
 
 ### 0xE9 BK_REC (25-byte header + raw part, <= 176 bytes)
 
@@ -86,14 +86,17 @@ Sent after WEB_OPEN, and again on its own whenever the server comes up or goes d
   merged range covered them). Records older than 7 days less 10 minutes (what the server accepts) are dropped.
 - **Share mode Off:** BK_GET sends no records and answers BK_DONE at once (`remaining` still reports the backlog).
 - **Disconnect** aborts the transfer; un-acked records stay in the backlog.
+- **Phone publishes live.** After a BK_INFO in Hand off mode, the app publishes the live LOG_RX packets itself (QoS 0),
+  so records heard while that BLE connection lasts are logged with `shared = 0` and never become backlog. Disconnect
+  (or leaving Hand off) reverts.
 - Command codes `0xE0`-`0xE3` and push codes `0xE8`-`0xEB` are unused by MeshCore companion v1.18 (commands end at
   `0x42`, pushes are `0x80`-`0x8F`).
 
 ## Share modes (MeshSonar screen, NVS `msup/smode`)
 
-| Mode | Value | What happens |
+| Mode | NVS value | What happens |
 |---|---|---|
-| Hand off (default) | 1 | Logged; uploaded by the phone over BLE (above) and in Wi-Fi batches: every 15 min, when more than 200 are pending, or when Wi-Fi comes up, the radio opens MQTT, publishes the backlog (QoS 1, acks clear it) and disconnects. The persistent connection is never held. |
+| Hand off (default) | 1 | Logged; uploaded by the phone over BLE (above) and in Wi-Fi batches: every 15 min, when more than 200 are pending, or when Wi-Fi comes up, the radio opens MQTT, publishes the backlog (QoS 1, acks clear it) and disconnects. The persistent connection is never held. Built with `-D MS_HTTPS_BATCH`, a batch first tries `POST https://ingest.meshsonar.com/observer-batch` (Bearer broker token, `x-observer-key`, `{"iata","messages":[...]}`, 50 per request; 2xx clears them, 429/503 keeps them for the next batch, 404/401/403/no connection falls back to the MQTT burst for the rest of the boot). Off by default until meshsonar-infra PR #80 is deployed. |
 | Live | 2 | The persistent MQTT-over-WSS connection while on Wi-Fi (live queue + backlog), as before. |
 | Off | 0 | Nothing is shared or handed off (still logged if "Log what this radio hears" is on). |
 

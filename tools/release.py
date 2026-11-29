@@ -13,12 +13,17 @@ dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/
     shots/                                   screenshots for the "What's on the radio" gallery (web/flasher/shots/)
     <board>/index.html                       the same page for one board (old links: /firmware/heltec-v4-touch/)
     <board>/<channel>.json                   update feed read by the radio (MSOta)
-    <board>/<channel>-update.json            ESP Web Tools manifest: boot_app0 + app (keeps nvs, spiffs, maps)
-    <board>/<channel>-install.json           ESP Web Tools manifest: bootloader + partitions + boot_app0 + app (erases)
+    <board>/<channel>-update.json            ESP Web Tools manifest: boot_app0 + app (keeps nvs, spiffs and the map)
+    <board>/<channel>-install.json           ESP Web Tools manifest: bootloader + partitions + boot_app0 + app + the default
+                                             map pack (erases); the page's area picker rewrites both to add a region's pack
+    <board>/partitions.json                  offset and size of the maps partition (for the area picker)
     <board>/<version>/meshsonar-<board>-<version>.bin              app image (the over-the-air file)
     <board>/<version>/meshsonar-<board>-<version>-bootloader.bin
     <board>/<version>/meshsonar-<board>-<version>-partitions.bin
     <board>/<version>/boot_app0.bin, SHA256SUMS, release.json
+    maps/<region>-<basemap>.msmp, maps/index.json, maps/index.txt
+                                             offline map packs for the US regions (tools/regionpacks.py, --map-dir), shared
+                                             by every board: the flasher's area picker and More > Updates > Offline map
 
 A stable release also becomes a board's beta build when beta has nothing newer, so beta radios never lag stable.
 --site DIR copies dist/firmware into DIR: the current files (pages, feeds, manifests, ewt/) are replaced, older version
@@ -239,26 +244,24 @@ def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Pat
                                        "partitions": {k: {"offset": hex(v[0]), "size": hex(v[1])} for k, v in table.items()},
                                        "files": {n: {"size": (vdir / n).stat().st_size, "sha256": h} for n, h in sums.items()}})
 
-    # offline base map (MSMP pack) written into the 'maps' partition by both web installs, so the map works on first
-    # boot without Wi-Fi. Shared by every version of this board: <board>/maps/<file>.
+    # offline base map (MSMP pack) written into the 'maps' partition by the static manifests (no area picked on the
+    # page, or a page without scripts), so the map works on first boot without Wi-Fi. The pack is in the shared
+    # /firmware/maps/ folder (publish_maps); the page's area picker swaps it for the owner's region.
     map_parts = []
-    if a.map_pack:
-        mp = Path(a.map_pack)
-        if mp.read_bytes()[:4] != b"MSMP":
-            die(f"{mp}: not a MeshSonar map pack (MSMP header)")
+    mp = a.default_pack
+    if mp:
         if "maps" not in table:
             die(f"{b['env']}: partition table has no 'maps' partition")
         if mp.stat().st_size > table["maps"][1]:
             die(f"{mp}: {mp.stat().st_size} bytes does not fit the maps partition ({table['maps'][1]})")
-        (out / "maps").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(mp, out / "maps" / mp.name)
-        map_parts = [(f"maps/{mp.name}", table["maps"][0])]
-        print(f"== {b['slug']}: map pack {mp.name} ({mp.stat().st_size} bytes) at {hex(table['maps'][0])}")
+        map_parts = [(f"../maps/{mp.name}", table["maps"][0])]
+        print(f"== {b['slug']}: default map pack {mp.name} ({mp.stat().st_size} bytes) at {hex(table['maps'][0])}")
+    write_json(out / "partitions.json", {"maps": {"offset": table["maps"][0], "size": table["maps"][1]}} if "maps" in table else {})
 
     def publish(channel: str) -> None:
         write_json(out / f"{channel}.json", {**feed, "channel": channel})
         write_json(out / f"{channel}-update.json",
-                   manifest(b["name"], version, [(f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)] + map_parts, True))
+                   manifest(b["name"], version, [(f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)], True))
         write_json(out / f"{channel}-install.json",
                    manifest(b["name"], version, [(f"{version}/{stem}-bootloader.bin", OFF_BOOTLOADER),
                                                  (f"{version}/{stem}-partitions.bin", OFF_PARTITIONS),
@@ -279,6 +282,45 @@ def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Pat
             publish("beta")
 
 
+def publish_maps(a, out_root: Path) -> Path | None:
+    """Copy the region packs and their catalog (tools/regionpacks.py) to <out>/maps/ and return the default pack."""
+    maps = out_root / "maps"
+    default = None
+    if a.map_dir:
+        src = Path(a.map_dir).expanduser()
+        idx = src / "index.json"
+        if not idx.exists() or not (src / "index.txt").exists():
+            die(f"{src}: no index.json / index.txt (run tools/regionpacks.py catalog --out {src})")
+        cat = json.loads(idx.read_text())
+        maps.mkdir(parents=True, exist_ok=True)
+        for r in cat["regions"]:
+            p = src / r["file"]
+            if not p.exists() or p.stat().st_size != r["size"] or sha256(p) != r["sha256"]:
+                die(f"{p}: missing or does not match index.json (rerun regionpacks.py catalog)")
+            if p.read_bytes()[:4] != b"MSMP":
+                die(f"{p}: not a MeshSonar map pack (MSMP header)")
+            d = maps / p.name
+            if not d.exists() or d.stat().st_size != p.stat().st_size:
+                shutil.copyfile(p, d)
+        shutil.copyfile(idx, maps / "index.json")
+        shutil.copyfile(src / "index.txt", maps / "index.txt")
+        mb = sum(r["size"] for r in cat["regions"]) / 1048576
+        print(f"== maps: {len(cat['regions'])} region packs ({mb:.0f} MB) -> {maps}")
+        hit = [r for r in cat["regions"] if r["slug"] == a.default_region]
+        if a.default_region and not hit:
+            die(f"--default-region {a.default_region}: no such pack in {src}")
+        if hit:
+            default = maps / hit[0]["file"]
+    if default is None and a.map_pack:
+        mp = Path(a.map_pack)
+        if mp.read_bytes()[:4] != b"MSMP":
+            die(f"{mp}: not a MeshSonar map pack (MSMP header)")
+        maps.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(mp, maps / mp.name)
+        default = maps / mp.name
+    return default
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--channel", choices=["stable", "beta"], default="beta")
@@ -291,7 +333,10 @@ def main() -> None:
     ap.add_argument("--base-url", default=DEFAULT_BASE, help="where dist/firmware is served (default %(default)s)")
     ap.add_argument("--dist", default=str(ROOT / "dist"))
     ap.add_argument("--map-pack", default=str(ROOT / "assets" / "maps" / "cmh-20261108.msmp"),
-                    help="MSMP base map flashed into the maps partition by both installs ('' = none; default %(default)s)")
+                    help="MSMP base map for the static manifests when --map-dir has none ('' = none; default %(default)s)")
+    ap.add_argument("--map-dir", default=str(ROOT / "dist" / "maps") if (ROOT / "dist" / "maps" / "index.json").exists() else "",
+                    help="region packs + index.json/index.txt from tools/regionpacks.py ('' = none; default %(default)s)")
+    ap.add_argument("--default-region", default="cmh", help="region pack in the static manifests (default %(default)s)")
     ap.add_argument("--site", help="copy dist/firmware here (the website's public/firmware)")
     a = ap.parse_args()
 
@@ -315,6 +360,7 @@ def main() -> None:
     out_root = Path(a.dist) / "firmware"
     out_root.mkdir(parents=True, exist_ok=True)
     released = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    a.default_pack = publish_maps(a, out_root)
     for b in chosen:
         release_board(b, a, version, notes, base, out_root, released)
 
@@ -358,6 +404,8 @@ def main() -> None:
                         shutil.copytree(item, d)
                     else:
                         sync(item, d)               # a board folder: older version folders in DIR stay
+                elif d.exists() and item.suffix == ".msmp" and d.stat().st_size == item.stat().st_size and sha256(d) == sha256(item):
+                    continue                        # map packs: about 1.3 GB, copy only the changed ones
                 else:
                     shutil.copyfile(item, d)
         sync(out_root, site)

@@ -93,6 +93,16 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
 <select id="chan"><option value="stable">Stable</option><option value="beta">Beta</option></select>
 <span class="muted" style="font-size:14px">Stable is the normal choice. Beta gets new builds first.</span></div>
 
+<div class="card" id="mapcard">
+  <h2>Offline map for your area</h2>
+  <p class="muted" style="margin:0 0 10px">The radio keeps one street map in its own flash for use with no internet. Pick your MeshSonar
+  region and <b>Install</b> or <b>Update</b> writes its map too. Radios already on Wi-Fi can also get it on the radio:
+  <b>More &gt; Updates &gt; Offline map</b>.</p>
+  <div class="row"><label for="area" class="muted">Area</label>
+  <select id="area" style="max-width:100%;min-width:240px"><option value="">Loading areas…</option></select>
+  <button type="button" id="near" class="btn-update" style="font:inherit;font-size:15px;border-radius:8px;padding:8px 12px;cursor:pointer">Use my location</button></div>
+  <p class="muted" id="areainfo" style="font-size:14px;margin:8px 0 0"></p>
+</div>
 <div id="boards"></div>
 
 <div class="card">
@@ -100,6 +110,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
   <ol>
     <li>Use a computer with <b>Chrome</b> or <b>Edge</b>.</li>
     <li>Plug the radio in with a USB-C cable that carries <b>data</b> (some cables only charge; if nothing shows up, try another cable).</li>
+    <li>Pick your <b>area</b> under "Offline map for your area" (or press <b>Use my location</b>).</li>
     <li>Press <b>Install</b> (new radio, or a radio coming from other firmware) or <b>Update</b> (already running MeshSonar) for your board.</li>
     <li>Pick the port in the browser's list: <code>USB JTAG/serial debug unit</code> (on a Mac <code>cu.usbmodem…</code>) and press Connect.</li>
     <li><b>No port in the list?</b> Hold the radio's <b>BOOT</b> button (also labelled PRG or USER), tap <b>RST</b> (reset), let go of BOOT, then press Install again.</li>
@@ -159,7 +170,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
     <section>
       <h3><i>MAP</i>Drive and maps, offline</h3>
       <ul>
-        <li>The map lives in the radio's own flash: web installs include a Columbus, Ohio base map, street level across about 50 km.</li>
+        <li>The map lives in the radio's own flash: pick your MeshSonar region on this page (every US region has one) and Install or Update writes it, or download it on the radio over Wi-Fi in More &gt; Updates. Street level around the region's centre, the whole region at lower zoom.</li>
         <li>The Drive tab is the map plus a Start button: drive pings <code>#wardriving</code>, maps which repeaters echo it and uploads the drive to MeshSonar over Wi-Fi. The radio requests its own driver key the first time it is online, so there is nothing to type.</li>
         <li><b>Coverage now</b>: live SNR and RSSI of what the radio hears, with a 10-minute chart.</li>
         <li>Drag, zoom, centre on me; node markers, and pulses as packets are heard.</li>
@@ -234,9 +245,86 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
   var chan = document.getElementById('chan'), host = document.getElementById('boards');
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // ---- offline map area (maps/index.json from tools/regionpacks.py). The board's static manifests carry the default
+  // pack (Columbus); with an area picked, Install/Update get a manifest made here (a blob: URL, which ESP Web Tools
+  // reads with absolute part URLs) that writes that region's pack instead, or no pack ("keep the radio's map", Update).
+  var area = document.getElementById('area'), near = document.getElementById('near'), info = document.getElementById('areainfo');
+  var mapsBase = new URL(MS.base + 'maps/', location.href).toString(), regions = [], KEEP = '-keep', NONE = '-none';
+  function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+  function stored(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function region(slug) { for (var i = 0; i < regions.length; i++) if (regions[i].slug === slug) return regions[i]; return null; }
+  function km(r, la, lo) {
+    var b = r.bbox, y = Math.min(Math.max(la, b[1]), b[3]), x = Math.min(Math.max(lo, b[0]), b[2]);
+    var dx = (x - lo) * Math.cos((la + y) * Math.PI / 360), dy = y - la;
+    return Math.sqrt(dx * dx + dy * dy) * 111.2;
+  }
+  function fillAreas(la, lo) {
+    var keep = area.value, list = regions.slice();
+    if (la != null) list.sort(function (a, b) { return km(a, la, lo) - km(b, la, lo); });
+    area.innerHTML = '';
+    var o = new Option('Keep the map on the radio (Update) / Columbus (Install)', KEEP); area.add(o);
+    area.add(new Option('No offline map', NONE));
+    list.forEach(function (r) {
+      var d = la != null ? km(r, la, lo) : null;
+      area.add(new Option(r.name + ' (' + r.code + ')' + (d == null ? '' : d < 1 ? ' · you are here' : ' · ' + Math.round(d) + ' km') +
+        ' · ' + (r.size / 1048576).toFixed(1) + ' MB', r.slug));
+    });
+    area.value = keep && (keep === KEEP || keep === NONE || region(keep)) ? keep : KEEP;
+  }
+  function areaInfo() {
+    var r = region(area.value);
+    info.textContent = r ? 'Install and Update write the ' + r.name + ' map (' + (r.size / 1048576).toFixed(1) + ' MB, zoom ' + r.zmin + ' to ' + r.zmax +
+      '). Map data © OpenStreetMap contributors (ODbL).' : area.value === NONE ? 'Install and Update write no map: the radio shows the online map on Wi-Fi only (Install erases the old map).' :
+      'Update keeps the map on the radio. Install writes the Columbus, Ohio map.';
+  }
+  area.onchange = function () { store('ms-area', area.value); areaInfo(); render(); };
+  near.onclick = function () {
+    if (!navigator.geolocation) { info.textContent = 'This browser cannot share a location: pick your area from the list.'; return; }
+    info.textContent = 'Finding your location…';
+    navigator.geolocation.getCurrentPosition(function (p) {
+      var la = p.coords.latitude, lo = p.coords.longitude, best = null, bd = 1e9;
+      regions.forEach(function (r) { var d = km(r, la, lo); if (d < bd) { bd = d; best = r; } });
+      fillAreas(la, lo);
+      if (best && bd < 300) { area.value = best.slug; store('ms-area', best.slug); }
+      areaInfo(); render();
+      if (!best || bd >= 300) info.textContent = 'No MeshSonar region is near you yet (nearest: ' + (best ? best.name + ', ' + Math.round(bd) + ' km' : 'none') + ').';
+    }, function () { info.textContent = 'No location: pick your area from the list.'; }, { timeout: 15000, maximumAge: 600000 });
+  };
+  fetch(mapsBase + 'index.json', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) {
+    regions = j.regions || [];
+    fillAreas(null, null);
+    var s = stored('ms-area'); if (s && (s === NONE || region(s))) area.value = s;
+    areaInfo(); render();
+  }).catch(function () { document.getElementById('mapcard').hidden = true; });
+
+  // the board's manifest with the map part swapped for the picked area (null = use the static file as it is)
+  var made = {};
+  function manifestFor(url, install) {
+    var pick = area.value;
+    if (!pick || pick === KEEP) return Promise.resolve(null);
+    var r = region(pick);
+    if (pick !== NONE && !r) return Promise.resolve(null);
+    var key = url + '|' + pick;
+    if (made[key]) return Promise.resolve(made[key]);
+    var abs = new URL(url, location.href);
+    return Promise.all([fetch(abs, { cache: 'no-store' }).then(function (x) { return x.json(); }),
+                        fetch(new URL('partitions.json', abs), { cache: 'no-store' }).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; })])
+      .then(function (v) {
+        var m = v[0], maps = v[1].maps;
+        m.builds.forEach(function (b) {
+          var off = maps ? maps.offset : null;
+          b.parts = b.parts.filter(function (p) { if (/(^|\/)maps\//.test(p.path)) { off = p.offset; return false; } return true; })
+            .map(function (p) { return { path: new URL(p.path, abs).toString(), offset: p.offset }; });
+          if (r && off != null && (!maps || r.size <= maps.size)) b.parts.push({ path: mapsBase + r.file, offset: off });
+        });
+        m.version = m.version + (r ? ' + ' + r.code + ' map' : '');
+        return (made[key] = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/json' })));
+      }).catch(function () { return null; });
+  }
   function button(manifest, cls, title, sub) {
     var b = document.createElement('esp-web-install-button');
     b.setAttribute('manifest', manifest);
+    manifestFor(manifest).then(function (u) { if (u) b.setAttribute('manifest', u); });
     b.innerHTML = '<button slot="activate" class="btn ' + cls + '">' + title + '<small>' + sub + '</small></button>' +
       '<span slot="unsupported" class="unsup">This browser cannot install over USB. Open this page in Chrome or Edge on a computer.</span>' +
       '<span slot="not-allowed" class="unsup">Installing only works on the https:// page.</span>';
@@ -256,8 +344,11 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
       if (bd.note) card.appendChild(el('p', 'warn', esc(bd.note)));
       var ver = el('p', 'muted', 'Loading the current version…'); card.appendChild(ver);
       var btns = el('div', 'btns');
-      btns.appendChild(button(dir + c + '-install.json', 'btn-install', 'Install', 'Fresh install: erases the radio'));
-      btns.appendChild(button(dir + c + '-update.json', 'btn-update', 'Update', 'Keeps settings, contacts and maps'));
+      btns.appendChild(button(dir + c + '-install.json', 'btn-install', 'Install', 'Fresh install: erases the radio' +
+        (region(area.value) ? ', writes the ' + region(area.value).code + ' map' : area.value === NONE ? '' : ', writes the Columbus map')));
+      var upSub = region(area.value) ? 'Keeps settings and contacts, writes the ' + region(area.value).code + ' map' :
+        'Keeps settings, contacts and the map';
+      btns.appendChild(button(dir + c + '-update.json', 'btn-update', 'Update', upSub));
       card.appendChild(btns);
       var notes = el('pre', 'notes'); notes.hidden = true; card.appendChild(notes);
       var files = el('div', 'files'); card.appendChild(files);

@@ -18,7 +18,8 @@ import mapbox_vector_tile as mvt
 from PIL import Image, ImageDraw, ImageFont
 
 TILE_URL = "https://api.meshsonar.com/basemap/t/na-20261108/{z}/{x}/{y}.bin"
-CACHE = os.path.expanduser("~/INX-Work/meshsonar-fw/tilecache")
+CACHE = os.path.expanduser(os.environ.get("MS_TILECACHE", "~/INX-Work/meshsonar-fw/tilecache"))
+CACHE_MAXZ = int(os.environ.get("MS_TILECACHE_MAXZ", "14"))   # tiles above this zoom are not kept on disk (region builds)
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = os.path.join(HERE, "..", "assets", "fonts", "Barlow-SemiBold.ttf")
 MAPS_OFFSET = 0x610000
@@ -86,9 +87,12 @@ def fetch(z, x, y):
             if attempt == 3:
                 raise
             time.sleep(1 + attempt)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(data)
+    if z <= CACHE_MAXZ:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)   # parallel region builds share the cache
     time.sleep(0.03)
     return data
 
@@ -259,6 +263,44 @@ def plan(lat, lon, zmin, zmax):
     return out
 
 
+def plan_region(lat, lon, bbox, zmin=8, zmax=14, margin_km=15.0):
+    """Tiles in priority order for a MeshSonar region (bbox = west, south, east, north): zmin..10 over the whole region,
+    then 11..14 outward from the centre (the same radii as plan()) but kept inside the region, then 11, 12 and 13 out to
+    the rest of the region. build() stops at the first tile that does not fit, so each step is filled from the centre out."""
+    w, s, e, n = bbox
+    dlat = margin_km / 111.0
+    dlon = margin_km / (111.0 * max(0.2, math.cos(math.radians((s + n) / 2))))
+    w, s, e, n = w - dlon, max(-85.0, s - dlat), e + dlon, min(85.0, n + dlat)
+    radius = {11: 60, 12: 40, 13: 32, 14: 40}
+    seen, out = set(), []
+
+    def tiles_in_box(z):
+        x0, y0 = tile_xy(n, w, z)
+        x1, y1 = tile_xy(s, e, z)
+        cx, cy = tile_xy(lat, lon, z)
+        ring = [(math.hypot(x + 0.5 - cx, y + 0.5 - cy), x, y)
+                for x in range(int(x0), int(x1) + 1) for y in range(int(y0), int(y1) + 1)]
+        ring.sort()
+        return ring
+
+    def add(z, r_km=None):
+        rt = None if r_km is None else r_km / km_per_tile(lat, z)
+        for dist, x, y in tiles_in_box(z):
+            if rt is not None and dist > rt + 0.75:
+                continue
+            if (z, x, y) not in seen:
+                seen.add((z, x, y))
+                out.append((z, x, y))
+
+    for z in range(zmin, min(10, zmax) + 1):
+        add(z)
+    for z in range(max(11, zmin), zmax + 1):
+        add(z, radius.get(z, 30))
+    for z in range(max(11, zmin), min(13, zmax) + 1):
+        add(z)
+    return out
+
+
 def pack_bytes(entries, blobs, zmin, zmax, lat, lon, default_zoom, name):
     """The MSMP pack (format 1): 256-byte header, index sorted by key, tile data. entries[i] = (key, length) for blobs[i].
     Read on the radio by src/ui/MSMapIndex.cpp + MSMapPack.cpp; test/fixtures/make_msmp_fixture.py builds the unit-test
@@ -287,7 +329,10 @@ def pack_bytes(entries, blobs, zmin, zmax, lat, lon, default_zoom, name):
 
 def build(args):
     budget = int(args.budget_mb * 1024 * 1024)
-    tiles = plan(args.lat, args.lon, args.zmin, args.zmax)
+    if getattr(args, "bbox", None):
+        tiles = plan_region(args.lat, args.lon, args.bbox, args.zmin, args.zmax)
+    else:
+        tiles = plan(args.lat, args.lon, args.zmin, args.zmax)
     header_and_index_max = 256 + 12 * len(tiles)
     entries, blobs, used = [], [], header_and_index_max
     fonts = {}
@@ -306,18 +351,20 @@ def build(args):
         blobs.append(blob)
         used += len(blob)
         per_zoom[z] = per_zoom.get(z, 0) + 1
-        if i % 200 == 0:
+        if i % 200 == 0 and not getattr(args, "quiet", False):
             print(f"  {i}/{len(tiles)} z{z} {used/1048576:.2f} MB {time.time()-t0:.0f}s", flush=True)
         if args.preview and z == args.preview_zoom and len(blobs) <= 1:
             img.convert("RGB").save(args.preview)
 
-    pack = pack_bytes(entries, blobs, args.zmin, max(per_zoom), args.lat, args.lon, args.default_zoom, args.name)
+    pack = pack_bytes(entries, blobs, args.zmin, max(per_zoom), args.lat, args.lon, min(args.default_zoom, max(per_zoom)), args.name)
     n = len(entries)
     with open(args.out, "wb") as f:
         f.write(pack)
-    print(f"wrote {args.out}: {n} tiles, {len(pack)/1048576:.2f} MB, zooms {dict(sorted(per_zoom.items()))}")
-    for z in sorted(per_zoom):
-        print(f"  z{z}: {per_zoom[z]} tiles, ~{km_per_tile(args.lat, z) * math.sqrt(per_zoom[z]):.0f} km across")
+    print(f"wrote {args.out}: {n} tiles, {len(pack)/1048576:.2f} MB, zooms {dict(sorted(per_zoom.items()))}", flush=True)
+    if not getattr(args, "quiet", False):
+        for z in sorted(per_zoom):
+            print(f"  z{z}: {per_zoom[z]} tiles, ~{km_per_tile(args.lat, z) * math.sqrt(per_zoom[z]):.0f} km across")
+    return {"tiles": n, "bytes": len(pack), "zooms": {str(z): c for z, c in sorted(per_zoom.items())}}
 
 
 def flash(args):
@@ -339,6 +386,7 @@ def main():
     b.add_argument("--zmax", type=int, default=14)
     b.add_argument("--default-zoom", type=int, default=13)
     b.add_argument("--budget-mb", type=float, default=6.45)
+    b.add_argument("--bbox", type=lambda v: [float(t) for t in v.split(",")], help="west,south,east,north: region plan")
     b.add_argument("--out", required=True)
     b.add_argument("--preview")
     b.add_argument("--preview-zoom", type=int, default=13)

@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Offline maps for every US MeshSonar region (211 packs, docs/map-packs.md): `tools/regionpacks.py` builds them from the
+  MeshSonar region list (whole region at zoom 8-10, street level around the centre), `release.py` publishes them at
+  `/firmware/maps/` with `index.json` / `index.txt`. More > Updates > Offline map downloads the pack for the radio's
+  MeshSonar region or position over Wi-Fi (header written last, SHA-256 checked; console `mapdl`). The web flasher has
+  an area picker ("Use my location") that writes the chosen pack during Install or Update. Update no longer rewrites
+  the map; Install still writes Columbus when no area is picked.
 - Removed:
   - Spectrum scan with waterfall (Tools > Spectrum) and Signal probe (Tools > Signal probe); console `scan` and `probe`.
   - Lua apps platform and the app catalog (Apps pages, app tiles on Home, console `app`, the `/apps` upload page).

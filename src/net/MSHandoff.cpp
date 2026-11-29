@@ -431,6 +431,7 @@ private:
       case CMD_BK_GET: {
         if (n < 6) break;
         uint32_t from = get32(f + 1); get_from = from;
+        Serial.printf("HANDOFF get from %lu max %u\n", (unsigned long)from, f[5]);
         want = f[5] ? f[5] : 16; sent = 0; last_sent = 0; have_rec = false; done_due = false;
         if (MSUplink::shareMode() == MSUplink::SHARE_OFF) { done_due = true; st = SEND; break; }   // sharing off: nothing goes out
         MSUplink::flushNow();
@@ -497,7 +498,11 @@ private:
     put32(out + 9, MSUplink::pendingFirst()); put32(out + 13, MSUplink::pendingLast());
     uint8_t m = MSUplink::shareMode();   // bitmask: 0x01 radio uploads over its own Wi-Fi, 0x02 hand off to the phone
     out[17] = m == MSUplink::SHARE_HANDOFF ? 0x03 : m == MSUplink::SHARE_LIVE ? 0x01 : 0x00;
-    out_len = 18;
+    // optional tail: the radio's MeshSonar region code (IATA, 3 ASCII) so the app publishes to the right topic even
+    // when the phone has no region picked; older apps ignore the extra bytes
+    const char* ia = MSUplink::iata();
+    memcpy(out + 18, ia && strlen(ia) == 3 ? ia : "\0\0\0", 3);
+    out_len = 21;
   }
 
   void pump() {
@@ -528,7 +533,7 @@ private:
         else {
           int r = MSUplink::handoffNext(rec, 40);
           if (r == 0) return;
-          if (r < 0) done_due = true;
+          if (r < 0) { done_due = true; if (sent == 0 && get_from <= MSUplink::pendingFirst()) MSUplink::handoffDropOrphans(); }
           else { have_rec = true; part = 0; parts = rec.len ? (uint8_t)((rec.len + PART_MAX - 1) / PART_MAX) : 1; }
         }
       }
@@ -546,6 +551,7 @@ private:
       if (done_due) {
         out[0] = PUSH_BK_DONE; put32(out + 1, last_sent); put32(out + 5, MSUplink::pendingAfter(last_sent ? last_sent : (get_from ? get_from - 1 : 0)));
         out_len = 9; done_due = false; st = IDLE;
+        Serial.printf("HANDOFF done: sent %u, last %lu\n", sent, (unsigned long)last_sent);
       }
     }
   }

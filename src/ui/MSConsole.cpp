@@ -161,6 +161,10 @@ static void run(char* cmd) {
     Serial.printf("OK wifi forgot '%s'\n", arg + 7);
   } else if (strcmp(cmd, "wifi") == 0 && arg && strcmp(arg, "list") == 0) {
     for (int i = 0; i < MSWifi::savedCount(); i++) Serial.printf("WIFI saved %d '%s'\n", i, MSWifi::savedSsid(i));
+  } else if (strcmp(cmd, "gpio") == 0 && arg) {   // gpio <pin> <0|1>: drive a pin (diagnostics) ; gpio <pin>: read it
+    int pin = -1, lv = -1; sscanf(arg, "%d %d", &pin, &lv);
+    if (pin >= 0 && lv >= 0) { pinMode(pin, OUTPUT); digitalWrite(pin, lv ? HIGH : LOW); }
+    Serial.printf("OK gpio %d = %d\n", pin, pin >= 0 ? digitalRead(pin) : -1);
   } else if (strcmp(cmd, "gpscmd") == 0 && arg && arg[0] == '$') {   // gpscmd $PCAS... : send a sentence to the GNSS receiver (checksum added)
     LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
     if (lp) { lp->sendSentence(arg); Serial.printf("OK gps sent %s\n", arg); } else Serial.println("ERR no GPS");

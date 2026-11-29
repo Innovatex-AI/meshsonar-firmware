@@ -150,7 +150,7 @@ little-endian, frames up to 176 bytes, first byte is the code. One transfer at a
 ### Flow
 
 **Upload (map pack, firmware).**
-`FX_BEGIN(kind, size, sha, 165)` -> `FX_STATUS(receiving, 0)` -> `FX_DATA(0, ...)`, `FX_DATA(170, ...)`, ... The app keeps
+`FX_BEGIN(kind, size, sha, 165)` -> `FX_STATUS(receiving, 0)` -> `FX_DATA(0, ...)`, `FX_DATA(165, ...)`, ... The app keeps
 at most **8 KB** sent but not acked. The radio answers FX_STATUS (receiving, offset_acked) every **4 KB** and when the
 last byte arrives. Then `FX_END` -> `FX_STATUS(verifying)` -> `FX_STATUS(done)` or `FX_STATUS(error, err_code, message)`.
 

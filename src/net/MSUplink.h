@@ -35,7 +35,15 @@ namespace MSUplink {
   // with "Log what this radio hears" off: forced on, the tap is connected but nothing is logged or shared. Each user
   // forces it under its own bit (who: 0 the drive engine, 1 Drive's "Coverage now"); the tap stays forced while any is set.
   void setTapForced(bool on, uint8_t who = 0);
-  bool tapOn();                 // raw packets are reaching the hooks (capture on, or forced)
+  bool tapOn();
+  // Other network jobs (update check and download, map tiles, drive upload, region stats) each need a task stack of
+  // ~6-8 KB in one piece of internal RAM. With Bluetooth, Wi-Fi and the live connection up, the V4 (2 MB PSRAM) has
+  // ~12 KB left in small pieces (2026-11-29). makeRoom: true when the largest internal block is at least need; if it
+  // is not, the live connection steps aside (its task and socket are freed) until the job ends. Packets wait in the
+  // backlog meanwhile, nothing is lost. jobStart before creating the job's task, jobEnd when it finishes.
+  bool makeRoom(size_t need);
+  void jobStart();
+  void jobEnd();                 // raw packets are reaching the hooks (capture on, or forced)
 
   void begin(MultiSerialInterface* mux);
   void loop();

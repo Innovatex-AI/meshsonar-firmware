@@ -78,14 +78,19 @@ int batt_percent(int mv) {
 // once the fix is valid), a jump while the phone app is connected = phone app (CMD_SET_DEVICE_TIME). A clock already
 // valid at start is an estimate (kept across a restart, or MeshCore's guess from the newest contact).
 static const uint32_t T2025 = 1735689600UL;   // 2025-01-01 00:00 UTC
-enum { CS_NONE, CS_EST, CS_GPS, CS_NTP, CS_APP, CS_MESH };
+enum { CS_NONE, CS_EST, CS_GPS, CS_NTP, CS_APP, CS_MESH, CS_SAVED, CS_MANUAL };
 static uint8_t clk_src = CS_NONE;
+static bool clk_manual_pending = false;
+// The clock survives a power-off without Wi-Fi: once it is set, the time is written to NVS (msui/clkt) every 10 minutes;
+// at start, a clock that is not set (a power-on loses the ESP32's own time) is restored from it ("Saved": it is behind by
+// however long the radio was off, until GPS, the phone app or Wi-Fi corrects it). Settings > Clock sets it by hand.
+static void clock_save(uint32_t t) { Preferences p; if (p.begin("msui", false)) { p.putUInt("clkt", t); p.end(); } }
 bool clock_set() { return rtc_clock.getCurrentTime() >= T2025; }
 const char* clock_source() {
   if (!clock_set()) return "Not set";
   switch (clk_src) {
     case CS_GPS: return "GPS"; case CS_NTP: return "Internet (NTP)"; case CS_APP: return "Phone app";
-    case CS_MESH: return "Mesh"; default: return "Estimated";
+    case CS_MESH: return "Mesh"; case CS_SAVED: return "Saved, may be behind"; case CS_MANUAL: return "Set by hand"; default: return "Estimated";
   }
 }
 void clock_watch(uint32_t now) {
@@ -96,8 +101,19 @@ void clock_watch(uint32_t now) {
   LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
   bool gps = lp && T->prefs()->gps_enabled && lp->isValid();
   if (gps) { if (!gps_since) gps_since = now ? now : 1; } else gps_since = 0;
-  if (!last_ms) { if (t >= T2025) clk_src = CS_EST; }
-  else {
+  static uint32_t saved_ms = 0;
+  if (!last_ms) {
+    if (t >= T2025) clk_src = CS_EST;
+    else {
+      Preferences p; uint32_t st = 0;
+      if (p.begin("msui", true)) { st = p.getUInt("clkt", 0); p.end(); }
+      if (st >= T2025) { rtc_clock.setCurrentTime(st); t = st; clk_src = CS_SAVED; Serial.printf("CLOCK restored from saved time %lu\n", (unsigned long)st); }
+    }
+    saved_ms = now ? now : 1;
+  } else if (clk_manual_pending) {
+    clk_manual_pending = false; clk_src = CS_MANUAL; clock_save(t); saved_ms = now ? now : 1;
+    Serial.printf("CLOCK set by hand: %lu\n", (unsigned long)t);
+  } else {
     int32_t drift = (int32_t)(t - (last_t + (now - last_ms) / 1000));
     if (drift > 5 || drift < -5) {
       if (ntp && !ntp_was) clk_src = CS_NTP;
@@ -108,7 +124,22 @@ void clock_watch(uint32_t now) {
     } else if (ntp && !ntp_was && t >= T2025) clk_src = CS_NTP;
   }
   if (gps_since && now - gps_since > 10000 && t >= T2025 && clk_src != CS_GPS) clk_src = CS_GPS;
+  if (t >= T2025 && now - saved_ms > 600000UL) { clock_save(t); saved_ms = now ? now : 1; }
   ntp_was = ntp; last_ms = now ? now : 1; last_t = t;
+}
+// Settings > Clock: "YYYY-MM-DD HH:MM" in the chosen time zone
+static void clock_manual_done(const char* text) {
+  int y, mo, d, h, mi;
+  if (!text || sscanf(text, "%d-%d-%d %d:%d", &y, &mo, &d, &h, &mi) != 5 || y < 2025 || y > 2099 || mo < 1 || mo > 12 ||
+      d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59) {
+    toast("Clock not changed", "Type it as 2026-11-29 14:05", -1); return;
+  }
+  struct tm lt = {}; lt.tm_year = y - 1900; lt.tm_mon = mo - 1; lt.tm_mday = d; lt.tm_hour = h; lt.tm_min = mi; lt.tm_isdst = -1;
+  time_t t = mktime(&lt);   // local time in the chosen zone (TZ is set by apply_time_zone)
+  if (t < (time_t)T2025) { toast("Clock not changed", "Type it as 2026-11-29 14:05", -1); return; }
+  rtc_clock.setCurrentTime((uint32_t)t);
+  clk_manual_pending = true; clock_save((uint32_t)t);
+  toast("Clock set", "GPS, Wi-Fi or the phone app will correct it if they know better", -1);
 }
 void set_screen_timeout(uint32_t ms) { screen_timeout_ms = ms; save_settings(); }
 
@@ -337,10 +368,12 @@ static void st_cb(lv_event_t* e) {
     case 17: showPage(P_LINK); return;
     case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
     case 19: screensaver_on = !screensaver_on; save_settings(); break;
-    case 20:
-      if (clock_set()) { char b[64]; snprintf(b, sizeof(b), "Set by: %s", clock_source()); toast("Clock", b, -1); }
-      else toast("Clock not set", "Join Wi-Fi, get a GPS fix, or connect the phone app", -1);
+    case 20: {
+      char b[24] = "";
+      if (clock_set()) { time_t tt = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&tt, &lt); strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &lt); }
+      promptText("Date and time (YYYY-MM-DD HH:MM, local)", b, clock_manual_done);
       return;
+    }
     case 21: { char b[8]; snprintf(b, sizeof(b), "%u", batt_empty_mv); promptText("Empty battery voltage, mV (2900-3700)", b, batt_empty_done); return; }
     case 22: { char b[8]; snprintf(b, sizeof(b), "%u", batt_full_mv); promptText("Full battery voltage, mV (3800-4450)", b, batt_full_done); return; }
     case 23: {

@@ -130,6 +130,11 @@ static void finish(State st) {
   Reply& s = SLOT(inflight_req);
   s.state = st; s.at_ms = millis(); s.seq = ++rseq;
   inflight = false;
+  // one line per finished request, for testing from the serial console (no passwords, no payloads)
+  static const char* RQN[] = { "login", "status", "telemetry", "neighbours", "owner", "?" };
+  static const char* STN[] = { "none", "queued", "sending", "waiting", "answered", "refused", "error", "no answer" };
+  Serial.printf("REQ %s %02X%02X%02X%02X -> %s\n", (int)inflight_req < 6 ? RQN[(int)inflight_req] : "?", s.prefix[0], s.prefix[1], s.prefix[2], s.prefix[3],
+                (int)st < 8 ? STN[(int)st] : "?");
 }
 
 static uint32_t enqueue(Req r, const uint8_t* pub, const uint8_t* frame, uint8_t len, uint16_t offset) {

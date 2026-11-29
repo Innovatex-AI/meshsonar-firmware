@@ -2,6 +2,7 @@
 // terminal, the lock screen and per-chat mute. Mesh settings go through MeshCore's companion commands (MSCmd), so
 // MeshCore saves them itself; display, lock and notification settings are ours and live in NVS "msui".
 #include "MSUIPriv.h"
+void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE builds)
 #include "MSCmd.h"
 #include "MSKeyboard.h"
 #include "MSTouch.h"
@@ -247,9 +248,14 @@ static void pin_off_done(const char* t) {
 }
 static void ble_pin_done(const char* t) {
   uint32_t pin = strtoul(t, nullptr, 10);
-  if (!(pin == 0 || (pin >= 100000 && pin <= 999999))) { toast("Bluetooth PIN", "Use 6 digits, or 0 for the default", -1); return; }
+  if (!(pin == 0 || (pin >= 100000 && pin <= 999999))) { toast("Bluetooth PIN", "Use 6 digits (not starting with 0), or 0 for the default 000000", -1); return; }
   MSCmd::setBlePin(pin);
-  toast("Bluetooth PIN", "Saved. Phones pair with it after the next restart.", -1);
+#ifdef BLE_PIN_CODE
+  ::ble_apply_pin(pin ? pin : (uint32_t)BLE_PIN_CODE);
+#endif
+  char m[48]; snprintf(m, sizeof(m), "PIN %06u. New pairings use it now.", (unsigned)(pin ? pin : (uint32_t)BLE_PIN_CODE));
+  toast("Bluetooth PIN", m, -1);
+  refresh_page(P_SETTINGS, false);
 }
 static void reboot_done(const char* t) { if (strcmp(t, "reboot") == 0) MSCmd::reboot(); }
 static void batt_empty_done(const char* t) {
@@ -304,7 +310,7 @@ static void st_cb(lv_event_t* e) {
     case 3: tz_idx = (tz_idx + 1) % 8; apply_time_zone(); save_settings(); break;
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done); return;
     case 5: T->setBle(!T->bleOn()); break;
-    case 6: promptText("Bluetooth PIN: 6 digits, or 0 for default", "", ble_pin_done); return;
+    case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done); return;
     case 7: n.advert_loc_policy = p->advert_loc_policy ? 0 : 1; send_other(&n); break;
     case 8: n.manual_add_contacts = p->manual_add_contacts ? 0 : 1; send_other(&n); break;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
@@ -405,7 +411,7 @@ void refresh_settings() {
   lv_label_set_text(st_val[3], TZ_NAMES[tz_idx]);
   lv_label_set_text(st_val[4], lock_set ? "On" : "Off");
   lv_label_set_text(st_val[5], T->bleOn() ? (T->appConnected() ? "On · connected" : "On") : "Off");
-  lv_label_set_text(st_val[6], p->ble_pin ? "Custom" : "Default");
+  lv_label_set_text_fmt(st_val[6], "%06u%s", (unsigned)the_mesh.getBLEPin(), p->ble_pin ? "" : " (default)");
   lv_label_set_text(st_val[7], p->advert_loc_policy ? "Shared" : "Hidden");
   lv_label_set_text(st_val[8], p->manual_add_contacts ? "Ask me" : "Automatically");
   lv_label_set_text(st_val[9], WHO[p->telemetry_mode_base % 3]);

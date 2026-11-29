@@ -3,6 +3,7 @@
 #include "MSConsole.h"
 #include "MSUplink.h"
 #include "MSRetry.h"
+#include "MSCmd.h"
 #include "MSTcp.h"
 #include "MSSd.h"
 #ifdef BLE_PIN_CODE
@@ -547,7 +548,33 @@ bool UITask::startTrace(const uint8_t* path, uint8_t len) {
 // ------------------------------------------------------------------ loop
 void UITask::notify(UIEventType t) { (void)t; _seq++; }
 
+#ifdef BLE_PIN_CODE
+#include <BLESecurity.h>
+// Pairing PIN: 000000 unless the user set one (Andy, 2026-11-28). MeshCore applies the PIN before this code runs, and
+// MeshCore's own default 123456 is stored by older firmware as if chosen: treat a stored 123456 as the default, save 0
+// (= the build default, BLE_PIN_CODE 0 -> passkey 000000) and apply it now. The static passkey is a GAP parameter, so a
+// new value is used by the next pairing without restarting Bluetooth. Phones already paired keep their bond.
+void ble_apply_pin(uint32_t pin) {
+  the_mesh.setBLEPin(pin);
+  BLESecurity sec;
+  sec.setStaticPIN(pin);
+  sec.setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);   // setStaticPIN resets it; MeshCore uses MITM bonding
+}
+static void ble_pin_default_once() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  NodePrefs* p = the_mesh.getNodePrefs();
+  if (p->ble_pin == 123456) { MSCmd::setBlePin(0); Serial.println("BLE PIN: stored 123456 is the old default, now 000000"); }
+  uint32_t want = (p->ble_pin == 0 || p->ble_pin == 123456) ? (uint32_t)BLE_PIN_CODE : p->ble_pin;
+  if (the_mesh.getBLEPin() != want) ble_apply_pin(want);
+}
+#endif
+
 void UITask::loop() {
+#ifdef BLE_PIN_CODE
+  ble_pin_default_once();
+#endif
   static uint32_t next_check = 0;
   if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
   MSConsole::loop();

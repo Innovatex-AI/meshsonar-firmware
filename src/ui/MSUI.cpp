@@ -919,7 +919,9 @@ static void build_more() {
 static void refresh_more() {
   char b[48]; bool hot = false;
   tile_set_status(mo_st[MO_SETTINGS], "All settings");
-  tile_set_status(mo_st[MO_BLE], T->bleOn() ? (T->appConnected() ? "Connected" : "On") : "Off", T->appConnected());
+  { char bs[24]; if (!T->bleOn()) snprintf(bs, sizeof(bs), "Off"); else if (T->appConnected()) snprintf(bs, sizeof(bs), "Connected");
+    else snprintf(bs, sizeof(bs), "PIN %06u", (unsigned)the_mesh.getBLEPin());
+    tile_set_status(mo_st[MO_BLE], bs, T->appConnected()); }
   snprintf(b, sizeof(b), "%d %%", D->getBrightness() * 100 / 255);
   tile_set_status(mo_st[MO_BRIGHT], b);
   tile_set_status(mo_st[MO_SCREEN], "Saves power");

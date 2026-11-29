@@ -60,6 +60,17 @@ static void run(char* cmd) {
     Serial.printf("OK touch %s addr=0x%02X ok=%d checksum=%d stuck=%d stuck_events=%lu cal=%d a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f\n",
                   arg, t->address(), t->isOk(), t->checksumSeen(), t->stuck(), (unsigned long)t->stuckEvents(), c.valid,
                   c.a, c.b, c.c, c.d, c.e, c.f);
+  } else if (strcmp(cmd, "mem") == 0) {   // internal RAM: free, largest block, and every task's stack size left
+    Serial.printf("MEM internal free=%u largest=%u min=%u | psram free=%u largest=%u\n",
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+#if configUSE_TRACE_FACILITY
+    static TaskStatus_t ts[32]; UBaseType_t n = uxTaskGetSystemState(ts, 32, nullptr);
+    for (UBaseType_t i = 0; i < n; i++)
+      Serial.printf("TASK %-16s prio=%u stack_left=%u base=%p\n", ts[i].pcTaskName, (unsigned)ts[i].uxCurrentPriority, (unsigned)ts[i].usStackHighWaterMark, ts[i].pxStackBase);
+#endif
+    heap_caps_print_heap_info(MALLOC_CAP_INTERNAL);
   } else if (strcmp(cmd, "tstream") == 0 && arg) {
     MSUI::setTouchStream(strcmp(arg, "on") == 0);
     Serial.printf("OK tstream %s irq=%lu pin=%d\n", arg, (unsigned long)MSTouch::irqCount(), digitalRead(PIN_TOUCH_INT));

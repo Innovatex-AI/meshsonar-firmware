@@ -477,7 +477,7 @@ static void task_fn(void*) {
 
 static bool ensure_task() {
   if (task_on) return true;
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (size_t)STACK + 3072) {
+  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (size_t)STACK + 1536) {
     snprintf(last_err, sizeof(last_err), "not enough internal RAM for the download task (%u)", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     return false;
   }

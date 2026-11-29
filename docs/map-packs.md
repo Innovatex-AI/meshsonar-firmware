@@ -34,7 +34,9 @@ Dense regions run out of budget in step 2 at zoom 14 (street level for about 25-
 Columbus pack); small regions fit whole at zoom 14 and their pack is smaller than 6.5 MB. With Wi-Fi the radio still
 draws online vector tiles from zoom 11 anywhere.
 
-All 211 packs together are about 1.3 GB.
+All 211 packs are built: 1,273 MB together, 1.0 to 6.45 MB each (median 6.39 MB; 177 fill the budget). Each pack
+also passes the radio's limits (`regionpacks.py catalog` refuses one that does not): largest tile 18 KB (the reader takes
+40 KB), largest index 136 KB of PSRAM (11,597 tiles).
 
 ## Where packs are hosted
 

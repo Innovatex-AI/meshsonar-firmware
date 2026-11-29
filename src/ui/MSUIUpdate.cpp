@@ -7,6 +7,7 @@
 #include "MSOta.h"
 #include "MSWifi.h"
 #include "MSMapDl.h"
+#include "MSHandoff.h"
 #include "MyMesh.h"   // FIRMWARE_VERSION (MeshCore core)
 #include <esp_heap_caps.h>
 
@@ -82,13 +83,13 @@ static void tick(lv_timer_t* t) {
   if (MSOta::takeReady()) {
     char q[200];
     snprintf(q, sizeof(q), "MeshSonar %s is installed. Restart to start it. If it does not start, the radio goes back to %s by itself.",
-             MSOta::offer().version, MS_FW_VERSION);
+             MSOta::readyVersion(), MS_FW_VERSION);
     askYesNo("Restart now?", q, "Restart", "Later", restart_answer, nullptr);
   }
   if (cur_page == P_UPDATE && m_cur) {
     // the region list (about 25 KB) loads by itself the first time the page is open on Wi-Fi: then Download is one tap
     if (!m_tried && MSWifi::connected() && !MSMapDl::listReady() && !MSMapDl::working() && !MSOta::busy()) { m_tried = true; MSMapDl::fetchList(); }
-    int ms = (int)MSMapDl::state() + (MSMapDl::listReady() ? 8 : 0) + (MSWeb::busy() ? 16 : 0);
+    int ms = (int)MSMapDl::state() + (MSMapDl::listReady() ? 8 : 0) + (MSWeb::busy() ? 16 : 0) + (MSHandoff::mapBusy() ? 32 : 0);
     int mp = MSWeb::busy() ? MSWeb::progress() : 0;
     if (ms != m_last_state || mp != m_last_prog) refresh_maps();
   }
@@ -120,7 +121,7 @@ static void map_get_answer(bool yes, void* ud) {
 }
 static void map_get_cb(lv_event_t* e) {
   (void)e;
-  if (MSMapDl::working() || MSWeb::busy()) return;
+  if (MSMapDl::working() || MSWeb::busy() || MSHandoff::mapBusy()) return;
   if (!MSMapDl::listReady() || m_pick < 0) {           // no list yet, or nothing to suggest: load it / open the list
     if (!MSMapDl::listReady()) { if (!MSMapDl::fetchList()) toast("Offline map", MSMapDl::lastResult()); }
     else { m_list_open = true; m_pg = 0; }
@@ -198,11 +199,11 @@ static void build_maps_card(lv_obj_t* l, int W) {
 
 static void refresh_maps() {
   if (!m_cur) return;
-  bool wifi = MSWifi::connected(), work = MSMapDl::working(), writing = MSWeb::busy();
+  bool wifi = MSWifi::connected(), work = MSMapDl::working(), writing = MSWeb::busy(), bt = MSHandoff::mapBusy();
   int pr = writing ? MSWeb::progress() : 0;
-  m_last_state = (int)MSMapDl::state() + (MSMapDl::listReady() ? 8 : 0) + (writing ? 16 : 0); m_last_prog = pr;
+  m_last_state = (int)MSMapDl::state() + (MSMapDl::listReady() ? 8 : 0) + (writing ? 16 : 0) + (bt ? 32 : 0); m_last_prog = pr;
   char cur[28]; uint32_t bytes = 0;
-  if (writing) lbl_set(m_cur, "Writing a new map into the radio. Keep it powered.");
+  if (writing || bt) lbl_set(m_cur, bt ? "A map is arriving over Bluetooth. Keep the radio powered." : "Writing a new map into the radio. Keep it powered.");
   else if (MSMapDl::current(cur, sizeof(cur), bytes)) {
     char b[80]; snprintf(b, sizeof(b), "On the radio: %s · %.1f MB", cur, bytes / 1048576.0); lbl_set(m_cur, b);
   } else lbl_set(m_cur, "No offline map on the radio. Download the one for your area.");
@@ -225,7 +226,7 @@ static void refresh_maps() {
   else if (r) snprintf(g, sizeof(g), LV_SYMBOL_DOWNLOAD "  %s · %.1f MB", r->name, r->size / 1048576.0);
   else snprintf(g, sizeof(g), "Choose your area");
   set_btn_text(m_get, g);
-  lv_obj_set_style_bg_color(m_get, C(wifi && !work && !writing ? C_ACCENT : C_SURF_HST), 0);
+  lv_obj_set_style_bg_color(m_get, C(wifi && !work && !writing && !bt ? C_ACCENT : C_SURF_HST), 0);
   if (r && why[0]) { char w[80]; snprintf(w, sizeof(w), "Suggested: %s.", why); lbl_set(m_why, w); }
   else if (ready && !r) lbl_set(m_why, "Set your position (Settings) or MeshSonar region (map) to get a suggestion, or pick below.");
   else lbl_set(m_why, "");
@@ -302,6 +303,7 @@ void build_update() {
   lv_obj_align(u_check, LV_ALIGN_LEFT_MID, 0, 0);
   u_auto = button(row2, W - 6 - cw, 40, C_SURF_HI, C_TEXT, "Daily: on", auto_cb, nullptr);
   lv_obj_align(u_auto, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_add_flag(u_auto, LV_OBJ_FLAG_HIDDEN);   // no daily check any more
 
   // progress
   u_bar = lv_bar_create(l);

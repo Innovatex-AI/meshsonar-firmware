@@ -82,7 +82,7 @@ static const uint32_t T2025 = 1735689600UL;   // 2025-01-01 00:00 UTC
 enum { CS_NONE, CS_EST, CS_GPS, CS_NTP, CS_APP, CS_MESH, CS_SAVED, CS_MANUAL };
 static uint8_t clk_src = CS_NONE;
 static bool clk_manual_pending = false;
-// The clock survives a power-off without Wi-Fi: once it is set, the time is written to NVS (msui/clkt) every 10 minutes;
+// The clock survives a power-off without Wi-Fi: once it is set, the time is written to NVS (msui/clkt) every minute;
 // at start, a clock that is not set (a power-on loses the ESP32's own time) is restored from it ("Saved": it is behind by
 // however long the radio was off, until GPS, the phone app or Wi-Fi corrects it). Settings > Clock sets it by hand.
 static void clock_save(uint32_t t) { Preferences p; if (p.begin("msui", false)) { p.putUInt("clkt", t); p.end(); } }
@@ -104,12 +104,12 @@ void clock_watch(uint32_t now) {
   if (gps) { if (!gps_since) gps_since = now ? now : 1; } else gps_since = 0;
   static uint32_t saved_ms = 0;
   if (!last_ms) {
-    if (t >= T2025) clk_src = CS_EST;
-    else {
-      Preferences p; uint32_t st = 0;
-      if (p.begin("msui", true)) { st = p.getUInt("clkt", 0); p.end(); }
-      if (st >= T2025) { rtc_clock.setCurrentTime(st); t = st; clk_src = CS_SAVED; Serial.printf("CLOCK restored from saved time %lu\n", (unsigned long)st); }
-    }
+    // after a restart the ESP32 keeps only the time last *set* (MeshCore's RTC backup), which can be well behind;
+    // the time saved every 10 minutes is newer then, and a clock never runs backwards across a restart
+    Preferences p; uint32_t st = 0;
+    if (p.begin("msui", true)) { st = p.getUInt("clkt", 0); p.end(); }
+    if (st >= T2025 && st > t + 60) { rtc_clock.setCurrentTime(st); t = st; clk_src = CS_SAVED; Serial.printf("CLOCK restored from saved time %lu\n", (unsigned long)st); }
+    else if (t >= T2025) clk_src = CS_EST;
     saved_ms = now ? now : 1;
   } else if (clk_manual_pending) {
     clk_manual_pending = false; clk_src = CS_MANUAL; clock_save(t); saved_ms = now ? now : 1;
@@ -125,7 +125,7 @@ void clock_watch(uint32_t now) {
     } else if (ntp && !ntp_was && t >= T2025) clk_src = CS_NTP;
   }
   if (gps_since && now - gps_since > 10000 && t >= T2025 && clk_src != CS_GPS) clk_src = CS_GPS;
-  if (t >= T2025 && now - saved_ms > 600000UL) { clock_save(t); saved_ms = now ? now : 1; }
+  if (t >= T2025 && now - saved_ms > 60000UL) { clock_save(t); saved_ms = now ? now : 1; }
   ntp_was = ntp; last_ms = now ? now : 1; last_t = t;
 }
 // Settings > Clock: "YYYY-MM-DD HH:MM" in the chosen time zone

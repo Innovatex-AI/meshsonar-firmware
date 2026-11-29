@@ -4,6 +4,7 @@
 #include "MSNetGate.h"
 #include "MSTlsWdt.h"
 #include "MSWifi.h"
+#include "MSHandoff.h"   // map packs over Bluetooth write the same partition
 #include "MSMapIndex.h"
 #include <esp_partition.h>
 #include <esp_http_client.h>
@@ -91,7 +92,7 @@ static const esp_partition_t* maps_part() {
 bool current(char* name, size_t n, uint32_t& bytes) {
   bytes = 0;
   if (name && n) name[0] = 0;
-  if (busy() || MSWeb::busy()) return false;
+  if (busy() || MSWeb::busy() || MSHandoff::mapBusy()) return false;
   const esp_partition_t* p = maps_part();
   if (!p) return false;
   uint8_t h[256];
@@ -210,6 +211,10 @@ static void do_download(int i) {
     http_end(c); free(buf); free(head); free(sha); return;
   }
 
+  if (MSHandoff::mapBusy() || MSWeb::busy()) {          // a Bluetooth or browser transfer started while this one connected
+    snprintf(result, sizeof(result), "Another map transfer started first. Try again when it is done.");
+    http_end(c); free(buf); free(head); free(sha); return;
+  }
   // from here the old pack is gone: the map has closed it (busy) and its header sector is erased first
   st = DOWNLOADING; prog = 0;
   vTaskDelay(pdMS_TO_TICKS(300));          // the UI loop sees MSWeb::busy() and closes the pack before the first erase
@@ -290,6 +295,7 @@ static bool start(int job) {
   if (task || st != IDLE) { snprintf(result, sizeof(result), "A map download is already running."); return false; }
   if (!MSWifi::connected()) { snprintf(result, sizeof(result), "No Wi-Fi: connect to a network first (More > Wi-Fi)."); return false; }
   if (MSWeb::busy()) { snprintf(result, sizeof(result), "A map pack is being uploaded from a computer."); return false; }
+  if (MSHandoff::mapBusy()) { snprintf(result, sizeof(result), "A map pack is being loaded over Bluetooth."); return false; }
   size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   uint32_t stack = big >= 6144 + 2048 ? 6144 : 5120;
   if (big < stack + 1024) { snprintf(result, sizeof(result), "Not enough free memory right now (%u KB).", (unsigned)(big / 1024)); return false; }

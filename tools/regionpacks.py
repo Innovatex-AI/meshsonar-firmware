@@ -32,6 +32,9 @@ HERE = Path(__file__).resolve().parent
 REGIONS = HERE / "maps" / "us-regions.json"
 REGIONS_URL = "https://meshsonar.com/v1/regions"
 BASEMAP = "20261108"                      # the basemap build in mappack.TILE_URL (na-20261108)
+MAPS_PARTITION = 0x680000                 # partitions_meshsonar_16MB.csv
+MAX_COMPRESSED = 40000                    # MSMapPack.cpp: largest tile the reader takes
+MAX_TILES = 200000                        # MSMapIndex.h
 BUDGET_MB = 6.45                          # the maps partition is 6.5 MB (0x680000); leave room for the index
 
 
@@ -108,7 +111,11 @@ def header_info(p: Path) -> dict:
     d = p.read_bytes()
     if d[:4] != b"MSMP":
         raise ValueError(f"{p}: not an MSMP pack")
-    _m, _v, _ts, zmin, zmax, _f, _r, n, _io, _do, lat, lon, dz = struct.unpack_from("<4sHHBBBBIIIiiB", d, 0)
+    _m, _v, _ts, zmin, zmax, _f, _r, n, io, _do, lat, lon, dz = struct.unpack_from("<4sHHBBBBIIIiiB", d, 0)
+    # the radio's limits (src/ui/MSMapPack.cpp, MSMapIndex.h): partition size, largest compressed tile, tile count
+    big = max((struct.unpack_from("<I", d, io + 12 * i + 8)[0] for i in range(n)), default=0)
+    if len(d) > MAPS_PARTITION or big > MAX_COMPRESSED or n > MAX_TILES:
+        raise ValueError(f"{p}: does not fit the radio ({len(d)} bytes, largest tile {big}, {n} tiles)")
     return {"zmin": zmin, "zmax": zmax, "tiles": n, "size": len(d), "sha256": hashlib.sha256(d).hexdigest(),
             "header_name": d[36:60].split(b"\0")[0].decode(errors="replace")}
 

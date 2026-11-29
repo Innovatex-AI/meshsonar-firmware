@@ -337,9 +337,11 @@ void build_home() {
   // every screen as a tile
   lv_obj_t* grid = tile_grid(h_body, iw);
   int w = tile_w(iw);
-  for (int i = 0; i < L_COUNT; i++)
+  for (int i = 0; i < L_COUNT; i++) {
+    if (i == L_SENSORS || i == L_FLOOD) { h_tile_st[i] = nullptr; continue; }   // Sensors: in Device info; flood: Advert asks
     tile(grid, w, launch_icon(i), launch_name(i), launch_cb, (void*)(intptr_t)i, &h_tile_st[i], &ms_icons_22,
-         i == L_SCREEN_OFF ? C_MUTED : i == L_FLOOD ? C_BEACON : C_ACCENT);
+         i == L_SCREEN_OFF ? C_MUTED : C_ACCENT);
+  }
   caption(h_body, "Details");
   h_sect = box(h_body, iw, LV_SIZE_CONTENT, NONE);
   flex(h_sect, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);

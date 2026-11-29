@@ -32,7 +32,13 @@ namespace MSWifi {
 
 class WebServer;
 namespace MSWeb {
-  void begin();                // starts the web server task (once Wi-Fi is up)
+  void begin();                // registers the routes (no task, no socket); open() calls it
+  // on demand: open for this many minutes with no request (0 = close now); the server listens while Wi-Fi is up
+  void open(uint16_t minutes = 10);
+  void close();
+  bool isOpen();               // asked to be open (Wi-Fi may still be down)
+  bool running();              // listening on port 80
+  uint16_t minutesLeft();      // until it closes for being idle
   const char* code();          // 6-digit code shown on the screen; required to upload
   bool busy();                 // true while a map pack is being written (browser upload or MSMapDl download)
   int  progress();             // 0..100 while busy

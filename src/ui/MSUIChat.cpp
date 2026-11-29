@@ -545,12 +545,14 @@ void refresh_thread() {
 }
 
 // ------------------------------------------------------------------ new chat: contacts, join channels
-static ContactInfo* nc_cache = nullptr; static int nc_n = 0;
+// the New chat list keeps only what it shows (~60 bytes a contact, not a whole ContactInfo copy: ~45 KB less PSRAM)
+struct NcItem { uint8_t key[PUB_KEY_SIZE]; char name[32]; uint8_t type; bool fav; bool path; uint32_t lastmod; };
+static NcItem* nc_cache = nullptr; static int nc_n = 0;
 
 static void nc_contact_cb(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i < 0 || i >= nc_n) return;
-  open_thread(0, nc_cache[i].id.pub_key, nc_cache[i].name);
+  open_thread(0, nc_cache[i].key, nc_cache[i].name);
 }
 
 static int free_channel_slot() {
@@ -608,7 +610,7 @@ void build_newchat() {
   header(p, "New chat", nc_back, nullptr, nullptr, nullptr);
   nc_list = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(nc_list, 0, 34);
-  if (!nc_cache) nc_cache = (ContactInfo*) heap_caps_calloc(MAX_CONTACTS, sizeof(ContactInfo), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!nc_cache) nc_cache = (NcItem*) heap_caps_calloc(MAX_CONTACTS, sizeof(NcItem), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
 void refresh_newchat() {
@@ -622,21 +624,25 @@ void refresh_newchat() {
   nc_n = 0;
   ContactsIterator it = the_mesh.startContactsIterator();
   ContactInfo c;
-  while (nc_cache && nc_n < MAX_CONTACTS && it.hasNext(&the_mesh, c)) if (c.type == ADV_TYPE_CHAT || c.type == ADV_TYPE_ROOM) nc_cache[nc_n++] = c;
+  while (nc_cache && nc_n < MAX_CONTACTS && it.hasNext(&the_mesh, c)) if (c.type == ADV_TYPE_CHAT || c.type == ADV_TYPE_ROOM) {
+    NcItem& x = nc_cache[nc_n++];
+    memcpy(x.key, c.id.pub_key, PUB_KEY_SIZE); strncpy(x.name, c.name, sizeof(x.name) - 1); x.name[sizeof(x.name) - 1] = 0;
+    x.type = c.type; x.fav = c.isFav(); x.path = c.out_path_len != 0xFF; x.lastmod = c.lastmod;
+  }
   for (int i = 1; i < nc_n; i++)   // favourites first, then by name
     for (int j = i; j > 0; j--) {
-      ContactInfo& a = nc_cache[j - 1]; ContactInfo& b = nc_cache[j];
-      bool swap = (b.isFav() && !a.isFav()) || (b.isFav() == a.isFav() && strcasecmp(b.name, a.name) < 0);
+      NcItem& a = nc_cache[j - 1]; NcItem& b = nc_cache[j];
+      bool swap = (b.fav && !a.fav) || (b.fav == a.fav && strcasecmp(b.name, a.name) < 0);
       if (!swap) break;
-      ContactInfo t = a; a = b; b = t;
+      NcItem t = a; a = b; b = t;
     }
   int shown = nc_n < 60 ? nc_n : 60;
   for (int i = 0; i < shown; i++) {
-    ContactInfo& ci = nc_cache[i];
+    NcItem& ci = nc_cache[i];
     char tg[4], sub[48], age[12];
     if (ci.type == ADV_TYPE_ROOM) snprintf(tg, sizeof(tg), "RM"); else snprintf(tg, sizeof(tg), "%c%c", ci.name[0] ? ci.name[0] : '?', ci.name[1] && ci.name[1] != ' ' ? ci.name[1] : ' ');
     fmt_age(age, sizeof(age), ci.lastmod);
-    snprintf(sub, sizeof(sub), "%s%s · %s", ci.isFav() ? LV_SYMBOL_OK " " : "", type_name(ci.type), ci.out_path_len == 0xFF ? "no path" : "path known");
+    snprintf(sub, sizeof(sub), "%s%s · %s", ci.fav ? LV_SYMBOL_OK " " : "", type_name(ci.type), ci.path ? "path known" : "no path");
     lv_obj_t* r = list_row(nc_list, tg, C_SURF_HST, ci.type == ADV_TYPE_ROOM ? C_ACCENT : C_TEXT, ci.name, sub, age);
     lv_obj_add_event_cb(r, nc_contact_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }

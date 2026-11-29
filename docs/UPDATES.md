@@ -21,7 +21,7 @@ bar, the last result, a daily check switch, and how to update from a computer.
   with the .bin as a multipart file. Same code as the map upload (shown on the Wi-Fi and Updates pages); 5 wrong codes
   lock the upload for a minute. `force=1` skips the MeshSonar marker check (other ESP32-S3 firmware). The radio shows
   the Updates page with progress and restarts 3 s after a good file. `GET /update/status` answers JSON.
-  A module that approves browsers can define `extern "C" bool ms_web_request_approved(WebServer*)` (weak hook).
+  A paired app's token works in place of the code (`ms_web_request_approved` in `src/net/MSWeb.cpp`).
 - **Rollback**: Arduino-ESP32 2.0.17's bootloader is built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. MSOta
   overrides `verifyRollbackLater()` so the core does not mark a new image good at boot; MSOta marks it good after the UI
   has run for 60 s. Any reset before that (crash, watchdog, power) makes the bootloader start the previous firmware, and
@@ -78,7 +78,10 @@ Each board build checks its own feed and only accepts images with its own board 
 `heltec_v4_touch` / `heltec-v4-touch`, set for the V4-R8 in platformio.ini `[board_v4_r8]`
 (`heltec_v4_r8_touch` / `heltec-v4-r8-touch`). `tools/release.py` BOARDS carries the same markers.
 
-## Base map in the web installs (Nov 28 2026)
-`tools/release.py --map-pack` (default `assets/maps/cmh-20261108.msmp`, the Columbus OH pack) adds the pack to both
-boards' Install and Update manifests at the `maps` partition offset (0x610000), served from `<board>/maps/`. A radio
-installed from meshsonar.com/firmware has the offline map on first boot, no Wi-Fi needed. `--map-pack ''` leaves it out.
+## Base map in the web installs (Nov 28 2026; region packs Nov 29 2026)
+Region packs for every US MeshSonar region are published in the shared `/firmware/maps/` folder (`release.py --map-dir`,
+default `dist/maps` from `tools/regionpacks.py`), with `index.json` (web flasher) and `index.txt` (the radio). The
+Install manifests write the default pack (`--default-region cmh`, or `--map-pack` when there is no `--map-dir`) from
+`../maps/` at the `maps` partition offset (0x610000); the Update manifests write no map, so Update keeps the radio's
+map. The flasher page's area picker rewrites either manifest in the browser to write the chosen region's pack, or none.
+`<board>/partitions.json` gives the page the partition offset and size. More in `docs/map-packs.md`.

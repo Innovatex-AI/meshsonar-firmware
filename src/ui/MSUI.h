@@ -9,7 +9,7 @@ class MSImu;
 
 namespace MSUI {
   enum Event { EV_MESSAGE, EV_NODES };
-  enum Page { P_HOME, P_CHATS, P_THREAD, P_NODES, P_MAP, P_MORE, P_INFO, P_WIFI, P_SONAR, P_NEWCHAT, P_CONTACT, P_TOOLS, P_RFMON, P_RADIO, P_DISCOVER, P_SETTINGS, P_GPS, P_SENSORS, P_TERMINAL, P_SPECTRUM, P_PROBE, P_NOTIFY, P_APPS, P_APP, P_UPDATE, P_WEBCON, P_LINK, P_COUNT };
+  enum Page { P_HOME, P_CHATS, P_THREAD, P_NODES, P_MAP, P_MORE, P_INFO, P_WIFI, P_SONAR, P_NEWCHAT, P_CONTACT, P_TOOLS, P_RFMON, P_RADIO, P_DISCOVER, P_SETTINGS, P_GPS, P_SENSORS, P_NOTIFY, P_UPDATE, P_LINK, P_COUNT };
 
   void begin(UITask* task, MSDisplay* display);
   void loop();
@@ -24,11 +24,12 @@ namespace MSUI {
   void showPage(Page p);
   bool pageByName(const char* name);
   MSTouch* touch();
+  MSDisplay* display();
   MSImu* imu();
   void screenshot();          // writes the current frame to Serial
   void setTouchLog(bool on);
   void setImuLog(bool on);
-  void startCalibration();
+  void setTouchStream(bool on);
   void setRotation(int quarter_turns, bool lock);   // 0..3 = 0/90/180/270 degrees; lock stops auto-rotate
   void setAutoRotate();
   void setRotationMap(const uint8_t map[4]);

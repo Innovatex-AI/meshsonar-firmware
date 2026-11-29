@@ -7,10 +7,10 @@ Paste everything below the line into the MeshSonar app (Flutter, `~/MeshSonar/me
 ## Goal
 The MeshSonar app already works with any MeshCore radio as a normal companion over Bluetooth. Andy now has radios running
 **MeshSonar Firmware** (Heltec V4 + Expansion Kit touch, and Heltec V4-R8 + Kit V2): unmodified MeshCore companion
-v1.18.0 plus a MeshSonar touch UI, Wi-Fi, an on-radio packet/wardrive log, its own MeshSonar uplink, offline map packs,
-Lua apps, spectrum scan, signal probe and over-the-air updates. Build the app side so the app recognises a MeshSonar
-radio and controls those parts from the phone: a MeshSonar radio settings page, pairing, wardrive and sharing control,
-log and backlog, map pack push, firmware update, Lua apps, owner link, spectrum and probe results.
+v1.18.0 plus a MeshSonar touch UI, Wi-Fi, an on-radio packet/wardrive log, its own MeshSonar uplink, offline map packs
+and over-the-air updates. Build the app side so the app recognises a MeshSonar radio and controls those parts from the
+phone: a MeshSonar radio settings page, pairing, wardrive and sharing control, log and backlog, map pack push, firmware
+update and owner link.
 The app must keep working exactly as today with stock MeshCore radios: none of this shows, runs or costs anything unless
 the connected radio is a MeshSonar radio.
 
@@ -29,7 +29,7 @@ pairing texts and a signature test vector. Where this prompt and that file diffe
 2. **Local app API over Wi-Fi**, `http://<radio>/api/app/v1/...`, port 80, plain HTTP on the local network, JSON replies.
    Every POST carries `X-MS: 1`; authorised calls carry `Authorization: Bearer <token>`. Errors are
    `{"error": "...", "status": N}` with 401 (pair again), 403, 409, 410, 423 (radio locked), 429, 503 (busy, retry).
-   The radio's web console switch must be On (it is by default) and the radio must be on Wi-Fi.
+   The radio must be on Wi-Fi (its web server has no on/off switch: it runs whenever Wi-Fi is connected).
 3. **Discovery.** mDNS host `meshsonar-<first 8 hex of the radio's public key, lower-case>.local`; DNS-SD
    `_meshsonar._tcp`, TXT `v=1 api=/api/app/v1 fw=… core=… board=… pk=<8 hex>`; `GET /api/app/v1/info` (no token) gives
    `key`, `fw`, `core`, `board`, `model`, `name`, `host`, `ip`, `paired`.
@@ -38,10 +38,9 @@ pairing texts and a signature test vector. Where this prompt and that file diffe
    with the Bluetooth key -> build `meshsonar-app-pair:v1:<key>:<nonce>:<app_nonce>` yourself -> radio signs it over
    Bluetooth -> `POST pair/finish` -> token. Fallback without Bluetooth: `POST pair/ask` + poll `GET pair/ask?n=` while
    the person taps Allow on the radio. Up to 4 apps per radio; `tokens`, `tokens/revoke`, `unpair`.
-5. **Endpoints**: `status`, `uplink` (capture / share / wardrive / IATA), `log` + `log/file` + `log/records` + `probes` +
-   `probe/now`, `maps` (+ upload `POST /maps`), `apps` + `apps/run|stop|remove|catalog|install` (+ upload
-   `POST /apps/upload`), `ota` + `ota/check|install|channel|auto|restart` (+ upload `POST /update`), `settings`, `lock`,
-   `owner` + `owner/clear`, `spectrum` + `spectrum/start|stop`. Uploads take the same Bearer token.
+5. **Endpoints**: `status`, `uplink` (capture / share / wardrive / IATA), `log` + `log/file` + `log/records`, `maps`
+   (+ upload `POST /maps`), `ota` + `ota/check|install|channel|auto|restart` (+ upload `POST /update`), `settings`, `lock`,
+   `owner` + `owner/clear`. Uploads take the same Bearer token.
 6. **Uplink status**: the radio's own MQTT `status` message carries `"meshsonar": {fw, core, board, capture, share,
    wardrive, linked, app_api}`. Nothing for the app to do; do not publish MeshSonar radio data yourself.
 
@@ -105,28 +104,21 @@ these sections (each its own screen or sheet where it grows):
    points (`wardrive`, needs capture), IATA code field; uplink state line; counters heard / sent / last hour.
 4. **Log and backlog**: waiting to upload (`pending`), sent from backlog, oldest accepted age, dropped, logged, log size,
    24-hour bar chart from `hourly`, files with sizes; "Save log to phone" (downloads `log/file` old + current into the
-   app's documents and opens the share sheet), "Show on map" (GPS points and probe results from `log/records` drawn with
-   the existing small map / `MapPreview`; paged with `off`/`next`). Never upload these records anywhere.
+   app's documents and opens the share sheet), "Show on map" (GPS points from `log/records` drawn with the existing
+   small map / `MapPreview`; paged with `off`/`next`). Never upload these records anywhere.
 5. **Map pack**: pack name, zooms, tiles, size, free space; "Send a map pack" (pick an `.msmp` file from Files, upload to
    `POST /maps?size=`, progress from `status.maps`), last result text.
 6. **Firmware**: running version, board, slot, "Check for update", offer card (version, size, notes, channel), "Install
    over Wi-Fi" (radio downloads it), "Send a firmware file" (pick `.bin`, `POST /update`), Beta channel and Daily check
    switches, Restart with a confirm dialog; pending-verify note ("kept after 1 minute of running").
-7. **Lua apps**: installed list (icon text, name, version, source) with Run / Stop / Remove; "Browse catalog" (loads it,
-   shows entries with Install / Update / Installed); "Upload an app" (pick `main.lua`, fields id/name/version/icon/
-   description, memory, internet access).
-8. **Radio screen and sounds**: name, brightness slider, screen timeout picker (the six values), buzzer fitted, volume,
+7. **Radio screen and sounds**: name, brightness slider, screen timeout picker (the six values), buzzer fitted, volume,
    screen flash, the six event switches (bit mask), quiet hours on/off with start and end; Lock: "Lock now", "Set PIN",
    "Remove PIN" (PIN fields, never stored).
-9. **Owner link**: linked state; "Link to my MeshSonar account" lists the person's proven radios (the radio keys the app
+8. **Owner link**: linked state; "Link to my MeshSonar account" lists the person's proven radios (the radio keys the app
    already knows from radio proof / My nodes, excluding this radio's own key) and sends `POST /owner`; "Remove link".
    Explain that MeshSonar then shows the offer under More > Observers (server flag `OWNER_HINTS`; hide the row when
    `capabilities.radioProof` is off).
-10. **RF tools**: Spectrum: band presets (US 902-928, around the mesh frequency, EU 863-870), step, duration, Start / Stop,
-    a bar chart of `last` with `peak` ticks and the mesh frequency marked; say plainly that mesh receive pauses in short
-    bursts while it runs. When `bins_available` is false show "This firmware does not report scan data yet". Signal probe:
-    "Probe now", then the newest results from `probes` (answered count, best SNR/RSSI, nodes, repeater ping).
-11. **Apps paired with this radio**: `tokens` list, revoke one or all.
+9. **Apps paired with this radio**: `tokens` list, revoke one or all.
 All actions show the radio's own error text when it refuses. Every screen works offline from the radio with a clear
 "Not on Wi-Fi" state and a retry.
 
@@ -145,21 +137,18 @@ All actions show the radio's own error text when it refuses. Every screen works 
    "Pair over Wi-Fi" finishes in under 10 s with no tap on the radio; the radio's serial console `appapi tokens` lists the app.
 3. Two MeshSonar radios on the same Wi-Fi, phone connected to radio A over Bluetooth: pairing always ends on radio A
    (wrong-radio case: point the app at B's address by hand -> "This is not the radio you are connected to").
-4. Phone not on Wi-Fi, or radio's web console Off: the page shows "Not on Wi-Fi" within 5 s; Bluetooth chat keeps working.
+4. Phone or radio not on Wi-Fi: the page shows "Not on Wi-Fi" within 5 s; Bluetooth chat keeps working.
 5. "Ask on the radio" with Bluetooth off: radio shows Allow / No; Allow pairs, No refuses, a locked radio says locked.
 6. Sharing / wardrive switches change the radio's own screen (More > Sharing) within 2 s, and back.
 7. "Save log to phone" gives two files whose sizes match `log`; "Show on map" draws the GPS points of a short drive.
 8. Map pack: send `cmh-20261108.msmp`; progress moves; the radio's map shows the pack after "Done".
 9. Firmware: Check shows the offer; "Install over Wi-Fi" downloads and the radio asks to restart; after restart the page
    shows the new version and "kept after 1 minute".
-10. Lua apps: load catalog, install one, run it (it opens on the radio), stop, remove.
-11. Settings: screen timeout, volume and quiet hours changed in the app show on the radio's Settings pages; Lock now locks
+10. Settings: screen timeout, volume and quiet hours changed in the app show on the radio's Settings pages; Lock now locks
     the radio; Remove PIN with a wrong PIN says "Wrong PIN".
-12. Owner link: link to another proven radio; the radio's More > MeshSonar account shows it; remove it.
-13. Spectrum: a 10 s US-band scan draws bars and the radio keeps receiving mesh packets afterwards; Probe now shows a
-    result within 20 s.
-14. Revoke the app's token on the radio (`appapi revoke all`): the next call shows "Pair again" and pairing works again.
-15. Phone hotspot: radio joined to the iPhone's Personal Hotspot; discovery and every section work.
-16. Full `flutter test` and `flutter analyze` clean; no test removed.
+11. Owner link: link to another proven radio; the radio's More > MeshSonar account shows it; remove it.
+12. Revoke the app's token on the radio (`appapi revoke all`): the next call shows "Pair again" and pairing works again.
+13. Phone hotspot: radio joined to the iPhone's Personal Hotspot; discovery and every section work.
+14. Full `flutter test` and `flutter analyze` clean; no test removed.
 
 When done, report to Andy: files changed, test counts, simulator screenshots, what was not verified on a real radio.

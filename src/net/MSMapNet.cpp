@@ -1,4 +1,5 @@
 #include "MSNetGate.h"
+#include "MSTlsWdt.h"
 #include "MSMapNet.h"
 #include "MSWifi.h"
 #include "MSMvt.h"
@@ -444,7 +445,7 @@ static void do_overlay() {
 static uint32_t uplink_down_since = 0;
 static void wait_uplink_quiet() {
   for (int i = 0; i < 40; i++) {
-    if (!MSUplink::shareOn() || !MSWifi::connected() || MSUplink::mqttConnected()) { uplink_down_since = 0; return; }
+    if (!MSUplink::connecting() || !MSWifi::connected()) { uplink_down_since = 0; return; }   // (Hand off: usually no client)
     uint32_t now = millis();
     if (!uplink_down_since) uplink_down_since = now;
     if (now - uplink_down_since > 120000) return;
@@ -453,6 +454,7 @@ static void wait_uplink_quiet() {
 }
 
 static void task_fn(void*) {
+  MSTlsWdt::begin();   // see MSTlsWdt.h
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   MSMvt::yield_fn = yield_cb;
   uint32_t idle_since = millis();
@@ -472,17 +474,20 @@ static void task_fn(void*) {
   stack_hwm = (int)uxTaskGetStackHighWaterMark(nullptr);
   task = nullptr; task_on = false;
   if (gated) MSNetGate::give();
+  MSTlsWdt::end();
+  MSUplink::jobEnd();
   vTaskDelete(nullptr);
 }
 
 static bool ensure_task() {
   if (task_on) return true;
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (size_t)STACK + 3072) {
+  if (!MSUplink::makeRoom((size_t)STACK + 1536)) {
     snprintf(last_err, sizeof(last_err), "not enough internal RAM for the download task (%u)", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     return false;
   }
   task_on = true;
-  if (xTaskCreatePinnedToCore(task_fn, "msmapnet", STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) { task_on = false; task = nullptr; return false; }
+  MSUplink::jobStart();
+  if (xTaskCreatePinnedToCore(task_fn, "msmapnet", STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) { MSUplink::jobEnd(); task_on = false; task = nullptr; return false; }
   return true;
 }
 

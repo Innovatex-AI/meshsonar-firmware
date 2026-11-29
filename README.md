@@ -9,14 +9,14 @@ built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1
 
 [**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com)
 
-<img src="web/flasher/shots/home.png" width="320" alt="Home: every tool one tap away"> <img src="web/flasher/shots/spectrum.png" width="320" alt="Spectrum scan with waterfall">
+<img src="web/flasher/shots/home.png" width="320" alt="Home: every tool one tap away">
 
 </div>
 
 ---
 
 MeshSonar Firmware turns the Heltec touch kit into an **offline MeshCore companion** and a **MeshSonar observer** at the
-same time. Read and send messages, administer repeaters, look at the RF around you and map coverage, all from the
+same time. Read and send messages, administer repeaters, watch the packets around you and map coverage, all from the
 touch screen. The mesh side is stock MeshCore, so it talks to every other MeshCore node exactly as normal, and the
 MeshCore phone apps still pair over Bluetooth whenever you want them.
 
@@ -28,8 +28,10 @@ Made for the community, free and open source (MIT).
 2. Plug the radio in with a USB-C **data** cable and press **Install** (first time; erases the radio) or **Update** (keeps everything).
 3. Tap the targets to calibrate the touch screen. Done in about a minute.
 
-Web installs include an offline **Columbus, OH** base map. Updates after that can come over Wi-Fi from the radio itself
-(More > Updates).
+Every US MeshSonar region has an offline street map: pick your area on the flasher page and Install or Update writes it,
+or download it on the radio over Wi-Fi (More > Updates > Offline map: the radio suggests your region, two taps). With no
+area picked, Install writes the **Columbus, OH** map. Firmware updates after that can come over Wi-Fi from the radio
+itself (More > Updates). See [docs/map-packs.md](docs/map-packs.md).
 
 | Board | Status |
 |---|---|
@@ -64,18 +66,15 @@ Web installs include an offline **Columbus, OH** base map. Updates after that ca
 
 **RF tools**
 - **Packets**: every packet heard, decoded (type, route, hops, SNR, RSSI)
-- **Spectrum**: band sweep with peak hold and an SDR-style **waterfall**; listen only
-- **Signal probe**: zero-hop coverage probes, by hand or as you move
 - Discover nearby, Trace, radio stats and airtime
 
 **MeshSonar observer**
 - Logs what it hears to flash, shares live to meshsonar.com over Wi-Fi
 - **Wardrive** GPS track; **offline backlog** uploads when you're back online
 
-**Apps and more**
-- **Lua apps** in a sandbox (they can never transmit), plus an app catalog
-- **Web console**: messages, live screen, files, settings, from a browser
+**App API and more**
 - Local **app API** with Bluetooth-signed pairing and mDNS
+- Map pack and firmware upload from a browser on the same Wi-Fi
 - Updates over Wi-Fi with rollback, sounds and quiet hours, PIN lock, large text
 
 </td>
@@ -102,14 +101,14 @@ Web installs include an offline **Columbus, OH** base map. Updates after that ca
     keyboard, rotation, calibration, lock, banners, IO button, screenshot. Screens live in their own modules:
     `MSUIHome` (launcher grid + status), `MSUIChat` / `MSUIChatExtras` (chats, threads, contact cards, ping),
     `MSUINodes` (nodes, contact, repeater admin), `MSUIMap` (offline + online map, overlays), `MSUITools`
-    (Tools tab, Packets, radio), `MSUIRf` (spectrum + waterfall, signal probe), `MSUISettings` / `MSUINotify`,
-    `MSUIApps` (Lua apps), `MSUIUpdate`, `MSUIWebCon`, `MSUILink`.
+    (Tools tab, Packets, radio), `MSUIDrive` (Drive tab, Coverage now), `MSUISettings` / `MSUINotify`,
+    `MSUIUpdate`, `MSUILink`.
   - `src/ui/MSCmd.*`: local companion client: the UI sends MeshCore's own command frames through a listen-only
     interface, so repeater login/status/telemetry, contacts, channels and radio settings use MeshCore's code.
-  - `src/net/`: Wi-Fi + NTP (`MSWifi`), web console + app API + mDNS (`MSWeb`, `MSAppApi`, `MSMdns`), MeshSonar
+  - `src/net/`: Wi-Fi + NTP (`MSWifi`), web server (map pack and firmware upload) + app API + mDNS (`MSWeb`,
+    `MSAppApi`, `MSMdns`, JSON `MSJOut` / `MSJson`), MeshSonar
     MQTT uplink with offline log and backlog (`MSUplink`), updates (`MSOta`), map/network fetches (`MSMapNet`,
     `MSNetStats`), one-HTTPS-job gate (`MSNetGate`).
-  - `src/lua/` + `lib/lua54/`: sandboxed Lua 5.4 app host; built-in apps in `apps/`, catalog in `catalog/`.
   - `src/ui/lv_psram_alloc.c`: LVGL's heap lives in PSRAM so Bluetooth keeps enough internal RAM.
   - `src/ui/MSConsole.*` + `tools/devconsole.py` + `tools/smoketest.py`: USB serial dev console (screenshots,
     injected taps, every-page smoke test).
@@ -124,7 +123,6 @@ Web installs include an offline **Columbus, OH** base map. Updates after that ca
 | `CHANGELOG.md` | what changed in each version |
 | `docs/FEATURES.md` | every feature, how it works, limits |
 | `docs/UPDATES.md` | over-the-air updates, web flasher, release process, per-board feeds, base map |
-| `docs/LUA-APPS.md` | Lua app API and sandbox |
 | `docs/APP-INTEGRATION.md` | local app API (`/api/app/v1`), pairing, mDNS, for the MeshSonar app |
 | `docs/IOS-BUILDER-PROMPT.md` | prompt that built the MeshSonar radio page in the MeshSonar app (Flutter: iPhone, iPad and Android; app build 78) |
 | `docs/AGENT-BRIEF.md` | rules for agents working in this repo |
@@ -136,8 +134,8 @@ Web installs include an offline **Columbus, OH** base map. Updates after that ca
 1. Bump `MS_FW_VERSION` in `platformio.ini`, update `CHANGELOG.md`, commit.
 2. `~/.venvs/inx/bin/python tools/release.py --channel stable --notes "..." --site <meshcore-insights checkout>/public/firmware`
    (builds both boards, checks every image, writes feeds, manifests, the page, screenshots from `web/flasher/shots/`
-   and the Columbus base map).
-3. Copy `catalog/` to `<site>/public/firmware/apps/` if apps changed; commit in meshcore-insights, PR, merge.
+   and the region map packs from `dist/maps`, built with `tools/regionpacks.py build --out dist/maps`, about 3 hours).
+3. Commit in meshcore-insights, PR, merge.
 4. Deploy the site: `meshsonar-infra/docs/deploy-runbook.md` (`scripts/deploy/release.sh`), then `scripts/release/smoke.sh`
    and `tools/verify_site.py https://meshsonar.com`. Never run two deploys at once.
 
@@ -189,7 +187,7 @@ python tools/devconsole.py PORT cmd stats
 
 Every component in the binary, with versions: `THIRD_PARTY_NOTICES.md` (including the LGPL-2.1 notes for the
 Arduino-ESP32 core, MicroNMEA and Arduino_LPS22HB, which come with the platform and MeshCore).
-MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1. Lua 5.4.9: MIT (`lib/lua54/LICENSE`).
+MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1.
 No GPL code. No wadamesh code: wadamesh was used only as a feature checklist.
 
 ## MeshSonar account link
@@ -201,7 +199,7 @@ Console: `owner`, `owner <64 hex>`, `owner clear`, `token` (prints the claims of
 ## Credits
 
 Built on [MeshCore](https://github.com/meshcore-dev/MeshCore) by Scott Powell and contributors. Uses
-[LVGL](https://lvgl.io), [LovyanGFX](https://github.com/lovyan03/LovyanGFX), [Lua](https://www.lua.org),
+[LVGL](https://lvgl.io), [LovyanGFX](https://github.com/lovyan03/LovyanGFX),
 [Tabler Icons](https://tabler.io/icons), the [Barlow](https://github.com/jpt/barlow) typeface, map data
 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors and place names from [GeoNames](https://www.geonames.org).
 Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with Heltec or the MeshCore project.

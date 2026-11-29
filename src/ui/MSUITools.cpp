@@ -497,7 +497,7 @@ static void step_cb(lv_event_t* e) {
 
 static void apply_cb(lv_event_t* e) {
   (void)e;
-  MSCmd::setRadio(e_freq, e_bw, e_sf, e_cr);
+  MSCmd::setRadio(e_freq, e_bw, e_sf, e_cr, T->prefs()->isRepeatEn());
   if (e_tx != T->prefs()->tx_power_dbm) MSCmd::setTxPower(e_tx);
   toast("Radio", "Saved. Other nodes must use the same settings to hear you.", -1);
 }

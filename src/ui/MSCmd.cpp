@@ -1,5 +1,6 @@
 #include "MSCmd.h"
 #include <Preferences.h>
+#include <SHA256.h>
 #include <esp_heap_caps.h>
 #include <target.h>
 #include "MyMesh.h"
@@ -449,10 +450,21 @@ void setChannel(int idx, const char* name, const uint8_t secret16[16]) {
   push(f, sizeof(f));
 }
 
-void setRadio(float freq_mhz, float bw_khz, uint8_t sf, uint8_t cr) {
-  uint8_t f[11]; f[0] = CMD_SET_RADIO_PARAMS;
+void setRadio(float freq_mhz, float bw_khz, uint8_t sf, uint8_t cr, bool repeat) {
+  // the repeat byte must always be sent: MeshCore takes a missing one as "repeat off" (it used to switch repeating off
+  // whenever the radio settings were changed on this screen)
+  uint8_t f[12]; f[0] = CMD_SET_RADIO_PARAMS;
   uint32_t fr = (uint32_t)lroundf(freq_mhz * 1000.0f), bw = (uint32_t)lroundf(bw_khz * 1000.0f);
-  memcpy(f + 1, &fr, 4); memcpy(f + 5, &bw, 4); f[9] = sf; f[10] = cr;
+  memcpy(f + 1, &fr, 4); memcpy(f + 5, &bw, 4); f[9] = sf; f[10] = cr; f[11] = repeat ? 1 : 0;
+  push(f, sizeof(f));
+}
+void setAutoAdd(uint8_t config, uint8_t max_hops) { uint8_t f[3] = { 58 /* CMD_SET_AUTOADD_CONFIG */, config, max_hops }; push(f, 3); }
+void setFloodScope(const char* name) {
+  if (!name || !*name) { uint8_t f[1] = { 63 /* CMD_SET_DEFAULT_FLOOD_SCOPE */ }; push(f, 1); return; }
+  uint8_t f[1 + 31 + 16] = {}; f[0] = 63;
+  strncpy((char*)f + 1, name, 30);
+  SHA256 sha; sha.update(name, strlen(name)); uint8_t h[32]; sha.finalize(h, 32);   // MeshCore TransportKeyStore::getAutoKeyFor
+  memcpy(f + 32, h, 16);
   push(f, sizeof(f));
 }
 void setTxPower(int8_t dbm) { uint8_t f[2] = { CMD_SET_RADIO_TX_POWER, (uint8_t)dbm }; push(f, 2); }
@@ -468,6 +480,7 @@ void localCli(const char* cmd) {
   if (n < 2) { f[1 + n] = ' '; n++; }   // the handler wants at least 2 bytes of command
   push(f, 1 + n);
 }
+void setPathHashMode(uint8_t mode) { uint8_t f[3] = { 61 /* CMD_SET_PATH_HASH_MODE */, 0, (uint8_t)(mode > 2 ? 2 : mode) }; push(f, 3); }
 void setBlePin(uint32_t pin) { uint8_t f[5]; f[0] = CMD_SET_DEVICE_PIN; memcpy(f + 1, &pin, 4); push(f, 5); }
 void setOther(uint8_t manual_add, uint8_t tb, uint8_t tl, uint8_t te, uint8_t loc_policy, uint8_t multi_acks) {
   uint8_t f[5] = { CMD_SET_OTHER_PARAMS, manual_add, (uint8_t)((tb & 3) | ((tl & 3) << 2) | ((te & 3) << 4)), loc_policy, multi_acks };

@@ -501,6 +501,9 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   flex(col, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
   lv_obj_t* t = label(col, &ms_font_15b, C_TEXT, title);
   lv_obj_t* s = label(col, &ms_font_11, C_MUTED, "");
+  // one line each, cut with dots: a wrapped subtitle (portrait, Large text) pushed the title out of the bar
+  lv_obj_set_size(t, lv_pct(100), lv_font_get_line_height(&ms_font_15b)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(s, lv_pct(100), lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
   if (title_out) *title_out = t;
   if (sub_out) *sub_out = s;
   return h;

@@ -26,6 +26,10 @@ namespace MSUplink {
   void setTapDebug(bool on);
   void setRawHook(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));   // every packet heard (raw bytes), for the UI
   bool addRawListener(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));   // more listeners (up to 4), e.g. map pulses
+  int8_t lastRawRssi();         // RSSI (dBm) of the packet the raw hooks are being called with
+  // Raw packets reach the hooks only while the capture tap reports "connected" (capture on). A drive needs them even
+  // with "Log what this radio hears" off: forced on, the tap is connected but nothing is logged or shared.
+  void setTapForced(bool on);
 
   void begin(MultiSerialInterface* mux);
   void loop();

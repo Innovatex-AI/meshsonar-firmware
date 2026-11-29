@@ -1,6 +1,7 @@
 // Tools: the launcher entries (shared with the Home grid), the Tools tab grid, RF monitor (every packet heard, decoded header), radio statistics, and the radio / node settings
 // (name, preset, frequency, bandwidth, spreading factor, coding rate, TX power, adverts).
 #include "MSUIPriv.h"
+#include "MSDrive.h"
 #include "MSIcons.h"
 #include "MSCmd.h"
 #include "MSUplink.h"
@@ -22,7 +23,7 @@ static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool 
   MSI_CHATS, MSI_NODES, MSI_MAP, MSI_DISCOVER, MSI_PACKETS, MSI_SPECTRUM, MSI_PROBE, MSI_TRACE, MSI_RADIO, MSI_STATS, MSI_TERMINAL,
   MSI_GPS, MSI_SENSORS, MSI_APPS, MSI_SONAR, MSI_WIFI, MSI_WEB, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
-  "Chats", "Nodes", "Map", "Discover", "Packets", "Spectrum", "Signal probe", "Trace", "Radio", "Radio stats", "Terminal", "GPS",
+  "Chats", "Nodes", "Drive", "Discover", "Packets", "Spectrum", "Signal probe", "Trace", "Radio", "Radio stats", "Terminal", "GPS",
   "Sensors", "Apps", "MeshSonar", "Wi-Fi", "Web console", "Updates", "Settings", "Advert here", "Advert flood", "Screen off" };
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
@@ -74,7 +75,12 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
   switch (id) {
     case L_CHATS: { int u = T->unread(); if (u) { snprintf(out, n, "%d unread", u); *hot = true; } else snprintf(out, n, "No unread"); break; }
     case L_NODES: snprintf(out, n, "%d contacts", the_mesh.getNumContacts()); break;
-    case L_MAP: snprintf(out, n, "Offline maps"); break;
+    case L_MAP: {   // the Drive tab is the map with the drive controls: say which matters now
+      MSDrive::Stats st; MSDrive::stats(st);
+      if (MSDrive::state() != MSDrive::IDLE) { snprintf(out, n, "%u pings, %u%%", (unsigned)st.pings, st.heard_pct); *hot = true; }
+      else snprintf(out, n, "Map and drive");
+      break;
+    }
     case L_DISCOVER: {
       if (!disc_buf) disc_buf = (UITask::Discovered*) heap_caps_calloc(24, sizeof(UITask::Discovered), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
       int k = disc_buf ? T->discovered(disc_buf, 24) : 0;

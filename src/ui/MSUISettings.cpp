@@ -261,7 +261,12 @@ static void ble_pin_done(const char* t) {
 #ifdef BLE_PIN_CODE
   ::ble_apply_pin(pin ? pin : (uint32_t)BLE_PIN_CODE);
 #endif
-  char m[48]; snprintf(m, sizeof(m), "PIN %06u. New pairings use it now.", (unsigned)(pin ? pin : (uint32_t)BLE_PIN_CODE));
+#ifdef BLE_PIN_CODE
+  const uint32_t def_pin = BLE_PIN_CODE;
+#else
+  const uint32_t def_pin = 0;   // the Wi-Fi companion build has no Bluetooth link
+#endif
+  char m[48]; snprintf(m, sizeof(m), "PIN %06u. New pairings use it now.", (unsigned)(pin ? pin : def_pin));
   toast("Bluetooth PIN", m, -1);
   refresh_page(P_SETTINGS, false);
 }

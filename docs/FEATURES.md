@@ -369,3 +369,31 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
   stored). No neighbour discovery. Settings in NVS `msdrive` (`int`, `dist`, `listen`, `uplive`, `upmin`).
 - Console: `drive status`, `drive start [label]`, `drive stop`, `drive now`, `drive list`, `drive upload`,
   `drive key`, `drive key new`, `drive set interval|dist|listen|live|every N`.
+
+## Round 1 (2026-11-28): compose, status bar, Drive tab, emoji, defaults
+
+- **Compose and keyboard** (`src/ui/MSUI.cpp` build_compose): the same layout in portrait and landscape: close /
+  recipient / Send, the text field (two lines in portrait), a row of quick-message chips, and a full QWERTY keyboard
+  (portrait keys about 24 x 46 px, landscape about 32 x 34 px). Letters type where the finger lands and never repeat.
+- **Quick messages**: ranked by what MeshCore users really send on public channels (MeshSonar data: 354k channel
+  messages over 30 days to 2026-11-28, bot commands left out). The chip row shows the most used ("All" opens the grouped
+  list: test and copy, yes/no/thanks, hello, signal report, questions, status). `{hops}` and `{snr}` fill in from the
+  newest message heard in the open chat, `{near}` from the nearest town to your position; a phrase whose value is not
+  known is not offered. Tap adds the phrase, hold sends it at once.
+- **Emoji**: the ~55 most used emoji (Noto Emoji, OFL) are fallbacks of the text fonts at 13/16/18 px (2 bpp), so
+  received 👍 👋 😂 show instead of boxes; 👍 and 👋 are quick-message chips.
+- **Status bar**: time; then only what needs attention: unread messages, newly heard repeaters (from Discover runs),
+  a drive in progress (heard/pings); Bluetooth (teal when the phone app is connected) and battery (red at 15 % or less).
+  Rotation lock, Wi-Fi and GPS icons were removed from it (their state is on Home and in Settings).
+- **Chats**: an "N new" line where the unread messages start, and the chat opens there; messages that mention you have
+  a highlight border; hold any message for Reply (channel and room messages), Copy to message, Send again (a failed
+  direct message) and Details (time, delivery, SNR, hops, round trip).
+- **Drive tab** (`src/ui/MSUIDrive.cpp`): the bottom bar is Home | Chats | Drive | Tools | More. The Drive tab is the map
+  with a control strip: Start / Stop, the live state ("Waiting for GPS", "Listening 6 s", "Heard by 3"), the drive so
+  far (pings, heard %, distance, time; tap the text to ping now), and a sheet with the numbers, the repeaters that heard
+  you, settings (ping every, move at least, listen, upload while driving, upload every), MeshSonar upload and the radio's
+  own driver key, and the drives kept on the radio. The engine is described in "Drive" above.
+- **Bluetooth pairing PIN**: 000000 by default (MeshCore picks a random PIN on every boot for its 123456 default on
+  display builds). A PIN the user set, including 123456, is kept. Settings shows the PIN; the More tab's Bluetooth tile
+  shows it while no phone is connected; a new PIN is used by the next pairing without a restart.
+- **TX power**: the default is the maximum, 22 dBm (`LORA_TX_POWER`); a saved setting is kept.

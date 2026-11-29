@@ -142,7 +142,13 @@ bool addRawListener(void (*hook)(const uint8_t*, size_t, int8_t)) {
   return false;
 }
 
+static int8_t last_rssi = 0;
+static bool tap_forced = false;
+int8_t lastRawRssi() { return last_rssi; }
+void setTapForced(bool on) { tap_forced = on; }
+
 static void on_rx_frame(const uint8_t* f, size_t len) {
+  last_rssi = (int8_t)f[2];
   if (raw_hook) raw_hook(f + 3, len - 3, (int8_t)f[1]);
   for (int i = 0; i < 4 && raw_more[i]; i++) raw_more[i](f + 3, len - 3, (int8_t)f[1]);
   if (rf_ring) {   // RF monitor ring (newest 48 packets heard)
@@ -191,7 +197,7 @@ public:
   void disable() override { }
   // always enabled: the touch UI sends companion commands through here (MSCmd) and reads their replies
   bool isEnabled() const override { return true; }
-  bool isConnected() const override { return cap_on; }
+  bool isConnected() const override { return cap_on || tap_forced; }
   bool isWriteBusy() const override { return false; }
   size_t writeFrame(const uint8_t src[], size_t len) override {
     if (tap_debug) Serial.printf("TAP frame 0x%02X len %u\n", src[0], (unsigned)len);

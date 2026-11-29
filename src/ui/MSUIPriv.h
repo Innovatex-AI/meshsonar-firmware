@@ -152,6 +152,8 @@ void compose_open_with(const char* to_name, const char* initial);
 void compose_open_for_thread(const char* to_name);
 // the thread module sends what was typed
 void thread_send_text(const char* text);
+// the newest message heard in the open chat (for "{hops} hops" / "SNR {snr}" quick replies); false = none yet
+bool thread_last_rx(int8_t& snr4, uint8_t& hops);
 // Home (MSUIHome.cpp)
 void build_home(); void refresh_home();
 void home_loop();                 // sensor samples, network stats, nearest place

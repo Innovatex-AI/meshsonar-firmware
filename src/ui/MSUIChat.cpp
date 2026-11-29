@@ -42,6 +42,19 @@ static bool thread_is_repeater() {
   return c && c->type == ADV_TYPE_REPEATER;
 }
 
+bool thread_last_rx(int8_t& snr4, uint8_t& hops) {
+  for (int i = T->messageCount() - 1; i >= 0; i--) {
+    const MSMessage* m = T->message(i);
+    if (m->flags & 1) continue;
+    bool in = t_kind == 0 ? ((m->kind == MK_DM_IN || m->kind == MK_ROOM_IN) && memcmp(m->key, t_key, 6) == 0)
+                          : (m->kind == MK_CH_IN && m->key[0] == t_key[0]);
+    if (!in) continue;
+    snr4 = m->snr4; hops = m->hops;
+    return true;
+  }
+  return false;
+}
+
 void thread_send_text(const char* text) {
   if (thread_is_repeater()) T->sendCLI(t_key, text);   // a repeater's thread is its command line
   else if (t_kind == 0) T->sendDM(t_key, text); else T->sendChannel(t_key[0], text);

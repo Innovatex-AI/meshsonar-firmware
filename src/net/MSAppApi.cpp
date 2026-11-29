@@ -841,7 +841,7 @@ static void h_gone_list_probes() { if (!need_auth()) return; static const char b
 static void h_gone_list_apps() { if (!need_auth()) return; static const char b[] = "{\"installed\":[],\"running\":\"\",\"removed\":true}"; send_json(200, b, sizeof(b) - 1); }
 static void h_gone_action() {
   if (!need_auth()) return;
-  static const char b[] = "{\"ok\":false,\"message\":\"Removed in this firmware (0.3): use the Drive tab for coverage.\"}";
+  static const char b[] = "{\"ok\":false,\"message\":\"Removed from this radio firmware: use the Drive tab for coverage.\"}";
   send_json(410, b, sizeof(b) - 1);
 }
 

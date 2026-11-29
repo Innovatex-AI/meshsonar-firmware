@@ -1,4 +1,5 @@
 #include "MSNetGate.h"
+#include "MSTlsWdt.h"
 #include "MSNetStats.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
@@ -259,6 +260,7 @@ static bool fetch_summary() {
 }
 
 static void fetch_task(void*) {
+  MSTlsWdt::begin();   // see MSTlsWdt.h
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   bool ok = true;
   task_state[0] = 0;
@@ -268,6 +270,7 @@ static void fetch_task(void*) {
   task_hw = uxTaskGetStackHighWaterMark(nullptr);
   task_done = true;
   if (gated) MSNetGate::give();
+  MSTlsWdt::end();
   vTaskDelete(nullptr);
 }
 

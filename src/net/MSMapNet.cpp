@@ -1,4 +1,5 @@
 #include "MSNetGate.h"
+#include "MSTlsWdt.h"
 #include "MSMapNet.h"
 #include "MSWifi.h"
 #include "MSMvt.h"
@@ -453,6 +454,7 @@ static void wait_uplink_quiet() {
 }
 
 static void task_fn(void*) {
+  MSTlsWdt::begin();   // see MSTlsWdt.h
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   MSMvt::yield_fn = yield_cb;
   uint32_t idle_since = millis();
@@ -472,6 +474,7 @@ static void task_fn(void*) {
   stack_hwm = (int)uxTaskGetStackHighWaterMark(nullptr);
   task = nullptr; task_on = false;
   if (gated) MSNetGate::give();
+  MSTlsWdt::end();
   vTaskDelete(nullptr);
 }
 

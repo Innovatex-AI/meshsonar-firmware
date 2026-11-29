@@ -11,6 +11,7 @@
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <mqtt_client.h>
+#include "MSTlsWdt.h"
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Arduino's WiFiClientSecure shadows the header)
 #include <mbedtls/platform.h>
 #include <time.h>
@@ -350,8 +351,14 @@ static void make_token() {
   token_exp = now + MSToken::LIFETIME_S;
 }
 
+// the MQTT task's TLS handshake has the same core 0 watchdog risk as the HTTPS tasks (MSTlsWdt.h): off from
+// "before connect" until connected, refused or failed
+static bool mq_wdt_off = false;
+static void mq_wdt(bool off) { if (off == mq_wdt_off) return; mq_wdt_off = off; if (off) MSTlsWdt::begin(); else MSTlsWdt::end(); }
 static void mqtt_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
   (void)arg; (void)base; (void)data;
+  if (id == MQTT_EVENT_BEFORE_CONNECT) mq_wdt(true);
+  else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED || id == MQTT_EVENT_ERROR) mq_wdt(false);
   if (id == MQTT_EVENT_CONNECTED) { mq_up = true; snprintf(state, sizeof(state), "Connected to MeshSonar (%s)", iata_code); last_status = 0; Serial.println("UPLINK connected"); }
   else if (id == MQTT_EVENT_PUBLISHED) {   // QoS 1 ack from the broker (handled in loop)
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;

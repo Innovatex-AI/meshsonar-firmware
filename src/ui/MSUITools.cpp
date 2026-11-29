@@ -361,15 +361,21 @@ static void apply_cb(lv_event_t* e) {
 }
 static void rename_cb(lv_event_t* e) { (void)e; promptText("Node name (what others see)", T->prefs()->node_name, name_done); }
 
+// Landscape: caption, value, - and + on one line. Portrait (and Large text) has no room for that: the caption sits
+// on its own small line above the value (they overlapped: "Frequen910.525").
 static lv_obj_t* stepper(lv_obj_t* parent, const char* cap, int minus_id, int plus_id) {
-  lv_obj_t* r = box(parent, SW - 12, 36, NONE);
-  lv_obj_t* l = label(r, &ms_font_13, C_MUTED, cap); lv_obj_align(l, LV_ALIGN_LEFT_MID, 4, 0);
+  bool narrow = SW < 300;
+  lv_obj_t* r = box(parent, SW - 12, narrow ? 48 : 36, NONE);
+  lv_obj_t* l = label(r, narrow ? &ms_font_11 : &ms_font_13, C_MUTED, cap);
+  if (narrow) { lv_obj_align(l, LV_ALIGN_TOP_LEFT, 4, 0); }
+  else lv_obj_align(l, LV_ALIGN_LEFT_MID, 4, 0);
   lv_obj_t* m = button(r, 40, 32, C_SURF_HI, C_TEXT, LV_SYMBOL_MINUS, step_cb, (void*)(intptr_t)minus_id);
   lv_obj_align(m, LV_ALIGN_RIGHT_MID, -50, 0);
   lv_obj_t* p = button(r, 40, 32, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, step_cb, (void*)(intptr_t)plus_id);
   lv_obj_align(p, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_t* v = label(r, &ms_font_15b, C_TEXT, "");
-  lv_obj_align(v, LV_ALIGN_RIGHT_MID, -98, 0);
+  if (narrow) lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 4, -2);
+  else lv_obj_align(v, LV_ALIGN_RIGHT_MID, -98, 0);
   return v;
 }
 
@@ -386,10 +392,11 @@ void build_radio() {
   pressable(nr);
   lv_obj_add_event_cb(nr, rename_cb, LV_EVENT_CLICKED, nullptr);
   v_name = label(nr, &ms_font_13, C_TEXT, "");
+  lv_obj_set_size(v_name, SW - 12 - 20 - 90, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(v_name, LV_LABEL_LONG_DOT);
   lv_obj_align(v_name, LV_ALIGN_LEFT_MID, 10, 0);
   lv_obj_t* ed = label(nr, &ms_font_11, C_ACCENT, LV_SYMBOL_EDIT " Rename");
   lv_obj_align(ed, LV_ALIGN_RIGHT_MID, -10, 0);
-  lv_obj_t* pr = button(body, SW - 12, 34, C_SURF_HI, C_ACCENT, "Use the USA / Canada preset (910.525 MHz, BW 62.5, SF7, CR5)", step_cb, (void*)10);
+  lv_obj_t* pr = button(body, SW - 12, 34, C_SURF_HI, C_ACCENT, SW < 300 ? "Use the USA / Canada preset" : "Use the USA / Canada preset (910.525 MHz, BW 62.5, SF7, CR5)", step_cb, (void*)10);
   lv_label_set_long_mode(lv_obj_get_child(pr, 0), LV_LABEL_LONG_DOT);
   lv_obj_set_width(lv_obj_get_child(pr, 0), SW - 24);
   v_freq = stepper(body, "Frequency", 0, 1);

@@ -356,7 +356,20 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   MSUI::onEvent(MSUI::EV_MESSAGE);
 }
 
+// A drive ping ("<name>: MS:<10 of 0-9a-z>") on #wardriving. Once the radio has joined the channel for its own drives,
+// every other driver's pings arrive as channel messages: dozens an hour of unread counts and banners (2026-11-29: 81
+// unread overnight). They are not chat, so they are not stored; the drive engine reads repeats from raw packets.
+static bool is_drive_ping(const ChannelDetails& ch, const char* text) {
+  if (strcasecmp(ch.name, "#wardriving") != 0) return false;
+  const char* sep = strstr(text, ": ");
+  const char* t = sep ? sep + 2 : text;
+  if (strncmp(t, "MS:", 3) != 0) return false;
+  for (int i = 3; i < 13; i++) { char c = t[i]; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'))) return false; }
+  return t[13] == 0;
+}
+
 void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const char* text) {
+  if (is_drive_ping(ch, text)) return;
   MSMessage* m = pushMessage();
   m->kind = MK_CH_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
@@ -644,8 +657,25 @@ static void cleanup_removed_once() {
   Serial.printf("CLEANUP removed-feature settings cleared, %d app files deleted\n", files);
 }
 
+static void s_self_mark_read(const uint8_t* key6) { if (s_self) s_self->markRead(1, key6); }
+
+// drive pings stored before they were filtered (is_drive_ping): mark the #wardriving chat read, once
+static void wardriving_read_once() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  Preferences p;
+  if (p.begin("msui", true)) { bool m = p.getBool("mig3w", false); p.end(); if (m) return; }
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    ChannelDetails cd;
+    if (the_mesh.getChannel(i, cd) && strcasecmp(cd.name, "#wardriving") == 0) { uint8_t k[6] = { (uint8_t)i, 0, 0, 0, 0, 0 }; s_self_mark_read(k); }
+  }
+  if (p.begin("msui", false)) { p.putBool("mig3w", true); p.end(); }
+}
+
 void UITask::loop() {
   cleanup_removed_once();
+  wardriving_read_once();
 #ifdef BLE_PIN_CODE
   ble_pin_default_once();
 #endif

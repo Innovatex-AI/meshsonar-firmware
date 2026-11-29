@@ -182,11 +182,79 @@ off, saved in NVS `mshome` (`mask`, bit 0 clock ... bit 7 network; `chart` = cha
     The console command `card` prints the full advert link for copying to another app.
 - **Repeater ping**: a repeater's thread has a round-arrows button (and the contact page a "Ping" action). One tap logs in
   as guest if needed, sends a status request and writes a line into that thread: SNR and RSSI the repeater heard us at,
-  its battery, uptime, hops (or flood) and the round trip. No answer in 30 s is written as a line too.
+  its battery, uptime, hops (or flood) and the round trip. Both steps go through the request queue (below) and are
+  matched by request id. A status that gets no answer while we thought we were logged in logs in again once (the
+  repeater may have restarted: guests are not saved there); a second miss is written as "no answer".
 - **Repeater and room command replies in the thread**: command lines (MK_CLI_OUT) and replies (MK_CLI_IN) belong to the
   contact's conversation; in a repeater's thread the message field sends a command. They are never counted as unread.
   The contact page console still shows them.
 - **Nodes**: the contact list starts with "N of 350 contacts" (MAX_CONTACTS of this build), amber from 90 %.
+
+## Nodes, contact page and Discover (branch feat/nodes-round1) — `src/ui/MSUINodes.cpp`, `MSCmd.*`, `UITask.*`
+
+### Requests to repeaters, rooms and sensors (MSCmd)
+- MeshCore keeps ONE pending remote request (login, status, telemetry, binary) and clears it on every new one
+  (`clearPendingReqs`, companion MyMesh.cpp). The UI's requests are therefore queued (6 deep, PSRAM) and sent one at a
+  time; the next goes when the answer arrives or the request times out. Request buttons are disabled meanwhile.
+- Each kind (login, status, telemetry, neighbours, owner info) has its own result slot with key prefix, request id,
+  state (queued, sending, waiting, done, refused, error, no answer) and a deadline: MeshCore's estimate (RESP_SENT) + 20 %
+  + 2 s, at least 30 s for a login (a repeater or room sends nothing back for a wrong password). No answer by then:
+  "No answer from X" ("wrong password, or out of range" for a login). Before RESP_SENT: 5 s.
+- The tap sees every frame MeshCore writes, including answers to the phone app. A RESP_* frame counts as ours only when
+  it arrives within 50 ms of MeshCore reading one of our frames (the companion answers inside the same handleCmdFrame
+  call). Status and telemetry pushes are matched by key prefix (MeshCore's own scheme), binary answers (neighbours,
+  owner info) by the tag from our RESP_SENT: MeshCore also pushes unmatched answers with the same code.
+- Login role from the v7 login frame: ACL permissions byte (`f[12] & 3`): Guest / Read-only / Member / Admin (old
+  firmware: admin flag only). Each login keeps its time; the header shows "Admin · logged in 5m ago". After a request to
+  that node times out the login is "unknown" until a login succeeds again.
+- Room status is the 52-byte ServerStats (posts and pushes at the end), repeater status the 56-byte RepeaterStats
+  (RX airtime, receive errors). `err_events` is shown as flags (hex), not a count.
+- Neighbours: 14 per answer (the repeater's 130-byte result buffer); "14 of 31" and a More button that asks for the next
+  page (offset) and appends.
+- Telemetry: every Cayenne LPP type MeshCore defines is named (voltage, current, power, temperature, humidity, pressure,
+  altitude, luminosity, GPS, acceleration, ...); channel 1 is the node itself.
+- Favourite keeps the contact's "last heard" (the frame carries lastmod; MeshCore otherwise stamps now).
+- Reset path, Share, Favourite and Remove say "done" only after this radio's RESP_OK (RESP_ERR 3: "radio busy, try
+  again"). A full queue to MeshCore (8 frames) shows "A command was dropped" instead of losing it silently.
+- Commands (CLI): only sent when logged in as admin ("Log in as admin first" otherwise). Each command line shows
+  "sent direct / by flood, waiting", "answered in N s", or "no reply" when no reply came within MeshCore's estimate
+  + 20 % + 2 s (the node waits before it answers). A reboot is shown as "sent (a reboot sends no reply)".
+
+### Contact page (order: what a user checks first)
+1. Header: name; type, role and login age (amber when unknown).
+2. Facts: last heard and path (hops and the path hashes, 1-3 bytes each), distance and compass bearing, position, key.
+3. Actions by type. Repeater: Log in, Ping, Status, Telemetry, Neighbours, Trace. Room: Message, Log in, Status, Trace
+   path. Sensor: Log in, Telemetry, Trace path. Companion: Message, Telemetry, Trace path, On map.
+4. The answer card for the current request: countdown while waiting, the answer, or "No answer".
+5. Admin (logged in as admin, repeaters and rooms): Clock, Sync clock (only when this radio's clock is set), Advert,
+   Advert 0-hop, Version, Radio, TX power, Repeat (repeaters: asks `get repeat` first, then offers on/off with a
+   confirmation), My position (`set lat` / `set lon` from GPS or the Settings position, confirmed), Owner info
+   (REQ_TYPE_GET_OWNER_INFO on repeaters with firmware level 2+, else `get owner.info`), Clear stats, Reboot
+   (confirmed). Serial-only commands (get acl, stats-*, erase, log, get prv.key) are not offered. Answers land in the
+   command log and the thread.
+6. Thread (repeaters), Send cmd, Cmd log, On map, Reset path, Share, Favourite, Remove.
+- Trace: only repeaters forward, so a repeater is traced out and back through itself; rooms, companions and sensors
+  with hops are traced to the last repeater of their path and back. The trace hash is the first byte of each path hash
+  (multi-byte paths), up to 63 entries (31 hops); a longer path is refused with a message. Timeout about 10 s per hop.
+- Sensors: Status is not offered: simple_sensor (MeshCore 1.18) does not answer REQ_TYPE_GET_STATUS.
+- "On map" calls `map_show_node()`; until the map branch is merged a weak stand-in says the map cannot show nodes yet.
+
+### Nodes list
+- "Sort:" button on the line above the rows (Heard / Name / Distance / Hops), saved in NVS `msnodes/sort`; unknown
+  distance or no path sorts last. Rows: type tag, hops, distance and bearing, age in green (< 1 h), muted, or dim (> 3 days).
+- Heard: adverts heard recently, contacts or not, with type (from the advert itself, kept for the newest 48 adverts while
+  "Log what this radio hears" is on, or from a discovery answer), hops, key prefix and age; non-contacts are muted and
+  marked "not a contact yet".
+
+### Discover
+- A bar and "Listening... N s left · M answered" during the 8 s window, then "N answered · K new".
+- Results strongest first (by the weaker direction), with a quality word (Excellent / Good / Fair / Weak / Marginal)
+  and bars plus SNR for both directions (it heard us, we heard it). Tap opens a contact; repeaters have Ping (contacts)
+  and Trace (any direct neighbour; a non-contact's trace result shows at the top of the list).
+- History of the last 10 runs (time, answered, new) under the results, including signal probe runs.
+- "NEW": a node that answered and was never seen in a run before and is not a contact. Seen keys are kept in NVS
+  (`msdisc/seen`, 128). `discover_new_count()` = new repeaters from runs finished while Discover was not open, until
+  `discover_ack_new()` (opening Discover or tapping Again clears it).
 
 # MeshSonar firmware features: notes and limits
 

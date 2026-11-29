@@ -94,12 +94,22 @@ public:
   void addNote(const uint8_t* key_prefix, const char* peer, const char* text);   // local line in a contact's thread (MK_NOTE)
 
   // last trace / discovery results for the tools screens
-  struct TraceResult { uint32_t tag; uint8_t len; uint8_t hashes[16]; int8_t snrs[17]; uint32_t at_ms; };
+  // A trace path holds 1-byte hashes; MeshCore appends one SNR per hop to the packet path (at most 63), so a trace can
+  // be up to 63 entries: 31 hops out, the far end and 31 back.
+  static const int TRACE_MAX = 63;
+  struct TraceResult {
+    uint32_t tag; uint8_t len; uint8_t hashes[TRACE_MAX + 1]; int8_t snrs[TRACE_MAX + 2]; uint32_t at_ms;   // answer
+    uint8_t key[6];          // the contact (or discovered node) it was started for
+    uint8_t sent_len;        // entries in the path sent
+    uint32_t started_ms, timeout_ms;   // started_ms 0 = never started
+  };
   struct Discovered { uint8_t prefix[8]; uint8_t type; int8_t snr_out4; int8_t snr_in4; uint32_t at_ms; };
   const TraceResult& lastTrace() const { return _trace; }
+  bool traceWaiting() const;   // started, no answer yet, not timed out
   int  discovered(Discovered* out, int max) const;
   bool startDiscovery();
-  bool startTrace(const uint8_t* path, uint8_t len);
+  uint32_t discoveryStartedMs() const { return _disc_started_ms; }   // 0 = none yet
+  bool startTrace(const uint8_t* path, uint8_t len, const uint8_t* key6 = nullptr);
   void onRawRx(const uint8_t* raw, size_t len, int8_t snr4);   // marks our own channel messages "heard" when repeated
 
 private:
@@ -117,6 +127,7 @@ private:
 
   TraceResult _trace = {};
   Discovered* _disc = nullptr; int _ndisc = 0; uint32_t _disc_tag = 0;   // 24, PSRAM
+  uint32_t _disc_started_ms = 0;
 
   MSMessage* pushMessage();
   MSMessage* findById(uint32_t id);

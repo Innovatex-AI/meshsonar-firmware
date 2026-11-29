@@ -144,7 +144,7 @@ static void card_btn_cb(lv_event_t* e) {
     if (c.legacy) MSCmd::importContact(c.advert, c.advert_len);
     else MSCmd::addContactByKey(c.pub, c.type, c.name);
     memcpy(add_pending_pub, c.pub, 32); strncpy(add_pending_name, c.name, sizeof(add_pending_name) - 1);
-    add_pending_at = millis(); add_pending_seq = MSCmd::seq();
+    add_pending_at = millis(); add_pending_seq = MSCmd::ackSeq();
     toast("Contact card", "Adding the contact...", -1);
     return;
   }
@@ -264,7 +264,11 @@ static void share_finish() {
 }
 
 // ------------------------------------------------------------------ repeater ping
-struct Ping { bool active; uint8_t pub[32]; int stage; uint32_t t0, sent_ms, status_seq; uint32_t login_seq; char name[32]; };
+// Stage 0: guest login (only when not logged in). Stage 1: status request. Both go through MSCmd's request queue and
+// are matched by request id, so an answer to another screen's (or the phone app's) request is never taken for ours.
+// A status that times out while we thought we were logged in usually means the repeater restarted and forgot us
+// (guests are not saved there): MSCmd then marks the login unknown and the ping logs in again once.
+struct Ping { bool active; uint8_t pub[32]; int stage; uint32_t t0, sent_ms; uint32_t req; bool relogged; char name[32]; };
 static Ping pg = {};
 
 bool ping_active(const uint8_t* prefix6) { return pg.active && memcmp(pg.pub, prefix6, 6) == 0; }
@@ -276,10 +280,14 @@ static void ping_note(const char* text) {
 }
 
 static void ping_send_status() {
-  const MSCmd::Reply* s = MSCmd::lastStatus();
-  pg.status_seq = s ? s->seq : 0;
   pg.stage = 1; pg.sent_ms = millis();
-  MSCmd::status(pg.pub);
+  pg.req = MSCmd::status(pg.pub);
+  if (!pg.req) ping_note("Ping: the radio is busy, try again");
+}
+static void ping_send_login() {
+  pg.stage = 0; pg.sent_ms = millis();
+  pg.req = MSCmd::login(pg.pub, "");   // status needs a login: try as guest
+  if (!pg.req) ping_note("Ping: the radio is busy, try again");
 }
 
 void ping_repeater(const uint8_t* pub32) {
@@ -290,7 +298,7 @@ void ping_repeater(const uint8_t* pub32) {
   pg.active = true; memcpy(pg.pub, pub32, 32); strncpy(pg.name, c->name, sizeof(pg.name) - 1);
   pg.t0 = millis();
   if (MSCmd::loggedIn(pub32)) ping_send_status();
-  else { pg.stage = 0; pg.login_seq = MSCmd::seq(); MSCmd::login(pub32, ""); }   // status needs a login: try as guest
+  else ping_send_login();
   list_dirty = true;
 }
 
@@ -302,28 +310,36 @@ static void fmt_up(char* out, size_t n, uint32_t s) {
 
 static void ping_poll(uint32_t now) {
   if (!pg.active) return;
+  char t[164];
   if (pg.stage == 0) {
-    if (MSCmd::loggedIn(pg.pub)) { ping_send_status(); return; }
-    const MSCmd::Reply& r = MSCmd::last();
-    if (r.seq != pg.login_seq && r.kind == MSCmd::RK_LOGIN_FAIL && memcmp(r.prefix, pg.pub, 6) == 0) { ping_note("Ping: guest login refused. Log in from the contact page, then ping again."); return; }
-    if (now - pg.t0 > 25000) ping_note("Ping: no answer to the login (25 s)");
-    return;
+    const MSCmd::Reply* r = MSCmd::result(MSCmd::RQ_LOGIN);
+    if (!r || r->req_id != pg.req) { if (now - pg.sent_ms > 90000) ping_note("Ping: the radio never sent the login"); return; }   // still queued
+    switch (r->state) {
+      case MSCmd::ST_DONE: ping_send_status(); return;
+      case MSCmd::ST_REFUSED: ping_note("Ping: guest login refused. Log in from the contact page, then ping again."); return;
+      case MSCmd::ST_TIMEOUT: ping_note("Ping: no answer to the login (out of range?)"); return;
+      case MSCmd::ST_ERROR: snprintf(t, sizeof(t), "Ping: login not sent: %s", MSCmd::errText(r->err)); ping_note(t); return;
+      default: return;
+    }
   }
-  const MSCmd::Reply* s = MSCmd::lastStatus();
-  if (s && s->seq != pg.status_seq && memcmp(s->prefix, pg.pub, 6) == 0) {
+  const MSCmd::Reply* s = MSCmd::result(MSCmd::RQ_STATUS);
+  if (!s || s->req_id != pg.req) { if (now - pg.sent_ms > 90000) ping_note("Ping: the radio never sent the status request"); return; }
+  if (s->state == MSCmd::ST_DONE) {
     const MSCmd::RepeaterStatus& st = s->status;
     ContactInfo* c = the_mesh.lookupContactByPubKey(pg.pub, 32);
     char hops[24];
     if (!c || c->out_path_len == 0xFF) snprintf(hops, sizeof(hops), "flood");
     else snprintf(hops, sizeof(hops), "%d hop%s", c->out_path_len & 63, (c->out_path_len & 63) == 1 ? "" : "s");
     char up[20]; fmt_up(up, sizeof(up), st.up_s);
-    char t[164];
     snprintf(t, sizeof(t), "Ping: heard us at %.1f dB, %d dBm · battery %.2f V · up %s · %s · %.1f s",
-             st.last_snr4 / 4.0f, st.last_rssi, st.batt_mv / 1000.0f, up, hops, (now - pg.sent_ms) / 1000.0f);
+             st.last_snr4 / 4.0f, st.last_rssi, st.batt_mv / 1000.0f, up, hops, (now - s->sent_ms) / 1000.0f);
     ping_note(t);
-    return;
+  } else if (s->state == MSCmd::ST_TIMEOUT) {
+    if (!pg.relogged) { pg.relogged = true; ping_send_login(); return; }   // it may have restarted: log in again once
+    ping_note("Ping: no answer to the status request (out of range?)");
+  } else if (s->state == MSCmd::ST_ERROR) {
+    snprintf(t, sizeof(t), "Ping: status not sent: %s", MSCmd::errText(s->err)); ping_note(t);
   }
-  if (now - pg.sent_ms > 30000) ping_note("Ping: no answer in 30 s");
 }
 
 // ------------------------------------------------------------------ loop
@@ -335,7 +351,7 @@ void chat_loop() {
   if (add_pending_at) {
     bool have = the_mesh.lookupContactByPubKey(add_pending_pub, 32) != nullptr;
     if (have) { add_pending_at = 0; char t[64]; snprintf(t, sizeof(t), "%s added to contacts", add_pending_name); toast("Contact card", t, -1); list_dirty = true; }
-    else if (MSCmd::seq() != add_pending_seq && MSCmd::last().kind == MSCmd::RK_ERR) { add_pending_at = 0; toast("Contact card", MSCmd::last().err == 3 ? "Contacts are full" : "Could not add the contact", -1); }
+    else if (MSCmd::ackSeq() != add_pending_seq && !MSCmd::ackOk()) { add_pending_at = 0; toast("Contact card", MSCmd::ackErr() == 3 ? "Contacts are full" : "Could not add the contact", -1); }
     else if (now - add_pending_at > 5000) { add_pending_at = 0; toast("Contact card", "No answer from the contact list", -1); }
   }
 }

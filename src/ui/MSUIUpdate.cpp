@@ -112,6 +112,7 @@ void build_update() {
   lv_obj_align(u_check, LV_ALIGN_LEFT_MID, 0, 0);
   u_auto = button(row2, W - 6 - cw, 40, C_SURF_HI, C_TEXT, "Daily: on", auto_cb, nullptr);
   lv_obj_align(u_auto, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_add_flag(u_auto, LV_OBJ_FLAG_HIDDEN);   // no daily check any more
 
   // progress
   u_bar = lv_bar_create(l);

@@ -7,6 +7,7 @@
 #include "MSImu.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
+#include "MSNetStats.h"
 #include "MSOta.h"
 #include "MSKeyboard.h"
 #include "MSHomeData.h"
@@ -1062,7 +1063,7 @@ static void refresh_more() {
 // SD card, touch, motion sensor, rotation), Contacts and messages. Cells are made once; refresh changes their text.
 enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
        I_BLE, I_APP, I_WIFI, I_IP, I_WEB, I_UPLINK, I_OWNER, I_DRIVEKEY,
-       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT,
+       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP,
        I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
 static lv_obj_t* i_v[I_COUNT];
 
@@ -1100,7 +1101,8 @@ static void build_info() {
   i_v[I_RAM] = fact(g, F_WIDE, "Internal RAM free · largest block"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
   i_v[I_FLASH] = fact(g, F_WIDE, "Flash storage (SPIFFS)"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
-  i_v[I_ROT] = fact(g, F_HALF, "Rotation");
+  i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temperature");
+  button(body, iw, 34, C_SURF_HST, C_TEXT, "Sensor readings and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
   fact_caption(body, "CONTACTS AND MESSAGES");
   g = fact_grid(body, iw);
   i_v[I_CONTACTS] = fact(g, F_HALF, "Contacts");       i_v[I_HEARD1H] = fact(g, F_HALF, "Heard recently");
@@ -1187,6 +1189,7 @@ static void refresh_info() {
   if (TOUCH.isOk()) snprintf(b, sizeof(b), "OK · sensitivity %s", SENS[TOUCH.sensitivity() % 3]);
   lbl_set(i_v[I_TOUCH], b);
   lbl_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
+  snprintf(b, sizeof(b), "%.1f C (not air)", temperatureRead()); lbl_set(i_v[I_TEMP], b);
   snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); lbl_set(i_v[I_ROT], b);
   // contacts and messages
   snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); lbl_set(i_v[I_CONTACTS], b);
@@ -1420,7 +1423,7 @@ static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == 
 
 void refresh_page(Page p, bool lists) {
   switch (p) {
-    case P_HOME: refresh_home(); break;
+    case P_HOME: MSNetStats::refreshIfOlder(15 * 60); refresh_home(); break;
     case P_CHATS: if (lists) refresh_chats(); break;
     case P_THREAD: if (lists) refresh_thread(); break;
     case P_NODES: if (lists) refresh_nodes(); break;

@@ -812,10 +812,11 @@ static void quick_fill() {
     lv_obj_set_width(cap, SW - 12);
     for (int i = 0; i < QUICK_N; i++) {
       if (QUICK[i].group != g || !quick_expand(QUICK[i].text, q, sizeof(q))) continue;
-      lv_obj_t* b = button(list, bw, 32, C_SURF_HI, C_TEXT, q, quick_cb, (void*)(intptr_t)i);
+      // sized to the phrase (a fixed grid wrapped and clipped the longer ones), at least a comfortable tap width
+      lv_obj_t* b = button(list, LV_SIZE_CONTENT, 32, C_SURF_HI, C_TEXT, q, quick_cb, (void*)(intptr_t)i);
       lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
-      lv_label_set_long_mode(lv_obj_get_child(b, 0), LV_LABEL_LONG_DOT);
-      lv_obj_set_width(lv_obj_get_child(b, 0), bw - 8);
+      lv_obj_set_style_min_width(b, bw / 2, 0);
+      lv_obj_set_style_pad_hor(b, 12, 0);
     }
   }
 }

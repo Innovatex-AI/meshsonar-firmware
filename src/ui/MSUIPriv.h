@@ -9,7 +9,10 @@
 extern MyMesh the_mesh;
 
 LV_FONT_DECLARE(ms_font_11);
-LV_FONT_DECLARE(ms_font_13);
+LV_FONT_DECLARE(ms_font_13)
+LV_FONT_DECLARE(ms_emoji_13)
+LV_FONT_DECLARE(ms_emoji_16)
+LV_FONT_DECLARE(ms_emoji_18);
 LV_FONT_DECLARE(ms_font_15b);
 LV_FONT_DECLARE(ms_font_22c);
 LV_FONT_DECLARE(ms_font_52c);

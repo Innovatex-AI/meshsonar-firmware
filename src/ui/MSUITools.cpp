@@ -1,4 +1,4 @@
-// Tools: the launcher entries (shared with the Home grid), the Tools tab grid, RF monitor (every packet heard, decoded header), radio statistics, and the radio / node settings
+// Tools: the launcher entries (shared with the Home grid), the Tools tab grid, Packets (every packet heard, decoded header, filter chips), radio statistics, and the radio / node settings
 // (name, preset, frequency, bandwidth, spreading factor, coding rate, TX power, adverts).
 #include "MSUIPriv.h"
 #include "MSDrive.h"
@@ -29,6 +29,8 @@ const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] 
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
 
 static lv_obj_t *tl_body, *tl_stats;
+enum { TS_NOISE, TS_LAST, TS_TX, TS_RX, TS_RECV, TS_ERR, TS_SENT, TS_BUDGET, TS_COUNT };
+static lv_obj_t* ts_v[TS_COUNT];
 static lv_obj_t* tl_st[L_COUNT];
 static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_RFMON, L_SPECTRUM, L_PROBE, L_TRACE, L_RADIO, L_STATS, L_TERMINAL, L_GPS,
                                  L_SENSORS, L_APPS, L_SONAR, L_ADVERT, L_FLOOD };
@@ -157,13 +159,15 @@ void build_tools() {
     int id = TOOLS[i];
     tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, id == L_FLOOD ? C_BEACON : C_ACCENT);
   }
-  tl_stats = label(tl_body, &ms_font_11, C_TEXT, "");
-  lv_obj_set_width(tl_stats, SW - 12);
-  lv_label_set_long_mode(tl_stats, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_bg_color(tl_stats, C(C_SURF), 0);
-  lv_obj_set_style_bg_opa(tl_stats, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(tl_stats, 8, 0);
-  lv_obj_set_style_pad_all(tl_stats, 8, 0);
+  // radio statistics: a dense fact grid (the Radio stats tile scrolls it into view)
+  tl_stats = box(tl_body, SW - 12, LV_SIZE_CONTENT, NONE);
+  flex(tl_stats, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  fact_caption(tl_stats, "RADIO STATS");
+  lv_obj_t* g = fact_grid(tl_stats, SW - 12);
+  ts_v[TS_NOISE] = fact(g, F_HALF, "Noise floor");   ts_v[TS_LAST] = fact(g, F_HALF, "Last packet");
+  ts_v[TS_TX] = fact(g, F_HALF, "TX airtime");       ts_v[TS_RX] = fact(g, F_HALF, "RX airtime");
+  ts_v[TS_RECV] = fact(g, F_WIDE, "Received (flood · direct)"); ts_v[TS_ERR] = fact(g, F_WIDE, "Receive errors");
+  ts_v[TS_SENT] = fact(g, F_WIDE, "Sent (flood · direct)");     ts_v[TS_BUDGET] = fact(g, F_WIDE, "TX budget");
 }
 
 void refresh_tools() {
@@ -176,62 +180,165 @@ void refresh_tools() {
   const MSCmd::Reply& pk_rep = pp ? *pp : MSCmd::last();
   static uint32_t asked = 0;
   if (millis() - asked > 15000) { asked = millis(); MSCmd::stats(1); MSCmd::stats(2); }
-  char buf[500]; int o = 0;
-  o += snprintf(buf + o, sizeof(buf) - o, "Radio stats");
+  char b[80];
   if (have_radio) {
     uint32_t up = millis() / 1000; if (!up) up = 1;
-    o += snprintf(buf + o, sizeof(buf) - o, "\nNoise floor %d dBm · last RSSI %d dBm · last SNR %.1f dB\nAirtime since start: TX %lus (%.2f %%), RX %lus (%.1f %%)",
-                  radio_rep.noise_floor, radio_rep.last_rssi, radio_rep.last_snr4 / 4.0f, (unsigned long)radio_rep.air_tx_s, radio_rep.air_tx_s * 100.0f / up,
-                  (unsigned long)radio_rep.air_rx_s, radio_rep.air_rx_s * 100.0f / up);
-    float af = T->prefs()->airtime_factor;
-    if (af > 0) o += snprintf(buf + o, sizeof(buf) - o, "\nTX budget: airtime factor %.1f (at most about %.0f %% of the time)", af, 100.0f / (1.0f + af));
-  }
-  if (have_pk) o += snprintf(buf + o, sizeof(buf) - o, "\nPackets received %lu (flood %lu, direct %lu, errors %lu)\nPackets sent %lu (flood %lu, direct %lu)",
-                             (unsigned long)pk_rep.pk_recv, (unsigned long)pk_rep.pk_recv_flood, (unsigned long)pk_rep.pk_recv_direct, (unsigned long)pk_rep.pk_recv_err,
-                             (unsigned long)pk_rep.pk_sent, (unsigned long)pk_rep.pk_sent_flood, (unsigned long)pk_rep.pk_sent_direct);
-  if (!have_radio && !have_pk) o += snprintf(buf + o, sizeof(buf) - o, "\nAsking the radio...");
-  lv_label_set_text(tl_stats, buf);
+    snprintf(b, sizeof(b), "%d dBm", radio_rep.noise_floor); lbl_set(ts_v[TS_NOISE], b);
+    snprintf(b, sizeof(b), "%d dBm · SNR %.1f", radio_rep.last_rssi, radio_rep.last_snr4 / 4.0f); lbl_set(ts_v[TS_LAST], b);
+    snprintf(b, sizeof(b), "%lus · %.2f %%", (unsigned long)radio_rep.air_tx_s, radio_rep.air_tx_s * 100.0f / up); lbl_set(ts_v[TS_TX], b);
+    snprintf(b, sizeof(b), "%lus · %.1f %%", (unsigned long)radio_rep.air_rx_s, radio_rep.air_rx_s * 100.0f / up); lbl_set(ts_v[TS_RX], b);
+  } else for (int i = TS_NOISE; i <= TS_RX; i++) lbl_set(ts_v[i], "Asking...");
+  float af = T->prefs()->airtime_factor;
+  if (af > 0) snprintf(b, sizeof(b), "Airtime factor %.1f: at most about %.0f %% TX", af, 100.0f / (1.0f + af));
+  else snprintf(b, sizeof(b), "No limit (airtime factor 0)");
+  lbl_set(ts_v[TS_BUDGET], b);
+  if (have_pk) {
+    snprintf(b, sizeof(b), "%lu · %lu flood · %lu direct", (unsigned long)pk_rep.pk_recv, (unsigned long)pk_rep.pk_recv_flood, (unsigned long)pk_rep.pk_recv_direct); lbl_set(ts_v[TS_RECV], b);
+    snprintf(b, sizeof(b), "%lu", (unsigned long)pk_rep.pk_recv_err); lbl_set(ts_v[TS_ERR], b);
+    lbl_color(ts_v[TS_ERR], pk_rep.pk_recv_err ? C_BEACON : C_TEXT);
+    snprintf(b, sizeof(b), "%lu · %lu flood · %lu direct", (unsigned long)pk_rep.pk_sent, (unsigned long)pk_rep.pk_sent_flood, (unsigned long)pk_rep.pk_sent_direct); lbl_set(ts_v[TS_SENT], b);
+  } else { lbl_set(ts_v[TS_RECV], "Asking..."); lbl_set(ts_v[TS_ERR], "Asking..."); lbl_set(ts_v[TS_SENT], "Asking..."); }
 }
 
-// ------------------------------------------------------------------ RF monitor
-static lv_obj_t *rf_list, *rf_sub;
+// ------------------------------------------------------------------ Packets (RF monitor)
+// Header with the pause button; a row of filter chips with how many of each type were heard since start (All, Advert,
+// Text = direct and channel text, ACK, Path, Trace, Other), counted by a raw-packet listener; then the newest packets
+// (MSUplink's ring of 48, newest first), one dense two-line row each: type, route (flood / direct), hops and age on the
+// first line, SNR, RSSI, size and the last hop on the second. The rows are made once and only their text changes; the
+// page refreshes with the 2 s label refresh (and at once when a chip is tapped).
+enum { G_ALL, G_ADVERT, G_TEXT, G_ACK, G_PATH, G_TRACE, G_OTHER, G_COUNT };
+static const char* G_NAME[G_COUNT] = { "All", "Advert", "Text", "ACK", "Path", "Trace", "Other" };
+static volatile uint32_t rf_count[G_COUNT];
+static int rf_filter = G_ALL;
+static int pkt_group(int type) {
+  switch (type) { case 4: return G_ADVERT; case 2: case 5: return G_TEXT; case 3: return G_ACK; case 8: return G_PATH; case 9: return G_TRACE; default: return G_OTHER; }
+}
+static uint32_t group_color(int g) {
+  switch (g) { case G_ADVERT: return C_BEACON; case G_TEXT: return C_ACCENT; case G_ACK: return C_GOOD; case G_PATH: case G_TRACE: return C_HEARD; default: return C_TEXT; }
+}
+static void rf_raw(const uint8_t* raw, size_t len, int8_t snr4) {
+  (void)snr4;
+  if (len < 1) return;
+  rf_count[G_ALL]++;
+  rf_count[pkt_group((raw[0] >> 2) & 15)]++;
+}
+
+static const int RF_ROWS = 30, RF_RING = 48;
+static lv_obj_t *rf_list, *rf_sub, *rf_empty, *rf_chip[G_COUNT];
+static lv_obj_t *rf_row[RF_ROWS], *rf_type[RF_ROWS], *rf_route[RF_ROWS], *rf_age[RF_ROWS], *rf_sig[RF_ROWS];
+static MSUplink::RfPkt* rf_buf = nullptr;   // PSRAM (48 x 52 bytes is too much for the loop task's stack)
 static bool rf_paused = false;
 static void rf_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
-static void rf_pause(lv_event_t* e) { (void)e; rf_paused = !rf_paused; lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e), 0), rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE); }
+static void rf_pause(lv_event_t* e) {
+  rf_paused = !rf_paused;
+  lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e), 0), rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE);
+  refresh_rfmon();
+}
+static void rf_chip_cb(lv_event_t* e) { rf_filter = (int)(intptr_t) lv_event_get_user_data(e); refresh_rfmon(); lv_obj_scroll_to_y(rf_list, 0, LV_ANIM_OFF); }
 
 void build_rfmon() {
+  static bool listening = false;
+  if (!listening) listening = MSUplink::addRawListener(rf_raw);
   lv_obj_t* p = pages[P_RFMON] = make_page(true);
   lv_obj_t* h = header(p, "Packets", rf_back, nullptr, nullptr, &rf_sub);
-  lv_obj_t* b = button(h, 40, 28, C_SURF_HI, C_TEXT, LV_SYMBOL_PAUSE, rf_pause, nullptr);
+  lv_obj_set_width(rf_sub, SW - 100); lv_label_set_long_mode(rf_sub, LV_LABEL_LONG_DOT);
+  lv_obj_t* b = button(h, 40, 28, C_SURF_HI, C_TEXT, rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE, rf_pause, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
-  rf_list = scroll_list(p, SW, FH() - 34);
-  lv_obj_set_pos(rf_list, 0, 34);
+  int l11 = lv_font_get_line_height(&ms_font_11), l13 = lv_font_get_line_height(&ms_font_13);
+  // filter chips, scrolling sideways when they do not fit
+  int chh = l11 + 14, bar = chh + 8;
+  lv_obj_t* chips = box(p, SW, bar, C_BG);
+  lv_obj_set_pos(chips, 0, 34);
+  lv_obj_set_style_pad_hor(chips, 6, 0);
+  flex(chips, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_add_flag(chips, LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(chips, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(chips, LV_SCROLLBAR_MODE_OFF);
+  for (int g = 0; g < G_COUNT; g++) {
+    rf_chip[g] = button(chips, LV_SIZE_CONTENT, chh, C_SURF_HI, C_TEXT, G_NAME[g], rf_chip_cb, (void*)(intptr_t)g);
+    lv_obj_set_style_radius(rf_chip[g], chh / 2, 0);
+    lv_obj_set_style_pad_hor(rf_chip[g], 9, 0);
+    lv_obj_set_style_text_font(lv_obj_get_child(rf_chip[g], 0), &ms_font_11, 0);
+  }
+  rf_list = scroll_list(p, SW, FH() - 34 - bar);
+  lv_obj_set_pos(rf_list, 0, 34 + bar);
+  // rows: type (coloured) | route and hops | age;  SNR · RSSI · size · last hop
+  int tw = 0;
+  for (int i = 0; i < 16; i++) { int w = lv_text_get_width(PTYPE[i], strlen(PTYPE[i]), &ms_font_13, 0); if (w > tw) tw = w; }
+  tw += 8;
+  int aw = lv_text_get_width("59 min", 6, &ms_font_11, 0) + 4;
+  int rh = 3 + l13 + l11 + 4;
+  for (int i = 0; i < RF_ROWS; i++) {
+    lv_obj_t* r = rf_row[i] = box(rf_list, SW, rh, NONE);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_color(r, C(C_SURF_HI), 0);
+    lv_obj_set_style_border_width(r, 1, 0);
+    rf_type[i] = label(r, &ms_font_13, C_TEXT, "");
+    lv_obj_set_size(rf_type[i], tw, l13); lv_label_set_long_mode(rf_type[i], LV_LABEL_LONG_DOT); lv_obj_set_pos(rf_type[i], 8, 2);
+    rf_route[i] = label(r, &ms_font_13, C_TEXT, "");
+    lv_obj_set_size(rf_route[i], SW - 16 - tw - aw, l13); lv_label_set_long_mode(rf_route[i], LV_LABEL_LONG_DOT); lv_obj_set_pos(rf_route[i], 8 + tw, 2);
+    rf_age[i] = label(r, &ms_font_11, C_MUTED, "");
+    lv_obj_set_size(rf_age[i], aw, l11); lv_obj_set_style_text_align(rf_age[i], LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_pos(rf_age[i], SW - 8 - aw, 2 + (l13 - l11) / 2);
+    rf_sig[i] = label(r, &ms_font_11, C_MUTED, "");
+    lv_obj_set_size(rf_sig[i], SW - 16, l11); lv_label_set_long_mode(rf_sig[i], LV_LABEL_LONG_DOT); lv_obj_set_pos(rf_sig[i], 8, 2 + l13);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
+  }
+  rf_empty = label(rf_list, &ms_font_13, C_MUTED, "");
+  lv_obj_set_width(rf_empty, SW - 20); lv_label_set_long_mode(rf_empty, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(rf_empty, 10, 0);
+}
+
+static void fmt_ms_ago(char* out, size_t n, uint32_t ms) {
+  uint32_t s = (millis() - ms) / 1000;
+  if (s < 60) snprintf(out, n, "%us", (unsigned)s);
+  else if (s < 3600) snprintf(out, n, "%u min", (unsigned)(s / 60));
+  else snprintf(out, n, "%u h", (unsigned)(s / 3600));
 }
 
 void refresh_rfmon() {
-  if (rf_paused) return;
-  MSUplink::RfPkt pk[48];
-  int n = MSUplink::recentPackets(pk, 48);
-  lv_label_set_text_fmt(rf_sub, "%lu packets heard since start%s", (unsigned long)MSUplink::packetsSeen(), MSUplink::captureOn() ? "" : " · turn on logging in MeshSonar");
-  lv_obj_clean(rf_list);
-  for (int i = 0; i < n && i < 40; i++) {
-    const MSUplink::RfPkt& p = pk[i];
+  if (!rf_list) return;
+  char b[96];
+  for (int g = 0; g < G_COUNT; g++) {
+    snprintf(b, sizeof(b), "%s %lu", G_NAME[g], (unsigned long)rf_count[g]);
+    lv_obj_t* l = lv_obj_get_child(rf_chip[g], 0);
+    lbl_set(l, b);
+    bool on = g == rf_filter;
+    lv_obj_set_style_bg_color(rf_chip[g], C(on ? C_ACCENT : C_SURF_HI), 0);
+    lbl_color(l, on ? C_ON_ACCENT : (g == G_ALL ? C_TEXT : group_color(g)));
+  }
+  snprintf(b, sizeof(b), "%s%lu heard since start%s", rf_paused ? "Paused · " : "", (unsigned long)MSUplink::packetsSeen(),
+           MSUplink::captureOn() ? "" : " · logging off");
+  lbl_set(rf_sub, b);
+  if (rf_paused) return;   // the list stays as it is (counts keep going)
+  if (!rf_buf) rf_buf = (MSUplink::RfPkt*) heap_caps_calloc(RF_RING, sizeof(MSUplink::RfPkt), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  int n = rf_buf ? MSUplink::recentPackets(rf_buf, RF_RING) : 0, shown = 0;
+  for (int i = 0; i < n && shown < RF_ROWS; i++) {
+    const MSUplink::RfPkt& p = rf_buf[i];
     if (p.len < 2) continue;
     uint8_t hdr = p.raw[0];
-    int route = hdr & 3, type = (hdr >> 2) & 15;
-    int o = (route == 0 || route == 3) ? 5 : 1;
+    int route = hdr & 3, type = (hdr >> 2) & 15, g = pkt_group(type);
+    if (rf_filter != G_ALL && g != rf_filter) continue;
+    int o = (route == 0 || route == 3) ? 5 : 1;   // transport codes before the path length
     int hops = 0, hsz = 1; uint8_t last_hop = 0;
     if (o < p.len) { hsz = (p.raw[o] >> 6) + 1; hops = p.raw[o] & 63; if (hops && o + hsz * hops < (int)sizeof(p.raw)) last_hop = p.raw[o + 1 + hsz * (hops - 1)]; }
-    char title[48], sub[80], clk[8];
-    fmt_clock(clk, sizeof(clk), p.ts);
-    snprintf(title, sizeof(title), "%s  ·  %s", PTYPE[type], ROUTE[route]);
-    if (hops) snprintf(sub, sizeof(sub), "%s · %+.1f dB · %d dBm · %d bytes · %d hop%s, last %02X", clk, p.snr4 / 4.0f, p.rssi, p.len, hops, hops == 1 ? "" : "s", last_hop);
-    else snprintf(sub, sizeof(sub), "%s · %+.1f dB · %d dBm · %d bytes · direct from sender", clk, p.snr4 / 4.0f, p.rssi, p.len);
-    uint32_t col = type == 4 ? C_BEACON : (type == 5 || type == 2 ? C_ACCENT : C_TEXT);
-    char tag[4]; snprintf(tag, sizeof(tag), "%d", type);
-    list_row(rf_list, tag, C_SURF_HI, col, title, sub, nullptr);
+    int k = shown++;
+    lv_obj_remove_flag(rf_row[k], LV_OBJ_FLAG_HIDDEN);
+    lbl_set(rf_type[k], PTYPE[type]);
+    lbl_color(rf_type[k], group_color(g));
+    if (hops) snprintf(b, sizeof(b), "%s · %d hop%s", ROUTE[route], hops, hops == 1 ? "" : "s");
+    else snprintf(b, sizeof(b), "%s · from sender", ROUTE[route]);
+    lbl_set(rf_route[k], b);
+    fmt_ms_ago(b, sizeof(b), p.ms); lbl_set(rf_age[k], b);
+    if (hops) snprintf(b, sizeof(b), "SNR %+.1f · %d dBm · %d B · last hop %02X", p.snr4 / 4.0f, p.rssi, p.len, last_hop);
+    else snprintf(b, sizeof(b), "SNR %+.1f · %d dBm · %d B", p.snr4 / 4.0f, p.rssi, p.len);
+    lbl_set(rf_sig[k], b);
   }
-  if (n == 0) { lv_obj_t* l = label(rf_list, &ms_font_13, C_MUTED, "Nothing heard yet. Packets show here as they arrive."); lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0); }
+  for (int k = shown; k < RF_ROWS; k++) lv_obj_add_flag(rf_row[k], LV_OBJ_FLAG_HIDDEN);
+  if (shown) lv_obj_add_flag(rf_empty, LV_OBJ_FLAG_HIDDEN);
+  else {
+    lv_obj_remove_flag(rf_empty, LV_OBJ_FLAG_HIDDEN);
+    if (n == 0) lbl_set(rf_empty, MSUplink::captureOn() ? "Nothing heard yet. Packets show here as they arrive." : "Nothing heard yet. Packets show here as they arrive (turn on logging in MeshSonar if this stays empty).");
+    else { snprintf(b, sizeof(b), "No %s packets among the last %d heard. Tap All to see every packet.", G_NAME[rf_filter], n); lbl_set(rf_empty, b); }
+  }
 }
 
 // ------------------------------------------------------------------ radio and node settings

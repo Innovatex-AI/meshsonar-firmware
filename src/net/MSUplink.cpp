@@ -589,6 +589,12 @@ int recentPackets(RfPkt* out, int max) {
   return n;
 }
 uint32_t packetsSeen() { return rf_n; }
+bool lastHeard(int8_t& rssi, int8_t& snr4, uint32_t& age_ms) {
+  if (!rf_ring || !rf_n) return false;
+  const RfPkt& p = rf_ring[(rf_n - 1) % 48];
+  rssi = p.rssi; snr4 = p.snr4; age_ms = millis() - p.ms;
+  return true;
+}
 bool captureOn() { return cap_on; }
 void setCapture(bool on) { cap_on = on; save_prefs(); }
 bool shareOn() { return share_on; }

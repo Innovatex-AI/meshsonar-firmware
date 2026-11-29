@@ -331,7 +331,6 @@ static void st_cb(lv_event_t* e) {
     case 11: n.telemetry_mode_env = next_mode(p->telemetry_mode_env); send_other(&n); break;
     case 12: n.multi_acks = p->multi_acks ? 0 : 1; send_other(&n); break;
     case 13: channel_banners = !channel_banners; save_settings(); break;
-    case 14: startCalibration(); return;
     case 28: touch()->setSensitivity((touch()->sensitivity() + 1) % 3); break;   // Low -> Medium -> High
     case 15: promptText("Type reboot to restart the radio", "", reboot_done); return;
     case 16: showPage(P_NOTIFY); return;

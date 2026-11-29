@@ -23,6 +23,9 @@ namespace MSUplink {
   struct RfPkt { uint32_t ts, ms; int8_t snr4, rssi; uint8_t len; uint8_t raw[40]; };
   int  recentPackets(RfPkt* out, int max);   // newest first (needs "Log what this radio hears" on)
   uint32_t packetsSeen();
+  // the newest packet in the ring (true when there is one): its own SNR and RSSI, unlike the companion's radio stats,
+  // whose "last" pair can come from different reads (seen: -125 dBm with SNR +26 on the V4-R8)
+  bool lastHeard(int8_t& rssi, int8_t& snr4, uint32_t& age_ms);
   void setTapDebug(bool on);
   void setRawHook(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));   // every packet heard (raw bytes), for the UI
   // more listeners (up to 6): Nodes (heard types), Packets, map pulses, the drive engine, Drive's "Coverage now"

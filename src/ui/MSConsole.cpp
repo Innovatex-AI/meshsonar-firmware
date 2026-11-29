@@ -182,9 +182,6 @@ static void run(char* cmd) {
     Serial.printf("SD %s: %s\n", MSSd::present() ? "slot" : "none", MSSd::stateText());
   } else if (strcmp(cmd, "tcp") == 0) {
     Serial.printf("TCP %s listening=%d client=%d port=%u\n", MSTcp::built() ? "built" : "not built", MSTcp::listening(), MSTcp::clientConnected(), MSTcp::port());
-  } else if (strcmp(cmd, "cal") == 0) {
-    MSUI::startCalibration();
-    Serial.println("OK calibration started");
   } else if (strcmp(cmd, "stats") == 0) {
     static const char* reasons[] = { "unknown", "power-on", "external", "software", "panic", "int-wdt", "task-wdt", "wdt", "deep-sleep", "brownout", "sdio", "usb", "jtag" };
     int rr = (int)esp_reset_reason();

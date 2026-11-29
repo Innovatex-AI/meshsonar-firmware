@@ -3,7 +3,6 @@
 //   tap X Y [ms]      inject a touch at screen pixel X,Y
 //   page NAME         home | chats | thread | nodes | map | more | info
 //   touch on|off      log raw touch reports
-//   cal               run touch calibration
 //   rot 0..3 | auto   lock rotation (quarter turns) or auto-rotate
 //   rmap A B C D      IMU direction (+Y -X -Y +X) to quarter turns
 //   imu on|off        log accelerometer

@@ -18,7 +18,9 @@ static bool probe(TwoWire* w) {
 void rescan() {
   bus = nullptr;
   if (probe(&Wire)) bus = &Wire;
-  else if (probe(&Wire1)) bus = &Wire1;
+#ifndef MS_TOUCH_ON_BOARD_I2C
+  else if (probe(&Wire1)) bus = &Wire1;   // V4 kit: the touch bus. Kit V2 never starts Wire1 (probing it logs I2C errors)
+#endif
   fails = 0;
   if (bus) Serial.printf("KBD CardKB found on %s\n", busName());
 }
@@ -45,7 +47,11 @@ void poll(uint32_t now) {
 }
 
 bool present() { return bus != nullptr; }
+#ifdef MS_TOUCH_ON_BOARD_I2C
+const char* busName() { return bus == &Wire ? "board bus (GPIO17/18)" : "none"; }
+#else
 const char* busName() { return bus == &Wire ? "sensor bus (GPIO4/3)" : (bus == &Wire1 ? "touch bus (GPIO47/48)" : "none"); }
+#endif
 uint32_t keyCount() { return nkeys; }
 uint8_t lastKey() { return last; }
 

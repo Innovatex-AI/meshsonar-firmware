@@ -4,6 +4,7 @@
 #include "MSUIPriv.h"
 #include "MSCmd.h"
 #include "MSKeyboard.h"
+#include "MSTouch.h"
 #include "MSWifi.h"
 #include <Preferences.h>
 #include <SHA256.h>
@@ -312,6 +313,7 @@ static void st_cb(lv_event_t* e) {
     case 12: n.multi_acks = p->multi_acks ? 0 : 1; send_other(&n); break;
     case 13: channel_banners = !channel_banners; save_settings(); break;
     case 14: startCalibration(); return;
+    case 28: touch()->setSensitivity((touch()->sensitivity() + 1) % 3); break;   // Low -> Medium -> High
     case 15: promptText("Type reboot to restart the radio", "", reboot_done); return;
     case 16: showPage(P_NOTIFY); return;
     case 17: showPage(P_LINK); return;
@@ -363,7 +365,7 @@ void build_settings() {
   lv_obj_set_style_pad_row(body, 4, 0);
   section(body, "SCREEN");
   row(body, 0, "Brightness"); row(body, 1, "Screen turns off after"); row(body, 2, "Rotation");
-  row(body, 3, "Time zone"); row(body, 20, "Clock"); row(body, 4, "Lock screen PIN"); row(body, 14, "Calibrate touch");
+  row(body, 3, "Time zone"); row(body, 20, "Clock"); row(body, 4, "Lock screen PIN"); row(body, 28, "Touch sensitivity");
   row(body, 18, "Text size"); row(body, 19, "Idle screen");
   section(body, "BLUETOOTH");
   row(body, 5, "Bluetooth"); row(body, 6, "Pairing PIN");
@@ -411,7 +413,6 @@ void refresh_settings() {
   lv_label_set_text(st_val[11], WHO[p->telemetry_mode_env % 3]);
   lv_label_set_text(st_val[12], p->multi_acks ? "On" : "Off");
   lv_label_set_text(st_val[13], channel_banners ? "On" : "Off");
-  lv_label_set_text(st_val[14], LV_SYMBOL_RIGHT);
   lv_label_set_text(st_val[15], LV_SYMBOL_RIGHT);
   lv_label_set_text(st_val[16], LV_SYMBOL_RIGHT);
   lv_label_set_text(st_val[17], LV_SYMBOL_RIGHT);
@@ -433,9 +434,16 @@ void refresh_settings() {
   static const char* DBL[3] = { "Nothing", "Screen off", "Send advert" };
   lv_label_set_text(st_val[26], DBL[btn_double_action % 3]);
   lv_label_set_text(st_val[27], MSKbd::present() ? "Connected" : "Not found");
+  lv_label_set_text(st_val[28], MSTouch::sensitivityName(touch()->sensitivity()));
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
-  lv_label_set_text_fmt(st_about, "MeshSonar firmware %s · built on MeshCore %s (MIT licence)\nNode key %s...\nHeltec V4 + Expansion Kit (touch)",
-                        MS_FW_VERSION, FIRMWARE_VERSION, key);
+  lv_label_set_text_fmt(st_about, "MeshSonar firmware %s · built on MeshCore %s (MIT licence)\nNode key %s...\n%s",
+                        MS_FW_VERSION, FIRMWARE_VERSION, key,
+#ifdef MS_MODEL_NAME
+                        MS_MODEL_NAME
+#else
+                        "Heltec V4 + Expansion Kit (touch)"
+#endif
+                        );
 }
 
 // ------------------------------------------------------------------ GPS

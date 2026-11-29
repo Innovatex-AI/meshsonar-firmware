@@ -51,15 +51,8 @@ static bool touch_log = false;
 static bool finger_down = false;
 static uint32_t last_touch_ms = 0;
 
-// calibration
+// calibration (see "touch calibration" below)
 static bool calibrating = false;
-static int cal_step = 0;
-static float cal_raw[5][2];
-static long cal_acc_x = 0, cal_acc_y = 0; static int cal_acc_n = 0;
-static const int CAL_N = 5;
-static const int CAL_T[CAL_N + 1][2] = { { 24, 24 }, { 296, 24 }, { 296, 216 }, { 24, 216 }, { 160, 120 }, { 230, 70 } };   // last = check tap
-static int cal_retries = 0;
-static lv_obj_t *cal_layer, *cal_target, *cal_text;
 
 // screen power
 uint32_t last_activity = 0;
@@ -329,6 +322,24 @@ static void ui_to_base(int ux, int uy, int& bx, int& by) {
 }
 
 static void cal_feed(bool down, int nx, int ny);
+static bool cal_checking();
+static void cal_check_point(bool down, int x, int y);
+
+// "tstream on": every controller frame that differs from the last one, with the time, how many identical frames came
+// in between, and the interrupt count (to see whether the controller signals new data on PIN_TOUCH_INT)
+static bool tstream = false;
+void setTouchStream(bool on) { tstream = on; }
+static void touch_stream() {
+  if (!tstream) return;
+  static uint8_t prev[13]; static uint32_t reps = 0, prev_irq = 0;
+  const uint8_t* r = TOUCH.lastRaw();
+  uint32_t irq = MSTouch::irqCount();
+  if (memcmp(prev, r, 13) == 0 && irq == prev_irq) { reps++; return; }
+  Serial.printf("TS %lu rep=%lu irq=%lu(+%lu) pin=%d %02X %02X %02X %02X %02X %02X %02X %02X | %02X %02X %02X %02X\n",
+                (unsigned long)millis(), (unsigned long)reps, (unsigned long)irq, (unsigned long)(irq - prev_irq), digitalRead(PIN_TOUCH_INT),
+                r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]);
+  memcpy(prev, r, 13); reps = 0; prev_irq = irq;
+}
 
 static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   (void)i;
@@ -345,24 +356,37 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   }
   if (inj_x >= 0) { inj_x = -1; data->state = LV_INDEV_STATE_RELEASED; return; }
 
+  if (calibrating && cal_checking()) {   // the check screen uses exactly the path the rest of the UI uses
+    int x = -1, y = -1;
+    bool down = TOUCH.read(x, y);
+    touch_stream();
+    cal_check_point(down, x, y);
+    data->state = LV_INDEV_STATE_RELEASED;
+    wake();
+    return;
+  }
   if (calibrating) {
     int nx, ny;
     bool down = TOUCH.readRaw(nx, ny);
+    touch_stream();
+    if (!down && TOUCH.frameBad()) { data->state = LV_INDEV_STATE_RELEASED; return; }   // torn frame: not a lift
     cal_feed(down, nx, ny);
     data->state = LV_INDEV_STATE_RELEASED;
+    wake();
     return;
   }
 
   int x = -1, y = -1;
   bool down = TOUCH.read(x, y);
+  touch_stream();
   if (touch_log) {
-    static uint8_t prev[8]; static int prev_int = -1;
+    static uint8_t prev[13]; static int prev_int = -1;
     const uint8_t* r = TOUCH.lastRaw();
     int irq = digitalRead(PIN_TOUCH_INT);
-    if (memcmp(prev, r, 8) != 0 || irq != prev_int) {
-      memcpy(prev, r, 8); prev_int = irq;
-      Serial.printf("TOUCH %s x=%d y=%d int=%d raw=%02X %02X %02X %02X %02X %02X %02X %02X\n", down ? "down" : "up",
-                    x, y, irq, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+    if (memcmp(prev, r, 13) != 0 || irq != prev_int) {
+      memcpy(prev, r, 13); prev_int = irq;
+      Serial.printf("TOUCH %s x=%d y=%d int=%d stuck=%d raw=%02X %02X %02X %02X %02X %02X %02X %02X | %02X %02X %02X %02X\n",
+                    down ? "down" : "up", x, y, irq, TOUCH.stuck(), r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]);
     }
   }
   if (down) {
@@ -605,7 +629,9 @@ static void update_status() {
 // Portrait: keys would be under 4 mm wide, so portrait shows big quick replies and asks to turn the radio sideways;
 // turning it rebuilds this overlay with the keyboard and keeps the draft.
 #define KW(n) ((lv_buttonmatrix_ctrl_t)(n))
-static const lv_buttonmatrix_ctrl_t K_LET = (lv_buttonmatrix_ctrl_t)(2 | LV_BUTTONMATRIX_CTRL_POPOVER);
+// Letters type where the finger lands (the controller's first report is its most accurate) and never auto-repeat: a
+// held or slow tap typed "oooo" before (Greg's V4-R8, 2026-11-28). The popover shows the key under the finger.
+static const lv_buttonmatrix_ctrl_t K_LET = (lv_buttonmatrix_ctrl_t)(2 | LV_BUTTONMATRIX_CTRL_POPOVER | LV_BUTTONMATRIX_CTRL_NO_REPEAT);
 static const lv_buttonmatrix_ctrl_t K_FN3 = (lv_buttonmatrix_ctrl_t)(3 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED);
 
 static const char* const KM_LOWER[] = {
@@ -627,7 +653,7 @@ static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
   K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
   K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
   K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
-  K_FN3,K_LET,KW(9),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED) };
+  K_FN3,K_LET,(lv_buttonmatrix_ctrl_t)(9 | LV_BUTTONMATRIX_CTRL_NO_REPEAT),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED) };
 
 static int k_mode = 0;            // 0 = message, 1 = Wi-Fi password, 2 = text prompt
 static char k_ssid[33] = "";
@@ -884,8 +910,10 @@ static void build_more() {
                                          MSI_ROTATE, MSI_CALIBRATE, MSI_WIFI, MSI_UPDATES, MSI_WEB };
   static const char* names[MO_COUNT] = { "Settings", "Bluetooth", "Brightness", "Screen off", "Device info", "Rotation", "Calibrate",
                                          "Wi-Fi", "Updates", "Web console" };
-  for (int i = 0; i < MO_COUNT; i++)
+  for (int i = 0; i < MO_COUNT; i++) {
+    if (i == MO_CAL) { mo_st[i] = nullptr; continue; }   // no touch calibration: the mapping is fixed (MSTouch::map)
     tile(grid, w, icons[i], names[i], more_cb, (void*)(intptr_t)i, &mo_st[i], &ms_icons_22, i == MO_SCREEN ? C_MUTED : C_ACCENT);
+  }
 }
 
 static void refresh_more() {
@@ -897,7 +925,6 @@ static void refresh_more() {
   tile_set_status(mo_st[MO_SCREEN], "Saves power");
   tile_set_status(mo_st[MO_INFO], "v" MS_FW_VERSION);
   tile_set_status(mo_st[MO_ROT], rot_locked ? "Locked" : (IMU.isOk() ? "Auto" : "Auto (no sensor)"));
-  tile_set_status(mo_st[MO_CAL], "Touch");
   launch_status(L_WIFI, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WIFI], b, hot);
   launch_status(L_UPDATE, b, sizeof(b), &hot); tile_set_status(mo_st[MO_UPDATE], b, hot);
   launch_status(L_WEBCON, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WEBCON], b, hot);
@@ -1254,76 +1281,277 @@ static void imu_poll() {
 }
 
 // ------------------------------------------------------------------ touch calibration (always in the base landscape frame)
+// Rewritten 2026-11-28 after Greg's V4-R8 (Kit V2) would not calibrate: its controller jumps by 100+ raw units within one
+// press now and then, and the old routine averaged everything into one point and restarted all 5 targets on any error.
+//   1. 9 targets (3 x 3). For each one the finger must be held still: samples from 120 ms after touch-down until 80 ms
+//      before lift-off; the point is their median. A press shorter than 250 ms, or whose samples scatter more than
+//      CAL_SPREAD raw units, is refused and only that target is asked again ("hold it still").
+//   2. Affine fit over all 9. If one target is more than CAL_GOOD px off the fit, only that target is asked again
+//      (twice at most), then the fit is accepted up to CAL_OK px. A fit with an implausible scale starts over.
+//   3. Check: a dot follows the finger with the new calibration; Save keeps it, Redo starts over, Cancel (only when a
+//      calibration was already saved) goes back to the old one. The IO button also cancels.
+static const int CAL_N = 9;
+static const int CAL_T[CAL_N][2] = { { 28, 28 }, { 292, 212 }, { 292, 28 }, { 28, 212 }, { 160, 120 },
+                                     { 160, 28 }, { 160, 212 }, { 28, 120 }, { 292, 120 } };
+static const int CAL_SPREAD = 10;     // raw units (median absolute deviation) allowed while the finger is held
+static const float CAL_GOOD = 12.0f;  // px: a target further off the fit than this is asked again
+static const float CAL_OK = 18.0f;    // px: after the re-asks, the worst target must be within this (a fingertip
+                                      // lands within about +-10 px of a cross on this glass: Greg's R8, 2026-11-28)
+static const int CAL_MAXS = 160;
+enum { CS_TAPS, CS_CHECK };
+static int cal_phase = CS_TAPS, cal_step = 0, cal_redo_rounds = 0, cal_redo_one = -1;
+static float cal_raw[CAL_N][2];
+static bool cal_have[CAL_N];
+static int16_t* cal_sx = nullptr; static int16_t* cal_sy = nullptr; static uint32_t* cal_st = nullptr; static int cal_ns = 0;
+static MSTouchCal cal_prev; static bool cal_prev_ok = false;
 static int rot_before_cal = 0;
+static lv_obj_t *cal_layer = nullptr, *cal_target = nullptr, *cal_text = nullptr, *cal_note = nullptr, *cal_dot = nullptr;
+static lv_obj_t *cal_btn[3] = { nullptr, nullptr, nullptr };
+static const int CB_Y = 184, CB_H = 48;
+static const int CB_X[3] = { 8, 116, 216 }, CB_W[3] = { 96, 92, 96 };   // Redo, Cancel, Save
 
-static void cal_show_step() {
-  lv_obj_set_pos(cal_target, CAL_T[cal_step][0] - 20, CAL_T[cal_step][1] - 20);
-  if (cal_step < CAL_N)
-    lv_label_set_text_fmt(cal_text, "Touch calibration%s\nTap the centre of each target  (%d of %d)",
-                          cal_retries ? " (again, not accurate enough)" : "", cal_step + 1, CAL_N);
-  else
-    lv_label_set_text(cal_text, "Check\nTap the centre of this target");
+static void cal_set_text(const char* main, const char* note, uint32_t note_color) {
+  lv_label_set_text(cal_text, main);
+  lv_label_set_text(cal_note, note ? note : "");
+  lv_obj_set_style_text_color(cal_note, C(note_color), 0);
+  // keep the words away from the target: below it when it is in the top half, above it otherwise
+  int ty = cal_phase == CS_TAPS ? CAL_T[cal_step][1] : 0;
+  int y = cal_phase == CS_CHECK ? 70 : (ty < 100 ? 150 : (ty > 140 ? 60 : 175));
+  lv_obj_align(cal_text, LV_ALIGN_TOP_MID, 0, y - 20);
+  lv_obj_align(cal_note, LV_ALIGN_TOP_MID, 0, y + 14);
+}
+
+static void cal_target_style(bool held) {
+  lv_obj_set_style_border_color(cal_target, C(held ? C_BEACON : C_ACCENT), 0);
+  lv_obj_set_style_border_width(cal_target, held ? 4 : 2, 0);
+}
+
+static void cal_show_step(const char* note, uint32_t note_color) {
+  lv_obj_remove_flag(cal_target, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_pos(cal_target, CAL_T[cal_step][0] - 22, CAL_T[cal_step][1] - 22);
+  cal_target_style(false);
+  int done = 0; for (int i = 0; i < CAL_N; i++) if (cal_have[i]) done++;
+  char m[96];
+  if (cal_redo_one >= 0) snprintf(m, sizeof(m), "Touch calibration\nThis one was off: touch it again");
+  else snprintf(m, sizeof(m), "Touch calibration  (%d of %d)\nPress the centre, hold still, let go", done + 1, CAL_N);
+  cal_set_text(m, note, note_color);
+}
+
+static void cal_free_samples() {
+  if (cal_sx) { heap_caps_free(cal_sx); heap_caps_free(cal_sy); heap_caps_free(cal_st); cal_sx = nullptr; cal_sy = nullptr; cal_st = nullptr; }
+}
+
+static void cal_close() {
+  calibrating = false;
+  if (cal_layer) { lv_obj_delete(cal_layer); cal_layer = nullptr; }
+  cal_target = cal_text = cal_note = cal_dot = nullptr;
+  for (auto& b : cal_btn) b = nullptr;
+  cal_free_samples();
+  apply_rotation(rot_before_cal);
+}
+
+static void cal_begin_taps() {
+  cal_phase = CS_TAPS; cal_step = 0; cal_redo_rounds = 0; cal_redo_one = -1; cal_ns = 0;
+  for (int i = 0; i < CAL_N; i++) cal_have[i] = false;
+  lv_obj_add_flag(cal_dot, LV_OBJ_FLAG_HIDDEN);
+  for (auto b : cal_btn) lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+  cal_show_step(cal_prev_ok ? "IO button: cancel" : nullptr, C_MUTED);
+}
+
+static lv_obj_t* cal_button(int i, const char* txt, uint32_t bg) {
+  lv_obj_t* b = box(cal_layer, CB_W[i], CB_H, bg, 10);
+  lv_obj_set_pos(b, CB_X[i], CB_Y);
+  lv_obj_t* l = label(b, &ms_font_15b, i == 2 ? C_BG : C_TEXT, txt); lv_obj_center(l);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+  return b;
 }
 
 void startCalibration() {
   wake();
+  if (calibrating) cal_close();
   rot_before_cal = rot;
   if (rot != 0) apply_rotation(0);
-  calibrating = true; cal_step = 0; cal_acc_n = 0;
-  cal_layer = box(lv_screen_active(), 320, 240, C_BG);
+  calibrating = true;
+  cal_prev = TOUCH.cal();
+  cal_prev_ok = cal_prev.valid >= 2;
+  if (!cal_sx) {
+    cal_sx = (int16_t*) heap_caps_malloc(CAL_MAXS * 2, MALLOC_CAP_SPIRAM);
+    cal_sy = (int16_t*) heap_caps_malloc(CAL_MAXS * 2, MALLOC_CAP_SPIRAM);
+    cal_st = (uint32_t*) heap_caps_malloc(CAL_MAXS * 4, MALLOC_CAP_SPIRAM);
+  }
+  cal_layer = box(lv_layer_top(), 320, 240, C_BG);
   cal_text = label(cal_layer, &ms_font_13, C_TEXT, "");
   lv_obj_set_style_text_align(cal_text, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(cal_text, LV_ALIGN_CENTER, 0, 40);
-  cal_target = box(cal_layer, 40, 40, NONE, 20);
-  lv_obj_set_style_border_color(cal_target, C(C_ACCENT), 0);
-  lv_obj_set_style_border_width(cal_target, 2, 0);
-  lv_obj_t* hz = box(cal_target, 40, 2, C_ACCENT); lv_obj_center(hz);
-  lv_obj_t* vt = box(cal_target, 2, 40, C_ACCENT); lv_obj_center(vt);
+  cal_note = label(cal_layer, &ms_font_13, C_MUTED, "");
+  lv_obj_set_style_text_align(cal_note, LV_TEXT_ALIGN_CENTER, 0);
+  cal_target = box(cal_layer, 44, 44, NONE, 22);
+  lv_obj_t* hz = box(cal_target, 44, 2, C_ACCENT); lv_obj_center(hz);
+  lv_obj_t* vt = box(cal_target, 2, 44, C_ACCENT); lv_obj_center(vt);
   lv_obj_t* dotc = box(cal_target, 6, 6, C_BEACON, 3); lv_obj_center(dotc);
-  cal_show_step();
+  cal_dot = box(cal_layer, 18, 18, C_BEACON, 9);
+  cal_btn[0] = cal_button(0, "Redo", C_SURF_HI);
+  cal_btn[1] = cal_button(1, "Cancel", C_SURF_HI);
+  cal_btn[2] = cal_button(2, "Save", C_ACCENT);
+  Serial.println("CAL start (9 targets)");
+  cal_begin_taps();
 }
 
-static void cal_finish(bool ok) {
-  calibrating = false;
-  if (cal_layer) { lv_obj_delete(cal_layer); cal_layer = nullptr; }
-  if (ok) { TOUCH.saveCal(); cal_retries = 0; }
-  apply_rotation(rot_before_cal);
-  if (!ok) { cal_retries++; startCalibration(); }
+// IO button while calibrating: cancel when there is a calibration to go back to
+void cal_cancel_button() {
+  if (!calibrating || !cal_prev_ok) return;
+  TOUCH.setCal(cal_prev);
+  Serial.println("CAL cancelled: previous calibration kept");
+  cal_close();
+}
+
+static int cmp_i16(const void* a, const void* b) { return *(const int16_t*)a - *(const int16_t*)b; }
+static float median_of(int16_t* v, int n, int16_t* tmp) {
+  memcpy(tmp, v, n * 2); qsort(tmp, n, 2, cmp_i16);
+  return n & 1 ? tmp[n / 2] : (tmp[n / 2 - 1] + tmp[n / 2]) / 2.0f;
+}
+
+// Median point of the samples taken while the finger was held still. Returns false (and why) when the press was too
+// short or the finger moved / the controller scattered.
+static bool cal_point(float& rx, float& ry, const char*& why, float& spread) {
+  if (cal_ns == 0) { why = "Press the target"; return false; }
+  uint32_t t0 = cal_st[0], t1 = cal_st[cal_ns - 1];
+  if (t1 - t0 < 250) { why = "Hold it a little longer"; return false; }
+  static int16_t xs[CAL_MAXS], ys[CAL_MAXS], tmp[CAL_MAXS], dev[CAL_MAXS]; int n = 0;
+  for (int i = 0; i < cal_ns; i++)
+    if (cal_st[i] - t0 >= 120 && t1 - cal_st[i] >= 80) { xs[n] = cal_sx[i]; ys[n] = cal_sy[i]; n++; }
+  if (n < 4) { why = "Hold it a little longer"; return false; }
+  rx = median_of(xs, n, tmp); ry = median_of(ys, n, tmp);
+
+  for (int i = 0; i < n; i++) dev[i] = (int16_t)max(fabsf(xs[i] - rx), fabsf(ys[i] - ry));
+  spread = median_of(dev, n, tmp);
+  if (spread > CAL_SPREAD) { why = "Keep your finger still while you hold"; return false; }
+  return true;
+}
+
+static void cal_start_check() {
+  cal_phase = CS_CHECK;
+  lv_obj_add_flag(cal_target, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(cal_dot, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_remove_flag(cal_btn[0], LV_OBJ_FLAG_HIDDEN);
+  if (cal_prev_ok) lv_obj_remove_flag(cal_btn[1], LV_OBJ_FLAG_HIDDEN);
+  lv_obj_remove_flag(cal_btn[2], LV_OBJ_FLAG_HIDDEN);
+  cal_set_text("Check it\nDrag your finger around: the dot should stay under it", "Then tap Save, or Redo", C_MUTED);
+}
+
+// all targets in: fit, then ask again for a target that is off, or go to the check
+static void cal_fit() {
+  int t[CAL_N][2]; float r[CAL_N][2];
+  for (int i = 0; i < CAL_N; i++) { t[i][0] = CAL_T[i][0]; t[i][1] = CAL_T[i][1]; r[i][0] = cal_raw[i][0]; r[i][1] = cal_raw[i][1]; }
+  bool ok = TOUCH.solveCal(t, r, CAL_N);
+  const MSTouchCal& c = TOUCH.cal();
+  // screen px per raw unit, measured through the fitted map around the middle of the raw points
+  float mx = 0, my = 0; for (int i = 0; i < CAL_N; i++) { mx += r[i][0] / CAL_N; my += r[i][1] / CAL_N; }
+  int x0, y0, x1, y1, x2, y2;
+  TOUCH.map(mx, my, x0, y0); TOUCH.map(mx + 20, my, x1, y1); TOUCH.map(mx, my + 20, x2, y2);
+  float scale = sqrtf(fabsf((float)(x1 - x0) * (y2 - y0) - (float)(x2 - x0) * (y1 - y0))) / 20.0f;
+  if (!ok || scale < 0.3f || scale > 5.0f) {
+    Serial.printf("CAL fit refused (scale %.2f): starting over\n", scale);
+    TOUCH.setCal(cal_prev);
+    cal_begin_taps();
+    cal_set_text("Touch calibration  (1 of 9)\nPress the centre, hold still, let go", "That did not work out: once more from the start", C_BEACON);
+    return;
+  }
+  int worst = 0; float we = 0;
+  for (int i = 0; i < CAL_N; i++) {
+    int x, y; TOUCH.map(r[i][0], r[i][1], x, y);
+    float e = hypotf(x - t[i][0], y - t[i][1]);
+    Serial.printf("CAL target %d (%d,%d) raw=%.1f,%.1f -> %d,%d off %.1fpx\n", i, t[i][0], t[i][1], r[i][0], r[i][1], x, y, e);
+    if (e > we) { we = e; worst = i; }
+  }
+  Serial.printf("CAL fit a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f quad=%.2f,%.2f,%.2f / %.2f,%.2f,%.2f scale=%.2f worst=%.1fpx (target %d)\n",
+                c.a, c.b, c.c, c.d, c.e, c.f, c.g, c.h, c.i, c.j, c.k, c.l, scale, we, worst);
+  if (we > CAL_GOOD && cal_redo_rounds < 2) {
+    cal_redo_rounds++;
+    cal_redo_one = worst; cal_have[worst] = false; cal_step = worst;
+    TOUCH.setCal(cal_prev);
+    cal_show_step(nullptr, C_MUTED);
+    return;
+  }
+  if (we > CAL_OK) {
+    Serial.println("CAL still off after re-asks: starting over");
+    TOUCH.setCal(cal_prev);
+    cal_begin_taps();
+    cal_set_text("Touch calibration  (1 of 9)\nPress the centre, hold still, let go", "Some taps were off: once more from the start", C_BEACON);
+    return;
+  }
+  cal_redo_one = -1;
+  cal_start_check();
+}
+
+static bool cal_checking() { return cal_phase == CS_CHECK; }
+static void cal_check_point(bool down, int sx, int sy) {
+  static bool was_down = false; static int press_btn = -1; static int lx = 0, ly = 0; static uint32_t last_down = 0;
+  auto btn_at = [&](int x, int y) {
+    for (int i = 0; i < 3; i++) {
+      if (lv_obj_has_flag(cal_btn[i], LV_OBJ_FLAG_HIDDEN)) continue;
+      if (x >= CB_X[i] - 4 && x < CB_X[i] + CB_W[i] + 4 && y >= CB_Y - 4 && y < CB_Y + CB_H + 4) return i;
+    }
+    return -1;
+  };
+  if (down) {
+    int x = sx, y = sy;
+    lx = x; ly = y; last_down = millis();
+    if (!was_down) press_btn = btn_at(x, y);
+    was_down = true;
+    lv_obj_remove_flag(cal_dot, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(cal_dot, x - 9, y - 9);
+    return;
+  }
+  if (!was_down || millis() - last_down < 100) return;
+  was_down = false;
+  lv_obj_add_flag(cal_dot, LV_OBJ_FLAG_HIDDEN);   // finger gone: no dot
+  int b = btn_at(lx, ly);
+  if (b < 0 || b != press_btn) return;
+  if (b == 2) {
+    TOUCH.saveCal();
+    const MSTouchCal& c = TOUCH.cal();
+    Serial.printf("CAL saved a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f\n", c.a, c.b, c.c, c.d, c.e, c.f);
+    cal_close();
+    toast("Touch", "Calibration saved", -1);
+  } else if (b == 1) {
+    TOUCH.setCal(cal_prev);
+    Serial.println("CAL cancelled: previous calibration kept");
+    cal_close();
+  } else {
+    Serial.println("CAL redo");
+    TOUCH.setCal(cal_prev);
+    cal_begin_taps();
+  }
 }
 
 static void cal_feed(bool down, int nx, int ny) {
   static bool was_down = false;
-  static uint32_t down_since = 0;
+  static uint32_t last_down = 0;
   if (down) {
-    if (!was_down) { down_since = millis(); cal_acc_x = cal_acc_y = 0; cal_acc_n = 0; }
-    if (millis() - down_since > 80) { cal_acc_x += nx; cal_acc_y += ny; cal_acc_n++; }   // skip the first, noisy reports
-    was_down = true;
+    uint32_t now = millis();
+    if (!was_down) { cal_ns = 0; }
+    if (cal_ns < CAL_MAXS) { cal_sx[cal_ns] = nx; cal_sy[cal_ns] = ny; cal_st[cal_ns] = now; cal_ns++; }
+    if (!was_down || (cal_ns > 1 && now - cal_st[0] >= 250 && now - cal_st[0] < 300)) cal_target_style(now - cal_st[0] >= 250);
+    was_down = true; last_down = now;
     return;
   }
-  if (was_down && cal_acc_n > 0) {
-    float rx = (float)cal_acc_x / cal_acc_n, ry = (float)cal_acc_y / cal_acc_n;
-    if (cal_step < CAL_N) {
-      cal_raw[cal_step][0] = rx; cal_raw[cal_step][1] = ry;
-      Serial.printf("CAL step %d raw=%.1f,%.1f\n", cal_step, rx, ry);
-      cal_step++;
-      if (cal_step == CAL_N) {
-        if (!TOUCH.solveCal(CAL_T, cal_raw, CAL_N)) { Serial.println("CAL FAILED solve"); cal_finish(false); was_down = false; return; }
-        // residual of the fit, for the log
-        float worst = 0;
-        for (int i = 0; i < CAL_N; i++) { int x, y; TOUCH.map(cal_raw[i][0], cal_raw[i][1], x, y); float e = hypotf(x - CAL_T[i][0], y - CAL_T[i][1]); if (e > worst) worst = e; }
-        const MSTouchCal& c = TOUCH.cal();
-        Serial.printf("CAL fit a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f worst=%.1fpx\n", c.a, c.b, c.c, c.d, c.e, c.f, worst);
-      }
-      cal_show_step();
-    } else {
-      int x, y; TOUCH.map(rx, ry, x, y);
-      float err = hypotf(x - CAL_T[CAL_N][0], y - CAL_T[CAL_N][1]);
-      Serial.printf("CAL check error=%.1fpx %s\n", err, err <= 14 ? "OK" : "REDO");
-      Serial.printf("CAL %s\n", err <= 14 ? "OK" : "FAILED check");
-      cal_finish(err <= 14);   // fingertip spread on this glass is about +-8 px
-    }
-  }
+  // a lift counts only after 100 ms with no contact: a short gap in the reports must not split one press into two
+  if (!was_down || millis() - last_down < 100) return;
   was_down = false;
+  float rx, ry, spread = 0; const char* why = nullptr;
+  if (!cal_point(rx, ry, why, spread)) {
+    Serial.printf("CAL target %d refused: %s (samples %d, spread %.1f)\n", cal_step, why, cal_ns, spread);
+    cal_show_step(why, C_BEACON);
+    return;
+  }
+  Serial.printf("CAL target %d raw=%.1f,%.1f samples=%d spread=%.1f\n", cal_step, rx, ry, cal_ns, spread);
+  cal_raw[cal_step][0] = rx; cal_raw[cal_step][1] = ry; cal_have[cal_step] = true;
+  if (cal_redo_one >= 0) { cal_redo_one = -1; cal_fit(); return; }
+  int next = -1;
+  for (int i = 0; i < CAL_N; i++) if (!cal_have[i]) { next = i; break; }
+  if (next < 0) { cal_fit(); return; }
+  cal_step = next;
+  cal_show_step(nullptr, C_MUTED);
 }
 
 // ------------------------------------------------------------------ public
@@ -1360,7 +1588,10 @@ void begin(UITask* task, MSDisplay* display) {
   indev = lv_indev_create();
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(indev, touch_cb);
-  lv_indev_set_scroll_limit(indev, 8);
+  // as Meshtastic's device-ui on the same kits: 10 px before a drag scrolls, 700 ms long press, a read every 20 ms
+  lv_indev_set_scroll_limit(indev, 10);
+  lv_indev_set_long_press_time(indev, 700);
+  lv_timer_set_period(lv_indev_get_read_timer(indev), 20);
 
   int start_rot = rot; rot = -1;
   static const lv_display_rotation_t R[4] = { LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270 };
@@ -1369,7 +1600,7 @@ void begin(UITask* task, MSDisplay* display) {
   build_ui();
   last_activity = millis();
   MSWifi::begin();
-  if (!TOUCH.cal().valid && TOUCH.isOk()) startCalibration();
+  // no first-boot touch calibration: the mapping is fixed (MSTouch::map)
 }
 
 // IO button (GPIO 0): tap = back, hold 1 s = Home. A press on a dark screen only wakes it.
@@ -1399,6 +1630,7 @@ static void button_double() {
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
+  if (calibrating) { if (!pressed && down) cal_cancel_button(); down = pressed; return; }
   if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
@@ -1447,9 +1679,31 @@ bool keyInput(uint8_t c) {
 static bool rebuild_pending = false;
 void request_rebuild() { rebuild_pending = true; }
 
+// A stuck contact (MSTouch::STUCK_MS without moving) blocks every real tap: a real finger then arrives as the
+// controller's second point. Reset the controller so it takes a new baseline; at most 3 times per boot, after that the
+// stuck contact is only ignored.
+static void touch_watch() {
+  static uint32_t seen = 0; static uint8_t resets = 0;
+  if (TOUCH.stuckEvents() == seen) return;
+  seen = TOUCH.stuckEvents();
+  if (resets >= 3) { Serial.println("TOUCH stuck contact ignored (reset limit reached)"); return; }
+  resets++;
+  Serial.printf("TOUCH stuck contact for %lu s: resetting the touch controller (%u of 3)\n", (unsigned long)(MSTouch::STUCK_MS / 1000), resets);
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  D->waitIdle();
+  D->reinit();
+  TOUCH.reset(false);
+  lv_obj_invalidate(lv_screen_active());
+  lv_obj_invalidate(lv_layer_top());
+#else
+  TOUCH.reset(true);
+#endif
+}
+
 void loop() {
   uint32_t now = millis();
   button_poll(now);
+  touch_watch();
   MSKbd::poll(now);
   notify_loop(now);
   clock_watch(now);
@@ -1494,6 +1748,7 @@ void injectDrag(int x1, int y1, int x2, int y2, uint32_t ms) {
   inj_x = x1; inj_y = y1; inj_x2 = x2; inj_y2 = y2; inj_start = millis(); inj_len = ms ? ms : 1; inj_until = millis() + ms + 60;
 }
 MSTouch* touch() { return &TOUCH; }
+MSDisplay* display() { return D; }
 MSImu* imu() { return &IMU; }
 void setTouchLog(bool on) { touch_log = on; }
 void setImuLog(bool on) { imu_log = on; }

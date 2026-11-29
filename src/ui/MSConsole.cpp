@@ -55,7 +55,24 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "touch") == 0 && arg) {
     MSUI::setTouchLog(strcmp(arg, "on") == 0);
     MSTouch* t = MSUI::touch();
-    Serial.printf("OK touch %s addr=0x%02X ok=%d\n", arg, t->address(), t->isOk());
+    const MSTouchCal& c = t->cal();
+    Serial.printf("OK touch %s addr=0x%02X ok=%d checksum=%d stuck=%d stuck_events=%lu cal=%d a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f\n",
+                  arg, t->address(), t->isOk(), t->checksumSeen(), t->stuck(), (unsigned long)t->stuckEvents(), c.valid,
+                  c.a, c.b, c.c, c.d, c.e, c.f);
+  } else if (strcmp(cmd, "tstream") == 0 && arg) {
+    MSUI::setTouchStream(strcmp(arg, "on") == 0);
+    Serial.printf("OK tstream %s irq=%lu pin=%d\n", arg, (unsigned long)MSTouch::irqCount(), digitalRead(PIN_TOUCH_INT));
+  } else if (strcmp(cmd, "bright") == 0 && arg) {   // bright <0-255>: backlight level (not saved)
+    MSUI::display()->setBrightness((uint8_t)constrain(atoi(arg), 0, 255));
+    Serial.printf("OK bright %d\n", MSUI::display()->getBrightness());
+  } else if (strcmp(cmd, "blfreq") == 0 && arg) {   // blfreq <Hz>: backlight PWM frequency (LEDC channel 7, 9 bit; not saved)
+    uint32_t got = ledcChangeFrequency(7, (uint32_t)atol(arg), 9);
+    MSUI::display()->setBrightness(MSUI::display()->getBrightness());
+    Serial.printf("OK blfreq %lu Hz\n", (unsigned long)got);
+  } else if (strcmp(cmd, "tsens") == 0) {   // tsens [0|1|2]: touch sensitivity low / medium / high (saved)
+    MSTouch* t = MSUI::touch();
+    if (arg && *arg >= '0' && *arg <= '2') t->setSensitivity(*arg - '0');
+    Serial.printf("TSENS %d %s jumps_held=%lu\n", t->sensitivity(), MSTouch::sensitivityName(t->sensitivity()), (unsigned long)t->jumps());
   } else if (strcmp(cmd, "i2c") == 0) {
     uint8_t f[16];
     int n = MSUI::touch()->scanBus(f, 16);

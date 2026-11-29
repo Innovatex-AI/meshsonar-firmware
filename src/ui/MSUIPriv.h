@@ -21,6 +21,7 @@ static const uint32_t C_BG = 0x0A1620, C_SURF = 0x0F1E2A, C_SURF_HI = 0x152836, 
 static const uint32_t C_OUTLINE_V = 0x263E4E, C_TEXT = 0xE8F1F4, C_MUTED = 0x9FB6C2;
 static const uint32_t C_ACCENT = 0x3EE0CF, C_ON_ACCENT = 0x00201C, C_ACCENT_CT = 0x0E4B47, C_ON_ACCENT_CT = 0xA8F5EB;
 static const uint32_t C_DANGER = 0xFF6B5B, C_BEACON = 0xFFB547;
+static const uint32_t C_HEARD = 0x3FB950;   // a drive ping heard (Map trail, Drive tab)
 static const uint32_t NONE = 0xFFFFFFFF;
 
 extern UITask* T;
@@ -90,8 +91,13 @@ void thread_compose_open();
 void build_nodes(); void refresh_nodes();
 void build_map(); void refresh_map();
 void map_loop(uint32_t now);   // every UI loop: pack reload, map downloads, traffic pulses, follow mode
+// open the Map tab centred (zoom >= 14) on a contact with its card open; toast "No position shared" when it has none
+void map_show_node(const uint8_t* key6);
+// open the Map tab on a point (a Discover or Drive result) with a pin and a card titled label
+void map_show_point(double lat, double lon, const char* label);
 void build_contact(); void refresh_contact();
 void open_contact(const uint8_t* pubkey_prefix);
+void trace_contact(const uint8_t* key6);   // opens the contact page and starts a trace along its stored path
 void build_tools(); void refresh_tools();
 void build_rfmon(); void refresh_rfmon();
 void build_radio(); void refresh_radio();

@@ -171,6 +171,15 @@ static void do_trace() {
   cd_view = 4;
 }
 
+// Trace from another screen (the Map card): the result is shown where it always is, on the contact page.
+void trace_contact(const uint8_t* key6) {
+  ContactInfo* c = the_mesh.lookupContactByPubKey(key6, 6);
+  if (!c) { toast("Trace", "That node is not in your contacts", -1); return; }
+  open_contact(c->id.pub_key);
+  do_trace();
+  refresh_contact();
+}
+
 static void action_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   ContactInfo* c = cd_contact();

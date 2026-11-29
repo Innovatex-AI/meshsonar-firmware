@@ -666,9 +666,9 @@ static void card_show(int kind, int idx) {
   lv_point_t ts; lv_text_get_size(&ts, sub, &ms_font_11, 0, 0, W - 20, LV_TEXT_FLAG_NONE);   // wrapped height (the card is still hidden)
   int h = 28 + ts.y + 6 + (nb ? 32 + 8 : 0);
   if (h < 64) h = 64;
-  if (h > CH() - 12) h = CH() - 12;
+  if (h > CH() - 18 - drive_bar_height()) h = CH() - 18 - drive_bar_height();
   lv_obj_set_height(m_card, h);
-  lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6);
+  lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6 - drive_bar_height() - 6);   // above the drive strip
   lv_obj_remove_flag(m_card, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(m_card);
 }
@@ -929,18 +929,18 @@ void build_map() {
   lv_obj_set_style_bg_color(m_attr, C(C_BG), 0);
   lv_obj_set_style_bg_opa(m_attr, LV_OPA_60, 0);
   lv_obj_set_style_pad_hor(m_attr, 3, 0);
-  lv_obj_align(m_attr, LV_ALIGN_BOTTOM_LEFT, 2, -1);
+  lv_obj_align(m_attr, LV_ALIGN_BOTTOM_LEFT, 2, -1 - drive_bar_height() - 8);
   // scale bar above the attribution: an open bracket whose width is set in map_update_scale()
   m_scale = box(p, 50, 6, NONE);
   lv_obj_set_style_border_color(m_scale, C(C_TEXT), 0);
   lv_obj_set_style_border_width(m_scale, 2, 0);
   lv_obj_set_style_border_side(m_scale, (lv_border_side_t)(LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM), 0);
-  lv_obj_align(m_scale, LV_ALIGN_BOTTOM_LEFT, 6, -18);
+  lv_obj_align(m_scale, LV_ALIGN_BOTTOM_LEFT, 6, -18 - drive_bar_height() - 8);
   m_scale_lbl = label(p, &ms_font_11, C_TEXT, "");
   lv_obj_set_style_bg_color(m_scale_lbl, C(C_BG), 0);
   lv_obj_set_style_bg_opa(m_scale_lbl, LV_OPA_60, 0);
   lv_obj_set_style_pad_hor(m_scale_lbl, 3, 0);
-  lv_obj_align(m_scale_lbl, LV_ALIGN_BOTTOM_LEFT, 10, -25);
+  lv_obj_align(m_scale_lbl, LV_ALIGN_BOTTOM_LEFT, 10, -25 - drive_bar_height() - 8);
   static const char* syms[4] = { LV_SYMBOL_PLUS, LV_SYMBOL_MINUS, LV_SYMBOL_GPS, LV_SYMBOL_SETTINGS };
   for (int i = 0; i < 4; i++) {
     lv_obj_t* b = m_btn[i] = button(p, 40, 40, C_SURF, C_TEXT, syms[i], map_btn_cb, (void*)(intptr_t)i);
@@ -953,10 +953,11 @@ void build_map() {
   int cw = portrait() ? SW - 12 : SW - 60;
   m_card = card(p, cw, 104);
   lv_obj_set_style_bg_color(m_card, C(C_SURF_HI), 0);
-  lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6);
+  lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6 - drive_bar_height() - 6);   // above the drive strip
   lv_obj_add_flag(m_card, LV_OBJ_FLAG_CLICKABLE);   // taps on the card stay on the card
   lv_obj_add_flag(m_card, LV_OBJ_FLAG_HIDDEN);
   card_kind = -1;
+  drive_ui_build(p);   // Drive tab: control strip and sheet over the map
   // options sheet: the whole page
   m_opts = box(p, SW, CH(), C_BG);
   lv_obj_add_flag(m_opts, LV_OBJ_FLAG_CLICKABLE);
@@ -1073,6 +1074,7 @@ void map_loop(uint32_t now) {
   if (MSWeb::busy()) PACK.close();                 // never read tiles while the partition is being rewritten
   if (MSWeb::takePackChanged()) { PACK.open(); reset_tiles(); list_dirty = true; }
   bool visible = cur_page == P_MAP && m_view;
+  if (visible) drive_ui_tick(false);
 
   // finished online tile: into the cache, then lay the view out again
   int z, x, y, r; const uint8_t* i4;

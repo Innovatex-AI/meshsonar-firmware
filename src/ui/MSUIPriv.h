@@ -163,6 +163,10 @@ void compose_open_for_thread(const char* to_name);
 void thread_send_text(const char* text);
 // the newest message heard in the open chat (for "{hops} hops" / "SNR {snr}" quick replies); false = none yet
 bool thread_last_rx(int8_t& snr4, uint8_t& hops);
+// Drive tab controls on the map page (MSUIDrive.cpp)
+void drive_ui_build(lv_obj_t* page);
+void drive_ui_tick(bool force);
+int drive_bar_height();
 // Home (MSUIHome.cpp)
 void build_home(); void refresh_home();
 void home_loop();                 // sensor samples, network stats, nearest place

@@ -9,7 +9,6 @@
 #include "MSWifi.h"
 #include "MSNetGate.h"
 #include "MSCmd.h"
-#include "MSRf.h"
 #include <target.h>
 #include <MeshCore.h>
 #include <Packet.h>
@@ -566,7 +565,7 @@ static bool do_ping(bool manual, uint32_t now) {
   if (ch_idx < 0) { set_status("Joining #wardriving"); return false; }
   if (rtc_now() < CLOCK_MIN) { set_status("Waiting for the clock (GPS time or Wi-Fi)"); retry_ms = now + SKIP_RETRY_MS; return false; }
   if (!get_fix(lat, lon)) { set_status(manual ? "No GPS fix: can't ping" : "Waiting for GPS"); return false; }
-  if (!radio_driver.isInRecvMode() || radio_driver.isReceiving() || MSRf::scanning()) {
+  if (!radio_driver.isInRecvMode() || radio_driver.isReceiving()) {
     set_status("Ping skipped: radio busy"); retry_ms = now + SKIP_RETRY_MS; return false;
   }
   if (user_sent_recently(now)) { set_status("Ping skipped: message just sent"); retry_ms = now + SKIP_RETRY_MS; return false; }
@@ -687,7 +686,7 @@ static void finish_ping() {
 static void listen_step(uint32_t now) {
   uint32_t waited = now - P->sent_ms;
   NodePrefs* pr = T->prefs();
-  if (MSRf::scanning() || pr->freq != P->freq || pr->bw != P->bw || pr->sf != P->sf) { P->cut = true; finish_ping(); return; }
+  if (pr->freq != P->freq || pr->bw != P->bw || pr->sf != P->sf) { P->cut = true; finish_ping(); return; }
   if (waited < P->win_ms) {
     uint32_t left = (P->win_ms - waited + 999) / 1000;
     if (P->n) set_status("Listening %lu s, heard by %d", (unsigned long)left, P->n); else set_status("Listening %lu s", (unsigned long)left);

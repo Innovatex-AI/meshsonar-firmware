@@ -123,7 +123,6 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
   <div class="facts">
     <span><b>MeshCore v1.18.0</b>, unmodified (MIT)</span>
     <span><b>Offline</b> maps, chat and logs</span>
-    <span><b>Lua 5.4</b> apps</span>
     <span>Heltec V4: <b>tested</b></span>
     <span>V4-R8: <b>not yet tested</b> on hardware</span>
   </div>
@@ -168,8 +167,6 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
       <h3><i>RF</i>RF tools</h3>
       <ul>
         <li><b>Packets</b>: every packet heard, with type, route, hops, SNR and RSSI. Pause to read.</li>
-        <li><b>Spectrum</b>: sweep 902-928 MHz, around the mesh frequency, 863-870 MHz or your own range, with peak hold. Listen only, it never transmits.</li>
-        <li><b>Signal probe</b>: zero-hop probes by hand or automatically as you move, logged with GPS, kept inside your TX budget.</li>
         <li><b>Discover</b> nearby nodes, <b>Trace</b> a path, radio stats, airtime, Advert here or flood.</li>
       </ul>
     </section>
@@ -184,19 +181,8 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
       </ul>
     </section>
     <section>
-      <h3><i>LUA</i>Lua apps</h3>
+      <h3><i>API</i>App API</h3>
       <ul>
-        <li>Small Lua 5.4 apps run on the radio in a sandbox. They read mesh data and draw their own screen; they can never transmit.</li>
-        <li>Built in: Airtime, Coverage, Packet stats and MeshSonar Region.</li>
-        <li>Get more from the MeshSonar catalog over Wi-Fi (size and SHA-256 checked), or upload your own from a browser.</li>
-        <li>An app can keep running in the background with a line on Home.</li>
-      </ul>
-    </section>
-    <section>
-      <h3><i>WEB</i>Web console and app API</h3>
-      <ul>
-        <li>Open the radio in a browser on the same Wi-Fi and approve it on the radio's screen.</li>
-        <li>Tabs: Dashboard, Messages (read and send), Screen (live picture; tap it to tap the radio), Files, Settings, Map pack. The radio's keys and contact files are never served.</li>
         <li>A local app API with pairing signed over Bluetooth or approved on screen, and mDNS (<code>meshsonar-xxxxxxxx.local</code>).</li>
       </ul>
     </section>
@@ -300,11 +286,9 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
     ['chats.png', 'Chats', 'Direct messages and channels with filters, unread badges and delivery status, all from the screen.'],
     ['nodes.png', 'Nodes', 'Contacts, repeaters and rooms with search and distance. Log in, status, telemetry, neighbours, CLI.'],
     ['map.png', 'Offline map', 'Stored in the radio\'s flash. Node markers and MeshSonar coverage, no internet needed.'],
-    ['tools.png', 'Tools', 'Packets, Spectrum, Signal probe, Discover, Trace, Terminal, GPS, Sensors and Apps.'],
+    ['tools.png', 'Tools', 'Nodes, Discover, Packets, Trace, Radio, Radio stats, GPS, Sensors, MeshSonar and adverts.'],
     ['packets.png', 'Packets', 'Every packet the radio hears: type, route, hops, SNR and RSSI.'],
-    ['spectrum.png', 'Spectrum', 'Sweep the band with peak hold and the mesh frequency marked. Listen only.'],
     ['sonar.png', 'MeshSonar', 'Log, share live and wardrive. Heard, sent and waiting backlog, with a 24 h chart.'],
-    ['app-airtime.png', 'Airtime app', 'A built-in Lua app: how much of the time this radio transmits and receives.'],
     ['settings.png', 'Settings', 'Screen, lock PIN, sounds and quiet hours, Bluetooth, time zone, who can read your position.']
   ];
   var MSc = window.MS || {}, base = (MSc.base || '') + 'shots/';

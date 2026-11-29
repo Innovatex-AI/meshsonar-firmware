@@ -1,9 +1,8 @@
 // Home page, in the order a user in the field looks at it:
-//  1. header: time, date and battery; the nearest place; the links (GPS, Wi-Fi, uplink, phone app), alternating with the
-//     running Lua app's line;
+//  1. header: time, date and battery; the nearest place; the links (GPS, Wi-Fi, uplink, phone app);
 //  2. attention row: unread messages with the newest unread one's preview (tap opens that chat), nodes heard in the last
 //     hour, new repeaters found by Discover, and the drive state;
-//  3. the launcher grid (MSUITools.cpp launcher entries) and one tile per installed Lua app;
+//  3. the launcher grid (MSUITools.cpp launcher entries);
 //  4. details: last message, last node heard, radio and Bluetooth, GPS and battery, a 24-hour chart of this radio's own
 //     sensors, the MeshSonar region's live figures (Wi-Fi) and a big clock with the nearest place.
 // The attention row and every detail section can be shown or hidden ("Choose what Home shows"); the choice is saved in
@@ -16,7 +15,6 @@
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include "MSDrive.h"
-#include "lua/MSApps.h"
 #include <Preferences.h>
 #include <time.h>
 #include <math.h>
@@ -37,12 +35,7 @@ static lv_obj_t* h_body;        // the scrolling page
 static lv_obj_t* h_att;         // the attention row (rebuilt by the chooser)
 static lv_obj_t* h_sect;        // the detail sections (rebuilt by the chooser)
 static lv_obj_t *hh_time, *hh_l1, *hh_l2, *hh_l3;     // the header
-static int hh_l3_w = 0, h_preset_w = 0;
 static lv_obj_t* h_tile_st[L_COUNT];
-static lv_obj_t *h_apps_cap, *h_apps;                  // one tile per installed Lua app
-static uint32_t h_apps_seq = 0xFFFFFFFF;
-static const int H_MAX_APPS = 12;
-static char h_app_id[H_MAX_APPS][11];
 // attention row
 static lv_obj_t *a_unread, *a_age, *a_prev, *a_heard, *a_new, *a_drive, *a_drive_cap;
 static int a_kind = -1; static uint8_t a_key[6]; static char a_name[32];
@@ -165,7 +158,6 @@ static void build_header() {
     hh_l1 = line(k, &ms_font_11, C_TEXT, x, y, w);
     hh_l2 = line(k, &ms_font_11, C_MUTED, x, y + l11, w);
     hh_l3 = line(k, &ms_font_11, C_MUTED, x, y + 2 * l11, w);
-    hh_l3_w = w;
   } else {
     // the clock and the date / battery on one row, the place and the links under it
     lv_obj_t* k = card(h_body, iw, 2 + l22 + 2 * l11 + 6);
@@ -176,7 +168,6 @@ static void build_header() {
     lv_obj_set_style_text_align(hh_l1, LV_TEXT_ALIGN_RIGHT, 0);
     hh_l2 = line(k, &ms_font_11, C_MUTED, 9, 2 + l22, iw - 18);
     hh_l3 = line(k, &ms_font_11, C_MUTED, 9, 2 + l22 + l11, iw - 18);
-    hh_l3_w = iw - 18;
   }
 }
 
@@ -243,7 +234,6 @@ static void build_sections() {
         pressable(id);
         lv_obj_add_event_cb(id, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)P_RADIO);
         int w = pt ? iw - 18 : iw - 140;
-        h_preset_w = w;
         h_name = line(id, &ms_font_15b, C_TEXT, 10, 2, w);
         h_preset = line(id, &ms_font_11, C_MUTED, 10, 2 + l15, w);
         h_wifi = line(id, &ms_font_11, C_MUTED, 10, 2 + l15 + l11, w);
@@ -325,39 +315,6 @@ static void build_sections() {
   }
 }
 
-// ------------------------------------------------------------------ launcher: tiles, app tiles
-static char h_run_id[11];
-static void app_run_async(void* ud) { (void)ud; MSApps::run(h_run_id); }
-static void app_tile_cb(lv_event_t* e) {
-  int i = (int)(intptr_t) lv_event_get_user_data(e);
-  if (i < 0 || i >= H_MAX_APPS || !MSApps::find(h_app_id[i])) return;
-  const MSApps::Info* cur = MSApps::current();
-  if (!(MSApps::running() && cur && !strcmp(cur->id, h_app_id[i]))) {
-    strlcpy(h_run_id, h_app_id[i], sizeof(h_run_id));
-    lv_async_call(app_run_async, nullptr);   // start it from a timer, not inside this touch event (same as the Apps list)
-  }
-  showPage(P_APP);
-}
-
-static void build_app_tiles() {
-  h_apps_seq = MSApps::changeSeq();
-  lv_obj_clean(h_apps);
-  int n = MSApps::count(); if (n > H_MAX_APPS) n = H_MAX_APPS;
-  int w = tile_w(SW - 12);
-  const MSApps::Info* cur = MSApps::running() ? MSApps::current() : nullptr;
-  for (int i = 0; i < n; i++) {
-    const MSApps::Info* in = MSApps::info(i);
-    strlcpy(h_app_id[i], in->id, sizeof(h_app_id[i]));
-    lv_obj_t* st = nullptr;
-    bool icon_txt = in->icon[0] != 0;
-    tile(h_apps, w, icon_txt ? in->icon : MSI_APPS, in->name, app_tile_cb, (void*)(intptr_t)i, &st, icon_txt ? &ms_font_15b : &ms_icons_22);
-    bool on = cur && !strcmp(cur->id, in->id);
-    tile_set_status(st, on ? "Running" : "Lua app", on);
-  }
-  if (n) { lv_obj_remove_flag(h_apps_cap, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(h_apps, LV_OBJ_FLAG_HIDDEN); }
-  else { lv_obj_add_flag(h_apps_cap, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(h_apps, LV_OBJ_FLAG_HIDDEN); }
-}
-
 static lv_obj_t* caption(lv_obj_t* parent, const char* t) {
   lv_obj_t* l = label(parent, &ms_font_11, C_MUTED, t);
   lv_obj_set_style_pad_left(l, 3, 0);
@@ -383,9 +340,6 @@ void build_home() {
   for (int i = 0; i < L_COUNT; i++)
     tile(grid, w, launch_icon(i), launch_name(i), launch_cb, (void*)(intptr_t)i, &h_tile_st[i], &ms_icons_22,
          i == L_SCREEN_OFF ? C_MUTED : i == L_FLOOD ? C_BEACON : C_ACCENT);
-  h_apps_cap = caption(h_body, "Apps on this radio");
-  h_apps = tile_grid(h_body, iw);
-  build_app_tiles();
   caption(h_body, "Details");
   h_sect = box(h_body, iw, LV_SIZE_CONTENT, NONE);
   flex(h_sect, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -565,8 +519,7 @@ static void refresh_sections(int nheard) {
   if (h_name) {
     lbl_set(h_name, pr->node_name);
     snprintf(buf, sizeof(buf), "%.3f MHz · SF%d · BW%g · CR%d · %d dBm", pr->freq, pr->sf, pr->bw, pr->cr, pr->tx_power_dbm);
-    app_home_preset(h_preset, buf);   // alternates with the running Lua app's home line
-    lv_obj_set_size(h_preset, h_preset_w, lh(&ms_font_11));
+    lbl_set(h_preset, buf);
     snprintf(buf, sizeof(buf), "Wi-Fi: %s", MSWifi::enabled() ? MSWifi::stateText() : "off");
     lbl_set(h_wifi, buf);
     if (T->appConnected()) lbl_set(h_chip_lbl, LV_SYMBOL_BLUETOOTH " App connected");
@@ -639,7 +592,7 @@ static void refresh_header() {
   lbl_set(hh_l1, buf);
   lbl_color(hh_l1, bp <= 15 ? C_DANGER : C_TEXT);
   lbl_set(hh_l2, near_text[0] ? near_text : no_position_text());
-  // links: GPS, Wi-Fi, uplink, phone app (and unread when the attention row is hidden), alternating with the app line
+  // links: GPS, Wi-Fi, uplink, phone app (and unread when the attention row is hidden)
   int o = 0;
   buf[0] = 0;
   if (!a_unread) { int u = T->unread(); if (u) o += snprintf(buf + o, sizeof(buf) - o, "%d unread · ", u); }
@@ -652,8 +605,7 @@ static void refresh_header() {
     else o += snprintf(buf + o, sizeof(buf) - o, " · Uplink off%s", MSUplink::captureOn() ? " (logging)" : "");
   }
   if (T->appConnected() && o < (int)sizeof(buf)) snprintf(buf + o, sizeof(buf) - o, " · App connected");
-  app_home_preset(hh_l3, buf);   // sizes the label for the Radio card: put the header size back
-  lv_obj_set_size(hh_l3, hh_l3_w, lh(&ms_font_11));
+  lbl_set(hh_l3, buf);
 }
 
 void refresh_home() {
@@ -663,7 +615,6 @@ void refresh_home() {
   refresh_attention(nheard);
   char st[40]; bool hot;
   for (int i = 0; i < L_COUNT; i++) { launch_status(i, st, sizeof(st), &hot); tile_set_status(h_tile_st[i], st, hot); }
-  if (MSApps::changeSeq() != h_apps_seq) build_app_tiles();
   refresh_sections(nheard);
 }
 

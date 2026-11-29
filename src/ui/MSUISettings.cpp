@@ -1,5 +1,5 @@
-// Settings (screen and text, notifications, Bluetooth, radio, position and privacy, clock, battery, device), GPS, own sensors, the radio's own
-// terminal, the lock screen and per-chat mute. Mesh settings go through MeshCore's companion commands (MSCmd), so
+// Settings (screen and text, notifications, Bluetooth, radio, position and privacy, clock, battery, device), GPS, own sensors,
+// the lock screen and per-chat mute. Mesh settings go through MeshCore's companion commands (MSCmd), so
 // MeshCore saves them itself; display, lock and notification settings are ours and live in NVS "msui".
 #include "MSUIPriv.h"
 void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE builds)
@@ -748,56 +748,6 @@ void refresh_sensors() {
   if (a < 1) snprintf(ag, sizeof(ag), "just now"); else snprintf(ag, sizeof(ag), "%u s ago", (unsigned)a);
   snprintf(f, sizeof(f), "Read %s, every 10 s. 24-hour chart: Home. Others can request these as telemetry; Settings > Position and privacy sets who may.", ag);
   lbl_set(sn_foot, f);
-}
-
-// ------------------------------------------------------------------ terminal (this radio's own CLI)
-static lv_obj_t *tm_list;
-static int tm_shown = -1;
-static void tm_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
-static void tm_done(const char* t) { if (*t) { MSCmd::localCli(t); tm_shown = -1; } }
-static void tm_type(lv_event_t* e) { (void)e; promptText("Command for this radio", "", tm_done); }
-static void tm_chip(lv_event_t* e) { MSCmd::localCli((const char*) lv_event_get_user_data(e)); tm_shown = -1; }
-
-void build_terminal() {
-  lv_obj_t* p = pages[P_TERMINAL] = make_page(true);
-  header(p, "Terminal", tm_back, nullptr, nullptr, nullptr);
-  tm_list = scroll_list(p, SW, FH() - 34 - 80);
-  lv_obj_set_pos(tm_list, 0, 34);
-  lv_obj_set_style_pad_all(tm_list, 6, 0);
-  lv_obj_set_style_pad_row(tm_list, 2, 0);
-  lv_obj_t* bar = box(p, SW, 80, C_SURF);
-  lv_obj_set_pos(bar, 0, FH() - 80);
-  lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t* chips = box(bar, SW - 8, 34, NONE);
-  lv_obj_set_pos(chips, 4, 4);
-  flex(chips, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  lv_obj_add_flag(chips, LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(chips, LV_DIR_HOR);
-  static const char* CMDS[5] = { "ver", "board", "get name", "get tz.offset", "get wifi.status" };
-  for (int i = 0; i < 5; i++) {
-    lv_obj_t* b = button(chips, LV_SIZE_CONTENT, 30, C_SURF_HI, C_ACCENT, CMDS[i], tm_chip, (void*)CMDS[i]);
-    lv_obj_set_style_pad_hor(b, 10, 0);
-  }
-  button(bar, SW - 12, 36, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_KEYBOARD "  Type a command", tm_type, nullptr);
-  lv_obj_set_pos(lv_obj_get_child(bar, 1), 6, 40);
-}
-
-void refresh_terminal() {
-  int n = MSCmd::cliLines();
-  if (n == tm_shown && n) return;
-  tm_shown = n;
-  lv_obj_clean(tm_list);
-  if (!n) {
-    lv_obj_t* l = label(tm_list, &ms_font_13, C_MUTED, "This radio's own command line. Tap a command or type one; replies show here.");
-    lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    return;
-  }
-  for (int i = 0; i < n; i++) {
-    const char* s = MSCmd::cliLine(i);
-    lv_obj_t* l = label(tm_list, &ms_font_13, s[0] == '$' ? C_ACCENT : C_TEXT, s);
-    lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-  }
-  lv_obj_update_layout(tm_list);
-  lv_obj_scroll_to_y(tm_list, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
 }  // namespace MSUI

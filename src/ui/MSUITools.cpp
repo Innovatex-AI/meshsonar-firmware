@@ -7,9 +7,7 @@
 #include "MSUplink.h"
 #include "MSWifi.h"
 #include "MSOta.h"
-#include "MSRf.h"
 #include "MSHomeData.h"
-#include "lua/MSApps.h"
 #include <esp_heap_caps.h>
 
 namespace MSUI {
@@ -20,11 +18,11 @@ static const char* ROUTE[4] = { "flood*", "flood", "direct", "direct*" };
 
 // ------------------------------------------------------------------ launcher entries (Home grid and Tools grid)
 static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool is (MSIcons.h)
-  MSI_CHATS, MSI_NODES, MSI_MAP, MSI_DISCOVER, MSI_PACKETS, MSI_SPECTRUM, MSI_PROBE, MSI_TRACE, MSI_RADIO, MSI_STATS, MSI_TERMINAL,
-  MSI_GPS, MSI_SENSORS, MSI_APPS, MSI_SONAR, MSI_WIFI, MSI_WEB, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
+  MSI_CHATS, MSI_NODES, MSI_MAP, MSI_DISCOVER, MSI_PACKETS, MSI_TRACE, MSI_RADIO, MSI_STATS,
+  MSI_GPS, MSI_SENSORS, MSI_SONAR, MSI_WIFI, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
-  "Chats", "Nodes", "Drive", "Discover", "Packets", "Spectrum", "Signal probe", "Trace", "Radio", "Radio stats", "Terminal", "GPS",
-  "Sensors", "Apps", "MeshSonar", "Wi-Fi", "Web console", "Updates", "Settings", "Advert here", "Advert flood", "Screen off" };
+  "Chats", "Nodes", "Drive", "Discover", "Packets", "Trace", "Radio", "Radio stats", "GPS",
+  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert here", "Advert flood", "Screen off" };
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
 
@@ -32,8 +30,8 @@ static lv_obj_t *tl_body, *tl_stats;
 enum { TS_NOISE, TS_LAST, TS_TX, TS_RX, TS_RECV, TS_ERR, TS_SENT, TS_BUDGET, TS_COUNT };
 static lv_obj_t* ts_v[TS_COUNT];
 static lv_obj_t* tl_st[L_COUNT];
-static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_RFMON, L_SPECTRUM, L_PROBE, L_TRACE, L_RADIO, L_STATS, L_TERMINAL, L_GPS,
-                                 L_SENSORS, L_APPS, L_SONAR, L_ADVERT, L_FLOOD };
+static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_RFMON, L_TRACE, L_RADIO, L_STATS, L_GPS,
+                                 L_SENSORS, L_SONAR, L_ADVERT, L_FLOOD };
 
 static void show_stats() {   // Radio stats: ask the radio, open Tools and bring the stats card into view
   MSCmd::stats(1); MSCmd::stats(2); MSCmd::stats(0);
@@ -48,18 +46,13 @@ void launch_go(int id) {
     case L_MAP: showPage(P_MAP); break;
     case L_DISCOVER: open_discover(P_TOOLS); break;
     case L_RFMON: showPage(P_RFMON); break;
-    case L_SPECTRUM: showPage(P_SPECTRUM); break;
-    case L_PROBE: showPage(P_PROBE); break;
     case L_TRACE: showPage(P_NODES); toast("Trace", "Tap a contact, then Trace: it shows the signal at every hop", -1); break;
     case L_RADIO: showPage(P_RADIO); break;
     case L_STATS: show_stats(); break;
-    case L_TERMINAL: showPage(P_TERMINAL); break;
     case L_GPS: showPage(P_GPS); break;
     case L_SENSORS: showPage(P_SENSORS); break;
-    case L_APPS: showPage(P_APPS); break;
     case L_SONAR: showPage(P_SONAR); break;
     case L_WIFI: if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); break;
-    case L_WEBCON: showPage(P_WEBCON); break;
     case L_UPDATE: showPage(P_UPDATE); break;
     case L_SETTINGS: showPage(P_SETTINGS); break;
     case L_ADVERT: MSCmd::advert(false); toast("Advert", "Sent to nodes in direct range (zero hop)", -1); break;
@@ -96,8 +89,6 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       else snprintf(out, n, "Nothing yet");
       break;
     }
-    case L_SPECTRUM: if (MSRf::scanning()) { snprintf(out, n, "Scanning"); *hot = true; } else snprintf(out, n, "Band scan"); break;
-    case L_PROBE: snprintf(out, n, "TX left %d%%", MSRf::txBudgetPct()); break;
     case L_TRACE: {
       const UITask::TraceResult& tr = T->lastTrace();
       if (tr.at_ms) snprintf(out, n, "Last: %d hops", tr.len); else snprintf(out, n, "Pick a node");
@@ -105,7 +96,6 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
     }
     case L_RADIO: snprintf(out, n, "%.3f MHz", pr->freq); break;
     case L_STATS: { const MSCmd::Reply* r = MSCmd::lastRadio(); if (r) snprintf(out, n, "Noise %d", r->noise_floor); else snprintf(out, n, "Tap to read"); break; }
-    case L_TERMINAL: snprintf(out, n, "Commands"); break;
     case L_GPS: {
       LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
       if (!pr->gps_enabled || !lp) snprintf(out, n, "Off");
@@ -119,12 +109,6 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       else snprintf(out, n, "Readings");
       break;
     }
-    case L_APPS: {
-      const MSApps::Info* in = MSApps::current();
-      if (MSApps::running() && in) { snprintf(out, n, "%s", in->name); *hot = true; }
-      else snprintf(out, n, "%d installed", MSApps::count());
-      break;
-    }
     case L_SONAR:
       if (MSUplink::shareOn()) { snprintf(out, n, "%s", MSUplink::mqttConnected() ? "Sharing" : "Share waiting"); *hot = MSUplink::mqttConnected(); }
       else snprintf(out, n, "%s", MSUplink::captureOn() ? "Logging" : "Off");
@@ -133,7 +117,6 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       if (MSWifi::connected()) { snprintf(out, n, "%s", MSWifi::ssid()); *hot = true; }
       else snprintf(out, n, "%s", MSWifi::enabled() ? "On" : "Off");
       break;
-    case L_WEBCON: if (MSWifi::connected()) snprintf(out, n, "%s", MSWifi::ip().c_str()); else snprintf(out, n, "Needs Wi-Fi"); break;
     case L_UPDATE:
       if (MSOta::busy()) { snprintf(out, n, "%d %%", MSOta::progress()); *hot = true; }
       else if (MSOta::offer().valid && MSOta::offer().newer) { snprintf(out, n, "New %s", MSOta::offer().version); *hot = true; }

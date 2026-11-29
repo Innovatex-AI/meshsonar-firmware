@@ -920,7 +920,7 @@ static void dv_finish(uint32_t start) {
     Preferences p;
     if (p.begin("msdisc", false)) { p.putBytes("seen", dv_seen, (dv_seen_n < 128 ? dv_seen_n : 128) * 8); p.end(); }
   }
-  // the person looking at Discover sees the "new" marks; otherwise (signal probe runs) the status bar can show them
+  // the person looking at Discover sees the "new" marks; otherwise the status bar can show them
   if (cur_page != P_DISCOVER) dv_new_unacked += nr;
   list_dirty = true;
 }

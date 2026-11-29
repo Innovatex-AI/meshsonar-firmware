@@ -3,19 +3,172 @@
 // were heard, where the gaps are), so the Drive tab is the Map page plus:
 //   - a control strip along the bottom: Start / Stop, the live state ("Listening 6 s", "Move 12 m more"), and the
 //     drive so far (pings, heard %, distance, time). Tap the strip text to ping now while driving.
-//   - a Drive sheet (list button on the strip): current drive in numbers, repeaters that repeated you, settings,
-//     upload and key state, past drives.
+//   - a Drive sheet (list button on the strip): "Coverage now" (the best signal heard in the last minute and a
+//     10-minute chart), current drive in numbers, repeaters that repeated you, settings, upload and key state, past drives.
 // The engine is src/drive/MSDrive.* (pings on #wardriving, echoes, SPIFFS log, upload to MeshSonar with the radio's
 // own driver key); this file only shows it.
 #include "MSUIPriv.h"
 #include "MSDrive.h"
 #include "MSWifi.h"
+#include "MSUplink.h"
 #include <helpers/AdvertDataHelpers.h>
+#include <esp_heap_caps.h>
 
 namespace MSUI {
 
 static lv_obj_t *d_bar = nullptr, *d_btn, *d_line1, *d_line2, *d_sheet = nullptr, *d_list;
 static uint32_t d_sheet_at = 0;
+
+// ------------------------------------------------------------------ Coverage now
+// The best SNR and the best RSSI of the packets this radio heard in the last minute, worked out every 5 s, and a
+// 10-minute chart with one bar per 30 s (the best SNR heard in it). Walk or drive with the Drive sheet open to see where
+// the mesh reaches you; it never transmits. Packets come from MSUplink's raw listeners. While the Drive tab is open the
+// capture tap is forced on (who 1, next to the drive engine's own), so this works with "Log what this radio hears" off.
+// Samples are kept in PSRAM and gathered while packets reach the hooks (Drive tab open, logging on, or a drive running).
+static const uint32_t CV_STEP_MS = 5000, CV_BAR_MS = 30000;
+static const int CV_WIN = 12, CV_BARS = 20;                  // 12 x 5 s = the last minute; 20 x 30 s = 10 minutes
+static const int8_t CV_NONE = -128;
+static const int CV_LO_DB = -20, CV_HI_DB = 15;              // chart scale (SNR, dB)
+struct CvSlot { int8_t snr4, rssi; uint16_t n; bool heard_on; };   // one 5 s slot; heard_on: packets could reach us
+struct CvBar { int8_t snr4; bool heard_on; };                 // one 30 s bar
+struct Cv { CvSlot slot[CV_WIN]; CvBar bar[CV_BARS]; int si, bi; uint32_t slot_ms, bar_ms, seq; };
+static Cv* cv = nullptr;
+static bool cv_forced = false;
+static uint32_t cv_shown_seq = 0;
+static lv_obj_t *cv_panel = nullptr, *cv_snr, *cv_rssi, *cv_line, *cv_chart, *cv_bars[CV_BARS];
+static const int CV_CHART_H = 48;
+
+static void cv_raw(const uint8_t* raw, size_t len, int8_t snr4) {   // MeshCore's loop (same task as the UI loop)
+  (void)raw; (void)len;
+  if (!cv) return;
+  int8_t rssi = MSUplink::lastRawRssi();
+  CvSlot& s = cv->slot[cv->si];
+  if (s.n == 0 || snr4 > s.snr4) s.snr4 = snr4;
+  if (s.n == 0 || rssi > s.rssi) s.rssi = rssi;
+  if (s.n < 0xFFFF) s.n++;
+  CvBar& b = cv->bar[cv->bi];
+  if (b.snr4 == CV_NONE || snr4 > b.snr4) b.snr4 = snr4;
+}
+
+static void cv_clear_slots() { for (int i = 0; i < CV_WIN; i++) cv->slot[i] = { CV_NONE, CV_NONE, 0, false }; }
+static void cv_clear_bars() { for (int i = 0; i < CV_BARS; i++) cv->bar[i] = { CV_NONE, false }; }
+
+// every UI loop (from map_loop): steps the 5 s slots and 30 s bars; drive_tab = the Drive tab is the page shown
+void drive_coverage_loop(uint32_t now, bool drive_tab) {
+  if (drive_tab != cv_forced) { cv_forced = drive_tab; MSUplink::setTapForced(drive_tab, 1); }
+  if (!cv) {
+    cv = (Cv*) heap_caps_calloc(1, sizeof(Cv), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!cv) return;
+    cv_clear_slots(); cv_clear_bars();
+    cv->slot_ms = cv->bar_ms = now;
+    MSUplink::addRawListener(cv_raw);
+  }
+  bool on = MSUplink::tapOn();
+  if (on) { cv->slot[cv->si].heard_on = true; cv->bar[cv->bi].heard_on = true; }
+  if (now - cv->slot_ms >= CV_STEP_MS) {
+    if (now - cv->slot_ms >= CV_STEP_MS * CV_WIN) { cv_clear_slots(); cv->slot_ms = now; }   // a long gap: start over
+    else while (now - cv->slot_ms >= CV_STEP_MS) {
+      cv->slot_ms += CV_STEP_MS;
+      cv->si = (cv->si + 1) % CV_WIN;
+      cv->slot[cv->si] = { CV_NONE, CV_NONE, 0, on };
+    }
+    cv->seq++;
+  }
+  if (now - cv->bar_ms >= CV_BAR_MS) {
+    if (now - cv->bar_ms >= CV_BAR_MS * CV_BARS) { cv_clear_bars(); cv->bar_ms = now; }
+    else while (now - cv->bar_ms >= CV_BAR_MS) {
+      cv->bar_ms += CV_BAR_MS;
+      cv->bi = (cv->bi + 1) % CV_BARS;
+      cv->bar[cv->bi] = { CV_NONE, on };
+    }
+  }
+}
+
+static uint32_t cv_grade_color(int snr4) { return snr4 >= 20 ? C_GOOD : snr4 >= -20 ? C_ACCENT : snr4 >= -48 ? C_BEACON : C_DANGER; }
+static const char* cv_grade(int snr4) {
+  return snr4 >= 20 ? "Good: strong and clear" : snr4 >= -20 ? "Fair: messages get through" : snr4 >= -48 ? "Weak: at the edge of coverage" : "Very weak";
+}
+
+static void cv_build(lv_obj_t* parent) {
+  int w = SW - 12;
+  int l11 = lv_font_get_line_height(&ms_font_11), l13 = lv_font_get_line_height(&ms_font_13), l22 = lv_font_get_line_height(&ms_font_22c);
+  int h = 4 + l13 + 2 + l22 + 2 + l11 + 4 + CV_CHART_H + 2 + l11 + 6;
+  cv_panel = card(parent, w, h);
+  lv_obj_set_style_pad_all(cv_panel, 0, 0);
+  lv_obj_set_style_margin_left(cv_panel, 6, 0); lv_obj_set_style_margin_top(cv_panel, 6, 0);
+  lv_obj_t* t = label(cv_panel, &ms_font_13, C_ACCENT, "Coverage now");
+  lv_obj_set_pos(t, 8, 4);
+  int y = 4 + l13 + 2;
+  cv_snr = label(cv_panel, &ms_font_22c, C_TEXT, "--");
+  lv_obj_set_pos(cv_snr, 8, y);
+  cv_rssi = label(cv_panel, &ms_font_13, C_MUTED, "");
+  lv_obj_align_to(cv_rssi, cv_snr, LV_ALIGN_OUT_RIGHT_BOTTOM, 10, -2);
+  y += l22 + 2;
+  cv_line = label(cv_panel, &ms_font_11, C_MUTED, "");
+  lv_obj_set_size(cv_line, w - 16, l11); lv_label_set_long_mode(cv_line, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(cv_line, 8, y);
+  y += l11 + 4;
+  int cw = w - 16;
+  cv_chart = box(cv_panel, cw, CV_CHART_H, C_SURF_HI, 4);
+  lv_obj_set_pos(cv_chart, 8, y);
+  int bw = (cw - 4) / CV_BARS;
+  for (int i = 0; i < CV_BARS; i++) {
+    cv_bars[i] = box(cv_chart, bw > 3 ? bw - 2 : 1, 0, C_ACCENT, 1);
+    lv_obj_set_pos(cv_bars[i], 2 + i * bw + 1, CV_CHART_H);
+    lv_obj_add_flag(cv_bars[i], LV_OBJ_FLAG_HIDDEN);
+  }
+  y += CV_CHART_H + 2;
+  char cap[80]; snprintf(cap, sizeof(cap), "Best SNR per 30 s, last 10 minutes (%d to +%d dB)", CV_LO_DB, CV_HI_DB);
+  lv_obj_t* c = label(cv_panel, &ms_font_11, C_MUTED, cap);
+  lv_obj_set_size(c, w - 16, l11); lv_label_set_long_mode(c, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(c, 8, y);
+  cv_shown_seq = 0xFFFFFFFF;
+}
+
+// shows the newest figures (only when a 5 s step went by, or force)
+static void cv_show(bool force) {
+  if (!cv_panel || !cv) return;
+  if (!force && cv->seq == cv_shown_seq) return;
+  cv_shown_seq = cv->seq;
+  int best = CV_NONE, rssi = CV_NONE, n = 0, listened = 0;
+  for (int i = 0; i < CV_WIN; i++) {
+    const CvSlot& s = cv->slot[i];
+    if (s.heard_on) listened++;
+    if (!s.n) continue;
+    n += s.n;
+    if (best == CV_NONE || s.snr4 > best) best = s.snr4;
+    if (rssi == CV_NONE || s.rssi > rssi) rssi = s.rssi;
+  }
+  char b[96];
+  if (n) {
+    snprintf(b, sizeof(b), "SNR %+.1f dB", best / 4.0f); lbl_set(cv_snr, b); lbl_color(cv_snr, cv_grade_color(best));
+    snprintf(b, sizeof(b), "best RSSI %d dBm", rssi); lbl_set(cv_rssi, b);
+    snprintf(b, sizeof(b), "%s · %d packet%s in the last minute", cv_grade(best), n, n == 1 ? "" : "s"); lbl_set(cv_line, b);
+  } else {
+    lbl_set(cv_snr, "--"); lbl_color(cv_snr, C_MUTED); lbl_set(cv_rssi, "");
+    if (!MSUplink::tapOn()) lbl_set(cv_line, "Not listening (open the Drive tab)");
+    else if (listened < CV_WIN) { snprintf(b, sizeof(b), "Listening... nothing heard yet (%d s)", listened * 5); lbl_set(cv_line, b); }
+    else lbl_set(cv_line, "Nothing heard in the last minute");
+  }
+  lv_obj_align_to(cv_rssi, cv_snr, LV_ALIGN_OUT_RIGHT_BOTTOM, 10, -2);
+  // bars, oldest on the left; the newest (still filling) is the right-most
+  for (int i = 0; i < CV_BARS; i++) {
+    const CvBar& br = cv->bar[(cv->bi + 1 + i) % CV_BARS];
+    lv_obj_t* o = cv_bars[i];
+    if (!br.heard_on) { lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); continue; }   // not listening then: no bar
+    int hgt = 2; uint32_t col = C_DIM;                                           // listening, nothing heard: a stub
+    if (br.snr4 != CV_NONE) {
+      float db = br.snr4 / 4.0f;
+      if (db < CV_LO_DB) db = CV_LO_DB; if (db > CV_HI_DB) db = CV_HI_DB;
+      hgt = 3 + (int)((db - CV_LO_DB) * (CV_CHART_H - 5) / (CV_HI_DB - CV_LO_DB));
+      col = cv_grade_color(br.snr4);
+    }
+    lv_obj_set_height(o, hgt);
+    lv_obj_set_y(o, CV_CHART_H - 1 - hgt);
+    lv_obj_set_style_bg_color(o, C(col), 0);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+}
 
 int drive_bar_height() { return 46; }
 
@@ -99,6 +252,7 @@ void drive_ui_build(lv_obj_t* page) {
   lv_obj_t* ht = label(hdr, &ms_font_15b, C_TEXT, "Drive"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);
   d_list = scroll_list(d_sheet, SW, CH() - 34);
   lv_obj_set_pos(d_list, 0, 34);
+  cv_build(d_list);   // first child of the list: kept when the rest of the sheet is rebuilt
   lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN);
   drive_ui_tick(true);
 }
@@ -136,7 +290,8 @@ static void drive_sheet_fill() {
   if (!d_list) return;
   d_sheet_at = millis();
   int keep_y = lv_obj_get_scroll_y(d_list);   // the 2 s refresh rebuilds the list: stay where the user scrolled to
-  lv_obj_clean(d_list);
+  while (lv_obj_get_child_count(d_list) > 1) lv_obj_delete(lv_obj_get_child(d_list, 1));   // all but "Coverage now"
+  cv_show(true);
   char a[64], b[96], c2[24], d2[24];
   MSDrive::Stats st; MSDrive::stats(st);
   MSDrive::Live lv; MSDrive::live(lv);
@@ -264,7 +419,9 @@ void drive_ui_tick(bool force) {
   // not while a finger is on the screen (a rebuild under the finger would drop the scroll or the tap)
   lv_indev_t* in = lv_indev_get_next(nullptr);
   bool touching = in && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;
-  if (d_sheet && !lv_obj_has_flag(d_sheet, LV_OBJ_FLAG_HIDDEN) && now - d_sheet_at > 2000 && !touching) drive_sheet_fill();
+  bool sheet_open = d_sheet && !lv_obj_has_flag(d_sheet, LV_OBJ_FLAG_HIDDEN);
+  if (sheet_open) cv_show(false);   // every 5 s step (labels and bar sizes only)
+  if (sheet_open && now - d_sheet_at > 2000 && !touching) drive_sheet_fill();
 }
 
 }  // namespace MSUI

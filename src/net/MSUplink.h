@@ -25,11 +25,14 @@ namespace MSUplink {
   uint32_t packetsSeen();
   void setTapDebug(bool on);
   void setRawHook(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));   // every packet heard (raw bytes), for the UI
-  bool addRawListener(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));   // more listeners (up to 4), e.g. map pulses
+  // more listeners (up to 6): Nodes (heard types), Packets, map pulses, the drive engine, Drive's "Coverage now"
+  bool addRawListener(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));
   int8_t lastRawRssi();         // RSSI (dBm) of the packet the raw hooks are being called with
   // Raw packets reach the hooks only while the capture tap reports "connected" (capture on). A drive needs them even
-  // with "Log what this radio hears" off: forced on, the tap is connected but nothing is logged or shared.
-  void setTapForced(bool on);
+  // with "Log what this radio hears" off: forced on, the tap is connected but nothing is logged or shared. Each user
+  // forces it under its own bit (who: 0 the drive engine, 1 Drive's "Coverage now"); the tap stays forced while any is set.
+  void setTapForced(bool on, uint8_t who = 0);
+  bool tapOn();                 // raw packets are reaching the hooks (capture on, or forced)
 
   void begin(MultiSerialInterface* mux);
   void loop();
@@ -64,8 +67,4 @@ namespace MSUplink {
   int  tokenText(char* out, size_t n);        // the token claims (JSON) the next login sends
   int  uniqueLastHops(int window_s);   // distinct last-hop repeaters (1-byte hash) heard in the window
 
-  // Signal probe result (MSUIRf): kept in /mslog.bin as record kind 2 with time and GPS position. Local only: the MeshSonar
-  // ingest has no probe message (it takes packets/status/neighbors), so these are never published. Returns false when
-  // logging ("Log what this radio hears") is off or the write buffer is full.
-  bool logProbe(const uint8_t* data, uint8_t len, int8_t best_snr4, int8_t best_rssi);
 }

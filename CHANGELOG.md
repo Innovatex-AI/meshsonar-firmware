@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+- Removed:
+  - Spectrum scan with waterfall (Tools > Spectrum) and Signal probe (Tools > Signal probe); console `scan` and `probe`.
+  - Lua apps platform and the app catalog (Apps pages, app tiles on Home, console `app`, the `/apps` upload page).
+    Coverage is rebuilt natively as "Coverage now" at the top of the Drive sheet: best SNR and RSSI of the last minute,
+    a grade, and a 10-minute chart.
+  - Web console (browser mirror and control: dashboard, messages, live screen, files, settings, approved browsers,
+    access code; console `web on|off`, `webapprove`, `webrevoke`, `webcode`). The web server stays on whenever Wi-Fi is
+    connected and keeps map pack upload, firmware upload (`/update`) and the app API; uploads take the screen code or a
+    paired app's token. Console `web` prints the server status.
+  - Terminal page (Tools > Terminal). Settings still uses MeshCore's CLI for receive gain; replies print on serial as
+    `CLI <reply>`.
+  - Uncommon sensor drivers: MLX90614, VL53L0X, BMP085, INA3221, INA219, INA226, INA260 and their libraries. Kept: GPS,
+    AHTX0, BME280, BMP280, SHTC3, SHT4x, LPS22HB, BME680.
+  - App API: `spectrum`, `spectrum/start`, `spectrum/stop`, `probes`, `probe/now`, `apps`, `apps/run`, `apps/stop`,
+    `apps/remove`, `apps/catalog`, `apps/install`; `rf` and `apps` in `status`; `web_console` in `info`; `kind=probe` in
+    `log/records` (kind 2 records from older firmware now read as `"other"`).
+
 ## 0.2.0 (2026-11-28)
 - Home is a launcher grid with every tool; bottom bar Home | Chats | Map | Tools | More; tool icons that match each tool.
 - "RF monitor" renamed Packets; the Lua app is Packet stats.

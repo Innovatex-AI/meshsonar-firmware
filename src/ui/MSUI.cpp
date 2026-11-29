@@ -9,8 +9,6 @@
 #include "MSUplink.h"
 #include "MSOta.h"
 #include "MSKeyboard.h"
-#include "MSWebCon.h"
-#include "MSRf.h"
 #include "MSHomeData.h"
 #include "MSDrive.h"
 #include "MSSd.h"
@@ -466,7 +464,7 @@ static void show_page(Page p, bool exact) {
   if (is_tab(p)) origin_tab = p;
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_TERMINAL || p == P_SPECTRUM || p == P_PROBE || p == P_NOTIFY || p == P_APPS || p == P_APP || p == P_UPDATE || p == P_WEBCON || p == P_LINK);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == origin_tab ? C_ACCENT : C_MUTED), 0);
@@ -474,7 +472,7 @@ static void show_page(Page p, bool exact) {
   refresh_page(p, true);
 }
 
-static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "terminal", "spectrum", "probe", "notify", "apps", "app", "update", "webcon", "link" };
+static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "notify", "update", "link" };
 const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] : "?"; }
 
 bool pageByName(const char* n) {
@@ -1032,7 +1030,7 @@ static void build_compose() {
 
 // ------------------------------------------------------------------ more (device and settings) and info
 // The tools are on the Tools tab and the Home grid; More keeps the device items.
-enum { MO_SETTINGS, MO_BLE, MO_BRIGHT, MO_SCREEN, MO_INFO, MO_ROT, MO_CAL, MO_WIFI, MO_UPDATE, MO_WEBCON, MO_COUNT };
+enum { MO_SETTINGS, MO_BLE, MO_BRIGHT, MO_SCREEN, MO_INFO, MO_ROT, MO_CAL, MO_WIFI, MO_UPDATE, MO_COUNT };
 static lv_obj_t* mo_st[MO_COUNT];
 
 static void more_cb(lv_event_t* e) {
@@ -1047,7 +1045,6 @@ static void more_cb(lv_event_t* e) {
     case MO_CAL: startCalibration(); return;
     case MO_WIFI: launch_go(L_WIFI); return;
     case MO_UPDATE: showPage(P_UPDATE); return;
-    case MO_WEBCON: showPage(P_WEBCON); return;
   }
   refresh_page(P_MORE, false);
 }
@@ -1060,9 +1057,9 @@ static void build_more() {
   lv_obj_t* grid = tile_grid(list, SW - 12);
   int w = tile_w(SW - 12);
   static const char* icons[MO_COUNT] = { MSI_SETTINGS, MSI_BLUETOOTH, MSI_BRIGHT, MSI_POWER, MSI_INFO,
-                                         MSI_ROTATE, MSI_CALIBRATE, MSI_WIFI, MSI_UPDATES, MSI_WEB };
+                                         MSI_ROTATE, MSI_CALIBRATE, MSI_WIFI, MSI_UPDATES };
   static const char* names[MO_COUNT] = { "Settings", "Bluetooth", "Brightness", "Screen off", "Device info", "Rotation", "Calibrate",
-                                         "Wi-Fi", "Updates", "Web console" };
+                                         "Wi-Fi", "Updates" };
   for (int i = 0; i < MO_COUNT; i++) {
     if (i == MO_CAL) { mo_st[i] = nullptr; continue; }   // no touch calibration: the mapping is fixed (MSTouch::map)
     tile(grid, w, icons[i], names[i], more_cb, (void*)(intptr_t)i, &mo_st[i], &ms_icons_22, i == MO_SCREEN ? C_MUTED : C_ACCENT);
@@ -1082,11 +1079,10 @@ static void refresh_more() {
   tile_set_status(mo_st[MO_ROT], rot_locked ? "Locked" : (IMU.isOk() ? "Auto" : "Auto (no sensor)"));
   launch_status(L_WIFI, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WIFI], b, hot);
   launch_status(L_UPDATE, b, sizeof(b), &hot); tile_set_status(mo_st[MO_UPDATE], b, hot);
-  launch_status(L_WEBCON, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WEBCON], b, hot);
 }
 
 // Device info: a dense two-column table in groups, what people check first on top: Radio (name, key, frequency and
-// modulation, TX power, airtime, noise), Connections (Bluetooth and its PIN, phone app, Wi-Fi and IP, web console,
+// modulation, TX power, airtime, noise), Connections (Bluetooth and its PIN, phone app, Wi-Fi and IP, web page,
 // MeshSonar uplink and account, drive driver key), Device (board, firmware, MeshCore, battery, uptime, memory, storage,
 // SD card, touch, motion sensor, rotation), Contacts and messages. Cells are made once; refresh changes their text.
 enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
@@ -1118,7 +1114,7 @@ static void build_info() {
   g = fact_grid(body, iw);
   i_v[I_BLE] = fact(g, F_HALF, "Bluetooth");           i_v[I_APP] = fact(g, F_HALF, "Phone app");
   i_v[I_WIFI] = fact(g, F_HALF, "Wi-Fi");              i_v[I_IP] = fact(g, F_HALF, "IP address");
-  i_v[I_WEB] = fact(g, F_FULL, "Web console (upload code)");
+  i_v[I_WEB] = fact(g, F_FULL, "Web page (upload code)");
   i_v[I_UPLINK] = fact(g, F_HALF, "MeshSonar uplink"); i_v[I_OWNER] = fact(g, F_HALF, "MeshSonar account");
   i_v[I_DRIVEKEY] = fact(g, F_FULL, "Drive upload (driver key)");
   fact_caption(body, "DEVICE");
@@ -1172,9 +1168,8 @@ static void refresh_info() {
   if (wc) { snprintf(b, sizeof(b), "%s · %d dBm", MSWifi::ssid(), MSWifi::rssi()); lbl_set(i_v[I_WIFI], b); }
   else lbl_set(i_v[I_WIFI], MSWifi::enabled() ? MSWifi::stateText() : "Off");
   lbl_set(i_v[I_IP], wc && ip.length() ? ip.c_str() : "-");
-  if (!MSWebCon::enabled()) lbl_set(i_v[I_WEB], "Off (More > Web console)");
-  else if (wc && ip.length()) { snprintf(b, sizeof(b), "http://%s · code %s", ip.c_str(), MSWeb::code()); lbl_set(i_v[I_WEB], b); }
-  else lbl_set(i_v[I_WEB], "On, waiting for Wi-Fi");
+  if (wc && ip.length()) { snprintf(b, sizeof(b), "http://%s · code %s", ip.c_str(), MSWeb::code()); lbl_set(i_v[I_WEB], b); }
+  else lbl_set(i_v[I_WEB], "Waiting for Wi-Fi");
   lbl_set(i_v[I_UPLINK], MSUplink::shareOn() ? (MSUplink::mqttConnected() ? "Sharing" : MSUplink::stateText()) : (MSUplink::captureOn() ? "Off (logging only)" : "Off"));
   lbl_color(i_v[I_UPLINK], MSUplink::shareOn() && MSUplink::mqttConnected() ? C_GOOD : C_TEXT);
   lbl_set(i_v[I_OWNER], MSUplink::linked() ? (MSUplink::ownerName()[0] ? MSUplink::ownerName() : "Linked") : "Not linked");
@@ -1296,10 +1291,7 @@ static void refresh_wifi() {
   if (MSWifi::connected()) snprintf(st, sizeof(st), "%s · %s · %d dBm%s", MSWifi::stateText(), MSWifi::ip().c_str(), MSWifi::rssi(), MSWifi::timeSynced() ? " · time set" : "");
   else snprintf(st, sizeof(st), "%s", MSWifi::stateText());
   lv_label_set_text(w_state, st);
-  if (MSWifi::connected() && !MSWebCon::enabled()) {
-    lv_label_set_text(w_web, "The web console is off (More, Web console).");
-    lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
-  } else if (MSWifi::connected()) {
+  if (MSWifi::connected()) {
     if (MSWeb::busy()) lv_label_set_text_fmt(w_web, "Receiving map pack... %d %%", MSWeb::progress());
     else lv_label_set_text_fmt(w_web, "Load maps from a computer on this network:\nopen  http://%s  and enter code  %s%s%s",
                                MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
@@ -1464,14 +1456,8 @@ void refresh_page(Page p, bool lists) {
     case P_SETTINGS: refresh_settings(); break;
     case P_GPS: refresh_gps(); break;
     case P_SENSORS: refresh_sensors(); break;
-    case P_TERMINAL: refresh_terminal(); break;
-    case P_SPECTRUM: refresh_spectrum(lists); break;
-    case P_PROBE: refresh_probe(lists); break;
     case P_NOTIFY: refresh_notify(lists); break;
-    case P_APPS: refresh_apps(lists); break;
-    case P_APP: refresh_app(lists); break;
     case P_UPDATE: refresh_update(lists); break;
-    case P_WEBCON: refresh_webcon(lists); break;
     case P_LINK: refresh_link(lists); break;
     default: break;
   }
@@ -1492,8 +1478,8 @@ static void build_ui() {
   build_chrome();
   build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi(); build_sonar();
   build_newchat(); build_contact(); build_tools(); build_rfmon(); build_radio(); build_discover();
-  build_settings(); build_gps(); build_sensors(); build_terminal();
-  build_spectrum(); build_probe(); build_notify(); build_apps(); build_app(); build_update(); build_webcon(); build_link();
+  build_settings(); build_gps(); build_sensors();
+  build_notify(); build_update(); build_link();
   build_compose();
   showPage(cur_page);
   update_status();
@@ -1873,10 +1859,9 @@ static Page parent_of(Page p) {
     case P_THREAD: case P_NEWCHAT: return P_CHATS;
     case P_CONTACT: return P_NODES;
     case P_DISCOVER: return discover_back;
-    case P_NODES: case P_RFMON: case P_GPS: case P_SENSORS: case P_TERMINAL: case P_SPECTRUM: case P_PROBE:
-    case P_RADIO: case P_SONAR: case P_APPS: return P_TOOLS;   // back to the tab it came from (show_page)
-    case P_APP: return P_APPS;
-    case P_INFO: case P_WIFI: case P_SETTINGS: case P_UPDATE: case P_WEBCON: return P_MORE;
+    case P_NODES: case P_RFMON: case P_GPS: case P_SENSORS:
+    case P_RADIO: case P_SONAR: return P_TOOLS;   // back to the tab it came from (show_page)
+    case P_INFO: case P_WIFI: case P_SETTINGS: case P_UPDATE: return P_MORE;
     case P_NOTIFY: case P_LINK: return P_SETTINGS;
     default: return P_HOME;                                    // the five tabs
   }
@@ -1986,13 +1971,12 @@ void loop() {
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MSWifi::loop();
   MSOta::loop();
-  MSWeb::serviceUI();                              // web console requests that need UI/mesh data run here
+  MSWeb::serviceUI();                              // phone app API calls that need UI/mesh data run here
   home_loop();
   chat_loop();
   nodes_loop(now);                                 // contact page answers and countdowns, discovery history
   map_loop(now);                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }
-  MSRf::loop();                                   // spectrum scan bursts and signal probes (MSUIRf.cpp)
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;

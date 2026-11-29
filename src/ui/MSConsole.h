@@ -9,10 +9,7 @@
 //   imu on|off        log accelerometer
 //   i2c               scan the touch bus
 //   stats             heap, PSRAM, uptime, contacts
-//   web [on|off]      web console: URL, sessions, pending approval, recent requests (or turn it on/off)
-//   webapprove [no|new]  answer the waiting browser's approval (yes, or no); "new" prints a session cookie for curl
-//   webrevoke N|all   remove an approved browser
-//   webcode DIGITS|clear  set (4-8 digits) or clear the web console access code
+//   web               web server: URL, running, the map/firmware upload code shown on the screen
 //   drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every N   drive engine (MSDrive)
 //   ota status|check|install [force]|channel stable|beta|auto on|off|feed URL|default|restart|valid   firmware updates
 #pragma once

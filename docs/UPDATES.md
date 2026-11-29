@@ -21,7 +21,7 @@ bar, the last result, a daily check switch, and how to update from a computer.
   with the .bin as a multipart file. Same code as the map upload (shown on the Wi-Fi and Updates pages); 5 wrong codes
   lock the upload for a minute. `force=1` skips the MeshSonar marker check (other ESP32-S3 firmware). The radio shows
   the Updates page with progress and restarts 3 s after a good file. `GET /update/status` answers JSON.
-  A module that approves browsers can define `extern "C" bool ms_web_request_approved(WebServer*)` (weak hook).
+  A paired app's token works in place of the code (`ms_web_request_approved` in `src/net/MSWeb.cpp`).
 - **Rollback**: Arduino-ESP32 2.0.17's bootloader is built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. MSOta
   overrides `verifyRollbackLater()` so the core does not mark a new image good at boot; MSOta marks it good after the UI
   has run for 60 s. Any reset before that (crash, watchdog, power) makes the bootloader start the previous firmware, and

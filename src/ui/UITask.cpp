@@ -616,7 +616,36 @@ static void ble_pin_default_once() {
 }
 #endif
 
+// One-time clean-up after the upgrade to 0.3, which removed Lua apps, the spectrum/probe tools and the web console:
+// their settings (NVS "msapps", "msrf", "msweb") and the installed app files (SPIFFS "apps/...") are deleted so they
+// do not sit in flash for ever. Runs once (NVS "msui"/"mig3").
+#include <Preferences.h>
+#include <dirent.h>
+static void cleanup_removed_once() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  Preferences p;
+  if (p.begin("msui", true)) { bool m = p.getBool("mig3", false); p.end(); if (m) return; }
+  const char* ns[] = { "msapps", "msrf", "msweb" };
+  for (const char* n : ns) { Preferences q; if (q.begin(n, false)) { q.clear(); q.end(); } }
+  int files = 0;
+  DIR* d = opendir("/spiffs");
+  if (d) {
+    char names[24][40]; int n = 0; struct dirent* e;
+    while ((e = readdir(d)) && n < 24) {
+      const char* nm = e->d_name; if (*nm == '/') nm++;
+      if (strncmp(nm, "apps/", 5) == 0) { strncpy(names[n], nm, 39); names[n][39] = 0; n++; }
+    }
+    closedir(d);
+    for (int i = 0; i < n; i++) { char path[48]; snprintf(path, sizeof(path), "/spiffs/%s", names[i]); if (::remove(path) == 0) files++; }
+  }
+  if (p.begin("msui", false)) { p.putBool("mig3", true); p.end(); }
+  Serial.printf("CLEANUP removed-feature settings cleared, %d app files deleted\n", files);
+}
+
 void UITask::loop() {
+  cleanup_removed_once();
 #ifdef BLE_PIN_CODE
   ble_pin_default_once();
 #endif

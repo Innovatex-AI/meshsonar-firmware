@@ -60,6 +60,17 @@ static void run(char* cmd) {
     Serial.printf("OK touch %s addr=0x%02X ok=%d checksum=%d stuck=%d stuck_events=%lu cal=%d a=%.4f b=%.4f c=%.1f d=%.4f e=%.4f f=%.1f\n",
                   arg, t->address(), t->isOk(), t->checksumSeen(), t->stuck(), (unsigned long)t->stuckEvents(), c.valid,
                   c.a, c.b, c.c, c.d, c.e, c.f);
+  } else if (strcmp(cmd, "login") == 0 && arg) {
+    // login <key prefix hex> <password>: log in to a repeater or room from a computer (typed by the owner). The password
+    // goes to MeshCore like one typed on the contact page and is never printed.
+    char hex[17] = ""; int n = 0; const char* p = arg;
+    while (*p && *p != ' ' && n < 16) hex[n++] = *p++;
+    hex[n] = 0; while (*p == ' ') p++;
+    uint8_t pre[8]; int pl = 0;
+    for (int i = 0; i + 1 < n && pl < 8; i += 2) { char b[3] = { hex[i], hex[i + 1], 0 }; pre[pl++] = (uint8_t) strtoul(b, nullptr, 16); }
+    ContactInfo* c = pl >= 2 ? the_mesh.lookupContactByPubKey(pre, pl) : nullptr;
+    if (!c) Serial.println("ERR login <key prefix hex> <password>: no such contact");
+    else { MSCmd::login(c->id.pub_key, p); Serial.printf("OK login sent to %s (password %u characters)\n", c->name, (unsigned)strlen(p)); }
   } else if (strcmp(cmd, "mem") == 0) {   // internal RAM: free, largest block, and every task's stack size left
     Serial.printf("MEM internal free=%u largest=%u min=%u | psram free=%u largest=%u\n",
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),

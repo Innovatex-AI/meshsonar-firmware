@@ -1,4 +1,5 @@
 #include "MSConsole.h"
+#include "MSCmd.h"
 #include "MSUI.h"
 #include "MSTouch.h"
 #include "MSImu.h"

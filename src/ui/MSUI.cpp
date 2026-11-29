@@ -11,6 +11,8 @@
 #include "MSKeyboard.h"
 #include "MSWebCon.h"
 #include "MSRf.h"
+#include "MSHomeData.h"
+#include "MSDrive.h"
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
 #include <src/core/lv_obj_draw_private.h>
@@ -60,7 +62,7 @@ static bool screen_off = false;
 
 // ---- UI objects (rebuilt on rotation) ----
 lv_obj_t* scr;
-static lv_obj_t *status_time, *status_icons, *status_ble, *status_lock, *status_wifi;
+static lv_obj_t *status_time, *status_icons, *status_ble, *status_unread, *status_newrpt, *status_drive;
 static lv_obj_t* nav; static lv_obj_t* nav_btn[5]; static lv_obj_t* nav_badge;
 lv_obj_t* pages[P_COUNT];
 Page cur_page = P_HOME;
@@ -563,19 +565,23 @@ static void build_chrome() {
   lv_obj_t* sb = box(scr, SW, 18, C_BG);
   status_time = label(sb, &ms_font_11, C_TEXT, "--:--");
   lv_obj_align(status_time, LV_ALIGN_LEFT_MID, 6, 0);
-  status_lock = label(sb, &ms_font_11, C_MUTED, "");
-  lv_obj_align(status_lock, LV_ALIGN_LEFT_MID, 46, 0);
+  // what changed while you were not looking: unread messages, newly heard repeaters, a drive in progress
+  lv_obj_t* mid = box(sb, SW - 150, 18, NONE);
+  lv_obj_set_pos(mid, 44, 0);
+  flex(mid, LV_FLEX_FLOW_ROW, 8, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  status_unread = label(mid, &ms_font_11, C_ACCENT, "");
+  status_newrpt = label(mid, &ms_font_11, C_BEACON, "");
+  status_drive = label(mid, &ms_font_11, C_DANGER, "");
   status_icons = label(sb, &ms_font_11, C_MUTED, "");
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   status_ble = label(sb, &ms_font_11, C_MUTED, "");
-  status_wifi = label(sb, &ms_font_11, C_MUTED, "");
 
   nav = box(scr, SW, 36, C_SURF);
   lv_obj_set_pos(nav, 0, SH - 36);
   lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(nav, 1, 0);
-  static const char* names[5] = { LV_SYMBOL_HOME "\nHome", LV_SYMBOL_ENVELOPE "\nChats", LV_SYMBOL_GPS "\nMap", LV_SYMBOL_LIST "\nTools", LV_SYMBOL_SETTINGS "\nMore" };
+  static const char* names[5] = { LV_SYMBOL_HOME "\nHome", LV_SYMBOL_ENVELOPE "\nChats", LV_SYMBOL_GPS "\nDrive", LV_SYMBOL_LIST "\nTools", LV_SYMBOL_SETTINGS "\nMore" };
   int bw = SW / 5;
   for (int i = 0; i < 5; i++) {
     lv_obj_t* b = box(nav, bw, 36, NONE);
@@ -595,23 +601,39 @@ static void build_chrome() {
   lv_obj_add_flag(nav_badge, LV_OBJ_FLAG_HIDDEN);
 }
 
+// weak defaults: the Discover code supplies the real "new repeaters" count
+__attribute__((weak)) int discover_new_count() { return 0; }
+
+static void status_set(lv_obj_t* l, const char* t) {
+  lv_label_set_text(l, t);
+  if (*t) lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void update_status() {
   char buf[64];
   fmt_clock(buf, sizeof(buf), rtc_clock.getCurrentTime());
   lv_label_set_text(status_time, buf);
-  lv_label_set_text(status_lock, rot_locked ? LV_SYMBOL_REFRESH " locked" : "");
+  int un = T->unread();
+  if (un > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_ENVELOPE " %d", un > 99 ? 99 : un); else buf[0] = 0;
+  status_set(status_unread, buf);
+  int nr = discover_new_count();
+  if (nr > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_WIFI " +%d new", nr); else buf[0] = 0;
+  status_set(status_newrpt, buf);
+  if (MSDrive::state() == MSDrive::RUNNING) {
+    int n = MSDrive::pointCount(), pings = 0, heard = 0; MSDrive::Point pt;
+    for (int i = 0; i < n; i++) if (MSDrive::point(i, pt) && pt.ping) { pings++; if (pt.heard == 1) heard++; }
+    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " DRIVE %d/%d", heard, pings);
+  } else buf[0] = 0;
+  status_set(status_drive, buf);
   int p = batt_pct();
   const char* batt = p > 80 ? LV_SYMBOL_BATTERY_FULL : p > 55 ? LV_SYMBOL_BATTERY_3 : p > 30 ? LV_SYMBOL_BATTERY_2 : p > 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
-  bool gps = T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid();
-  snprintf(buf, sizeof(buf), "%s  %s %d%%", gps ? LV_SYMBOL_GPS : "", batt, p);
+  snprintf(buf, sizeof(buf), "%s %d%%", batt, p);
   lv_label_set_text(status_icons, buf);
+  lv_obj_set_style_text_color(status_icons, C(p <= 15 ? C_DANGER : C_MUTED), 0);
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   lv_label_set_text(status_ble, T->bleOn() ? LV_SYMBOL_BLUETOOTH : "");
   lv_obj_set_style_text_color(status_ble, C(T->appConnected() ? C_ACCENT : C_MUTED), 0);
   lv_obj_align_to(status_ble, status_icons, LV_ALIGN_OUT_LEFT_MID, -6, 0);
-  lv_label_set_text(status_wifi, MSWifi::enabled() ? LV_SYMBOL_WIFI : "");
-  lv_obj_set_style_text_color(status_wifi, C(MSWifi::connected() ? C_ACCENT : C_MUTED), 0);
-  lv_obj_align_to(status_wifi, status_ble, LV_ALIGN_OUT_LEFT_MID, -6, 0);
 
   int u = T->unread();
   if (u > 0 && cur_page != P_CHATS && cur_page != P_THREAD) {
@@ -660,8 +682,50 @@ static char k_ssid[33] = "";
 static char k_toname[40] = "";
 static char k_title[48] = "";
 static void (*k_done)(const char*) = nullptr;
-static const char* QUICK[] = { "OK", "Yes", "No", "On my way", "Copy", "Where are you?", "Be right there", "Heading home", "Call me", "All good here" };
-static lv_obj_t* k_hint = nullptr;
+// Quick messages, ranked by what MeshCore users really send on public channels (MeshSonar data, 354k channel messages,
+// 30 days to 2026-11-28; bot commands left out). {hops} and {snr} fill in from the last message heard in this chat,
+// {near} from the nearest town to your position; a phrase whose value is not known is not offered.
+struct QuickMsg { const char* text; uint8_t group; bool chip; };
+enum { QG_ACK, QG_YES, QG_HELLO, QG_SIGNAL, QG_ASK, QG_STATUS, QG_COUNT };
+static const char* QG_NAMES[QG_COUNT] = { "Test and copy", "Yes, no, thanks", "Hello", "Signal report", "Questions", "Status" };
+static const QuickMsg QUICK[] = {
+  { "Test", QG_ACK, true }, { "Copy", QG_ACK, true }, { "Ack", QG_ACK, true }, { "Received", QG_ACK, false },
+  { "Testing, anyone copy?", QG_ACK, false }, { "Loud and clear", QG_ACK, false }, { "Roger", QG_ACK, false }, { "Ping", QG_ACK, false },
+  { "Yes", QG_YES, true }, { "No", QG_YES, true }, { "OK", QG_YES, true }, { "Thanks!", QG_YES, true }, { "Yep", QG_YES, false },
+  { "Thank you", QG_YES, false }, { "Nice", QG_YES, false }, { "lol", QG_YES, false },
+  { "Hello", QG_HELLO, true }, { "Good morning", QG_HELLO, true }, { "Hi", QG_HELLO, false }, { "Morning all", QG_HELLO, false },
+  { "Good evening", QG_HELLO, false }, { "Hello mesh", QG_HELLO, false }, { "Howdy", QG_HELLO, false }, { "Good night", QG_HELLO, false },
+  { "Welcome!", QG_HELLO, false }, { "73", QG_HELLO, false },
+  { "{hops} hops", QG_SIGNAL, true }, { "Heard you {hops} hops", QG_SIGNAL, false }, { "SNR {snr} dB", QG_SIGNAL, true },
+  { "SNR {snr}, {hops} hops", QG_SIGNAL, false }, { "Weak signal here", QG_SIGNAL, false },
+  { "Anyone around?", QG_ASK, true }, { "Anyone hear me?", QG_ASK, false }, { "Copy?", QG_ASK, false }, { "Where are you?", QG_ASK, false },
+  { "How are you?", QG_ASK, false }, { "What's up?", QG_ASK, false }, { "New here, hi all", QG_ASK, false },
+  { "All good here", QG_STATUS, false }, { "On my way", QG_STATUS, true }, { "Near {near}", QG_STATUS, false }, { "Heading home", QG_STATUS, false },
+  { "Be right back", QG_STATUS, false },
+};
+static const int QUICK_N = sizeof(QUICK) / sizeof(QUICK[0]);
+static lv_obj_t *k_qrow = nullptr, *k_qpanel = nullptr;
+
+// Fill the placeholders. false = a value is not known here (the phrase is then not offered).
+static bool quick_expand(const char* in, char* out, size_t n) {
+  int8_t snr4 = 0; uint8_t hops = 0;
+  bool rx = k_mode == 0 && thread_last_rx(snr4, hops);
+  size_t o = 0;
+  for (const char* p = in; *p && o < n - 1; ) {
+    if (*p != '{') { out[o++] = *p++; continue; }
+    char v[48] = "";
+    if (strncmp(p, "{hops}", 6) == 0) { if (!rx) return false; snprintf(v, sizeof(v), "%u", hops); p += 6; }
+    else if (strncmp(p, "{snr}", 5) == 0) { if (!rx) return false; snprintf(v, sizeof(v), "%.1f", snr4 / 4.0f); p += 5; }
+    else if (strncmp(p, "{near}", 6) == 0) {
+      double la, lo; const char *nm, *st; float km;
+      if (!my_position(la, lo) || !MSPlaces::nearest(la, lo, &nm, &st, &km)) return false;
+      snprintf(v, sizeof(v), "%s, %s", nm, st); p += 6;
+    } else { out[o++] = *p++; continue; }
+    for (const char* q = v; *q && o < n - 1; q++) out[o++] = *q;
+  }
+  out[o] = 0;
+  return true;
+}
 
 static void compose_close() { lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
 
@@ -711,12 +775,54 @@ static void kb_cb(lv_event_t* e) {
   else if (code == LV_EVENT_VALUE_CHANGED) { last_activity = millis(); auto_shift(); }
 }
 
+static void quick_panel_show(bool on);
+// tap: add the phrase to the message; hold: add it and send at once
 static void quick_cb(lv_event_t* e) {
-  const char* q = (const char*) lv_event_get_user_data(e);
+  int i = (int)(intptr_t) lv_event_get_user_data(e);
+  if (i < 0 || i >= QUICK_N) return;
+  char q[64];
+  if (!quick_expand(QUICK[i].text, q, sizeof(q))) return;
   const char* cur = lv_textarea_get_text(k_ta);
   if (cur && *cur && cur[strlen(cur) - 1] != ' ') lv_textarea_add_char(k_ta, ' ');
   lv_textarea_add_text(k_ta, q);
+  quick_panel_show(false);
+  if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { compose_send(); return; }
   auto_shift();
+}
+static void quick_more_cb(lv_event_t* e) { (void)e; quick_panel_show(k_qpanel && lv_obj_has_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN)); }
+
+// the chip row (most used) and the full grouped panel; rebuilt on every open so {hops}/{snr}/{near} are current
+static void quick_fill() {
+  if (!k_qrow || !k_qpanel) return;
+  lv_obj_clean(k_qrow);
+  lv_obj_t* more = button(k_qrow, LV_SIZE_CONTENT, 26, C_SURF_HI, C_TEXT, LV_SYMBOL_LIST " All", quick_more_cb, nullptr);
+  lv_obj_set_style_pad_hor(more, 10, 0); lv_obj_set_style_radius(more, 13, 0);
+  char q[64];
+  for (int i = 0; i < QUICK_N; i++) {
+    if (!QUICK[i].chip || !quick_expand(QUICK[i].text, q, sizeof(q))) continue;
+    lv_obj_t* b = button(k_qrow, LV_SIZE_CONTENT, 26, C_ACCENT_CT, C_ON_ACCENT_CT, q, quick_cb, (void*)(intptr_t)i);
+    lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
+    lv_obj_set_style_pad_hor(b, 10, 0); lv_obj_set_style_radius(b, 13, 0);
+  }
+  lv_obj_t* list = lv_obj_get_child(k_qpanel, 1);
+  lv_obj_clean(list);
+  int bw = portrait() ? (SW - 18) / 2 : (SW - 24) / 3;
+  for (int g = 0; g < QG_COUNT; g++) {
+    lv_obj_t* cap = label(list, &ms_font_11, C_MUTED, QG_NAMES[g]);
+    lv_obj_set_width(cap, SW - 12);
+    for (int i = 0; i < QUICK_N; i++) {
+      if (QUICK[i].group != g || !quick_expand(QUICK[i].text, q, sizeof(q))) continue;
+      lv_obj_t* b = button(list, bw, 32, C_SURF_HI, C_TEXT, q, quick_cb, (void*)(intptr_t)i);
+      lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
+      lv_label_set_long_mode(lv_obj_get_child(b, 0), LV_LABEL_LONG_DOT);
+      lv_obj_set_width(lv_obj_get_child(b, 0), bw - 8);
+    }
+  }
+}
+static void quick_panel_show(bool on) {
+  if (!k_qpanel) return;
+  if (on) { lv_obj_remove_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(k_qpanel); }
+  else lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); if (k_mode != 0) { k_mode = 0; lv_textarea_set_text(k_ta, ""); } }
@@ -734,8 +840,8 @@ static void compose_open(lv_event_t* e) {
   lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
   if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : (k_mode == 2 ? "" : "Message"));
-  lv_obj_t* qrow = lv_obj_get_child(k_overlay, 4);
-  if (qrow) { if (k_mode != 0) lv_obj_add_flag(qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(qrow, LV_OBJ_FLAG_HIDDEN); }
+  quick_panel_show(false);
+  if (k_qrow) { if (k_mode != 0) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else { lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); quick_fill(); } }
   lv_obj_t* sendb = lv_obj_get_child(k_overlay, 2);
   if (sendb && lv_obj_get_child(sendb, 0)) lv_label_set_text(lv_obj_get_child(sendb, 0), k_mode == 0 ? "Send" : (k_mode == 1 ? "Join" : "OK"));
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -795,22 +901,32 @@ void promptText(const char* title, const char* initial, void (*done)(const char*
   compose_open(nullptr);
 }
 
+// Compose: the same layout in both orientations (Andy, 2026-11-28: "it needs to work in port or landscape mode").
+// Top bar (close, recipient, Send), the text field, a row of quick-message chips (most used first, "All" opens the
+// grouped list over the keyboard), then a full QWERTY keyboard. Landscape keys are about 32 x 34 px; portrait keys are
+// 24 px wide but about 46 px tall, which keeps them hittable on the 2.4"/2.8" glass.
 static void build_compose() {
   k_overlay = box(scr, SW, SH, C_BG);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_CLICKABLE);
-  k_kb = nullptr; k_hint = nullptr;
+  k_kb = nullptr; k_qrow = nullptr; k_qpanel = nullptr;
+  bool por = portrait();
 
   // top bar: close, recipient, send
   lv_obj_t* close = button(k_overlay, 40, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, compose_cancel_cb, nullptr);
   lv_obj_set_pos(close, 4, 3);
   k_to = label(k_overlay, &ms_font_11, C_MUTED, "To");
   lv_obj_set_pos(k_to, 50, 10);
+  lv_obj_set_width(k_to, SW - 50 - 72);
+  lv_label_set_long_mode(k_to, LV_LABEL_LONG_DOT);
   lv_obj_t* send = button(k_overlay, 64, 30, C_ACCENT, C_ON_ACCENT, "Send", compose_send_cb, nullptr);
   lv_obj_set_pos(send, SW - 68, 3);
 
+  int ta_h = por ? 52 : 30;
   k_ta = lv_textarea_create(k_overlay);
   lv_obj_set_pos(k_ta, 4, 36);
+  lv_obj_set_size(k_ta, SW - 8, ta_h);
+  lv_textarea_set_one_line(k_ta, !por);
   lv_textarea_set_max_length(k_ta, 150);
   lv_textarea_set_placeholder_text(k_ta, "Message");
   lv_obj_set_style_text_font(k_ta, &ms_font_13, 0);
@@ -820,61 +936,53 @@ static void build_compose() {
   lv_obj_set_style_border_width(k_ta, 1, 0);
   lv_obj_set_style_pad_all(k_ta, 5, 0);
 
-  // quick replies: one tap adds the phrase
-  int qy = portrait() ? 36 + 64 + 4 : 36 + 30 + 3;
-  lv_obj_t* qrow = box(k_overlay, SW, portrait() ? LV_SIZE_CONTENT : 30, NONE);
-  lv_obj_set_pos(qrow, 0, qy);
-  if (portrait()) {
-    lv_textarea_set_one_line(k_ta, false);
-    lv_obj_set_size(k_ta, SW - 8, 64);
-    lv_obj_set_size(qrow, SW, SH - qy - 26);
-    lv_obj_add_flag(qrow, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(qrow, LV_DIR_VER);
-    flex(qrow, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_hor(qrow, 4, 0);
-    for (unsigned i = 0; i < sizeof(QUICK) / sizeof(QUICK[0]); i++) {
-      lv_obj_t* b = button(qrow, (SW - 14) / 2, 40, C_SURF_HI, C_TEXT, QUICK[i], quick_cb, (void*)QUICK[i]);
-      (void)b;
-    }
-    k_hint = label(k_overlay, &ms_font_11, C_MUTED, LV_SYMBOL_REFRESH "  Turn the radio sideways for the keyboard");
-    lv_obj_align(k_hint, LV_ALIGN_BOTTOM_MID, 0, -6);
-  } else {
-    lv_textarea_set_one_line(k_ta, true);
-    lv_obj_set_size(k_ta, SW - 8, 30);
-    lv_obj_add_flag(qrow, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(qrow, LV_DIR_HOR);
-    lv_obj_set_scrollbar_mode(qrow, LV_SCROLLBAR_MODE_OFF);
-    flex(qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(qrow, 4, 0);
-    for (unsigned i = 0; i < sizeof(QUICK) / sizeof(QUICK[0]); i++) {
-      lv_obj_t* b = button(qrow, LV_SIZE_CONTENT, 26, C_ACCENT_CT, C_ON_ACCENT_CT, QUICK[i], quick_cb, (void*)QUICK[i]);
-      lv_obj_set_style_pad_hor(b, 10, 0);
-      lv_obj_set_style_radius(b, 13, 0);
-    }
-    int ky = qy + 30 + 2;
-    k_kb = lv_keyboard_create(k_overlay);
-    lv_obj_set_size(k_kb, SW, SH - ky);
-    lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER, KM_LOWER, KC_ROWS);
-    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER, KM_UPPER, KC_ROWS);
-    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_SPECIAL, KM_SPECIAL, KC_ROWS);
-    lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
-    lv_keyboard_set_popovers(k_kb, true);
-    lv_keyboard_set_textarea(k_kb, k_ta);
-    lv_obj_set_style_bg_color(k_kb, C(C_SURF), 0);
-    lv_obj_set_style_pad_all(k_kb, 2, 0);
-    lv_obj_set_style_pad_gap(k_kb, 3, 0);
-    lv_obj_set_style_text_font(k_kb, &ms_font_15b, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(k_kb, C(C_SURF_HST), LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(k_kb, C(C_ACCENT), LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_set_style_text_color(k_kb, C(C_TEXT), LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(k_kb, C(C_SURF_HI), LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(k_kb, C(C_MUTED), LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_border_width(k_kb, 0, LV_PART_ITEMS);
-    lv_obj_set_style_radius(k_kb, 5, LV_PART_ITEMS);
-    lv_obj_set_style_shadow_width(k_kb, 0, LV_PART_ITEMS);
-    lv_obj_add_event_cb(k_kb, kb_cb, LV_EVENT_ALL, nullptr);
-  }
+  // quick-message chips: one tap adds the phrase, hold sends it
+  int qy = 36 + ta_h + 3;
+  k_qrow = box(k_overlay, SW, 30, NONE);
+  lv_obj_set_pos(k_qrow, 0, qy);
+  lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(k_qrow, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(k_qrow, LV_SCROLLBAR_MODE_OFF);
+  flex(k_qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(k_qrow, 4, 0);
+
+  int ky = qy + 30 + 2;
+  k_kb = lv_keyboard_create(k_overlay);
+  lv_obj_set_size(k_kb, SW, SH - ky);
+  lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER, KM_LOWER, KC_ROWS);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER, KM_UPPER, KC_ROWS);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_SPECIAL, KM_SPECIAL, KC_ROWS);
+  lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
+  lv_keyboard_set_popovers(k_kb, true);
+  lv_keyboard_set_textarea(k_kb, k_ta);
+  lv_obj_set_style_bg_color(k_kb, C(C_SURF), 0);
+  lv_obj_set_style_pad_all(k_kb, por ? 1 : 2, 0);
+  lv_obj_set_style_pad_gap(k_kb, por ? 2 : 3, 0);
+  lv_obj_set_style_text_font(k_kb, por ? &ms_font_13 : &ms_font_15b, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(k_kb, C(C_SURF_HST), LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(k_kb, C(C_ACCENT), LV_PART_ITEMS | LV_STATE_PRESSED);
+  lv_obj_set_style_text_color(k_kb, C(C_TEXT), LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(k_kb, C(C_SURF_HI), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_text_color(k_kb, C(C_MUTED), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_border_width(k_kb, 0, LV_PART_ITEMS);
+  lv_obj_set_style_radius(k_kb, 5, LV_PART_ITEMS);
+  lv_obj_set_style_shadow_width(k_kb, 0, LV_PART_ITEMS);
+  lv_obj_add_event_cb(k_kb, kb_cb, LV_EVENT_ALL, nullptr);
+
+  // the full quick-message list, over the keyboard
+  k_qpanel = box(k_overlay, SW, SH - ky, C_BG);
+  lv_obj_set_pos(k_qpanel, 0, ky);
+  lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED, "Tap adds to the message · hold sends now");
+  lv_obj_set_pos(hint, 6, 2);
+  lv_obj_t* list = box(k_qpanel, SW, SH - ky - 18, NONE);
+  lv_obj_set_pos(list, 0, 18);
+  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(list, LV_DIR_VER);
+  flex(list, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_style_pad_all(list, 4, 0);
+  lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN);
 }
 
 // ------------------------------------------------------------------ more (device and settings) and info

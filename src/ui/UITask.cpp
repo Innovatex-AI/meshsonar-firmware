@@ -8,7 +8,7 @@
 #include "MSSd.h"
 #include "MSDrive.h"
 #ifdef BLE_PIN_CODE
-#include <helpers/esp32/SerialBLEInterface.h>
+#include "MSBleNimble.h"   // NimBLE companion link; MeshCore main.cpp's SerialBLEInterface maps to it (src/board/ble_shim)
 #endif
 #include <helpers/TxtDataHelpers.h>
 #include <helpers/AdvertDataHelpers.h>
@@ -42,7 +42,7 @@ static UITask* s_self = nullptr;
 static void raw_rx_hook(const uint8_t* raw, size_t len, int8_t snr4) { if (s_self) s_self->onRawRx(raw, len, snr4); }
 
 #ifdef BLE_PIN_CODE
-extern SerialBLEInterface bluetooth_interface;
+extern MSBleNimble bluetooth_interface;
 #endif
 extern MyMesh the_mesh;
 
@@ -682,16 +682,13 @@ bool UITask::startTrace(const uint8_t* path, uint8_t len, const uint8_t* key6) {
 void UITask::notify(UIEventType t) { (void)t; _seq++; }
 
 #ifdef BLE_PIN_CODE
-#include <BLESecurity.h>
 // Pairing PIN: 000000 unless the user set one (Andy, 2026-11-28). A stored PIN, including 123456, is kept (Andy:
 // "keep gregs 123456 but the sw default is 000000"). MeshCore applies the PIN before this code runs; with nothing stored
 // the build default BLE_PIN_CODE 0 gives passkey 000000. The static passkey is a GAP parameter, so a PIN changed in
 // Settings is used by the next pairing without restarting Bluetooth. Phones already paired keep their bond.
 void ble_apply_pin(uint32_t pin) {
   the_mesh.setBLEPin(pin);
-  BLESecurity sec;
-  sec.setStaticPIN(pin);
-  sec.setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);   // setStaticPIN resets it; MeshCore uses MITM bonding
+  bluetooth_interface.setPin(pin);   // NimBLE static passkey; security mode (SC + MITM + bonding) is set once in begin()
 }
 static void ble_pin_default_once() {
   static bool done = false;

@@ -25,6 +25,7 @@ Keep this file current: every new library, font or data set gets a row (name, ve
 | LVGL | 9.2.2 | MIT | https://github.com/lvgl/lvgl | yes |
 | LVGL `lv_qrcode` (bundles Nayuki QR Code generator) | with LVGL 9.2.2 | MIT | https://github.com/nayuki/QR-Code-generator | yes (MeshSonar account page) |
 | LovyanGFX | 1.2.7 | FreeBSD (BSD-2-Clause); parts derived from Adafruit_ILI9341 (MIT) and Adafruit_GFX (BSD), see its `license.txt` | https://github.com/lovyan03/LovyanGFX | yes (display driver, its built-in `Font0` for the boot splash) |
+| NimBLE-Arduino (h2zero) | 2.5.1 | Apache-2.0 | https://github.com/h2zero/NimBLE-Arduino | yes (Bluetooth companion link on the touch builds, `src/board/MSBleNimble.cpp`; replaces the framework's Bluedroid `BLE` library) |
 | RadioLib | 7.7.1 (git 6d8934836678d8894e3d556550475b37dce3e2b6) | MIT | https://github.com/jgromes/RadioLib | yes |
 | Crypto (rweather arduinolibs) | 0.4.0 | MIT | https://github.com/rweather/arduinolibs | yes (AES, SHA256, HMAC in MeshCore) |
 | RTClib (Adafruit) | 2.1.4 | MIT | https://github.com/adafruit/RTClib | yes |

@@ -614,7 +614,9 @@ void loop() {
     // acks clear it), close. Never held open.
     static bool batch = false, was_wifi = false; static uint32_t batch_start = 0, last_batch = 0;
     bool edge = wifi_ok && !was_wifi; was_wifi = wifi_ok;
-    if (!batch && wifi_ok && nbk > 0 && jobs == 0 && !paused_for_job() &&
+    // while the MeshSonar app on Bluetooth is taking the backlog (phone_live), the radio stays off MQTT: the broker
+    // takes one session per radio key, and the app publishes as the radio
+    if (!batch && wifi_ok && !phone_live && nbk > 0 && jobs == 0 && !paused_for_job() &&
         (edge || last_batch == 0 || now - last_batch > 15UL * 60000 || (bk_count() > 200 && now - last_batch > 60000)) &&
         heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= 6144) {
       batch = true; batch_start = now; bk_file = 0; bk_off = 0; bk_next_pass = 0; bk_pass_done = false; bk_dirty = true;
@@ -622,12 +624,12 @@ void loop() {
       hb_start();
     }
     int h = batch ? hb_loop() : 0;   // HTTPS batch (MS_HTTPS_BATCH): 0 use the MQTT burst, 1 working, 2 finished
-    if (batch && (!wifi_ok || h == 2 || (h == 0 && (bk_pass_done || nbk == 0) && nflight == 0) || now - batch_start > 10UL * 60000)) {
+    if (batch && (!wifi_ok || phone_live || h == 2 || (h == 0 && (bk_pass_done || nbk == 0) && nflight == 0) || now - batch_start > 10UL * 60000)) {
       batch = false; last_batch = now ? now : 1;
       Serial.printf("UPLINK batch end, %lu left\n", (unsigned long)bk_count());
     }
     want = batch && h == 0 && !paused_for_job();
-    if (!client) snprintf(state, sizeof(state), "Hand off: %lu to upload (phone app, or Wi-Fi every 15 min)", (unsigned long)bk_count());
+    if (!client) snprintf(state, sizeof(state), phone_live ? "Hand off: %lu to the phone app" : "Hand off: %lu to upload (phone app, or Wi-Fi every 15 min)", (unsigned long)bk_count());
   } else {
     want = share_mode == SHARE_LIVE && wifi_ok && !paused_for_job();
   }

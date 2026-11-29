@@ -120,8 +120,8 @@ little-endian, frames up to 176 bytes, first byte is the code. One transfer at a
 
 | Code | Name | Body | Notes |
 |---|---|---|---|
-| `0xE4` | FX_BEGIN | `u8 kind`, `u32 total_size`, `u8 sha256[32]`, `u16 chunk_size` (40 bytes with the code) | kind 1 map pack, 2 firmware, 3 log download. Uploads need the size and the SHA-256 of the whole file; download: size and sha 0. `chunk_size` = data bytes per FX_DATA (download: what the radio sends, 0 or > 170 = 170; upload: informational). Answer: FX_STATUS. |
-| `0xE5` | FX_DATA | `u32 offset`, then up to 170 bytes | Upload: file bytes at `offset`, in order. Download: `u32 offset` alone moves the stream there (resume after a reconnect). |
+| `0xE4` | FX_BEGIN | `u8 kind`, `u32 total_size`, `u8 sha256[32]`, `u16 chunk_size` (40 bytes with the code) | kind 1 map pack, 2 firmware, 3 log download. Uploads need the size and the SHA-256 of the whole file; download: size and sha 0. `chunk_size` = data bytes per FX_DATA, at most 165 (the app sends 165; download: what the radio sends, 0 or > 165 = 165; upload: informational). Answer: FX_STATUS. |
+| `0xE5` | FX_DATA | `u32 offset`, then up to 165 bytes (frame at most 170) | Upload: file bytes at `offset`, in order. Download: `u32 offset` alone moves the stream there (resume after a reconnect). |
 | `0xE6` | FX_END | upload: `u8 flags` (optional; bit 0 = firmware: restart as soon as it is installed) | Upload: every byte sent; the radio verifies and commits. Download: closes it (after the data or to stop early). Answer: FX_STATUS. |
 | `0xE7` | FX_ABORT | (none) | Drops the transfer. A partial map pack leaves no pack (the old one is already gone); a partial firmware changes nothing. Answer: FX_STATUS idle, err 8. |
 
@@ -145,12 +145,12 @@ little-endian, frames up to 176 bytes, first byte is the code. One transfer at a
 |---|---|---|
 | 0 | u8 | `0xED` |
 | 1 | u32 | offset |
-| 5 | bytes | up to 170 (`chunk_size`) |
+| 5 | bytes | up to 165 (`chunk_size`; frame at most 170) |
 
 ### Flow
 
 **Upload (map pack, firmware).**
-`FX_BEGIN(kind, size, sha, 170)` -> `FX_STATUS(receiving, 0)` -> `FX_DATA(0, ...)`, `FX_DATA(170, ...)`, ... The app keeps
+`FX_BEGIN(kind, size, sha, 165)` -> `FX_STATUS(receiving, 0)` -> `FX_DATA(0, ...)`, `FX_DATA(165, ...)`, ... The app keeps
 at most **8 KB** sent but not acked. The radio answers FX_STATUS (receiving, offset_acked) every **4 KB** and when the
 last byte arrives. Then `FX_END` -> `FX_STATUS(verifying)` -> `FX_STATUS(done)` or `FX_STATUS(error, err_code, message)`.
 
@@ -159,7 +159,7 @@ last byte arrives. Then `FX_END` -> `FX_STATUS(verifying)` -> `FX_STATUS(done)` 
   the app goes back to that offset and sends on from there. (The radio's Bluetooth receive queue is 2 KB; if the app
   writes faster than the radio's loop drains it, frames are lost and this rewind recovers them. The radio drains up
   to 8 frames per loop round while a transfer runs.)
-- **Resume.** After a disconnect the partial upload stays on the radio for 10 minutes. `FX_BEGIN` with the same kind,
+- **Resume.** The app resends FX_BEGIN (same size and sha) after 10 s without a status. After a disconnect the partial upload stays on the radio for 10 minutes. `FX_BEGIN` with the same kind,
   size and sha answers FX_STATUS(receiving, offset_acked, "Resuming at N"): send on from offset_acked. A different file
   drops the partial one and starts over. After 10 minutes with no data the transfer is dropped (err 9).
 - **Map pack.** First 4 bytes must be `MSMP`. A pack that fits the `maps` flash partition is written there sector by
@@ -176,15 +176,17 @@ last byte arrives. Then `FX_END` -> `FX_STATUS(verifying)` -> `FX_STATUS(done)` 
 - The radio shows a banner during the transfer ("Receiving map pack 43%"), keeps its screen on, and shows the outcome.
 
 **Download (packet log).**
-`FX_BEGIN(3, 0, zeros, 170)` -> `FX_STATUS(sending, 0, total)` -> FX_DATA frames back to back from offset 0 ->
-`FX_STATUS(done, total, total)` -> app sends `FX_END`. The bytes are `/mslog.old` then `/mslog.bin`, raw, as stored
+`FX_BEGIN(3, 0, zeros, 165)` -> `FX_STATUS(ready, 0, total = log size)` -> FX_DATA frames from offset 0 ->
+`FX_STATUS(done, total, total)`. The app needs no FX_END (it may send one to close early); it is finished when it has
+`total` bytes. The current app, on a gap or 10 s of silence, sends FX_ABORT and starts again from 0 (up to 5 times). The bytes are `/mslog.old` then `/mslog.bin`, raw, as stored
 (the record format of `src/net/MSUplink.cpp`). The radio takes a snapshot of both sizes at FX_BEGIN (after writing
 its buffered records); records logged later are not included. If the log rotates during the download the radio sends
 FX_STATUS(error, err 10): start again. Disconnect stops the download; to resume, `FX_BEGIN(3)` then `FX_DATA(offset)`
 (offset alone) to continue where the app's copy ends (the sizes are taken again, so a rotation since shows as a
 different total). total 0 = empty log: FX_STATUS(done) at once.
 
+FX_STATUS always carries the real kind of the current transfer (0 only before any transfer).
+
 **Pacing.** FX frames go only between whole backlog records and take turns with BK_REC frames when both have work.
 MeshCore commands are passed through at once and their replies are never starved (the radio stops queueing FX frames
-when the link's send queue is two thirds full). On the NimBLE link the radio sends FX frames as fast as the stack
-takes them; on the stock Bluedroid link 70 ms apart as for the backlog.
+when the link's send queue is two thirds full). On the NimBLE link FX frames go at least 15 ms apart; on the stock Bluedroid link 70 ms apart as for the backlog.

@@ -34,6 +34,22 @@ struct MSMessage {
   uint32_t timeout_ms;    // outgoing: firmware estimate +20 %; delivered: round trip
 };
 
+// Extra details for the newest messages (Details sheet): how it travelled, and for our channel posts each repeat heard.
+// Kept apart from MSMessage so the saved message file keeps its format; saved to /msgx.bin.
+struct MSRepeat { uint8_t hop[3]; uint8_t hsz; uint8_t hops; int8_t snr4; int8_t rssi; uint16_t dt100; };   // dt100: 0.1 s after sending
+struct MSMsgX {
+  uint32_t id;
+  uint8_t route;          // 0 unknown, 1 flood, 2 direct
+  uint8_t path_len;       // MeshCore encoding: bits 6-7 hash size - 1, bits 0-5 count; 0xFF unknown
+  uint8_t path[24];       // incoming: the path it came by; outgoing direct: the stored route used
+  int8_t rssi;            // incoming: dBm
+  uint8_t nrep;           // repeats heard (all), rep[] keeps the first MSX_REPS
+  uint8_t len;            // packet size in bytes (incoming)
+  uint8_t pad;
+  MSRepeat rep[10];
+};
+static const int MSX_REPS = 10;
+
 struct MSConv {
   uint8_t kind;           // 0 = direct (contact), 1 = channel, 2 = room
   uint8_t key[6];
@@ -94,15 +110,29 @@ public:
   void addNote(const uint8_t* key_prefix, const char* peer, const char* text);   // local line in a contact's thread (MK_NOTE)
 
   // last trace / discovery results for the tools screens
-  struct TraceResult { uint32_t tag; uint8_t len; uint8_t hashes[16]; int8_t snrs[17]; uint32_t at_ms; };
+  // A trace path holds 1-byte hashes; MeshCore appends one SNR per hop to the packet path (at most 63), so a trace can
+  // be up to 63 entries: 31 hops out, the far end and 31 back.
+  static const int TRACE_MAX = 63;
+  struct TraceResult {
+    uint32_t tag; uint8_t len; uint8_t hashes[TRACE_MAX + 1]; int8_t snrs[TRACE_MAX + 2]; uint32_t at_ms;   // answer
+    uint8_t key[6];          // the contact (or discovered node) it was started for
+    uint8_t sent_len;        // entries in the path sent
+    uint32_t started_ms, timeout_ms;   // started_ms 0 = never started
+  };
   struct Discovered { uint8_t prefix[8]; uint8_t type; int8_t snr_out4; int8_t snr_in4; uint32_t at_ms; };
   const TraceResult& lastTrace() const { return _trace; }
+  bool traceWaiting() const;   // started, no answer yet, not timed out
   int  discovered(Discovered* out, int max) const;
   bool startDiscovery();
-  bool startTrace(const uint8_t* path, uint8_t len);
+  uint32_t discoveryStartedMs() const { return _disc_started_ms; }   // 0 = none yet
+  bool startTrace(const uint8_t* path, uint8_t len, const uint8_t* key6 = nullptr);
   void onRawRx(const uint8_t* raw, size_t len, int8_t snr4);   // marks our own channel messages "heard" when repeated
+  const MSMsgX* msgX(uint32_t id) const;   // nullptr when no details were kept
 
 private:
+  MSMsgX* xFor(uint32_t id);   // finds or makes the record
+  void xLoad(); void xSaveIfDue();
+  MSMsgX* _x = nullptr; int _x_head = 0; uint32_t _x_dirty_ms = 0, _ch_listen_until = 0;
   DisplayDriver* _display = nullptr;
   SensorManager* _sensors = nullptr;
   NodePrefs* _prefs = nullptr;
@@ -117,6 +147,7 @@ private:
 
   TraceResult _trace = {};
   Discovered* _disc = nullptr; int _ndisc = 0; uint32_t _disc_tag = 0;   // 24, PSRAM
+  uint32_t _disc_started_ms = 0;
 
   MSMessage* pushMessage();
   MSMessage* findById(uint32_t id);

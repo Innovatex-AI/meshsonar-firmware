@@ -1,7 +1,9 @@
 // Firmware updates: MeshSonar feed check, HTTPS download into the inactive app slot, local upload (POST /update),
 // rollback safety. See MSOta.h for the design. Only the other app slot is written; nvs, spiffs (MeshCore identity,
 // contacts, settings, messages) and the maps partition are never touched.
+#include "MSUplink.h"
 #include "MSNetGate.h"
+#include "MSTlsWdt.h"
 #include "MSOta.h"
 #include "MSWifi.h"
 #include "MyMesh.h"            // FIRMWARE_VERSION (MeshCore core version) for the status line
@@ -68,6 +70,7 @@ static char running_label[8] = "";
 static uint32_t last_chk_epoch = 0, last_auto_ms = 0;
 static bool auto_tried = false;
 static uint32_t bad_codes = 0, bad_until = 0;
+static char ready_ver[24] = "";
 
 static void* ps_alloc(size_t n) {
   void* p = heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -446,12 +449,14 @@ static void do_install(bool force) {
   if (!ok) { save_result("Install failed: %s", W->err); return; }
   prog = 100;
   save_result("MeshSonar %s is installed. Restart to use it.", W->found ? W->ver : ver);
+  snprintf(ready_ver, sizeof(ready_ver), "%s", W->found ? W->ver : ver);
   st = READY;
   ready_flag = true;
 }
 
 enum Job { J_CHECK = 1, J_CHECK_QUIET, J_INSTALL, J_INSTALL_FORCE };
 static void ota_task(void* arg) {
+  MSTlsWdt::begin();   // see MSTlsWdt.h
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   Job j = (Job)(intptr_t)arg;
   if (j == J_CHECK || j == J_CHECK_QUIET) do_check(j == J_CHECK_QUIET);
@@ -460,6 +465,8 @@ static void ota_task(void* arg) {
   set_text("");
   task = nullptr;
   if (gated) MSNetGate::give();
+  MSTlsWdt::end();
+  MSUplink::jobEnd();
   vTaskDelete(nullptr);
 }
 
@@ -468,13 +475,15 @@ static bool start_job(Job j) {
   if (st == REBOOTING) return false;
   if (!MSWifi::connected()) { save_result("No Wi-Fi: connect to a network first (More > Wi-Fi)."); return false; }
   // TLS buffers go to PSRAM (MSUplink sets the mbedTLS allocator); the task stack must be internal RAM (it writes flash)
+  MSUplink::makeRoom(6144 + 2048);
   size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   uint32_t stack = big >= 6144 + 2048 ? 6144 : 5120;
   if (big < stack + 1024) { save_result("Not enough free memory right now (%u KB). Turn off sharing or Bluetooth and try again.", (unsigned)(big / 1024)); return false; }
   prog = 0;
   st = (j == J_CHECK || j == J_CHECK_QUIET) ? CHECKING : DOWNLOADING;
+  MSUplink::jobStart();
   if (xTaskCreatePinnedToCore(ota_task, "msota", stack, (void*)(intptr_t)j, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) {
-    task = nullptr; st = IDLE;
+    MSUplink::jobEnd(); task = nullptr; st = IDLE;
     save_result("Could not start the update task (memory).");
     return false;
   }
@@ -635,7 +644,7 @@ static void init() {
   String pend_ver, pend_part, from_ver;
   if (p.begin("msota", true)) {
     is_beta = p.getBool("beta", false);
-    auto_on = p.getBool("auto", true);
+    auto_on = false;   // no daily check or banner: More > Updates > Check now only (Andy, 2026-11-29: tools, not fluff)
     String f = p.getString("feed", "");
     strncpy(feed_override, f.c_str(), sizeof(feed_override) - 1);
     String r = p.getString("result", "");
@@ -695,6 +704,57 @@ void loop() {
       checkNow(true);
     }
   }
+}
+
+// ------------------------------------------------------------------ Bluetooth upload (MSHandoff file transfer)
+const char* readyVersion() { return ready_ver[0] ? ready_ver : offer().version; }
+
+bool bleBegin(uint32_t size, const uint8_t sha256[32], char* err, size_t n) {
+  if (busy() || task || st == REBOOTING) { snprintf(err, n, "The radio is busy with another update."); return false; }
+  if (!w_begin(size)) { snprintf(err, n, "%s", W ? W->err : "Not enough memory."); return false; }
+  for (int i = 0; i < 32; i++) sprintf(up_sha + i * 2, "%02x", sha256[i]);
+  prog = 0; st = RECEIVING;
+  set_text("Receiving firmware over Bluetooth...");
+  Serial.printf("OTA Bluetooth upload started (%u bytes)\n", (unsigned)size);
+  return true;
+}
+
+bool bleWrite(const uint8_t* b, size_t len, char* err, size_t n) {
+  if (st != RECEIVING || !W || !W->open) { snprintf(err, n, "No firmware upload is open."); return false; }
+  if (w_write(b, len)) return true;
+  snprintf(err, n, "%s", W->err);
+  w_abort(); st = IDLE; set_text("");
+  save_result("Bluetooth upload refused: %s", err);
+  return false;
+}
+
+bool bleFinish(bool restart, char* err, size_t n) {
+  if (st != RECEIVING || !W || !W->open) { snprintf(err, n, "No firmware upload is open."); return false; }
+  set_text("Checking the new firmware...");
+  if (!w_finish(up_sha, false)) {
+    snprintf(err, n, "%s", W->err);
+    st = IDLE; set_text("");
+    save_result("Bluetooth upload refused: %s", err);
+    return false;
+  }
+  prog = 100;
+  snprintf(ready_ver, sizeof(ready_ver), "%s", W->found ? W->ver : "?");
+  if (restart) {
+    save_result("Installed MeshSonar %s over Bluetooth. Restarting...", ready_ver);
+    st = REBOOTING; set_text("Restarting into the new firmware...");
+    reboot_at = millis() + 3000;
+  } else {
+    save_result("MeshSonar %s is installed (over Bluetooth). Restart to use it.", ready_ver);
+    set_text("");
+    st = READY; ready_flag = true;
+  }
+  return true;
+}
+
+void bleAbort() {
+  if (st != RECEIVING) return;
+  w_abort(); st = IDLE; set_text("");
+  save_result("Bluetooth upload stopped. Nothing was changed; send the file again.");
 }
 
 // ------------------------------------------------------------------ console

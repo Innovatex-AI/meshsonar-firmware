@@ -1,0 +1,1240 @@
+// Drive engine: pings #wardriving on a time + distance schedule, records which repeaters repeated each ping, keeps the
+// drive on SPIFFS and uploads it to MeshSonar over Wi-Fi. Behaviour follows the MeshSonar phone app (meshsonar
+// lib/radio/wardrive_engine.dart, lib/radio/packet.dart classifyEcho / _buildEchoes, lib/core/sync_service.dart) and the
+// server's validator (meshcore-insights src/lib/drive/validate.ts, handlers.ts, docs/MESHSONAR_DRIVE_FORMAT.md).
+// Notes, limits and the file format: docs/FEATURES.md "Drive".
+#include "MSDrive.h"
+#include "MSTlsWdt.h"
+#include "UITask.h"
+#include "MSUplink.h"
+#include "MSWifi.h"
+#include "MSNetGate.h"
+#include "MSCmd.h"
+#include <target.h>
+#include <MeshCore.h>
+#include <Packet.h>
+#include <Utils.h>
+#include <SHA256.h>
+#include <SPIFFS.h>
+#include <Preferences.h>
+#include <esp_heap_caps.h>
+#include <esp_http_client.h>
+#include <esp_random.h>
+#include <math.h>
+#include <time.h>
+#include <stdarg.h>
+
+extern MyMesh the_mesh;
+extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Arduino's WiFiClientSecure shadows the header)
+
+namespace MSDrive {
+
+// ------------------------------------------------------------------ constants
+static const char* CHANNEL = "#wardriving";
+static const char* URL_UPLOAD = "https://meshsonar.com/api/cmh/drive-upload";
+static const char* URL_KEY = "https://meshsonar.com/api/cmh/driver-request";
+static const char* DIR = "/drv";
+static const char* INDEX_PATH = "/drv/index.bin";
+static const uint32_t IDX_MAGIC = 0x3149534D;    // "MSI1"
+static const uint32_t HDR_MAGIC = 0x5644534D;    // "MSDV"
+static const int MAX_DRIVES = 64;
+static const int MAX_POINTS = 4000;              // PSRAM working set of the current drive (Map trail)
+static const int MAX_SNRS = 8000;                // every echo's SNR (median)
+static const int MAX_REPS = 64;
+static const int MAX_ECHO = 32;                  // per ping (the server takes up to 64)
+static const uint32_t FILES_MAX = 1024UL * 1024; // all drive files together
+static const uint32_t SPIFFS_SPARE = 48 * 1024;  // never fill SPIFFS below this (MeshCore keeps contacts and settings there)
+static const int CHUNK_MAX = 200;                // pings per upload
+static const uint32_t TRAIL_M = 25;              // a position-only trail point every 25 m moved
+static const uint32_t LISTEN_MAX_MS = 15000, EXTEND_GAP_MS = 4000, EXTEND_STEP_MS = 500, ADAPT_MIN_BASE_MS = 5000;
+static const uint32_t SKIP_RETRY_MS = 2000, USER_GAP_MS = 2000;
+static const uint32_t BUDGET_WINDOW_MS = 600000; // rolling 10 minutes
+static const uint32_t BUDGET_MS = BUDGET_WINDOW_MS / 50;   // 2 %
+static const uint32_t CLOCK_MIN = 1735689600;    // 2025-01-01: the RTC is set (GPS, Wi-Fi time, phone, mesh)
+static const int STACK = 7168;                   // internal RAM, only while an upload runs (TLS handshake runs on it)
+
+// ------------------------------------------------------------------ records (SPIFFS, little-endian, packed)
+enum : uint8_t { R_HDR = 0, R_PING = 1, R_TRAIL = 2, R_END = 3 };
+struct __attribute__((packed)) HdrRec {
+  uint32_t magic; uint8_t type, ver; uint16_t size;
+  uint8_t uuid[16]; uint32_t start;
+  float freq_mhz, bw_khz; uint8_t sf, cr; int8_t tx_dbm; uint8_t pad;
+  char node[32]; uint8_t pub[32]; char label[40]; char fw[24];
+};
+struct __attribute__((packed)) PingRec {
+  uint8_t type, n_echo, flags; int8_t tx_dbm;
+  uint8_t uuid[16]; uint32_t ts; int32_t lat_e6, lon_e6; uint32_t tx_epoch;
+  char tag[10]; uint8_t hash[8]; uint16_t window_ms; int16_t noise_dbm; uint8_t pad[2];
+};
+enum : uint8_t { PF_HASH = 1, PF_MANUAL = 2, PF_NOISE = 4 };
+struct __attribute__((packed)) EchoRec { uint8_t rep[3]; uint8_t meta; int8_t snr4; int8_t rssi; uint16_t delay_ms; };   // meta: hash size-1 | hops<<2
+struct __attribute__((packed)) TrailRec { uint8_t type, pad[3]; uint32_t ts; int32_t lat_e6, lon_e6; };
+struct __attribute__((packed)) EndRec { uint8_t type, pad[3]; uint32_t end; };
+static const int8_t RSSI_NONE = 127;
+
+// index of drives (/drv/index.bin), oldest first
+enum : uint8_t { F_RUNNING = 1, F_ENDED = 2, F_ENDSENT = 4, F_UPFAIL = 8 };
+struct Idx {
+  uint32_t id, start, end, pings, heard, synced, synced_off, bytes, dist_m;
+  uint8_t flags, pad[3]; char label[24];
+};
+
+// ------------------------------------------------------------------ state
+static UITask* T = nullptr;
+static bool inited = false, loaded = false;
+static Settings S = { 30, 15, 10, true, 5 };
+
+static Idx* idx = nullptr; static int nidx = 0;
+static volatile State st = IDLE;
+static uint32_t cur_id = 0;          // current or last drive
+static HdrRec* cur_hdr = nullptr;    // its header (PSRAM)
+
+// working set (PSRAM)
+static Point* pts = nullptr; static int npts = 0;
+static int8_t* snrs = nullptr; static int nsnr = 0;
+struct Rep { uint8_t rep[3]; uint8_t hs; uint16_t count; int8_t best; };
+static Rep* reps = nullptr; static int nreps = 0;
+static uint32_t s_pings = 0, s_heard = 0, s_dist = 0, s_end = 0;
+static uint32_t ver = 1;
+
+// channel
+static int ch_idx = -1; static mesh::GroupChannel ch;
+static bool joining = false; static uint32_t join_deadline = 0; static bool join_sent = false;
+
+// cadence
+static uint32_t due_ms = 0; static bool due_set = false;
+static uint32_t retry_ms = 0, nofix_since = 0, last_track_ms = 0, result_ms = 0;
+static bool have_last_ping_pos = false; static int32_t last_ping_lat = 0, last_ping_lon = 0;
+static bool have_track = false; static int32_t track_lat = 0, track_lon = 0;
+static bool have_trail = false; static int32_t trail_lat = 0, trail_lon = 0;
+static bool stopping = false;
+static char status_txt[96] = "Not driving";
+static int metres_to_go = -1; static bool gps_fix = false;
+
+// airtime ledger of our pings
+struct Air { uint32_t at, ms; };
+static Air air[64]; static int air_i = 0;
+
+// the ping being listened to (PSRAM)
+struct Echo { uint8_t rep[3]; uint8_t hs, hops; int8_t snr4, rssi; uint16_t delay; };
+struct Cur {
+  uint8_t uuid[16]; uint32_t ts, tx_epoch, msg_id; int32_t lat, lon; char tag[11]; char text[16];
+  int8_t tx_dbm; int16_t noise; bool noise_ok, manual, has_hash, cut; uint8_t hash[8];
+  uint32_t sent_ms, win_ms, ceil_ms; int32_t last_echo; float freq, bw; uint8_t sf;
+  int n; Echo e[MAX_ECHO];
+};
+static Cur* P = nullptr;
+static bool listening = false;
+static uint32_t own_msg_ids[2] = { 0, 0 };
+
+// trail points waiting to be appended
+static TrailRec trail_q[16]; static int trail_n = 0;
+
+// upload
+static char drv_key[96] = ""; static char drv_id[40] = "";
+static volatile KeyState key_state = KEY_NONE;
+static char up_last[96] = "Nothing to upload";
+static bool force_up = false, prune_wanted = false;
+static uint32_t backoff_until = 0, backoff_ms = 0, last_live_up = 0, last_job_end = 0;
+static int chunk_max = CHUNK_MAX;
+
+// ------------------------------------------------------------------ small helpers
+static void* ps_alloc(size_t n) { return heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+static uint32_t rtc_now() { return rtc_clock.getCurrentTime(); }
+static void set_status(const char* fmt, ...) {
+  va_list ap; va_start(ap, fmt); vsnprintf(status_txt, sizeof(status_txt), fmt, ap); va_end(ap);
+}
+static void set_up(const char* fmt, ...) {
+  va_list ap; va_start(ap, fmt); vsnprintf(up_last, sizeof(up_last), fmt, ap); va_end(ap);
+}
+static void file_path(char* out, uint32_t id) { snprintf(out, 24, "%s/%08lx.bin", DIR, (unsigned long)id); }
+static void hex(char* out, const uint8_t* b, int n) { static const char* H = "0123456789abcdef"; for (int i = 0; i < n; i++) { out[2 * i] = H[b[i] >> 4]; out[2 * i + 1] = H[b[i] & 15]; } out[2 * n] = 0; }
+static void rand_bytes(uint8_t* b, int n) { for (int i = 0; i < n; i += 4) { uint32_t r = esp_random(); memcpy(b + i, &r, (n - i) < 4 ? (n - i) : 4); } }
+static void new_uuid(uint8_t u[16]) { rand_bytes(u, 16); u[6] = 0x40 | (u[6] & 0x0F); u[8] = 0x80 | (u[8] & 0x3F); }
+static void uuid_str(char* out, const uint8_t* u) {
+  char h[33]; hex(h, u, 16);
+  snprintf(out, 37, "%.8s-%.4s-%.4s-%.4s-%.12s", h, h + 8, h + 12, h + 16, h + 20);
+}
+static void iso(char* out, uint32_t t) {
+  time_t tt = (time_t)t; struct tm g; gmtime_r(&tt, &g);
+  snprintf(out, 24, "%04d-%02d-%02dT%02d:%02d:%02dZ", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec);
+}
+static double hav_m(int32_t la1, int32_t lo1, int32_t la2, int32_t lo2) {
+  const double r = 6371000.0, k = M_PI / 180.0 / 1e6;
+  double dla = (la2 - la1) * k, dlo = (lo2 - lo1) * k;
+  double a = sin(dla / 2) * sin(dla / 2) + cos(la1 * k) * cos(la2 * k) * sin(dlo / 2) * sin(dlo / 2);
+  return 2 * r * atan2(sqrt(a), sqrt(1 - a));
+}
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int idx_find(uint32_t id) { for (int i = 0; i < nidx; i++) if (idx[i].id == id) return i; return -1; }
+
+static bool get_fix(int32_t& lat, int32_t& lon) {
+  SensorManager* s = T ? T->sensors() : nullptr;
+  LocationProvider* lp = s ? s->getLocationProvider() : nullptr;
+  if (!lp || !lp->isValid()) return false;
+  lat = lp->getLatitude(); lon = lp->getLongitude();
+  return !(lat == 0 && lon == 0) && lat >= -90000000 && lat <= 90000000 && lon >= -180000000 && lon <= 180000000;
+}
+
+// ------------------------------------------------------------------ settings and key (NVS "msdrive")
+static void clamp_settings(Settings& s) {
+  s.interval_s = clampi(s.interval_s, 10, 120); s.min_distance_m = clampi(s.min_distance_m, 15, 500);
+  s.listen_s = clampi(s.listen_s, 4, 20); s.upload_every_min = clampi(s.upload_every_min, 1, 60);
+}
+static void load_prefs() {
+  Preferences p;
+  if (!p.begin("msdrive", true)) return;
+  S.interval_s = p.getUShort("int", 30); S.min_distance_m = p.getUShort("dist", 15); S.listen_s = p.getUChar("listen", 10);
+  S.upload_live = p.getBool("uplive", true); S.upload_every_min = p.getUChar("upmin", 5);
+  String k = p.getString("key", ""), d = p.getString("drvid", "");
+  strncpy(drv_key, k.c_str(), sizeof(drv_key) - 1); strncpy(drv_id, d.c_str(), sizeof(drv_id) - 1);
+  key_state = !drv_key[0] ? KEY_NONE : p.getBool("keybad", false) ? KEY_BAD : KEY_OK;
+  p.end();
+  clamp_settings(S);
+}
+static void save_settings() {
+  Preferences p;
+  if (!p.begin("msdrive", false)) return;
+  p.putUShort("int", S.interval_s); p.putUShort("dist", S.min_distance_m); p.putUChar("listen", S.listen_s);
+  p.putBool("uplive", S.upload_live); p.putUChar("upmin", S.upload_every_min);
+  p.end();
+}
+static void save_key() {
+  Preferences p;
+  if (!p.begin("msdrive", false)) return;
+  p.putString("key", drv_key); p.putString("drvid", drv_id); p.putBool("keybad", key_state == KEY_BAD);
+  p.end();
+}
+
+Settings settings() { return S; }
+void setSettings(const Settings& s) { S = s; clamp_settings(S); save_settings(); }
+
+// ------------------------------------------------------------------ index
+static void idx_save() {
+  File f = SPIFFS.open(INDEX_PATH, FILE_WRITE);
+  if (!f) return;
+  uint32_t h[3] = { IDX_MAGIC, (uint32_t)sizeof(Idx), (uint32_t)nidx };
+  f.write((const uint8_t*)h, sizeof(h));
+  f.write((const uint8_t*)idx, sizeof(Idx) * nidx);
+  f.close();
+}
+static void idx_load() {
+  nidx = 0;
+  File f = SPIFFS.open(INDEX_PATH, FILE_READ);
+  if (!f) return;
+  uint32_t h[3];
+  if (f.read((uint8_t*)h, sizeof(h)) == sizeof(h) && h[0] == IDX_MAGIC && h[1] == sizeof(Idx) && h[2] <= (uint32_t)MAX_DRIVES) {
+    if (f.read((uint8_t*)idx, sizeof(Idx) * h[2]) == sizeof(Idx) * h[2]) nidx = h[2];
+  }
+  f.close();
+}
+static uint32_t files_total() { uint32_t t = 0; for (int i = 0; i < nidx; i++) t += idx[i].bytes; return t; }
+static bool idx_synced(const Idx& e) { return (e.flags & F_ENDED) && (e.flags & F_ENDSENT) && e.synced >= e.pings; }
+
+static void remove_drive(int i) {
+  char p[24]; file_path(p, idx[i].id);
+  Serial.printf("DRIVE removed %08lx (%lu pings, %s) to keep drive storage under %lu KB\n", (unsigned long)idx[i].id,
+                (unsigned long)idx[i].pings, idx_synced(idx[i]) ? "uploaded" : "NOT uploaded", (unsigned long)(FILES_MAX / 1024));
+  SPIFFS.remove(p);
+  for (int j = i; j < nidx - 1; j++) idx[j] = idx[j + 1];
+  nidx--;
+}
+static bool job_busy();
+static uint32_t job_id();
+// keeps the drive files under FILES_MAX and the index under MAX_DRIVES: oldest uploaded drives first, then the oldest
+// others; never the current drive or one being uploaded
+static void prune(uint32_t extra) {
+  if (job_busy()) { prune_wanted = true; return; }
+  prune_wanted = false;
+  bool changed = false;
+  for (int pass = 0; pass < 2; pass++) {
+    for (int i = 0; i < nidx && (files_total() + extra > FILES_MAX || nidx >= MAX_DRIVES); ) {
+      bool skip = idx[i].id == cur_id || (idx[i].flags & F_RUNNING) || (pass == 0 && !idx_synced(idx[i]));
+      if (skip) { i++; continue; }
+      remove_drive(i); changed = true;
+    }
+  }
+  if (changed) idx_save();
+}
+
+// ------------------------------------------------------------------ working set
+static bool alloc_ws() {
+  if (!pts) pts = (Point*) ps_alloc(sizeof(Point) * MAX_POINTS);
+  if (!snrs) snrs = (int8_t*) ps_alloc(MAX_SNRS);
+  if (!reps) reps = (Rep*) ps_alloc(sizeof(Rep) * MAX_REPS);
+  if (!P) P = (Cur*) ps_alloc(sizeof(Cur));
+  if (!cur_hdr) cur_hdr = (HdrRec*) ps_alloc(sizeof(HdrRec));
+  if (!idx) idx = (Idx*) ps_alloc(sizeof(Idx) * MAX_DRIVES);
+  return pts && snrs && reps && P && cur_hdr && idx;
+}
+static void ws_clear() { npts = nsnr = nreps = 0; s_pings = s_heard = s_dist = s_end = 0; ver++; }
+static void add_point(int32_t lat, int32_t lon, uint32_t ts, uint8_t ping, uint8_t heard, uint8_t nrep, int8_t best) {
+  if (npts >= MAX_POINTS) return;
+  pts[npts++] = { lat, lon, ts, ping, heard, nrep, best };
+  ver++;
+}
+static void sort_reps() {
+  for (int i = 1; i < nreps; i++) { Rep r = reps[i]; int j = i - 1; while (j >= 0 && reps[j].count < r.count) { reps[j + 1] = reps[j]; j--; } reps[j + 1] = r; }
+}
+static void note_echoes(const Echo* e, int n) {
+  for (int k = 0; k < n; k++) {
+    if (nsnr < MAX_SNRS) snrs[nsnr++] = e[k].snr4;
+    int f = -1;
+    for (int i = 0; i < nreps; i++) if (reps[i].hs == e[k].hs && memcmp(reps[i].rep, e[k].rep, e[k].hs) == 0) { f = i; break; }
+    if (f < 0 && nreps < MAX_REPS) { f = nreps++; memset(&reps[f], 0, sizeof(Rep)); memcpy(reps[f].rep, e[k].rep, e[k].hs); reps[f].hs = e[k].hs; reps[f].best = -128; }
+    if (f < 0) continue;
+    if (reps[f].count < 65535) reps[f].count++;
+    if (e[k].snr4 > reps[f].best) reps[f].best = e[k].snr4;
+  }
+  sort_reps();
+}
+static void best_of(const Echo* e, int n, int8_t& best) { best = -128; for (int k = 0; k < n; k++) if (e[k].snr4 > best) best = e[k].snr4; }
+
+// reads a drive file into the working set (the Map trail and the stats); returns the last record time
+static uint32_t load_drive(uint32_t id, uint32_t* pings, uint32_t* heard) {
+  ws_clear();
+  char p[24]; file_path(p, id);
+  File f = SPIFFS.open(p, FILE_READ);
+  uint32_t last_ts = 0, np = 0, nh = 0;
+  if (!f) return 0;
+  if (f.read((uint8_t*)cur_hdr, sizeof(HdrRec)) != sizeof(HdrRec) || cur_hdr->magic != HDR_MAGIC) { f.close(); return 0; }
+  last_ts = cur_hdr->start;
+  Echo e[MAX_ECHO];
+  bool have_prev = false; int32_t pla = 0, plo = 0; double dist = 0;
+  for (;;) {
+    int t = f.peek();
+    if (t < 0) break;
+    if (t == R_PING) {
+      PingRec r; if (f.read((uint8_t*)&r, sizeof(r)) != sizeof(r) || r.n_echo > MAX_ECHO) break;
+      bool ok = true;
+      for (int k = 0; k < r.n_echo; k++) {
+        EchoRec er; if (f.read((uint8_t*)&er, sizeof(er)) != sizeof(er)) { ok = false; break; }
+        memcpy(e[k].rep, er.rep, 3); e[k].hs = (er.meta & 3) + 1; e[k].hops = er.meta >> 2; e[k].snr4 = er.snr4; e[k].rssi = er.rssi; e[k].delay = er.delay_ms;
+      }
+      if (!ok) break;
+      np++; if (r.n_echo) nh++;
+      if (cur_hdr->start < CLOCK_MIN) cur_hdr->start = r.ts;
+      note_echoes(e, r.n_echo);
+      int8_t best; best_of(e, r.n_echo, best);
+      add_point(r.lat_e6, r.lon_e6, r.ts, 1, r.n_echo ? 1 : 0, r.n_echo, best);
+      if (have_prev) dist += hav_m(pla, plo, r.lat_e6, r.lon_e6);
+      pla = r.lat_e6; plo = r.lon_e6; have_prev = true;
+      last_ts = r.ts;
+    } else if (t == R_TRAIL) {
+      TrailRec r; if (f.read((uint8_t*)&r, sizeof(r)) != sizeof(r)) break;
+      add_point(r.lat_e6, r.lon_e6, r.ts, 0, 0, 0, -128);
+      if (have_prev) dist += hav_m(pla, plo, r.lat_e6, r.lon_e6);
+      pla = r.lat_e6; plo = r.lon_e6; have_prev = true;
+      last_ts = r.ts;
+    } else if (t == R_END) {
+      EndRec r; if (f.read((uint8_t*)&r, sizeof(r)) != sizeof(r)) break;
+      last_ts = r.end;
+    } else break;   // a record cut off by a restart, or damage: what came before is kept
+  }
+  f.close();
+  s_pings = np; s_heard = nh; s_dist = (uint32_t)dist;
+  if (pings) *pings = np;
+  if (heard) *heard = nh;
+  return last_ts;
+}
+
+static bool append(uint32_t id, const void* a, size_t an, const void* b = nullptr, size_t bn = 0) {
+  char p[24]; file_path(p, id);
+  File f = SPIFFS.open(p, FILE_APPEND);
+  if (!f) return false;
+  bool ok = f.write((const uint8_t*)a, an) == an && (!b || f.write((const uint8_t*)b, bn) == bn);
+  uint32_t sz = f.size();
+  f.close();
+  int i = idx_find(id);
+  if (i >= 0) idx[i].bytes = sz;
+  return ok;
+}
+static void flush_trail() {
+  if (!trail_n || !cur_id) return;
+  append(cur_id, trail_q, sizeof(TrailRec) * trail_n);
+  trail_n = 0;
+}
+
+// ------------------------------------------------------------------ public reads
+State state() { return st; }
+uint32_t startedAt() { return cur_id && cur_hdr ? cur_hdr->start : 0; }
+int pointCount() { return npts; }
+bool point(int i, Point& out) { if (!pts || i < 0 || i >= npts) return false; out = pts[i]; return true; }
+uint32_t version() { return ver; }
+uint32_t driveId() { return cur_id; }
+const char* statusText() { return status_txt; }
+
+void live(Live& o) {
+  o.text = status_txt; o.listening = listening; o.heard_so_far = listening && P ? P->n : 0;
+  o.gps_fix = gps_fix; o.metres_to_go = st == IDLE ? -1 : metres_to_go;
+  o.next_in_s = -1;
+  if (st != IDLE && due_set && !listening) { int32_t d = (int32_t)(due_ms - millis()); o.next_in_s = d > 0 ? (d + 999) / 1000 : 0; }
+}
+
+void stats(Stats& o) {
+  memset(&o, 0, sizeof(o));
+  o.pings = s_pings; o.heard = s_heard; o.heard_pct = s_pings ? (uint8_t)((s_heard * 100 + s_pings / 2) / s_pings) : 0;
+  o.distance_m = s_dist;
+  uint32_t start = startedAt();
+  if (start) { uint32_t end = st != IDLE ? rtc_now() : s_end; o.duration_s = end > start ? end - start : 0; }
+  o.repeaters = nreps;
+  if (nsnr > 0) {
+    o.has_snr = true;
+    uint16_t cnt[256] = {};   // SNR x4 is an int8: count each value, then walk to the middle
+    for (int i = 0; i < nsnr; i++) cnt[(uint8_t)(snrs[i] + 128)]++;
+    int half = nsnr / 2, acc = 0; bool med = false;
+    for (int v = 0; v < 256; v++) {
+      if (!cnt[v]) continue;
+      o.best_snr4 = (int8_t)(v - 128);
+      acc += cnt[v];
+      if (!med && acc > half) { o.median_snr4 = (int8_t)(v - 128); med = true; }
+    }
+  }
+}
+int repeaterCount() { return nreps; }
+bool repeaterAt(int i, Repeater& o) {
+  if (!reps || i < 0 || i >= nreps) return false;
+  hex(o.hex, reps[i].rep, reps[i].hs); o.count = reps[i].count; o.best_snr4 = reps[i].best;
+  return true;
+}
+int driveCount() { return nidx; }
+bool driveAt(int i, DriveInfo& o) {
+  if (i < 0 || i >= nidx) return false;
+  const Idx& e = idx[nidx - 1 - i];
+  memset(&o, 0, sizeof(o));
+  o.id = e.id; o.start = e.start; o.end = (e.flags & F_RUNNING) ? 0 : e.end; o.pings = e.pings;
+  o.heard_pct = e.pings ? (uint8_t)((e.heard * 100 + e.pings / 2) / e.pings) : 0;
+  o.synced = idx_synced(e); o.running = (e.flags & F_RUNNING) != 0;
+  memcpy(o.label, e.label, sizeof(o.label)); o.label[sizeof(o.label) - 1] = 0;
+  return true;
+}
+
+// ------------------------------------------------------------------ channel
+static void channel_secret(uint8_t out16[16]) {
+  uint8_t d[32]; SHA256 sha; sha.update(CHANNEL, strlen(CHANNEL)); sha.finalize(d, 32);
+  memcpy(out16, d, 16);
+}
+// slot of #wardriving with the right key, or -1; *named = a slot with that name but another key (or -1)
+static int find_channel(int* named) {
+  uint8_t sec[16]; channel_secret(sec);
+  if (named) *named = -1;
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    ChannelDetails d;
+    if (!the_mesh.getChannel(i, d) || strcasecmp(d.name, CHANNEL) != 0) continue;
+    if (memcmp(d.channel.secret, sec, 16) == 0) { ch = d.channel; return i; }
+    if (named && *named < 0) *named = i;
+  }
+  return -1;
+}
+static int free_slot() {
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) { ChannelDetails d; if (!the_mesh.getChannel(i, d) || d.name[0] == 0) return i; }
+  return -1;
+}
+
+// ------------------------------------------------------------------ drive start / stop
+static void finish_stop();
+
+bool start(const char* label) {
+  if (!inited || !alloc_ws()) { set_status("Drive: out of memory"); return false; }
+  if (st != IDLE) { set_status("Already driving"); return false; }
+  if (T->appConnected()) { set_status("Phone app connected: drive from the app or disconnect it"); return false; }
+  if (SPIFFS.totalBytes() - SPIFFS.usedBytes() < SPIFFS_SPARE + 16 * 1024) { set_status("Storage full: upload or remove drives"); return false; }
+  int named = -1;
+  int ci = find_channel(&named);
+  if (ci < 0) {
+    int slot = named >= 0 ? named : free_slot();
+    if (slot < 0) { set_status("No free channel slot for #wardriving (40 used)"); return false; }
+    uint8_t sec[16]; channel_secret(sec);
+    MSCmd::setChannel(slot, CHANNEL, sec);
+    joining = true; join_sent = true; join_deadline = millis() + 8000;
+  } else { ch_idx = ci; joining = false; }
+  prune(64 * 1024);
+  // new drive file with its header record
+  uint32_t id = 0;
+  do { id = esp_random(); } while (id == 0 || idx_find(id) >= 0);
+  memset(cur_hdr, 0, sizeof(HdrRec));
+  HdrRec& h = *cur_hdr;
+  h.magic = HDR_MAGIC; h.type = R_HDR; h.ver = 1; h.size = sizeof(HdrRec);
+  new_uuid(h.uuid); h.start = rtc_now();
+  NodePrefs* pr = T->prefs();
+  h.freq_mhz = pr->freq; h.bw_khz = pr->bw; h.sf = pr->sf; h.cr = pr->cr; h.tx_dbm = pr->tx_power_dbm;
+  strncpy(h.node, pr->node_name, sizeof(h.node) - 1);
+  memcpy(h.pub, the_mesh.self_id.pub_key, 32);
+  if (label) strncpy(h.label, label, sizeof(h.label) - 1);
+  strncpy(h.fw, FIRMWARE_VERSION, sizeof(h.fw) - 1);
+  char p[24]; file_path(p, id);
+  File f = SPIFFS.open(p, FILE_WRITE);
+  if (!f) { set_status("Can't write the drive to storage"); joining = false; return false; }
+  bool ok = f.write((const uint8_t*)&h, sizeof(h)) == sizeof(h);
+  uint32_t sz = f.size();
+  f.close();
+  if (!ok) { SPIFFS.remove(p); set_status("Can't write the drive to storage"); joining = false; return false; }
+  Idx e = {};
+  e.id = id; e.start = h.start; e.synced_off = sizeof(HdrRec); e.bytes = sz; e.flags = F_RUNNING;
+  strncpy(e.label, h.label, sizeof(e.label) - 1);
+  for (int i = 0; nidx >= MAX_DRIVES && i < nidx; ) { if (job_busy() && idx[i].id == job_id()) i++; else remove_drive(i); }
+  idx[nidx++] = e;
+  idx_save();
+  cur_id = id;
+  ws_clear();
+  due_set = false; retry_ms = 0; nofix_since = millis(); have_last_ping_pos = have_track = have_trail = false;
+  trail_n = 0; stopping = false; listening = false; metres_to_go = -1; air_i = 0; memset(air, 0, sizeof(air));
+  MSUplink::setTapForced(true);   // echoes reach us even with "Log what this radio hears" off
+  st = RUNNING;
+  last_live_up = millis();
+  set_status(joining ? "Joining #wardriving" : "Driving");
+  Serial.printf("DRIVE start %08lx label=%s\n", (unsigned long)id, h.label);
+  return true;
+}
+
+void stop() {
+  if (st == IDLE) { set_status("Not driving"); return; }
+  stopping = true;
+  if (!listening) finish_stop();
+  else set_status("Stopping after this ping");
+}
+
+static void finish_stop() {
+  flush_trail();
+  uint32_t end = rtc_now();
+  if (end < startedAt()) end = startedAt();
+  EndRec r = { R_END, { 0, 0, 0 }, end };
+  append(cur_id, &r, sizeof(r));
+  int i = idx_find(cur_id);
+  if (i >= 0) { idx[i].end = end; idx[i].flags = (idx[i].flags & ~F_RUNNING) | F_ENDED; idx[i].pings = s_pings; idx[i].heard = s_heard; idx[i].dist_m = s_dist; }
+  idx_save();
+  s_end = end;
+  st = IDLE; stopping = false; listening = false; joining = false; ch_idx = -1;
+  MSUplink::setTapForced(false);
+  if (s_pings == 0 && i >= 0 && !(job_busy() && job_id() == cur_id)) {   // nothing was pinged: keep no empty drive
+    remove_drive(i); idx_save();
+    cur_id = 0; ws_clear();
+    if (nidx > 0) { cur_id = idx[nidx - 1].id; load_drive(cur_id, nullptr, nullptr); if (idx[nidx - 1].dist_m) s_dist = idx[nidx - 1].dist_m; s_end = idx[nidx - 1].end; }
+    set_status("Drive stopped: no pings, nothing saved");
+    Serial.println("DRIVE stop: no pings, drive not kept");
+    return;
+  }
+  force_up = true;   // upload the rest now (Wi-Fi permitting), then the end time
+  set_status("Drive saved: %lu pings, %lu heard", (unsigned long)s_pings, (unsigned long)s_heard);
+  Serial.printf("DRIVE stop %08lx pings=%lu heard=%lu\n", (unsigned long)cur_id, (unsigned long)s_pings, (unsigned long)s_heard);
+}
+
+// ------------------------------------------------------------------ one ping
+static uint32_t base_window_ms() {
+  // the configured window, but never so long that it eats the interval: at most interval - 1 s, at least 7 s (phone app)
+  uint32_t w = S.listen_s * 1000UL, room = (S.interval_s > 8 ? S.interval_s - 1 : 7) * 1000UL;
+  if (room < 7000) room = 7000;
+  return w < room ? w : room;
+}
+static uint32_t min_gap_ms() { uint32_t i = S.interval_s * 1000UL, w = base_window_ms(); return i < w ? w : i; }
+
+static uint32_t ping_airtime_ms() {
+  // flood GRP_TXT: header, path_len, (transport codes when scoped), channel hash, MAC, ciphertext of "ts flags name: MS:xxxxxxxxxx"
+  int plain = 5 + (int)strlen(T->prefs()->node_name) + 2 + 13;
+  int enc = (plain + 15) / 16 * 16;
+  return radio_driver.getEstAirtimeFor(2 + 4 + 1 + 2 + enc);
+}
+static uint32_t airtime_used(uint32_t now) {
+  uint32_t t = 0;
+  for (int i = 0; i < 64; i++) if (air[i].ms && now - air[i].at < BUDGET_WINDOW_MS) t += air[i].ms;
+  return t;
+}
+static bool user_sent_recently(uint32_t now) {
+  int n = T->messageCount();
+  for (int i = n - 1; i >= 0 && i >= n - 8; i--) {
+    const MSMessage* m = T->message(i);
+    if (!m || (m->kind != MK_DM_OUT && m->kind != MK_CH_OUT)) continue;
+    if (m->id == own_msg_ids[0] || m->id == own_msg_ids[1]) continue;
+    if (m->sent_ms && now - m->sent_ms < USER_GAP_MS) return true;
+  }
+  return false;
+}
+static void rebuild_hash(uint8_t out[8]) {
+  // the GRP_TXT the companion built (BaseChatMesh::sendGroupMessage + Mesh::createGroupDatagram), byte for byte
+  uint8_t temp[5 + 160 + 32]; uint8_t pl[MAX_PACKET_PAYLOAD];
+  memcpy(temp, &P->tx_epoch, 4); temp[4] = 0;
+  int n = snprintf((char*)temp + 5, 160, "%s: %s", T->prefs()->node_name, P->text);
+  if (n > 160) n = 160;
+  pl[0] = ch.hash[0];
+  int len = 1 + mesh::Utils::encryptThenMAC(ch.secret, pl + 1, temp, 5 + n);
+  uint8_t t = PAYLOAD_TYPE_GRP_TXT;
+  mesh::Utils::sha256(out, 8, &t, 1, pl, len);
+}
+
+static bool do_ping(bool manual, uint32_t now) {
+  int32_t lat, lon;
+  if (ch_idx < 0) { set_status("Joining #wardriving"); return false; }
+  if (rtc_now() < CLOCK_MIN) { set_status("Waiting for the clock (GPS time or Wi-Fi)"); retry_ms = now + SKIP_RETRY_MS; return false; }
+  if (!get_fix(lat, lon)) { set_status(manual ? "No GPS fix: can't ping" : "Waiting for GPS"); return false; }
+  if (!radio_driver.isInRecvMode() || radio_driver.isReceiving()) {
+    set_status("Ping skipped: radio busy"); retry_ms = now + SKIP_RETRY_MS; return false;
+  }
+  if (user_sent_recently(now)) { set_status("Ping skipped: message just sent"); retry_ms = now + SKIP_RETRY_MS; return false; }
+  uint32_t at = ping_airtime_ms();
+  if (airtime_used(now) + at > BUDGET_MS) { set_status("Ping skipped: ping airtime budget used up for now"); retry_ms = now + SKIP_RETRY_MS; return false; }
+  static const char* A = "0123456789abcdefghijklmnopqrstuvwxyz";
+  memset(P, 0, sizeof(Cur));
+  for (int i = 0; i < 10; i++) { uint32_t r; do { r = esp_random() & 63; } while (r >= 36); P->tag[i] = A[r]; }
+  snprintf(P->text, sizeof(P->text), "MS:%s", P->tag);
+  uint32_t ts = rtc_now();
+  if (!T->sendChannel(ch_idx, P->text)) { set_status("Ping failed: could not send"); retry_ms = now + 5000; return false; }
+  const MSMessage* m = T->messageCount() ? T->message(T->messageCount() - 1) : nullptr;
+  if (m && m->kind == MK_CH_OUT && strcmp(m->text, P->text) == 0) { P->tx_epoch = m->ts; P->msg_id = m->id; }
+  else P->tx_epoch = ts;
+  own_msg_ids[1] = own_msg_ids[0]; own_msg_ids[0] = P->msg_id;
+  air[air_i] = { now, at }; air_i = (air_i + 1) % 64;
+  new_uuid(P->uuid);
+  P->ts = ts; P->lat = lat; P->lon = lon; P->manual = manual;
+  NodePrefs* pr = T->prefs();
+  P->tx_dbm = pr->tx_power_dbm; P->freq = pr->freq; P->bw = pr->bw; P->sf = pr->sf;
+  int nf = radio_driver.getNoiseFloor();
+  P->noise_ok = nf < 0 && nf >= -160; P->noise = nf;
+  P->sent_ms = now; P->last_echo = -1;
+  // the next due time sits on the grid of the previous one; after a long wait (more than half an interval late) the grid
+  // restarts from this send; a manual or first ping restarts it too
+  uint32_t gap = min_gap_ms();
+  if (manual || !due_set || (int32_t)(now - due_ms) > (int32_t)(gap / 2)) due_ms = now + gap;
+  else due_ms += gap;
+  due_set = true; retry_ms = 0;
+  P->win_ms = base_window_ms();
+  int32_t room = (int32_t)(due_ms - now) - 1000;   // never listen into the time the next ping is due
+  P->ceil_ms = LISTEN_MAX_MS;
+  if (room < (int32_t)P->ceil_ms) P->ceil_ms = room < 0 ? 0 : room;
+  if (P->ceil_ms < P->win_ms) P->ceil_ms = P->win_ms;
+  have_last_ping_pos = true; last_ping_lat = lat; last_ping_lon = lon;
+  have_trail = true; trail_lat = lat; trail_lon = lon;
+  flush_trail();
+  add_point(lat, lon, ts, 1, 2, 0, -128);
+  listening = true;
+  set_status("Listening %lu s", (unsigned long)(P->win_ms / 1000));
+  return true;
+}
+
+// raw packets heard (MSUplink tap, mesh loop = this task)
+static void on_raw(const uint8_t* raw, size_t len, int8_t snr4) {
+  if (!listening || !P || len < 4 || len > 255) return;
+  mesh::Packet pk;
+  if (!pk.readFrom(raw, (uint8_t)len)) return;
+  if (pk.getPayloadType() != PAYLOAD_TYPE_GRP_TXT || !pk.isRouteFlood()) return;
+  if (pk.payload_len < PATH_HASH_SIZE + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE || pk.payload[0] != ch.hash[0]) return;
+  uint8_t plain[MAX_PACKET_PAYLOAD + 1];
+  int n = mesh::Utils::MACThenDecrypt(ch.secret, plain, &pk.payload[PATH_HASH_SIZE], pk.payload_len - PATH_HASH_SIZE);
+  if (n <= 5) return;                              // other channel or bad MAC
+  if (pk.getPathHashCount() == 0) return;          // our own transmission heard back, not a repeat
+  uint32_t ts; memcpy(&ts, plain, 4);
+  if (ts != P->tx_epoch) return;                   // an earlier ping, or someone else's message
+  while (n > 5 && plain[n - 1] == 0) n--;
+  plain[n] = 0;
+  const char* text = (const char*)plain + 5;
+  size_t tl = strlen(text), pl = strlen(P->text);
+  bool match = strcmp(text, P->text) == 0 || (tl >= pl + 2 && strcmp(text + tl - pl, P->text) == 0 && text[tl - pl - 1] == ' ' && text[tl - pl - 2] == ':');
+  if (!match) return;
+  uint32_t now = millis();
+  uint8_t hs = pk.getPathHashSize(); if (hs > 3) return;
+  uint8_t hops = pk.getPathHashCount();
+  int8_t rssi = MSUplink::lastRawRssi();
+  Echo e = {}; memcpy(e.rep, pk.path, hs); e.hs = hs; e.hops = hops; e.snr4 = snr4; e.rssi = rssi; e.delay = (uint16_t)min<uint32_t>(now - P->sent_ms, 65535);
+  if (!P->has_hash) { pk.calculatePacketHash(P->hash); P->has_hash = true; }
+  P->last_echo = (int32_t)(now - P->sent_ms);
+  // one echo per repeater: the copy that reached us most directly, then the best SNR
+  for (int i = 0; i < P->n; i++) {
+    Echo& o = P->e[i];
+    if (o.hs != hs || memcmp(o.rep, e.rep, hs) != 0) continue;
+    if (hops < o.hops || (hops == o.hops && snr4 > o.snr4)) o = e;
+    return;
+  }
+  if (P->n < MAX_ECHO) P->e[P->n++] = e;
+  if (npts > 0 && pts[npts - 1].ping && pts[npts - 1].heard == 2) { pts[npts - 1].repeaters = P->n; ver++; }
+}
+
+static void finish_ping() {
+  listening = false;
+  if (P->cut && P->n == 0) {   // a listen cut short by a radio problem is no evidence of "heard nothing"
+    if (npts > 0 && pts[npts - 1].ping && pts[npts - 1].heard == 2) { npts--; ver++; }
+    set_status("Ping cut short by the radio: not counted");
+    return;
+  }
+  PingRec r = {};
+  r.type = R_PING; r.n_echo = P->n; r.tx_dbm = P->tx_dbm;
+  memcpy(r.uuid, P->uuid, 16); r.ts = P->ts; r.lat_e6 = P->lat; r.lon_e6 = P->lon; r.tx_epoch = P->tx_epoch;
+  memcpy(r.tag, P->tag, 10);
+  if (!P->has_hash) { rebuild_hash(P->hash); P->has_hash = true; }
+  memcpy(r.hash, P->hash, 8);
+  r.flags = PF_HASH | (P->manual ? PF_MANUAL : 0) | (P->noise_ok ? PF_NOISE : 0);
+  r.window_ms = (uint16_t)min<uint32_t>(P->win_ms, 60000); r.noise_dbm = P->noise;
+  EchoRec er[MAX_ECHO];
+  for (int k = 0; k < P->n; k++) {
+    memcpy(er[k].rep, P->e[k].rep, 3); er[k].meta = (uint8_t)((P->e[k].hs - 1) | (min<uint8_t>(P->e[k].hops, 63) << 2));
+    er[k].snr4 = P->e[k].snr4; er[k].rssi = P->e[k].rssi; er[k].delay_ms = P->e[k].delay;
+  }
+  if (!append(cur_id, &r, sizeof(r), er, sizeof(EchoRec) * P->n)) Serial.println("DRIVE could not save a ping");
+  if (cur_hdr->start < CLOCK_MIN) cur_hdr->start = P->ts;   // started before the clock was set: the drive starts at its first ping
+  s_pings++; if (P->n) s_heard++;
+  note_echoes(P->e, P->n);
+  int8_t best; best_of(P->e, P->n, best);
+  if (npts > 0 && pts[npts - 1].ping && pts[npts - 1].heard == 2) { Point& pt = pts[npts - 1]; pt.heard = P->n ? 1 : 0; pt.repeaters = P->n; pt.best_snr4 = best; ver++; }
+  int i = idx_find(cur_id);
+  if (i >= 0 && idx[i].start < CLOCK_MIN) idx[i].start = cur_hdr->start;
+  if (i >= 0) { idx[i].pings = s_pings; idx[i].heard = s_heard; idx[i].dist_m = s_dist; if (s_pings % 10 == 0) idx_save(); }
+  result_ms = millis();
+  if (P->n) set_status("Heard by %d", P->n); else set_status("Heard nothing");
+  Serial.printf("DRIVE ping %s heard=%d window=%lu ms\n", P->text, P->n, (unsigned long)P->win_ms);
+  if (SPIFFS.totalBytes() - SPIFFS.usedBytes() < SPIFFS_SPARE || (i >= 0 && idx[i].bytes > FILES_MAX)) {
+    stopping = true; finish_stop(); set_status("Drive stopped: storage full");
+  }
+}
+
+static void listen_step(uint32_t now) {
+  uint32_t waited = now - P->sent_ms;
+  NodePrefs* pr = T->prefs();
+  if (pr->freq != P->freq || pr->bw != P->bw || pr->sf != P->sf) { P->cut = true; finish_ping(); return; }
+  if (waited < P->win_ms) {
+    uint32_t left = (P->win_ms - waited + 999) / 1000;
+    if (P->n) set_status("Listening %lu s, heard by %d", (unsigned long)left, P->n); else set_status("Listening %lu s", (unsigned long)left);
+    return;
+  }
+  // repeats still arriving (the newest under 4 s old): keep listening in 500 ms steps, up to 15 s, never into the next due time
+  if (base_window_ms() >= ADAPT_MIN_BASE_MS && P->last_echo >= 0 && P->win_ms < P->ceil_ms && P->win_ms - (uint32_t)P->last_echo < EXTEND_GAP_MS) {
+    uint32_t step = P->ceil_ms - P->win_ms; if (step > EXTEND_STEP_MS) step = EXTEND_STEP_MS;
+    P->win_ms += step;
+    return;
+  }
+  finish_ping();
+}
+
+bool pingNow() {
+  if (st == IDLE) { set_status("Not driving"); return false; }
+  if (st == PAUSED) { set_status("Phone app connected: paused"); return false; }
+  if (listening) { set_status("Still listening to the last ping"); return false; }
+  return do_ping(true, millis());
+}
+
+// ------------------------------------------------------------------ drive loop
+static void track(uint32_t now) {
+  int32_t lat, lon;
+  gps_fix = get_fix(lat, lon);
+  if (!gps_fix) return;
+  if (!have_track) { have_track = true; track_lat = lat; track_lon = lon; }
+  double d = hav_m(track_lat, track_lon, lat, lon);
+  if (d >= 8) { s_dist += (uint32_t)d; track_lat = lat; track_lon = lon; }   // 8 m: GPS jitter standing still is not distance
+  if (!have_trail) { have_trail = true; trail_lat = lat; trail_lon = lon; }
+  if (hav_m(trail_lat, trail_lon, lat, lon) >= TRAIL_M && rtc_now() >= CLOCK_MIN) {
+    trail_lat = lat; trail_lon = lon;
+    TrailRec r = { R_TRAIL, { 0, 0, 0 }, rtc_now(), lat, lon };
+    trail_q[trail_n++] = r;
+    add_point(lat, lon, r.ts, 0, 0, 0, -128);
+    if (trail_n == 16) flush_trail();
+  }
+  metres_to_go = 0;
+  if (have_last_ping_pos) {
+    double m = S.min_distance_m - hav_m(last_ping_lat, last_ping_lon, lat, lon);
+    metres_to_go = m > 0 ? (int)ceil(m) : 0;
+  }
+}
+
+static void drive_loop(uint32_t now) {
+  if (st == IDLE) return;
+  if (joining) {
+    int ci = find_channel(nullptr);
+    if (ci >= 0) { ch_idx = ci; joining = false; set_status("Driving"); }
+    else if ((int32_t)(now - join_deadline) > 0) { joining = false; set_status("Couldn't join #wardriving"); stop(); return; }
+    else return;
+  }
+  if (listening) { listen_step(now); if (!listening && stopping) finish_stop(); return; }
+  if (stopping) { finish_stop(); return; }
+  if (T->appConnected()) {
+    if (st == RUNNING) { st = PAUSED; set_status("Phone app connected: paused"); }
+    return;
+  }
+  if (st == PAUSED) { st = RUNNING; set_status("Driving"); }
+  if (now - last_track_ms >= 1000) { last_track_ms = now; track(now); }
+  if (!gps_fix) {
+    if (!nofix_since) nofix_since = now;
+    uint32_t s = (now - nofix_since) / 1000;
+    if (!have_last_ping_pos) set_status("Waiting for GPS (%lu s)", (unsigned long)s);
+    else set_status(s >= 20 ? "No GPS fix: check the GPS is on (Settings)" : "No GPS fix: waiting to ping");
+    return;
+  }
+  nofix_since = 0;
+  if (rtc_now() < CLOCK_MIN) { set_status("Waiting for the clock (GPS time or Wi-Fi)"); return; }
+  if (retry_ms && (int32_t)(now - retry_ms) < 0) return;   // a skipped ping is asked again 2 s later
+  if (!due_set) { do_ping(false, now); return; }   // the first ping goes as soon as there is a fix
+  int32_t to_due = (int32_t)(due_ms - now);
+  if (to_due > 0) {
+    if (result_ms && now - result_ms < 5000) return;   // keep "Heard by N" up for a moment
+    if (metres_to_go > 0) set_status("Next ping in %ld s, move %d m more", (long)((to_due + 999) / 1000), metres_to_go);
+    else set_status("Next ping in %ld s", (long)((to_due + 999) / 1000));
+    return;
+  }
+  if (metres_to_go > 0) { set_status("Move %d m more", metres_to_go); return; }
+  do_ping(false, now);
+}
+
+// ------------------------------------------------------------------ upload: body builder (runs in steps on the UI loop)
+struct Buf {
+  char* p = nullptr; size_t cap = 0, len = 0; bool over = false;
+  void add(const char* fmt, ...) {
+    if (over) return;
+    va_list ap; va_start(ap, fmt); int n = vsnprintf(p + len, cap - len, fmt, ap); va_end(ap);
+    if (n < 0 || (size_t)n >= cap - len) { over = true; return; }
+    len += n;
+  }
+  void str(const char* s) {   // JSON string with escapes; control characters dropped (the server removes them anyway)
+    add("\"");
+    for (; *s && !over; s++) {
+      unsigned char c = (unsigned char)*s;
+      if (c == '"' || c == '\\') add("\\%c", c);
+      else if (c >= 0x20) { if (len + 1 >= cap) { over = true; break; } p[len++] = c; p[len] = 0; }
+    }
+    add("\"");
+  }
+};
+
+enum JobKind { J_NONE = 0, J_UPLOAD, J_KEY };
+struct Job {
+  JobKind kind; uint32_t id; int n; uint32_t end_off; bool pingless, live;
+  Buf body; char* resp; int resp_len;
+  volatile bool running, done; int status; int retry_after;
+};
+static Job job = {};
+static struct { bool on; File f; uint32_t id, off, stop_off; int n; bool live; } bld = {};
+
+static bool job_busy() { return bld.on || job.running || job.done; }
+static uint32_t job_id() { return bld.on ? bld.id : job.id; }
+
+static void session_json(Buf& b, const HdrRec& h, const Idx& e) {
+  char u[40], t[24];
+  b.add("{\"format\":\"meshsonar.drive.v1.3\",\"app\":{\"name\":\"MeshSonar Firmware\",\"version\":\"%s\",\"platform\":\"esp32\"},", MS_FW_VERSION);
+  uint32_t start = h.start >= CLOCK_MIN ? h.start : e.start;
+  uuid_str(u, h.uuid); iso(t, start);
+  b.add("\"session\":{\"id\":\"%s\",\"started_at\":\"%s\",\"ended_at\":", u, t);
+  if (e.flags & F_ENDED) { iso(t, e.end < start ? start : e.end); b.add("\"%s\"", t); } else b.add("null");
+  b.add(",\"label\":"); if (h.label[0]) b.str(h.label); else b.add("null");
+  b.add(",\"channel\":\"%s\",\"radio\":{\"freq_mhz\":%.3f,\"bw_khz\":%.1f,\"sf\":%u,\"cr\":%u,\"tx_dbm\":%d},", CHANNEL,
+        h.freq_mhz, h.bw_khz, h.sf, h.cr, h.tx_dbm);
+  b.add("\"antenna\":{\"type\":\"internal\",\"gain_dbi\":null,\"height_m\":null},");
+  char pk[65]; hex(pk, h.pub, 32);
+  b.add("\"companion\":{\"public_key\":\"%s\",\"name\":", pk);
+  if (h.node[0]) b.str(h.node); else b.add("null");
+  b.add(",\"firmware\":"); b.str(h.fw);
+  b.add("},\"enrich\":{\"weather\":true}},\"pings\":[");
+}
+
+static void ping_json(Buf& b, const PingRec& r, const EchoRec* er, bool first) {
+  char u[40], t[24], tag[11], hh[17];
+  uuid_str(u, r.uuid); iso(t, r.ts); memcpy(tag, r.tag, 10); tag[10] = 0;
+  b.add("%s{\"id\":\"%s\",\"ts\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,\"gps_accuracy_m\":null,\"speed_mps\":null,\"kind\":\"tx\",\"noise_floor_dbm\":",
+        first ? "" : ",", u, t, r.lat_e6 / 1e6, r.lon_e6 / 1e6);
+  if (r.flags & PF_NOISE) b.add("%d", r.noise_dbm); else b.add("null");
+  b.add(",\"echoes\":[");
+  for (int k = 0; k < r.n_echo; k++) {
+    char rep[7]; hex(rep, er[k].rep, (er[k].meta & 3) + 1);
+    b.add("%s{\"repeater\":\"%s\",\"snr_db\":%.2f,\"rssi_dbm\":", k ? "," : "", rep, er[k].snr4 / 4.0);
+    if (er[k].rssi != RSSI_NONE && er[k].rssi <= 0) b.add("%d", er[k].rssi); else b.add("null");
+    b.add(",\"hops\":%u,\"path\":null,\"delay_ms\":%u}", er[k].meta >> 2, er[k].delay_ms);
+  }
+  b.add("],\"neighbor\":null");
+  if (r.flags & PF_HASH) { hex(hh, r.hash, 8); b.add(",\"pkt_hash\":\"%s\"", hh); }
+  b.add(",\"tx_epoch_s\":%lu,\"wire_tag\":\"%s\",\"tx_dbm\":%d", (unsigned long)r.tx_epoch, tag, r.tx_dbm);
+  if (r.window_ms >= 1000 && r.window_ms <= 60000) b.add(",\"window_ms\":%u", r.window_ms);
+  b.add(",\"outcome\":\"%s\"}", r.n_echo ? "echo" : "no_reply");
+}
+
+static void http_task(void*);
+
+static bool alloc_buffers(size_t want) {
+  size_t ps = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  size_t cap = want; if (ps < cap + 128 * 1024) cap = ps > 144 * 1024 ? ps - 128 * 1024 : 0;
+  if (cap < 8 * 1024) return false;
+  job.body.p = (char*) heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  job.resp = (char*) heap_caps_malloc(2048, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!job.body.p || !job.resp) { if (job.body.p) heap_caps_free(job.body.p); if (job.resp) heap_caps_free(job.resp); job.body.p = job.resp = nullptr; return false; }
+  job.body.cap = cap; job.body.len = 0; job.body.over = false; job.body.p[0] = 0;
+  return true;
+}
+static void free_buffers() {
+  if (job.body.p) heap_caps_free(job.body.p);
+  if (job.resp) heap_caps_free(job.resp);
+  job.body.p = job.resp = nullptr; job.body.cap = job.body.len = 0;
+}
+
+static bool launch_task() {
+  if (!MSUplink::makeRoom((size_t)STACK + 1536)) { set_up("Waiting for free memory"); return false; }
+  job.running = true; job.done = false; job.status = 0; job.retry_after = -1; job.resp_len = 0;
+  MSUplink::jobStart();
+  if (xTaskCreatePinnedToCore(http_task, "msdrive", STACK, nullptr, 0,   /* idle priority, like MSNetStats / MSMapNet */ nullptr, 0) != pdPASS) {
+    MSUplink::jobEnd(); job.running = false; set_up("Waiting for free memory"); return false;
+  }
+  return true;
+}
+
+static bool begin_build(int di, bool live) {
+  Idx& e = idx[di];
+  char p[24]; file_path(p, e.id);
+  bld.f = SPIFFS.open(p, FILE_READ);
+  if (!bld.f) { e.flags |= F_UPFAIL; set_up("Drive file missing"); return false; }
+  HdrRec h;
+  if (bld.f.read((uint8_t*)&h, sizeof(h)) != sizeof(h) || h.magic != HDR_MAGIC) { bld.f.close(); e.flags |= F_UPFAIL; set_up("Drive file damaged"); return false; }
+  if (!alloc_buffers(CHUNK_MAX * 900 + 4096)) { bld.f.close(); set_up("Waiting for free memory"); return false; }
+  bld.on = true; bld.id = e.id; bld.n = 0; bld.live = live;
+  bld.off = e.synced_off < sizeof(HdrRec) ? sizeof(HdrRec) : e.synced_off;
+  bld.stop_off = bld.f.size();   // records appended while building wait for the next upload
+  bld.f.seek(bld.off);
+  session_json(job.body, h, e);
+  job.pingless = e.pings <= e.synced;
+  return true;
+}
+
+// adds up to 20 pings per call; returns true when the body is finished (or abandoned: bld.on false)
+static bool build_step() {
+  EchoRec er[MAX_ECHO];
+  for (int k = 0; k < 20; k++) {
+    if (bld.n >= chunk_max || bld.off >= bld.stop_off) return true;
+    if (job.body.cap - job.body.len < 1024 + MAX_ECHO * 140) return true;
+    int t = bld.f.peek();
+    if (t < 0) return true;
+    if (t == R_PING) {
+      PingRec r;
+      if (bld.f.read((uint8_t*)&r, sizeof(r)) != sizeof(r) || r.n_echo > MAX_ECHO) { bld.stop_off = bld.off; return true; }
+      if (bld.f.read((uint8_t*)er, sizeof(EchoRec) * r.n_echo) != sizeof(EchoRec) * r.n_echo) { bld.stop_off = bld.off; return true; }
+      size_t mark = job.body.len;
+      ping_json(job.body, r, er, bld.n == 0);
+      if (job.body.over) { job.body.over = false; job.body.len = mark; job.body.p[mark] = 0; return true; }
+      bld.n++;
+      bld.off += sizeof(r) + sizeof(EchoRec) * r.n_echo;
+    } else if (t == R_TRAIL) { bld.f.seek(bld.off + sizeof(TrailRec)); bld.off += sizeof(TrailRec); }
+    else if (t == R_END) { bld.f.seek(bld.off + sizeof(EndRec)); bld.off += sizeof(EndRec); }
+    else { bld.stop_off = bld.off; return true; }
+  }
+  return false;
+}
+
+static void finish_build() {
+  bld.f.close(); bld.on = false;
+  int di = idx_find(bld.id);
+  if (di < 0) { free_buffers(); return; }
+  job.body.add("]}");
+  if (job.body.over) { free_buffers(); set_up("Upload too big for memory"); chunk_max = max(1, chunk_max / 2); return; }
+  if (bld.n == 0 && !job.pingless) {
+    // nothing readable past the synced mark: the counts in the index were ahead of the file (a restart mid-ping)
+    idx[di].pings = idx[di].synced; idx_save(); free_buffers(); return;
+  }
+  if (bld.n == 0 && (!(idx[di].flags & F_ENDED) || (idx[di].flags & F_ENDSENT))) { free_buffers(); return; }
+  job.kind = J_UPLOAD; job.id = bld.id; job.n = bld.n; job.end_off = bld.off; job.live = bld.live; job.pingless = bld.n == 0;
+  if (!launch_task()) { free_buffers(); job.kind = J_NONE; backoff_until = millis() + 30000; return; }
+  set_up(job.pingless ? "Sending the drive's end time" : "Uploading %d pings", job.n);
+}
+
+// ------------------------------------------------------------------ upload: HTTPS task
+static volatile int hdr_retry = -1;
+static esp_err_t http_ev(esp_http_client_event_t* e) {
+  if (e->event_id == HTTP_EVENT_ON_HEADER && e->header_key && e->header_value && strcasecmp(e->header_key, "Retry-After") == 0)
+    hdr_retry = atoi(e->header_value);
+  return ESP_OK;
+}
+
+// Internal RAM is the tightest resource: never start a TLS handshake while the uplink is (re)connecting (MSMapNet's rule)
+static void wait_uplink_quiet() {
+  uint32_t since = millis();
+  for (int i = 0; i < 40; i++) {
+    if (!MSUplink::connecting() || !MSWifi::connected()) return;
+    if (millis() - since > 120000) return;
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+}
+
+static void http_task(void*) {
+  MSTlsWdt::begin();   // see MSTlsWdt.h
+  bool gated = MSNetGate::take();   // one background HTTPS job at a time
+  wait_uplink_quiet();
+  hdr_retry = -1;
+  int status = -1;
+  if (MSWifi::connected()) {
+    esp_http_client_config_t cfg = {};
+    cfg.url = job.kind == J_KEY ? URL_KEY : URL_UPLOAD;
+    cfg.method = HTTP_METHOD_POST;
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    cfg.timeout_ms = 20000;
+    cfg.buffer_size = 1024;
+    cfg.buffer_size_tx = 1024;
+    cfg.user_agent = "MeshSonar-Firmware/" MS_FW_VERSION;
+    cfg.event_handler = http_ev;
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (c) {
+      esp_http_client_set_header(c, "Content-Type", "application/json");
+      if (job.kind == J_UPLOAD) esp_http_client_set_header(c, "x-driver-key", drv_key);
+      if (esp_http_client_open(c, job.body.len) == ESP_OK) {
+        size_t sent = 0;
+        while (sent < job.body.len) {
+          int w = esp_http_client_write(c, job.body.p + sent, job.body.len - sent);
+          if (w <= 0) break;
+          sent += w;
+        }
+        if (sent == job.body.len && esp_http_client_fetch_headers(c) >= 0) {
+          status = esp_http_client_get_status_code(c);
+          int got = 0, r;
+          while (got < 2047 && (r = esp_http_client_read(c, job.resp + got, 2047 - got)) > 0) got += r;
+          job.resp[got] = 0; job.resp_len = got;
+        } else status = -2;
+      }
+      esp_http_client_close(c);
+      esp_http_client_cleanup(c);
+    }
+  }
+  job.status = status; job.retry_after = hdr_retry;
+  if (gated) MSNetGate::give();
+  job.running = false; job.done = true;
+  MSTlsWdt::end();
+  MSUplink::jobEnd();
+  vTaskDelete(nullptr);
+}
+
+// ------------------------------------------------------------------ upload: results
+static long json_num(const char* s, const char* key) {
+  char k[32]; snprintf(k, sizeof(k), "\"%s\":", key);
+  const char* p = strstr(s, k);
+  return p ? atol(p + strlen(k)) : -1;
+}
+static bool json_str(const char* s, const char* key, char* out, size_t n) {
+  char k[32]; snprintf(k, sizeof(k), "\"%s\":\"", key);
+  const char* p = strstr(s, k);
+  if (!p) return false;
+  p += strlen(k);
+  size_t i = 0;
+  while (*p && *p != '"' && i < n - 1) out[i++] = *p++;
+  out[i] = 0;
+  return *p == '"' && i > 0;
+}
+static void backoff(uint32_t ms) { backoff_until = millis() + ms; }
+static void soft_fail() {   // 5xx, timeouts, no network: everything stays, back off 30 s doubling to 15 min
+  backoff_ms = backoff_ms ? min<uint32_t>(backoff_ms * 2, 900000) : 30000;
+  backoff(backoff_ms);
+}
+
+static void job_result() {
+  int st_code = job.status;
+  const char* resp = job.resp ? job.resp : "";
+  if (job.kind == J_KEY) {
+    char k[96] = "", d[40] = "";
+    if (st_code == 201 && json_str(resp, "key", k, sizeof(k))) {
+      json_str(resp, "driverId", d, sizeof(d));
+      strncpy(drv_key, k, sizeof(drv_key) - 1); strncpy(drv_id, d, sizeof(drv_id) - 1);
+      key_state = KEY_OK; save_key(); backoff_ms = 0;
+      set_up("Driver key ready (%.6s...)", drv_key);
+      Serial.printf("DRIVE key issued %.6s... driver %s\n", drv_key, drv_id);
+    } else {
+      key_state = KEY_NONE;
+      if (st_code == 429) { set_up("MeshSonar is busy: key request later"); backoff(job.retry_after > 0 ? job.retry_after * 1000UL : 60000); }
+      else { set_up(st_code < 0 ? "Can't reach MeshSonar for a driver key" : "MeshSonar refused the key request (%d)", st_code); soft_fail(); }
+      Serial.printf("DRIVE key request failed: HTTP %d\n", st_code);
+    }
+    return;
+  }
+  int di = idx_find(job.id);
+  if (job.live) last_live_up = millis();
+  if (st_code == 200) {
+    backoff_ms = 0;
+    long stored = json_num(resp, "stored"), dup = json_num(resp, "duplicate"), rej = json_num(resp, "rejected");
+    if (di >= 0) {
+      Idx& e = idx[di];
+      if (job.pingless) e.flags |= F_ENDSENT;
+      else { e.synced += job.n; e.synced_off = job.end_off; if (e.synced > e.pings) e.pings = e.synced; }
+      idx_save();
+    }
+    if (job.pingless) set_up("Drive uploaded");
+    else if (rej > 0) set_up("Uploaded %d pings (%ld rejected)", job.n, rej);
+    else set_up("Uploaded %d pings", job.n);
+    Serial.printf("DRIVE upload %08lx ok n=%d stored=%ld duplicate=%ld rejected=%ld\n", (unsigned long)job.id, job.n, stored, dup, rej);
+    if (chunk_max < CHUNK_MAX) chunk_max = min(CHUNK_MAX, chunk_max * 2);
+    backoff(1500);   // a short gap between requests (the server allows 30 a minute per key)
+    return;
+  }
+  Serial.printf("DRIVE upload %08lx HTTP %d %.120s\n", (unsigned long)job.id, st_code, resp);
+  if (st_code == 413) {
+    if (job.n > 1) { chunk_max = max(1, job.n / 2); set_up("Upload too large: sending smaller parts"); backoff(1000); }
+    else if (di >= 0) {   // the server refused a single ping as too large: count it as rejected, never resend it
+      idx[di].synced += 1; idx[di].synced_off = job.end_off; idx_save(); set_up("One ping refused as too large");
+    }
+  } else if (st_code == 401 || st_code == 403) {
+    key_state = KEY_BAD; save_key();
+    set_up(st_code == 401 ? "Driver key not recognised by MeshSonar (drive key new)" : "Driver key not approved");
+  } else if (st_code == 429) {
+    set_up("MeshSonar asked us to slow down");
+    backoff(job.retry_after > 0 ? job.retry_after * 1000UL : 60000);
+  } else if (st_code == 400 || st_code == 409) {
+    char err[64] = ""; json_str(resp, "error", err, sizeof(err));
+    if (di >= 0) { idx[di].flags |= F_UPFAIL; idx_save(); }
+    force_up = false;   // a forced upload would otherwise pick the refused drive again at once
+    set_up("Upload refused: %s", err[0] ? err : (st_code == 409 ? "session belongs to another driver" : "bad drive"));
+  } else {
+    set_up(st_code < 0 ? "Can't reach MeshSonar: will retry" : "MeshSonar error %d: will retry", st_code);
+    soft_fail();
+  }
+}
+
+static int pick_upload(uint32_t now, bool* live) {
+  *live = false;
+  int ci = idx_find(cur_id);
+  if (st != IDLE && ci >= 0) {
+    Idx& e = idx[ci];
+    bool due = force_up || (S.upload_live && now - last_live_up >= S.upload_every_min * 60000UL);
+    if (due && e.pings > e.synced) { *live = true; return ci; }
+  }
+  for (int i = 0; i < nidx; i++) {
+    if (st != IDLE && i == ci) continue;
+    Idx& e = idx[i];
+    if ((e.flags & F_RUNNING) || ((e.flags & F_UPFAIL) && !force_up)) continue;
+    if (e.pings > e.synced || ((e.flags & F_ENDED) && !(e.flags & F_ENDSENT))) return i;
+  }
+  return -1;
+}
+
+static void up_loop(uint32_t now) {
+  if (job.done) { job.done = false; job_result(); free_buffers(); job.kind = J_NONE; last_job_end = now; if (prune_wanted) prune(0); return; }
+  if (job.running) return;
+  if (bld.on) { if (build_step()) finish_build(); return; }
+  if (prune_wanted) prune(0);
+  if (now - last_job_end < 3000) return;   // the finished task's stack is released by the idle task first
+  if ((int32_t)(now - backoff_until) < 0) return;
+  bool live = false;
+  int di = pick_upload(now, &live);
+  // the driver key is made the first time the radio is on Wi-Fi ("generate a key at install", Andy 2026-11-28), not at
+  // the first upload: the radio is then ready to drive, and the key exists for the account link
+  if (di < 0 && !(key_state == KEY_NONE && MSWifi::connected())) { force_up = false; return; }
+  if (!MSWifi::connected()) { if (strncmp(up_last, "Waiting", 7) != 0 && !strstr(up_last, "retry")) set_up("Waiting for Wi-Fi to upload"); return; }
+  if (key_state == KEY_BAD) return;
+  if (key_state == KEY_NONE) {   // a key made at install, no user input (Andy's decision): "<node name> radio"
+    char name[61]; const char* nn = T->prefs()->node_name;
+    snprintf(name, sizeof(name), "%s radio", nn[0] ? nn : "MeshSonar");
+    if (!alloc_buffers(8 * 1024)) { set_up("Waiting for free memory"); return; }   // the buffer helper keeps at least 8 KB
+    job.body.add("{\"name\":"); job.body.str(name); job.body.add("}");
+    job.kind = J_KEY; job.id = 0; job.n = 0; job.live = false; job.pingless = false;
+    key_state = KEY_REQUESTING;
+    if (!launch_task()) { free_buffers(); key_state = KEY_NONE; job.kind = J_NONE; backoff(30000); return; }
+    set_up("Asking MeshSonar for a driver key");
+    return;
+  }
+  if (di < 0) { force_up = false; return; }
+  if (!begin_build(di, live)) { if (!bld.on) backoff(30000); return; }
+  if (idx[di].flags & F_UPFAIL) idx[di].flags &= ~F_UPFAIL;   // a forced retry
+}
+
+void uploadNow() {
+  force_up = true; backoff_until = 0; backoff_ms = 0;
+  for (int i = 0; i < nidx; i++) idx[i].flags &= ~F_UPFAIL;
+  if (!MSWifi::connected()) set_up("Waiting for Wi-Fi to upload");
+}
+void newKey() {
+  drv_key[0] = 0; drv_id[0] = 0; key_state = KEY_NONE; save_key();
+  backoff_until = 0; backoff_ms = 0;
+  set_up(MSWifi::connected() ? "Asking MeshSonar for a new driver key" : "New driver key when Wi-Fi is up");
+}
+void uploadStatus(UploadStatus& o) {
+  o.pending = o.synced = 0;
+  for (int i = 0; i < nidx; i++) { o.synced += idx[i].synced; if (idx[i].pings > idx[i].synced) o.pending += idx[i].pings - idx[i].synced; }
+  o.last = up_last; o.key = key_state;
+  static char pre[8]; snprintf(pre, sizeof(pre), "%.6s", drv_key); o.key_prefix = pre;
+  o.busy = job_busy();
+}
+
+// ------------------------------------------------------------------ begin / loop
+static void load_last() {
+  if (!alloc_ws()) return;
+  idx_load();
+  // a drive left running by a restart becomes a stopped drive with its pings intact (counts rebuilt from the file)
+  bool fixed = false;
+  for (int i = 0; i < nidx; i++) {
+    if (!(idx[i].flags & F_RUNNING)) continue;
+    uint32_t np = 0, nh = 0;
+    uint32_t last = load_drive(idx[i].id, &np, &nh);
+    if (np == 0) { remove_drive(i); i--; fixed = true; continue; }   // nothing was pinged: keep no empty drive
+    if (idx[i].start < CLOCK_MIN) idx[i].start = cur_hdr->start;
+    idx[i].pings = np; idx[i].heard = nh; idx[i].end = last ? last : idx[i].start; idx[i].dist_m = s_dist;
+    if (idx[i].synced > np) idx[i].synced = np;
+    idx[i].flags = (idx[i].flags & ~F_RUNNING) | F_ENDED;
+    EndRec r = { R_END, { 0, 0, 0 }, idx[i].end };
+    append(idx[i].id, &r, sizeof(r));
+    fixed = true;
+    Serial.printf("DRIVE %08lx was running at restart: saved as stopped (%lu pings)\n", (unsigned long)idx[i].id, (unsigned long)np);
+  }
+  if (fixed) idx_save();
+  if (nidx > 0) {
+    Idx& e = idx[nidx - 1];
+    cur_id = e.id;
+    load_drive(e.id, nullptr, nullptr);
+    if (e.dist_m) s_dist = e.dist_m;
+    s_end = e.end;
+  }
+  prune(0);
+}
+
+void begin(UITask* t) {
+  T = t;
+  load_prefs();
+  MSUplink::addRawListener(on_raw);
+  inited = alloc_ws();
+  if (!inited) Serial.println("DRIVE out of PSRAM: drive off");
+}
+
+void loop(uint32_t now_ms) {
+  if (!inited) return;
+  if (!loaded) { loaded = true; load_last(); }
+  drive_loop(now_ms);
+  up_loop(now_ms);
+}
+
+// ------------------------------------------------------------------ console
+void console(const char* arg) {
+  char a[64] = ""; if (arg) strncpy(a, arg, sizeof(a) - 1);
+  char* rest = strchr(a, ' '); if (rest) { *rest++ = 0; while (*rest == ' ') rest++; }
+  if (!a[0] || strcmp(a, "status") == 0) {
+    Stats s; stats(s); UploadStatus u; uploadStatus(u);
+    Serial.printf("DRIVE state=%s id=%08lx status=\"%s\"\n", st == IDLE ? "idle" : st == RUNNING ? "running" : "paused", (unsigned long)cur_id, status_txt);
+    Serial.printf("DRIVE settings interval=%us dist=%um listen=%us upload_live=%d every=%umin\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min);
+    Serial.printf("DRIVE stats pings=%lu heard=%lu (%u%%) dist=%lum dur=%lus points=%d repeaters=%d", (unsigned long)s.pings, (unsigned long)s.heard,
+                  s.heard_pct, (unsigned long)s.distance_m, (unsigned long)s.duration_s, npts, s.repeaters);
+    if (s.has_snr) Serial.printf(" best_snr=%.2f median_snr=%.2f", s.best_snr4 / 4.0, s.median_snr4 / 4.0);
+    Serial.println();
+    for (int i = 0; i < nreps && i < 10; i++) { Repeater r; repeaterAt(i, r); Serial.printf("DRIVE  repeater %s x%u best %.2f dB\n", r.hex, r.count, r.best_snr4 / 4.0); }
+    static const char* KS[] = { "none", "requesting", "ok", "refused" };
+    Serial.printf("DRIVE upload pending=%lu synced=%lu key=%s %s last=\"%s\" busy=%d ch=%d\n", (unsigned long)u.pending, (unsigned long)u.synced,
+                  KS[u.key], u.key_prefix, u.last, u.busy, ch_idx);
+  } else if (strcmp(a, "start") == 0) {
+    bool ok = start(rest && *rest ? rest : nullptr);
+    Serial.printf("%s drive start: %s\n", ok ? "OK" : "ERR", status_txt);
+  } else if (strcmp(a, "stop") == 0) {
+    stop(); Serial.printf("OK drive stop: %s\n", status_txt);
+  } else if (strcmp(a, "now") == 0) {
+    bool ok = pingNow(); Serial.printf("%s drive now: %s\n", ok ? "OK" : "ERR", status_txt);
+  } else if (strcmp(a, "list") == 0) {
+    Serial.printf("DRIVES %d, %lu KB\n", nidx, (unsigned long)(files_total() / 1024));
+    for (int i = 0; i < driveCount(); i++) {
+      DriveInfo d; driveAt(i, d); char t[24]; iso(t, d.start);
+      const Idx& e = idx[nidx - 1 - i];
+      Serial.printf("DRIVE %08lx %s pings=%lu heard=%u%% synced=%lu/%lu%s%s%s %s\n", (unsigned long)d.id, t, (unsigned long)d.pings, d.heard_pct,
+                    (unsigned long)e.synced, (unsigned long)e.pings, d.synced ? " uploaded" : "", d.running ? " running" : "",
+                    (e.flags & F_UPFAIL) ? " refused" : "", d.label);
+    }
+  } else if (strcmp(a, "upload") == 0) {
+    uploadNow(); Serial.printf("OK drive upload: %s\n", up_last);
+  } else if (strcmp(a, "key") == 0) {
+    if (rest && strcmp(rest, "new") == 0) { newKey(); Serial.printf("OK drive key new: %s\n", up_last); }
+    else {
+      static const char* KS[] = { "none", "requesting", "ok", "refused" };
+      Serial.printf("DRIVE key=%s prefix=%.6s%s driver=%s\n", KS[key_state], drv_key, drv_key[0] ? "..." : "", drv_id[0] ? drv_id : "-");
+    }
+  } else if (strcmp(a, "set") == 0 && rest) {   // drive set interval|dist|listen|live|every N
+    char k[16] = ""; int v = 0;
+    if (sscanf(rest, "%15s %d", k, &v) == 2) {
+      Settings s = S;
+      if (!strcmp(k, "interval")) s.interval_s = v; else if (!strcmp(k, "dist")) s.min_distance_m = v; else if (!strcmp(k, "listen")) s.listen_s = v;
+      else if (!strcmp(k, "live")) s.upload_live = v != 0; else if (!strcmp(k, "every")) s.upload_every_min = v;
+      setSettings(s);
+    }
+    Serial.printf("OK drive settings interval=%us dist=%um listen=%us upload_live=%d every=%umin\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min);
+  } else {
+    Serial.println("ERR drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every N");
+  }
+}
+
+}  // namespace MSDrive

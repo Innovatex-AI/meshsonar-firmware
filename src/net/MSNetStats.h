@@ -18,6 +18,7 @@ namespace MSNetStats {
 
   void loop();                                  // main loop: schedules fetches, stores results
   void setPosition(bool valid, double lat, double lon);
+  void refreshIfOlder(uint32_t sec);           // fetch soon if the last good values are older than sec (Home)
   void refreshNow();                            // fetch on the next loop (Wi-Fi permitting)
   void forgetRegion();                          // pick the region again on the next fetch
   const Data& data();                           // last good values (fetched_at == 0: none yet)

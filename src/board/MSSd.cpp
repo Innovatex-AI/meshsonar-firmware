@@ -13,7 +13,7 @@
 extern MSDisplay display;
 
 namespace MSSd {
-static SPIClass sd_spi(HSPI);   // the same SPI3 bus as the display (LovyanGFX starts it through the same Arduino HAL bus)
+static SPIClass sd_spi(FSPI);   // the display's bus (SPI2, see MSDisplay.cpp); never HSPI = SPI3, the LoRa radio's bus
 static bool ok = false, tried = false;
 static char state[48] = "No card";
 

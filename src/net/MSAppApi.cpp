@@ -1,23 +1,21 @@
 // MeshSonar local app API. See MSAppApi.h for the outline and docs/APP-INTEGRATION.md for the reference.
 //
 // Threads: the route handlers run in the web server task (MSWeb.cpp, core 0, 4 KB stack: keep locals small, buffers in PSRAM).
-// Anything owned by the UI loop (MSUplink, MSOta, MSApps, MSRf, MSCmd, the UI settings, the radio's key) is reached through
-// ONE handed-over call that the UI loop runs in serviceUI(), with the same lock-then-check timeout rule as MSWeb's job.
+// Anything owned by the UI loop (MSUplink, MSOta, MSCmd, the UI settings, the radio's key) is reached through
+// ONE handed-over call that the UI loop runs in serviceUI() (lock-then-check timeout rule, see run_ui below).
 // Tokens, challenges and the approval request are guarded by this file's own mutex.
 #include "MSAppApi.h"
 #include "MSMdns.h"
 #include "MSWifi.h"
-#include "MSWebCon.h"
+#include "MSJOut.h"
 #include "MSUplink.h"
 #include "MSOta.h"
 #include "MSToken.h"
 #include "MSMapIndex.h"
 #include "MSCmd.h"
-#include "MSRf.h"
 #include "MSAppHooks.h"
 #include "MSUIPriv.h"
-#include "lua/MSApps.h"
-#include "lua/MSJson.h"
+#include "MSJson.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <SPIFFS.h>
@@ -30,9 +28,9 @@
 #include <freertos/semphr.h>
 #include <time.h>
 
-using MSWebCon::JOut;
-using MSWebCon::hexOf;
-using MSWebCon::hexTo;
+using MSWeb::JOut;
+using MSWeb::hexOf;
+using MSWeb::hexTo;
 
 namespace MSAppApi {
 
@@ -261,7 +259,6 @@ static void h_info() {
   o.kstr("host", host); o.kstr("ip", ip.c_str());
   o.key("pair"); o.raw("[\"sign\",\"approve\"]");
   o.kbool("paired", tok_idx_of(*srv) >= 0);
-  o.kbool("web_console", MSWebCon::enabled());
   o.raw("}");
   send_json(200, b, strlen(b));
   free(b);
@@ -468,6 +465,7 @@ static void put_uplink(JOut& o) {
   MSUplink::Stats st; MSUplink::getStats(st);
   o.key("uplink"); o.raw("{");
   o.kstr("state", MSUplink::stateText()); o.kbool("capture", MSUplink::captureOn()); o.kbool("share", MSUplink::shareOn());
+  o.kstr("share_mode", MSUplink::shareModeName(MSUplink::shareMode())); o.knum("to_upload", MSUplink::pendingCount());
   o.kbool("wardrive", MSUplink::wardriveOn()); o.kstr("iata", MSUplink::iata()); o.kbool("mqtt", st.mqtt_connected);
   o.kbool("linked", MSUplink::linked());
   o.raw("}");
@@ -504,9 +502,6 @@ static void u_status(Ctx& c) {
   o.key("ota"); o.raw("{"); o.kstr("state", MSOta::stateText()); o.kbool("busy", MSOta::busy()); o.knum("progress", MSOta::progress());
   const MSOta::Offer& of = MSOta::offer(); o.kbool("update_available", of.valid && of.newer && of.allowed); o.raw("}");
   o.key("maps"); o.raw("{"); o.kbool("busy", MSWeb::busy()); o.knum("progress", MSWeb::progress()); o.raw("}");
-  o.key("apps"); o.raw("{"); o.knum("count", MSApps::count()); o.kbool("running", MSApps::running());
-  o.kstr("current", MSApps::running() && MSApps::current() ? MSApps::current()->id : ""); o.raw("}");
-  o.key("rf"); o.raw("{"); o.kbool("scanning", MSRf::scanning()); o.knum("tx_budget_pct", MSRf::txBudgetPct()); o.raw("}");
   o.key("lock"); o.raw("{"); o.kbool("set", MSUI::lock_is_set()); o.kbool("locked", MSUI::lock_active()); o.raw("}");
   o.raw("}");
   done(c);
@@ -543,7 +538,7 @@ static void h_uplink_set() {
   ui_json(u_uplink_set, 1536);
 }
 
-// ================================================================== log (wardrive / packets / probes)
+// ================================================================== log (wardrive / packets)
 static const char* LOG_CUR = "/mslog.bin";
 static const char* LOG_OLD = "/mslog.old";
 static uint32_t file_size(const char* p) { File f = SPIFFS.open(p, FILE_READ); uint32_t n = f ? f.size() : 0; if (f) f.close(); return n; }
@@ -595,29 +590,10 @@ static bool read_rec(File& f, LogRec& r, uint8_t* raw) {
   return true;
 }
 
-static void put_probe(JOut& o, const LogRec& r, const uint8_t* d) {
-  static const char* TRIG[4] = { "manual", "moved", "interval", "console" };
-  static const char* PING[4] = { "off", "answered", "no_answer", "no_repeater" };
-  o.key("probe"); o.raw("{");
-  if (r.len < 11 || d[0] != 1) { o.kbool("valid", false); o.raw("}"); return; }
-  o.kstr("trigger", d[1] < 4 ? TRIG[d[1]] : "?"); o.knum("answered", d[2]); o.kstr("ping", d[3] < 4 ? PING[d[3]] : "?");
-  o.knum("ping_ms", d[4] | (d[5] << 8));
-  char pfx[9]; hexOf(d + 6, 4, pfx); o.kstr("ping_repeater", d[3] == 1 || d[3] == 2 ? pfx : "");
-  int k = d[10]; if (11 + k * 8 > r.len) k = (r.len - 11) / 8;
-  o.key("nodes"); o.raw("[");
-  for (int i = 0; i < k; i++) {
-    const uint8_t* n = d + 11 + i * 8; char kp[9]; hexOf(n, 4, kp);
-    o.comma(); o.raw("{"); o.kstr("key", kp); o.knum("type", n[4]); o.kflt("snr", (int8_t)n[5] / 4.0, 2); o.kflt("snr_them", (int8_t)n[6] / 4.0, 2);
-    if ((int8_t)n[7] != 127) o.knum("rssi", (int8_t)n[7]);
-    o.raw("}");
-  }
-  o.raw("]}");
-}
-
 static void put_rec(JOut& o, const LogRec& r, const uint8_t* raw) {
-  static const char* KIND[3] = { "packet", "gps", "probe" };
+  static const char* KIND[2] = { "packet", "gps" };   // "other": kind 2 (signal probe) written by older firmware
   o.comma(); o.raw("{");
-  o.kuint("seq", r.seq); o.kstr("kind", r.kind < 3 ? KIND[r.kind] : "other"); o.kuint("ts", r.ts); o.knum("ms", r.ms);
+  o.kuint("seq", r.seq); o.kstr("kind", r.kind < 2 ? KIND[r.kind] : "other"); o.kuint("ts", r.ts); o.knum("ms", r.ms);
   if (r.lat || r.lon) { o.kflt("lat", r.lat / 1e6, 6); o.kflt("lon", r.lon / 1e6, 6); }
   if (r.kind == 0) {
     o.kflt("snr", r.snr4 / 4.0, 2); o.knum("rssi", r.rssi);
@@ -625,14 +601,11 @@ static void put_rec(JOut& o, const LogRec& r, const uint8_t* raw) {
     static const char H[] = "0123456789ABCDEF";
     for (int i = 0; i < r.len; i++) { o.put(H[raw[i] >> 4]); o.put(H[raw[i] & 15]); }
     o.put('"');
-  } else if (r.kind == 2) {
-    o.kflt("best_snr", r.snr4 / 4.0, 2); if (r.rssi != 127) o.knum("best_rssi", r.rssi);
-    put_probe(o, r, raw);
   }
   o.raw("}");
 }
 
-// GET log/records?which=current|old&off=N&limit=50[&kind=packet|gps|probe]
+// GET log/records?which=current|old&off=N&limit=50[&kind=packet|gps]
 static void h_log_records() {
   if (!need_auth()) return;
   bool ok; const char* p = which_path(&ok);
@@ -640,8 +613,8 @@ static void h_log_records() {
   char v[16];
   arg("off", v, sizeof(v)); uint32_t off = strtoul(v, nullptr, 10);
   arg("limit", v, sizeof(v)); int limit = v[0] ? atoi(v) : 50; if (limit < 1) limit = 1; if (limit > 100) limit = 100;
-  arg("kind", v, sizeof(v)); int want = !v[0] ? -1 : !strcmp(v, "packet") ? 0 : !strcmp(v, "gps") ? 1 : !strcmp(v, "probe") ? 2 : -2;
-  if (want == -2) { send_err(400, "kind is packet, gps or probe."); return; }
+  arg("kind", v, sizeof(v)); int want = !v[0] ? -1 : !strcmp(v, "packet") ? 0 : !strcmp(v, "gps") ? 1 : -2;
+  if (want == -2) { send_err(400, "kind is packet or gps."); return; }
   const size_t cap = 40960;
   char* b = (char*)ps_alloc(cap); uint8_t* raw = (uint8_t*)ps_alloc(256);
   if (!b || !raw) { free(b); free(raw); send_err(503, "Out of memory."); return; }
@@ -669,44 +642,6 @@ static void h_log_records() {
   free(b);
 }
 
-// GET probes?limit=20 : newest signal probe results (log record kind 2), newest first
-static void h_probes() {
-  if (!need_auth()) return;
-  char v[8]; arg("limit", v, sizeof(v)); int limit = v[0] ? atoi(v) : 20; if (limit < 1) limit = 1; if (limit > 40) limit = 40;
-  struct PR { LogRec r; uint8_t d[184]; };
-  PR* ring = (PR*)ps_alloc(sizeof(PR) * limit);
-  uint8_t* raw = (uint8_t*)ps_alloc(256);
-  char* b = (char*)ps_alloc(24576);
-  if (!ring || !raw || !b) { free(ring); free(raw); free(b); send_err(503, "Out of memory."); return; }
-  int cnt = 0; uint32_t total = 0;
-  const char* files[2] = { LOG_OLD, LOG_CUR };
-  for (int fi = 0; fi < 2; fi++) {
-    File f = SPIFFS.open(files[fi], FILE_READ);
-    if (!f) continue;
-    LogRec r;
-    while (read_rec(f, r, raw)) {
-      if (r.kind != 2) continue;
-      PR& e = ring[cnt % limit]; e.r = r; memcpy(e.d, raw, r.len > 184 ? 184 : r.len); cnt++; total++;
-    }
-    f.close();
-  }
-  JOut o; o.init(b, 24576);
-  o.raw("{"); o.kuint("total", total); o.key("probes"); o.raw("[");
-  int k = cnt < limit ? cnt : limit;
-  for (int i = 0; i < k && o.n < 24576 - 1500; i++) { PR& e = ring[(cnt - 1 - i) % limit]; put_rec(o, e.r, e.d); }
-  o.raw("]}");
-  free(ring); free(raw);
-  send_json(200, b, strlen(b));
-  free(b);
-}
-
-static void u_probe_now(Ctx& c) {
-  char why[80];
-  if (!MSRf::probeNow(0, why, sizeof(why))) { fail(c, 409, why); return; }
-  c.o.raw("{\"ok\":true,\"listen_s\":8}"); done(c);
-}
-static void h_probe_now() { if (!need_post_auth()) return; ui_json(u_probe_now, 256); }
-
 // ================================================================== map pack
 static void h_maps() {
   if (!need_auth()) return;
@@ -730,65 +665,6 @@ static void h_maps() {
   send_json(200, b, strlen(b));
   free(b);
 }
-
-// ================================================================== Lua apps
-static void u_apps(Ctx& c) {
-  JOut& o = c.o;
-  o.raw("{"); o.key("installed"); o.raw("[");
-  for (int i = 0; i < MSApps::count(); i++) {
-    const MSApps::Info* a = MSApps::info(i); if (!a) continue;
-    o.comma(); o.raw("{"); o.kstr("id", a->id); o.kstr("name", a->name); o.kstr("version", a->version); o.kstr("icon", a->icon);
-    o.kstr("desc", a->desc); o.kstr("source", a->src); o.kbool("http", a->http); o.knum("memory_kb", a->mem_kb); o.kuint("size", a->size); o.raw("}");
-  }
-  o.raw("]");
-  const MSApps::Info* cur = MSApps::current();
-  o.kstr("running", MSApps::running() && cur ? cur->id : ""); o.kbool("failed", MSApps::failed()); o.kstr("error", MSApps::failed() ? MSApps::errorText() : "");
-  static const char* CS[4] = { "idle", "loading", "ok", "error" };
-  o.key("catalog"); o.raw("{"); o.kstr("state", CS[MSApps::catalogState() & 3]); o.kstr("note", MSApps::catalogNote()); o.kstr("url", MSApps::catalogUrl());
-  o.key("entries"); o.raw("[");
-  for (int i = 0; i < MSApps::catalogCount() && o.n < o.cap - 400; i++) {
-    const MSApps::CatEntry* e = MSApps::catalogEntry(i); if (!e) continue;
-    const MSApps::Info* in = MSApps::find(e->id);
-    o.comma(); o.raw("{"); o.kstr("id", e->id); o.kstr("name", e->name); o.kstr("version", e->version); o.kstr("icon", e->icon);
-    o.kstr("desc", e->desc); o.kuint("size", e->size); o.kbool("http", e->http); o.kstr("installed_version", in ? in->version : ""); o.raw("}");
-  }
-  o.raw("]}");
-  o.kbool("installing", MSApps::installing()); o.kstr("install_note", MSApps::installNote());
-  o.key("upload"); o.raw("{"); o.kstr("method", "POST"); o.kstr("path", "/apps/upload"); o.kstr("field", "file");
-  o.kstr("args", "id,name,version,icon,desc,http,mem,size"); o.raw("}");
-  o.raw("}"); done(c);
-}
-static void h_apps() { if (!need_auth()) return; ui_json(u_apps, 12288); }
-
-// a[0] = action, a[1] = id
-static void u_apps_do(Ctx& c) {
-  const char* act = c.a[0]; const char* id = c.a[1];
-  if (!strcmp(act, "run")) {
-    if (!MSApps::find(id)) { fail(c, 404, "No such app."); return; }
-    if (!MSApps::run(id)) { fail(c, 409, MSApps::errorText()); return; }
-    MSUI::showPage(MSUI::P_APP);
-  } else if (!strcmp(act, "stop")) MSApps::stop();
-  else if (!strcmp(act, "remove")) { if (!MSApps::remove(id)) { fail(c, 404, "No such app."); return; } }
-  else if (!strcmp(act, "catalog")) MSApps::catalogFetch();
-  else if (!strcmp(act, "install")) {
-    int idx = -1;
-    for (int i = 0; i < MSApps::catalogCount(); i++) { const MSApps::CatEntry* e = MSApps::catalogEntry(i); if (e && !strcmp(e->id, id)) idx = i; }
-    if (idx < 0) { fail(c, 404, "That app is not in the catalog. Load the catalog first (POST apps/catalog)."); return; }
-    if (!MSApps::installFromCatalog(idx)) { fail(c, 409, "The radio cannot install now (no Wi-Fi, or busy)."); return; }
-  } else { fail(c, 400, "Unknown action."); return; }
-  c.o.raw("{\"ok\":true}"); done(c);
-}
-static void apps_do(const char* act, bool need_id) {
-  if (!need_post_auth()) return;
-  clear_ctx(); strlcpy(cx->a[0], act, sizeof(cx->a[0])); arg("id", cx->a[1], 12);
-  if (need_id && !cx->a[1][0]) { send_err(400, "Send the app id."); return; }
-  ui_json(u_apps_do, 256);
-}
-static void h_apps_run() { apps_do("run", true); }
-static void h_apps_stop() { apps_do("stop", false); }
-static void h_apps_remove() { apps_do("remove", true); }
-static void h_apps_catalog() { apps_do("catalog", false); }
-static void h_apps_install() { apps_do("install", true); }
 
 // ================================================================== firmware updates
 static void u_ota(Ctx& c) {
@@ -953,50 +829,21 @@ static void h_owner_set() {
 }
 static void h_owner_clear() { if (!need_post_auth()) return; ui_json(u_owner_clear, 512); }
 
-// ================================================================== spectrum
-static void u_spectrum(Ctx& c) {
-  JOut& o = c.o; o.raw("{");
-  o.kbool("scanning", MSRf::scanning()); o.kbool("bins_available", MSRf::scanView != nullptr);
-  MSRf::ScanView v;
-  o.key("scan");
-  if (MSRf::scanView && MSRf::scanView(v) && v.n > 0 && v.last && v.peak) {
-    o.raw("{"); o.kflt("f0", v.f0, 3); o.kflt("f1", v.f1, 3); o.kflt("step", v.step, 3); o.knum("n", v.n); o.kuint("sweeps", v.sweeps); o.kuint("seq", v.seq);
-    const int16_t* arr[2] = { v.last, v.peak }; const char* nm[2] = { "last", "peak" };
-    for (int k = 0; k < 2; k++) {
-      o.key(nm[k]); o.raw("[");
-      for (int i = 0; i < v.n; i++) { o.comma(); if (arr[k][i] == INT16_MIN) o.raw("null"); else { char t[12]; snprintf(t, sizeof(t), "%.1f", arr[k][i] / 2.0f); o.raw(t); } }
-      o.raw("]");
-    }
-    o.raw("}");
-  } else o.raw("null");
-  o.raw("}"); done(c);
-}
-static void h_spectrum() { if (!need_auth()) return; ui_json(u_spectrum, 20480); }
-
-// a[0] f0, a[1] f1, a[2] step, n[0] seconds
-static void u_spectrum_start(Ctx& c) {
-  char err[96];
-  float f0 = atof(c.a[0]), f1 = atof(c.a[1]), st = atof(c.a[2]);
-  if (!MSRf::scanStart(f0, f1, st, (uint32_t)c.n[0] * 1000, true, err, sizeof(err))) { fail(c, 400, err); return; }
-  c.o.raw("{\"ok\":true}"); done(c);
-}
-static void u_spectrum_stop(Ctx& c) { MSRf::scanStop("app"); c.o.raw("{\"ok\":true}"); done(c); }
-static void h_spectrum_start() {
-  if (!need_post_auth()) return;
-  clear_ctx();
-  if (!arg("f0", cx->a[0], 16)) strcpy(cx->a[0], "902");
-  if (!arg("f1", cx->a[1], 16)) strcpy(cx->a[1], "928");
-  if (!arg("step", cx->a[2], 16)) strcpy(cx->a[2], "0.2");
-  char s[8]; long sec = arg("seconds", s, sizeof(s)) ? atol(s) : 15; if (sec < 5) sec = 5; if (sec > 600) sec = 600;
-  cx->n[0] = sec;
-  ui_json(u_spectrum_start, 256);
-}
-static void h_spectrum_stop() { if (!need_post_auth()) return; ui_json(u_spectrum_stop, 128); }
-
 // ================================================================== routes
 static void h_index() {
   static const char* body = "{\"api\":1,\"info\":\"/api/app/v1/info\",\"doc\":\"docs/APP-INTEGRATION.md in the MeshSonar firmware\"}";
   send_json(200, body, strlen(body));
+}
+
+// Removed in 0.3 (Andy, 2026-11-28: Lua apps, the spectrum scan and the signal probe). The released phone app still
+// asks for these, so they answer in the old shapes with nothing in them (lists) or a plain "removed" result (actions)
+// instead of 404s that would show as errors.
+static void h_gone_list_probes() { if (!need_auth()) return; static const char b[] = "{\"records\":[],\"total\":0,\"removed\":true}"; send_json(200, b, sizeof(b) - 1); }
+static void h_gone_list_apps() { if (!need_auth()) return; static const char b[] = "{\"installed\":[],\"running\":\"\",\"removed\":true}"; send_json(200, b, sizeof(b) - 1); }
+static void h_gone_action() {
+  if (!need_auth()) return;
+  static const char b[] = "{\"ok\":false,\"message\":\"Removed from this radio firmware: use the Drive tab for coverage.\"}";
+  send_json(410, b, sizeof(b) - 1);
 }
 
 void registerRoutes(WebServer& s) {
@@ -1026,15 +873,13 @@ void registerRoutes(WebServer& s) {
   s.on("/api/app/v1/log", HTTP_GET, h_log);
   s.on("/api/app/v1/log/file", HTTP_GET, h_log_file);
   s.on("/api/app/v1/log/records", HTTP_GET, h_log_records);
-  s.on("/api/app/v1/probes", HTTP_GET, h_probes);
-  s.on("/api/app/v1/probe/now", HTTP_POST, h_probe_now);
   s.on("/api/app/v1/maps", HTTP_GET, h_maps);
-  s.on("/api/app/v1/apps", HTTP_GET, h_apps);
-  s.on("/api/app/v1/apps/run", HTTP_POST, h_apps_run);
-  s.on("/api/app/v1/apps/stop", HTTP_POST, h_apps_stop);
-  s.on("/api/app/v1/apps/remove", HTTP_POST, h_apps_remove);
-  s.on("/api/app/v1/apps/catalog", HTTP_POST, h_apps_catalog);
-  s.on("/api/app/v1/apps/install", HTTP_POST, h_apps_install);
+  s.on("/api/app/v1/probes", HTTP_GET, h_gone_list_probes);
+  s.on("/api/app/v1/probe/now", HTTP_POST, h_gone_action);
+  s.on("/api/app/v1/apps", HTTP_GET, h_gone_list_apps);
+  s.on("/api/app/v1/apps/catalog", HTTP_POST, h_gone_action);
+  s.on("/api/app/v1/apps/install", HTTP_POST, h_gone_action);
+  s.on("/api/app/v1/spectrum", HTTP_GET, h_gone_action);
   s.on("/api/app/v1/ota", HTTP_GET, h_ota);
   s.on("/api/app/v1/ota/check", HTTP_POST, h_ota_check);
   s.on("/api/app/v1/ota/install", HTTP_POST, h_ota_install);
@@ -1047,9 +892,6 @@ void registerRoutes(WebServer& s) {
   s.on("/api/app/v1/owner", HTTP_GET, h_owner_get);
   s.on("/api/app/v1/owner", HTTP_POST, h_owner_set);
   s.on("/api/app/v1/owner/clear", HTTP_POST, h_owner_clear);
-  s.on("/api/app/v1/spectrum", HTTP_GET, h_spectrum);
-  s.on("/api/app/v1/spectrum/start", HTTP_POST, h_spectrum_start);
-  s.on("/api/app/v1/spectrum/stop", HTTP_POST, h_spectrum_stop);
   Serial.printf("APPAPI /api/app/v1 ready, host %s.local, %d app token(s)\n", host_label, ntok);
 }
 

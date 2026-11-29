@@ -26,7 +26,7 @@ enum : uint8_t {
 static const size_t FRAME_MAX = 176, REC_HDR = 25, PART_MAX = FRAME_MAX - REC_HDR;   // 151 raw bytes per part
 static const uint32_t PUSH_GAP_MS = 70;   // the stock BLE link sends one queued frame per 60 ms: leave its queue room
 #ifdef MS_BLE_NIMBLE
-static const uint32_t FX_GAP_MS = 0;      // NimBLE sends as fast as the stack takes them; isWriteBusy keeps 1/3 of its queue free
+static const uint32_t FX_GAP_MS = 15;     // NimBLE: paced, and isWriteBusy keeps 1/3 of its queue free for MeshCore frames
 #else
 static const uint32_t FX_GAP_MS = 70;
 #endif
@@ -45,7 +45,7 @@ enum : uint8_t {
   FE_OK = 0, FE_BUSY = 1, FE_BAD_REQUEST = 2, FE_TOO_LARGE = 3, FE_BAD_FILE = 4, FE_SHA = 5, FE_WRITE = 6, FE_NO_SPACE = 7,
   FE_ABORTED = 8, FE_TIMEOUT = 9, FE_LOG_CHANGED = 10, FE_INVALID = 11, FE_MEMORY = 12, FE_INCOMPLETE = 13,
 };
-static const size_t FX_DATA_HDR = 5, FX_DATA_MAX = FRAME_MAX - 6;   // 170 bytes of file data per frame
+static const size_t FX_DATA_HDR = 5, FX_DATA_MAX = 170 - FX_DATA_HDR;   // FX_DATA frames are at most 170 bytes: 165 data bytes (app PROTOCOL.md s18)
 static const uint32_t FX_SECTOR = 4096, FX_ACK_EVERY = 4096;
 static const uint32_t FX_IDLE_ABORT_MS = 10UL * 60UL * 1000UL;   // a partial upload nobody resumes is dropped after 10 min
 static const char* LOG_BIN = "/mslog.bin";   // MSUplink.cpp LOG_PATH / LOG_OLD
@@ -282,7 +282,7 @@ static void fx_begin_log() {
   fx.total = fx.old_sz + fx.bin_sz;
   fx.buf = (uint8_t*)ps_malloc_(FX_SECTOR);
   if (!fx.buf) { fx_fail(FE_MEMORY, "Not enough memory for the transfer."); return; }
-  fx.state = fx.total ? FS_RECV : FS_DONE;
+  fx.state = fx.total ? FS_READY : FS_DONE;   // READY (total = log size) goes out first, then the data from offset 0
   fx_status(fx.total ? "Sending the packet log" : "The packet log is empty");
   Serial.printf("FX log download %lu + %lu bytes\n", (unsigned long)fx.old_sz, (unsigned long)fx.bin_sz);
 }
@@ -388,6 +388,7 @@ private:
       size_t m = strnlen(fx.msg, FRAME_MAX - 12);
       memcpy(out + 12, fx.msg, m); out_len = 12 + m;
       if (fx_upload()) fx.acked = fx.off;
+      if (fx.kind == FX_LOG && fx.state == FS_READY) fx.state = FS_RECV;   // stream after the READY status
       fx.msg[0] = 0;
       return true;
     }

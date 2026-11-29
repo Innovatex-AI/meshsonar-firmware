@@ -78,12 +78,15 @@ void drive_ui_build(lv_obj_t* page) {
   lv_obj_align(txt, LV_ALIGN_LEFT_MID, 76, 0);
   lv_obj_add_flag(txt, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(txt, ping_cb, LV_EVENT_CLICKED, nullptr);
+  // one line each (a fixed height makes LONG_DOT cut instead of wrap); large text gets the line heights it needs
+  int tw = w - 66 - 5 - 44 - 10;
+  int h1 = lv_font_get_line_height(&ms_font_13), h2 = lv_font_get_line_height(&ms_font_11);
   d_line1 = label(txt, &ms_font_13, C_TEXT, "");
-  lv_obj_set_width(d_line1, w - 66 - 5 - 44 - 10); lv_label_set_long_mode(d_line1, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(d_line1, 0, 2);
+  lv_obj_set_size(d_line1, tw, h1); lv_label_set_long_mode(d_line1, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(d_line1, 0, (40 - h1 - h2) / 2);
   d_line2 = label(txt, &ms_font_11, C_MUTED, "");
-  lv_obj_set_width(d_line2, w - 66 - 5 - 44 - 10); lv_label_set_long_mode(d_line2, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(d_line2, 0, 22);
+  lv_obj_set_size(d_line2, tw, h2); lv_label_set_long_mode(d_line2, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(d_line2, 0, (40 - h1 - h2) / 2 + h1);
   lv_obj_t* more = button(d_bar, 38, 36, C_SURF_HST, C_TEXT, LV_SYMBOL_LIST, sheet_open_cb, nullptr);
   lv_obj_align(more, LV_ALIGN_RIGHT_MID, -5, 0);
 
@@ -132,6 +135,7 @@ static void cap(const char* t) {
 static void drive_sheet_fill() {
   if (!d_list) return;
   d_sheet_at = millis();
+  int keep_y = lv_obj_get_scroll_y(d_list);   // the 2 s refresh rebuilds the list: stay where the user scrolled to
   lv_obj_clean(d_list);
   char a[64], b[96], c2[24], d2[24];
   MSDrive::Stats st; MSDrive::stats(st);
@@ -147,9 +151,13 @@ static void drive_sheet_fill() {
   char v[4][24]; const char* k[4] = { "pings", "heard", "distance", "time" };
   snprintf(v[0], 24, "%u", (unsigned)st.pings); snprintf(v[1], 24, "%u%%", st.heard_pct);
   snprintf(v[2], 24, "%s", c2); snprintf(v[3], 24, "%s", d2);
-  int tw = portrait() ? (SW - 30) / 2 : (SW - 36) / 4;
+  // the grid is SW - 12 wide with 6 px padding each side and 6 px gaps: four across in landscape, two in portrait
+  int tw = portrait() ? (SW - 12 - 12 - 6) / 2 : (SW - 12 - 12 - 18) / 4;
+  lv_obj_remove_flag(grid, LV_OBJ_FLAG_CLICKABLE);
   for (int i = 0; i < 4; i++) {
     lv_obj_t* t = card(grid, tw, 48);
+    lv_obj_remove_flag(t, LV_OBJ_FLAG_CLICKABLE);   // a drag that starts on a tile still scrolls the sheet
+    lv_obj_add_flag(t, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_style_pad_all(t, 4, 0);
     lv_obj_t* vl = label(t, &ms_font_15b, i == 1 ? (st.heard_pct >= 50 ? C_HEARD : C_BEACON) : C_TEXT, v[i]);
     lv_obj_align(vl, LV_ALIGN_TOP_LEFT, 2, 0);
@@ -222,6 +230,8 @@ static void drive_sheet_fill() {
                di.synced ? "uploaded" : "to upload");
     }
   }
+  lv_obj_update_layout(d_list);
+  lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF);
 }
 
 // called every second from the map loop (and at once after a button): the strip, and the sheet every 2 s
@@ -245,13 +255,16 @@ void drive_ui_tick(bool force) {
     fmt_km(km, sizeof(km), st.distance_m); fmt_dur(du, sizeof(du), st.duration_s);
     snprintf(a, sizeof(a), "%u pings · %u%% heard · %s · %s · tap to ping", (unsigned)st.pings, st.heard_pct, km, du);
   } else {
-    lv_label_set_text(d_line1, lv.gps_fix ? "Ready to drive" : "Drive: needs a GPS fix");
+    lv_label_set_text(d_line1, lv.gps_fix ? "Ready to drive" : "Needs a GPS fix");
     lv_obj_set_style_text_color(d_line1, C(lv.gps_fix ? C_TEXT : C_MUTED), 0);
     if (MSDrive::driveId() && st.pings) { fmt_km(km, sizeof(km), st.distance_m); snprintf(a, sizeof(a), "Last: %u pings, %u%% heard, %s", (unsigned)st.pings, st.heard_pct, km); }
-    else snprintf(a, sizeof(a), "Pings #wardriving and maps where repeaters hear you");
+    else snprintf(a, sizeof(a), "Pings #wardriving, maps who hears you");
   }
   lv_label_set_text(d_line2, a);
-  if (d_sheet && !lv_obj_has_flag(d_sheet, LV_OBJ_FLAG_HIDDEN) && now - d_sheet_at > 2000) drive_sheet_fill();
+  // not while a finger is on the screen (a rebuild under the finger would drop the scroll or the tap)
+  lv_indev_t* in = lv_indev_get_next(nullptr);
+  bool touching = in && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;
+  if (d_sheet && !lv_obj_has_flag(d_sheet, LV_OBJ_FLAG_HIDDEN) && now - d_sheet_at > 2000 && !touching) drive_sheet_fill();
 }
 
 }  // namespace MSUI

@@ -146,7 +146,8 @@ void forget(const char* s) {
   memmove(&saved[i], &saved[i + 1], sizeof(Saved) * (nsaved - i - 1));
   nsaved--;
   store();
-  if (strcmp(cur_ssid, s) == 0) { WiFi.disconnect(false, false); cur_ssid[0] = 0; }
+  if (strcmp(cur_ssid, s) == 0) { WiFi.disconnect(false, false); cur_ssid[0] = 0; connecting = false; }
+  if (nsaved == 0) strcpy(state, "No saved networks: tap Scan to join one");
 }
 
 // pick the strongest saved network from the last scan
@@ -218,7 +219,7 @@ void loop() {
       if (auth && auth_fails < 3) join_idx = join_idx > 0 ? join_idx - 1 : 0;   // same network again
     }
   } else if (WiFi.status() != WL_CONNECTED) {
-    if (strncmp(state, "Connected", 9) == 0) { strcpy(state, "Connection lost"); next_try = now + 5000; }
+    if (strncmp(state, "Connected", 9) == 0) { strcpy(state, nsaved ? "Connection lost" : "No saved networks: tap Scan to join one"); next_try = now + 5000; }
     if (now > next_try && !scan_running && nsaved > 0) {
       int i = join_idx++ % nsaved;
       start_connect(saved[i].ssid, saved[i].pass);

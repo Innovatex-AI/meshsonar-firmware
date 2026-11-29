@@ -89,7 +89,7 @@ Sent after WEB_OPEN, and again on its own whenever the server comes up or goes d
 - **Phone publishes live.** After a BK_INFO in Hand off mode, the app publishes the live LOG_RX packets itself (QoS 0),
   so records heard while that BLE connection lasts are logged with `shared = 0` and never become backlog. Disconnect
   (or leaving Hand off) reverts.
-- Command codes `0xE0`-`0xE3` and push codes `0xE8`-`0xEB` are unused by MeshCore companion v1.18 (commands end at
+- Command codes `0xE0`-`0xE7` and push codes `0xE8`-`0xED` are unused by MeshCore companion v1.18 (commands end at
   `0x42`, pushes are `0x80`-`0x8F`).
 
 ## Share modes (MeshSonar screen, NVS `msup/smode`)
@@ -108,3 +108,83 @@ Off by default (it used to start on every Wi-Fi connect). It opens on WEB_OPEN o
 "Phone/computer transfer" button (10 min idle), and closes after that many minutes with no request (a map pack
 upload in progress counts as activity). mDNS (`meshsonar-xxxxxxxx.local`) answers only while it is open. The task
 and socket are freed when it closes.
+
+## File transfer
+
+Everything the radio's Wi-Fi web server does with files can also be done over this Bluetooth link: upload a map pack,
+upload a firmware update (`.bin`, the app image), download the packet log. Wi-Fi stays as an alternative. Code:
+`src/net/MSHandoff.cpp` (same decorator), firmware writer `src/net/MSOta.cpp` (`MSOta::ble*`). Same rules as above:
+little-endian, frames up to 176 bytes, first byte is the code. One transfer at a time.
+
+### App -> radio
+
+| Code | Name | Body | Notes |
+|---|---|---|---|
+| `0xE4` | FX_BEGIN | `u8 kind`, `u32 total_size`, `u8 sha256[32]`, `u16 chunk_size` (40 bytes with the code) | kind 1 map pack, 2 firmware, 3 log download. Uploads need the size and the SHA-256 of the whole file; download: size and sha 0. `chunk_size` = data bytes per FX_DATA (download: what the radio sends, 0 or > 170 = 170; upload: informational). Answer: FX_STATUS. |
+| `0xE5` | FX_DATA | `u32 offset`, then up to 170 bytes | Upload: file bytes at `offset`, in order. Download: `u32 offset` alone moves the stream there (resume after a reconnect). |
+| `0xE6` | FX_END | upload: `u8 flags` (optional; bit 0 = firmware: restart as soon as it is installed) | Upload: every byte sent; the radio verifies and commits. Download: closes it (after the data or to stop early). Answer: FX_STATUS. |
+| `0xE7` | FX_ABORT | (none) | Drops the transfer. A partial map pack leaves no pack (the old one is already gone); a partial firmware changes nothing. Answer: FX_STATUS idle, err 8. |
+
+### Radio -> app
+
+#### 0xEC FX_STATUS (12 bytes + message)
+
+| Off | Type | Field |
+|---|---|---|
+| 0 | u8 | `0xEC` |
+| 1 | u8 | kind (as in FX_BEGIN) |
+| 2 | u8 | state: 0 idle, 1 ready, 2 receiving (upload) / sending (download), 3 verifying, 4 done, 5 error |
+| 3 | u32 | offset_acked: upload = bytes received in order (send on from here); download = next byte the radio sends |
+| 7 | u32 | total |
+| 11 | u8 | err_code: 0 ok, 1 busy (another update or a Wi-Fi map upload), 2 bad request, 3 too large, 4 not a map pack / not an ESP32 image, 5 SHA-256 mismatch, 6 flash or card write failed, 7 no space, 8 aborted, 9 timed out, 10 log rotated during the download, 11 failed its checks (map header, firmware board/marker/image check), 12 out of memory, 13 incomplete (FX_END before the last byte) |
+| 12 | ascii | message for the user (may be empty), up to 164 bytes |
+
+#### 0xED FX_DATA (download, 5 bytes + data)
+
+| Off | Type | Field |
+|---|---|---|
+| 0 | u8 | `0xED` |
+| 1 | u32 | offset |
+| 5 | bytes | up to 170 (`chunk_size`) |
+
+### Flow
+
+**Upload (map pack, firmware).**
+`FX_BEGIN(kind, size, sha, 170)` -> `FX_STATUS(receiving, 0)` -> `FX_DATA(0, ...)`, `FX_DATA(170, ...)`, ... The app keeps
+at most **8 KB** sent but not acked. The radio answers FX_STATUS (receiving, offset_acked) every **4 KB** and when the
+last byte arrives. Then `FX_END` -> `FX_STATUS(verifying)` -> `FX_STATUS(done)` or `FX_STATUS(error, err_code, message)`.
+
+- **Lost frames.** The radio only takes data at exactly offset_acked. A frame at any other offset is dropped and the
+  radio sends FX_STATUS(receiving, offset_acked, err 0, "Resend from N") (at most once a second while the gap lasts):
+  the app goes back to that offset and sends on from there. (The radio's Bluetooth receive queue is 2 KB; if the app
+  writes faster than the radio's loop drains it, frames are lost and this rewind recovers them. The radio drains up
+  to 8 frames per loop round while a transfer runs.)
+- **Resume.** After a disconnect the partial upload stays on the radio for 10 minutes. `FX_BEGIN` with the same kind,
+  size and sha answers FX_STATUS(receiving, offset_acked, "Resuming at N"): send on from offset_acked. A different file
+  drops the partial one and starts over. After 10 minutes with no data the transfer is dropped (err 9).
+- **Map pack.** First 4 bytes must be `MSMP`. A pack that fits the `maps` flash partition is written there sector by
+  sector (4 KB) as it arrives; the first sector is erased at FX_BEGIN and written last, only after the SHA-256 and
+  header checks pass, so a partial or bad pack never opens. The map screen closes the pack while it is written (as
+  for a Wi-Fi upload) and reopens it when the transfer ends. A pack larger than the partition goes to the microSD
+  card (V4-R8 with Kit V2, `MS_HAS_SD`) as `/maps/map.tmp`, renamed to `/maps/map.msmp` when it checks out; the flash
+  pack's first sector is then erased so the card's pack is the one used (the flash pack wins otherwise). No card or
+  no room: err 3. A Wi-Fi map upload and a Bluetooth one never run together (err 1 / the web page says so).
+- **Firmware.** The same writer and checks as POST /update: the inactive app slot only, ESP32-S3 image header, the
+  MeshSonar board marker for this board, SHA-256, the IDF image check, rollback as for any update. FX_END flags bit 0
+  set: done, then the radio restarts after 3 s. Clear: done, and the radio asks on its screen "Restart now?"
+  (More > Updates shows it installed). Verifying takes 1-2 s, during which the radio's loop is busy.
+- The radio shows a banner during the transfer ("Receiving map pack 43%"), keeps its screen on, and shows the outcome.
+
+**Download (packet log).**
+`FX_BEGIN(3, 0, zeros, 170)` -> `FX_STATUS(sending, 0, total)` -> FX_DATA frames back to back from offset 0 ->
+`FX_STATUS(done, total, total)` -> app sends `FX_END`. The bytes are `/mslog.old` then `/mslog.bin`, raw, as stored
+(the record format of `src/net/MSUplink.cpp`). The radio takes a snapshot of both sizes at FX_BEGIN (after writing
+its buffered records); records logged later are not included. If the log rotates during the download the radio sends
+FX_STATUS(error, err 10): start again. Disconnect stops the download; to resume, `FX_BEGIN(3)` then `FX_DATA(offset)`
+(offset alone) to continue where the app's copy ends (the sizes are taken again, so a rotation since shows as a
+different total). total 0 = empty log: FX_STATUS(done) at once.
+
+**Pacing.** FX frames go only between whole backlog records and take turns with BK_REC frames when both have work.
+MeshCore commands are passed through at once and their replies are never starved (the radio stops queueing FX frames
+when the link's send queue is two thirds full). On the NimBLE link the radio sends FX frames as fast as the stack
+takes them; on the stock Bluedroid link 70 ms apart as for the backlog.

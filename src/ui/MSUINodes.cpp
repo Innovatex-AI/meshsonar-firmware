@@ -339,7 +339,8 @@ static void cd_login_done(const char* pw) {
   cd_view = V_LOGIN; refresh_contact();
 }
 static void cli_send(const char* cmd) {
-  if (!cd_admin_now()) { toast("Command", "Log in as admin first", -1); return; }
+  // not blocked when this radio does not know the role (the node may still know us as admin): a reminder only
+  if (!cd_admin_now()) toast("Command", "Sent. Only admins get an answer: log in as admin if none comes", -1);
   if (!T->sendCLI(cd_pub, cmd)) { toast("Command", "Not sent: radio busy, try again", -1); return; }
   cd_view = V_CONSOLE; refresh_contact();
 }
@@ -416,7 +417,6 @@ static void action_cb(lv_event_t* e) {
     case A_TRACE: do_trace(); break;
     case A_MAP: map_show_node(c->id.pub_key); return;
     case A_CMD:
-      if (!cd_admin_now()) { toast("Command", "Log in as admin first", -1); return; }
       promptText("Command (e.g. get name, clock, ver)", "", cli_done); return;
     case A_LOG: cd_view = V_CONSOLE; break;
     case A_RESET: MSCmd::resetPath(cd_pub); wait_ack(MSCmd::C_RESET_PATH, "Path", "Path reset: the next message goes by flood"); break;
@@ -669,12 +669,12 @@ static bool render_result(char* buf, size_t n, bool* more) {
       ContactInfo* c = cd_contact();
       bool to_last = c && c->type != ADV_TYPE_REPEATER;
       if (tr.at_ms && tr.len) {
-        int o = snprintf(buf, n, "Trace%s, %d hops out and back · %.1f s\nYou", to_last ? " to the last repeater" : "", tr.len, (tr.at_ms - tr.started_ms) / 1000.0f);
+        int o = snprintf(buf, n, "Trace%s, %d hop%s out and back · %.1f s\nYou", to_last ? " to the last repeater" : "", tr.len, tr.len == 1 ? "" : "s", (tr.at_ms - tr.started_ms) / 1000.0f);
         for (int i = 0; i < tr.len && o < (int)n - 60; i++)
           o += snprintf(buf + o, n - o, "\n  %+5.1f dB -> %02X %s", tr.snrs[i] / 4.0f, tr.hashes[i], repeater_name_by_hash(tr.hashes[i]));
         snprintf(buf + o, n - o, "\n  %+5.1f dB -> You", tr.snrs[tr.len] / 4.0f);
       } else if (T->traceWaiting()) {
-        snprintf(buf, n, "Trace sent (%d hops out and back), waiting... %d s", tr.sent_len, (int)((tr.timeout_ms - (millis() - tr.started_ms) + 999) / 1000));
+        snprintf(buf, n, "Trace sent (%d hop%s out and back), waiting... %d s", tr.sent_len, tr.sent_len == 1 ? "" : "s", (int)((tr.timeout_ms - (millis() - tr.started_ms) + 999) / 1000));
       } else snprintf(buf, n, "No answer to the trace: a hop is out of range or does not forward");
       break;
     }

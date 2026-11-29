@@ -1,4 +1,5 @@
 #include "MSCmd.h"
+#include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <target.h>
 #include "MyMesh.h"
@@ -60,6 +61,26 @@ static void ensure() {
 static char note[64] = "";
 struct Login { uint8_t prefix[6]; uint8_t role; uint8_t fw; uint32_t at_ms; bool stale; };
 static Login logins[8]; static int nlog = 0;
+// Logins survive a restart (NVS "mscmd"/"logins"): repeaters and rooms keep admins and members in their ACL, so after
+// our restart the role is still right. They load as stale ("from before the restart") until a request confirms them.
+struct LoginRec { uint8_t prefix[6]; uint8_t role; uint8_t fw; };
+static bool logins_loaded = false;
+static void logins_save() {
+  LoginRec r[8]; for (int i = 0; i < nlog; i++) { memcpy(r[i].prefix, logins[i].prefix, 6); r[i].role = logins[i].role; r[i].fw = logins[i].fw; }
+  Preferences pf; if (!pf.begin("mscmd", false)) return;
+  pf.putBytes("logins", r, sizeof(LoginRec) * nlog); pf.end();
+}
+static void logins_load() {
+  if (logins_loaded) return;
+  logins_loaded = true;
+  Preferences pf; if (!pf.begin("mscmd", true)) return;
+  LoginRec r[8]; size_t n = pf.getBytesLength("logins");
+  if (n && n <= sizeof(r) && n % sizeof(LoginRec) == 0) {
+    pf.getBytes("logins", r, n); nlog = n / sizeof(LoginRec);
+    for (int i = 0; i < nlog; i++) { memcpy(logins[i].prefix, r[i].prefix, 6); logins[i].role = r[i].role; logins[i].fw = r[i].fw; logins[i].at_ms = millis(); logins[i].stale = true; }
+  }
+  pf.end();
+}
 
 static bool push(const uint8_t* f, size_t n, bool is_req = false) {
   ensure();
@@ -117,12 +138,13 @@ const char* errText(uint8_t err) {
 }
 
 // ------------------------------------------------------------------ logins
-static int login_find(const uint8_t* p) { for (int i = 0; i < nlog; i++) if (memcmp(logins[i].prefix, p, 6) == 0) return i; return -1; }
+static int login_find(const uint8_t* p) { logins_load(); for (int i = 0; i < nlog; i++) if (memcmp(logins[i].prefix, p, 6) == 0) return i; return -1; }
 static void login_mark_stale(const uint8_t* p) { int i = login_find(p); if (i >= 0) logins[i].stale = true; }
 static void login_forget(const uint8_t* p) {
   int i = login_find(p);
   if (i < 0) return;
   memmove(&logins[i], &logins[i + 1], sizeof(Login) * (nlog - i - 1)); nlog--;
+  logins_save();
 }
 
 // ------------------------------------------------------------------ requests
@@ -292,6 +314,7 @@ void onFrame(const uint8_t* f, size_t len) {
         int slot = login_find(p);
         if (slot < 0) { if (nlog == 8) { memmove(&logins[0], &logins[1], sizeof(Login) * 7); nlog--; } slot = nlog++; }
         memcpy(logins[slot].prefix, p, 6); logins[slot].role = role; logins[slot].fw = fw; logins[slot].at_ms = millis(); logins[slot].stale = false;
+        logins_save();
         begin_reply(RK_LOGIN_OK); memcpy(rep.prefix, p, 6); rep.role = role; rep.admin = role == 3;
         snprintf(note, sizeof(note), "Logged in as %s", roleName(role));
         if (inflight_for(RQ_LOGIN, p)) { Reply& s = SLOT(RQ_LOGIN); s.kind = RK_LOGIN_OK; s.role = role; s.admin = role == 3; s.fw_level = fw; finish(ST_DONE); }

@@ -161,6 +161,9 @@ static void run(char* cmd) {
     Serial.printf("OK wifi forgot '%s'\n", arg + 7);
   } else if (strcmp(cmd, "wifi") == 0 && arg && strcmp(arg, "list") == 0) {
     for (int i = 0; i < MSWifi::savedCount(); i++) Serial.printf("WIFI saved %d '%s'\n", i, MSWifi::savedSsid(i));
+  } else if (strcmp(cmd, "gpscmd") == 0 && arg && arg[0] == '$') {   // gpscmd $PCAS... : send a sentence to the GNSS receiver (checksum added)
+    LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
+    if (lp) { lp->sendSentence(arg); Serial.printf("OK gps sent %s\n", arg); } else Serial.println("ERR no GPS");
   } else if (strcmp(cmd, "logins") == 0 && arg && strcmp(arg, "clear") == 0) {   // forget every repeater/room login
     MSCmd::clearLogins();
     Serial.println("OK logins cleared");

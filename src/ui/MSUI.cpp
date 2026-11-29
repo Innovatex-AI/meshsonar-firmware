@@ -1017,7 +1017,7 @@ static void more_cb(lv_event_t* e) {
     case MO_BRIGHT: { uint8_t b = D->getBrightness(); b = b >= 250 ? 40 : (b < 110 ? 120 : (b < 190 ? 200 : 255)); D->setBrightness(b); break; }
     case MO_SCREEN: sleep_screen(true); return;
     case MO_INFO: showPage(P_INFO); return;
-    case MO_ROT: if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
+    case MO_ROT: if (!IMU.isOk()) setRotation((rot + 1) % 4, true); else if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
     case MO_WIFI: launch_go(L_WIFI); return;
     case MO_UPDATE: showPage(P_UPDATE); return;
   }
@@ -1051,7 +1051,7 @@ static void refresh_more() {
   tile_set_status(mo_st[MO_BRIGHT], b);
   tile_set_status(mo_st[MO_SCREEN], "Saves power");
   tile_set_status(mo_st[MO_INFO], "v" MS_FW_VERSION);
-  tile_set_status(mo_st[MO_ROT], rot_locked ? "Locked" : (IMU.isOk() ? "Auto" : "Auto (no sensor)"));
+  tile_set_status(mo_st[MO_ROT], !IMU.isOk() ? (rot & 1 ? "Portrait" : "Landscape") : (rot_locked ? "Locked" : "Auto"));
   launch_status(L_WIFI, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WIFI], b, hot);
   launch_status(L_UPDATE, b, sizeof(b), &hot); tile_set_status(mo_st[MO_UPDATE], b, hot);
 }

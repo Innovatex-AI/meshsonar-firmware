@@ -6,6 +6,7 @@ void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE 
 #include "MSCmd.h"
 #include "MSKeyboard.h"
 #include "MSTouch.h"
+#include "MSImu.h"
 #include "MSWifi.h"
 #include "MSHomeData.h"
 #include <Preferences.h>
@@ -350,7 +351,10 @@ static void st_cb(lv_event_t* e) {
   switch (id) {
     case 0: { uint8_t b = D->getBrightness(); b = b >= 250 ? 64 : (b < 100 ? 128 : (b < 170 ? 192 : 255)); D->setBrightness(b); break; }
     case 1: { int i = 0; for (int k = 0; k < 6; k++) if (TIMEOUTS[k] == screen_timeout_ms) i = k; screen_timeout_ms = TIMEOUTS[(i + 1) % 6]; save_settings(); break; }
-    case 2: if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true); break;
+    case 2:   // no motion sensor (the V4-R8's Expansion Kit V2 has none): each tap turns the screen a quarter
+      if (!imu()->isOk()) setRotation((rotation() + 1) % 4, true);
+      else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
+      break;
     case 3: tz_idx = (tz_idx + 1) % 8; apply_time_zone(); save_settings(); break;
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done); return;
     case 5: T->setBle(!T->bleOn()); break;
@@ -495,7 +499,9 @@ void refresh_settings() {
   int ti = 0; for (int k = 0; k < 6; k++) if (TIMEOUTS[k] == screen_timeout_ms) ti = k;
   svf(0, "%d %%", D->getBrightness() * 100 / 255);
   sv(1, TIMEOUT_NAMES[ti]);
-  sv(2, rotationLocked() ? "Locked" : "Auto");
+  { static const char* const RN[4] = { "Landscape", "Portrait", "Landscape, flipped", "Portrait, flipped" };
+    if (!imu()->isOk()) svf(2, "%s · tap to turn", RN[rotation() & 3]);
+    else sv(2, rotationLocked() ? "Locked" : "Auto"); }
   sv(3, TZ_NAMES[tz_idx]);
   sv(4, lock_set ? "On" : "Off");
   sv(5, T->bleOn() ? (T->appConnected() ? "On · connected" : "On") : "Off");

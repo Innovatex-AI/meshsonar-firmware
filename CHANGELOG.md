@@ -1,22 +1,31 @@
 # Changelog
 
-## Unreleased
-- Removed:
-  - Spectrum scan with waterfall (Tools > Spectrum) and Signal probe (Tools > Signal probe); console `scan` and `probe`.
-  - Lua apps platform and the app catalog (Apps pages, app tiles on Home, console `app`, the `/apps` upload page).
-    Coverage is rebuilt natively as "Coverage now" at the top of the Drive sheet: best SNR and RSSI of the last minute,
-    a grade, and a 10-minute chart.
-  - Web console (browser mirror and control: dashboard, messages, live screen, files, settings, approved browsers,
-    access code; console `web on|off`, `webapprove`, `webrevoke`, `webcode`). The web server stays on whenever Wi-Fi is
-    connected and keeps map pack upload, firmware upload (`/update`) and the app API; uploads take the screen code or a
-    paired app's token. Console `web` prints the server status.
-  - Terminal page (Tools > Terminal). Settings still uses MeshCore's CLI for receive gain; replies print on serial as
-    `CLI <reply>`.
-  - Uncommon sensor drivers: MLX90614, VL53L0X, BMP085, INA3221, INA219, INA226, INA260 and their libraries. Kept: GPS,
-    AHTX0, BME280, BMP280, SHTC3, SHT4x, LPS22HB, BME680.
-  - App API: `spectrum`, `spectrum/start`, `spectrum/stop`, `probes`, `probe/now`, `apps`, `apps/run`, `apps/stop`,
-    `apps/remove`, `apps/catalog`, `apps/install`; `rf` and `apps` in `status`; `web_console` in `info`; `kind=probe` in
-    `log/records` (kind 2 records from older firmware now read as `"other"`).
+## 0.3.0 (2026-11-29)
+**Every phone must pair again once** (Bluetooth now uses NimBLE): forget the radio in the phone's Bluetooth settings, then pair with the radio's PIN.
+- Touch (V4-R8 Kit V2): read like Meshtastic (16-byte frames, no smoothing, fixed mapping, no calibration), sensitivity
+  setting; V4 kit touch no longer stops answering (checksum only on the Kit V2 controller).
+- Keyboard in portrait and landscape, emoji, quick messages from real channel use ({hops}, {snr}, {near}).
+- Chats: "new" line, mentions, hold a message for Reply / Copy / Send again / Details; Details shows route, every hop
+  with repeater names, SNR/RSSI/size, and for your channel posts every repeater that passed it on.
+- Nodes, contact page and Discover: repeater login kept across restarts, status, telemetry, neighbours, trace, admin
+  panel; Discover with signal both ways, ping and trace per row.
+- Drive tab: the map with Start/Stop, drive trail, Coverage now, upload to MeshSonar with a driver key the radio
+  requests itself. Map memory: 4-bit tiles drawn into one screen buffer (V4 no longer runs out of memory).
+- Status bar: unread, new repeaters, drive, Bluetooth, battery. Info-dense Home, GPS, Packets, Device info.
+- Packets: tap a packet for its analysis (route, hops with names, advert name/position, text of your channels).
+- MeshSonar sharing: Hand off (default) keeps what the radio hears and hands it to the MeshSonar app over Bluetooth,
+  or uploads in short Wi-Fi bursts every 15 minutes; Live keeps the always-on connection. Backlog up to 7 days.
+- Bluetooth transfers through the MeshSonar app: map packs, firmware updates, radio log. The local web server runs only
+  on request (app or Wi-Fi screen) and stops after 10 idle minutes.
+- Settings: outgoing path hash size (1, 2 or 3 bytes), repeat packets (allowed bands), flood scope (region), add new
+  contacts by type, Bluetooth PIN 000000 by default (a stored PIN is kept), clock kept without Wi-Fi and settable by
+  hand, rotation by tap on radios without a motion sensor.
+- Default TX power 22 dBm. Radio changes no longer switch "repeat" off. Wi-Fi retries a refused join. Updates: Check
+  now only (no daily check). Region stats hourly and when Home opens. One Advert tile (nearby or whole mesh).
+- Memory: Bluetooth on NimBLE, TLS buffers in PSRAM, live upload steps aside for other network jobs (V4: ~55 KB
+  internal RAM free with Bluetooth, Wi-Fi and uploads, was ~12 KB).
+- Removed: spectrum scan and signal probe, Lua apps and the app catalog, web console, Terminal page, all plug-in
+  environment sensor drivers (GPS kept), Sensors and Advert flood tiles (Sensors are in Device info).
 
 ## 0.2.0 (2026-11-28)
 - Home is a launcher grid with every tool; bottom bar Home | Chats | Map | Tools | More; tool icons that match each tool.

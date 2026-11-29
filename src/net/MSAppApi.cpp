@@ -834,6 +834,17 @@ static void h_index() {
   send_json(200, body, strlen(body));
 }
 
+// Removed in 0.3 (Andy, 2026-11-28: Lua apps, the spectrum scan and the signal probe). The released phone app still
+// asks for these, so they answer in the old shapes with nothing in them (lists) or a plain "removed" result (actions)
+// instead of 404s that would show as errors.
+static void h_gone_list_probes() { if (!need_auth()) return; static const char b[] = "{\"records\":[],\"total\":0,\"removed\":true}"; send_json(200, b, sizeof(b) - 1); }
+static void h_gone_list_apps() { if (!need_auth()) return; static const char b[] = "{\"installed\":[],\"running\":\"\",\"removed\":true}"; send_json(200, b, sizeof(b) - 1); }
+static void h_gone_action() {
+  if (!need_auth()) return;
+  static const char b[] = "{\"ok\":false,\"message\":\"Removed in this firmware (0.3): use the Drive tab for coverage.\"}";
+  send_json(410, b, sizeof(b) - 1);
+}
+
 void registerRoutes(WebServer& s) {
   srv = &s;
   ensure();
@@ -862,6 +873,12 @@ void registerRoutes(WebServer& s) {
   s.on("/api/app/v1/log/file", HTTP_GET, h_log_file);
   s.on("/api/app/v1/log/records", HTTP_GET, h_log_records);
   s.on("/api/app/v1/maps", HTTP_GET, h_maps);
+  s.on("/api/app/v1/probes", HTTP_GET, h_gone_list_probes);
+  s.on("/api/app/v1/probe/now", HTTP_POST, h_gone_action);
+  s.on("/api/app/v1/apps", HTTP_GET, h_gone_list_apps);
+  s.on("/api/app/v1/apps/catalog", HTTP_POST, h_gone_action);
+  s.on("/api/app/v1/apps/install", HTTP_POST, h_gone_action);
+  s.on("/api/app/v1/spectrum", HTTP_GET, h_gone_action);
   s.on("/api/app/v1/ota", HTTP_GET, h_ota);
   s.on("/api/app/v1/ota/check", HTTP_POST, h_ota_check);
   s.on("/api/app/v1/ota/install", HTTP_POST, h_ota_install);

@@ -43,6 +43,49 @@ static const char* MSG_PATH = "/msgs.bin";
 static const char* READ_PATH = "/msread.bin";
 static const size_t MSG_FILE_MAX = 420 * 1024;
 
+// ------------------------------------------------------------------ message details (MSMsgX)
+#define MSX_N 96
+static const char* MSX_PATH = "/msgx.bin";
+const MSMsgX* UITask::msgX(uint32_t id) const {
+  if (!_x || !id) return nullptr;
+  for (int i = 0; i < MSX_N; i++) if (_x[i].id == id) return &_x[i];
+  return nullptr;
+}
+MSMsgX* UITask::xFor(uint32_t id) {
+  if (!_x || !id) return nullptr;
+  for (int i = 0; i < MSX_N; i++) if (_x[i].id == id) return &_x[i];
+  MSMsgX* x = &_x[_x_head]; _x_head = (_x_head + 1) % MSX_N;
+  memset(x, 0, sizeof(*x)); x->id = id; x->path_len = 0xFF;
+  return x;
+}
+void UITask::xLoad() {
+  if (!_x) return;
+  File f = SPIFFS.open(MSX_PATH, "r");
+  if (!f) return;
+  if (f.size() == (size_t)(4 + MSX_N * sizeof(MSMsgX))) {
+    uint32_t head = 0; f.read((uint8_t*)&head, 4); _x_head = head % MSX_N;
+    f.read((uint8_t*)_x, MSX_N * sizeof(MSMsgX));
+  }
+  f.close();
+}
+void UITask::xSaveIfDue() {
+  if (!_x || !_x_dirty_ms || millis() - _x_dirty_ms < 5000) return;
+  _x_dirty_ms = 0;
+  File f = SPIFFS.open(MSX_PATH, "w");
+  if (!f) return;
+  uint32_t head = _x_head; f.write((const uint8_t*)&head, 4);
+  f.write((const uint8_t*)_x, MSX_N * sizeof(MSMsgX));
+  f.close();
+}
+static void x_from_packet(MSMsgX* x, mesh::Packet* pkt) {
+  if (!x || !pkt) return;
+  x->route = pkt->isRouteDirect() ? 2 : 1;
+  uint8_t bl = pkt->getPathByteLen();
+  if (bl <= sizeof(x->path)) { x->path_len = pkt->path_len; memcpy(x->path, pkt->path, bl); }
+  x->rssi = (int8_t)radio_driver.getLastRSSI();
+  x->len = (uint8_t)(pkt->payload_len + 2 + bl);
+}
+
 // ------------------------------------------------------------------ start-up
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
@@ -55,6 +98,8 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _msgs = (MSMessage*) heap_caps_calloc(MS_MAX_MESSAGES, sizeof(MSMessage), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (_msgs == nullptr) _msgs = (MSMessage*) calloc(MS_MAX_MESSAGES, sizeof(MSMessage));
   _reads = (ReadMark*) heap_caps_calloc(64, sizeof(ReadMark), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  _x = (MSMsgX*) heap_caps_calloc(MSX_N, sizeof(MSMsgX), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  xLoad();
   _disc = (Discovered*) heap_caps_calloc(24, sizeof(Discovered), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
 
@@ -315,6 +360,7 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   else m->kind = MK_DM_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
   m->hops = pkt ? pkt->getPathHashCount() : 0;
+  x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1;
   memcpy(m->key, from.id.pub_key, 6);
   strncpy(m->peer, from.name, sizeof(m->peer) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
@@ -374,6 +420,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const c
   m->kind = MK_CH_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
   m->hops = pkt ? pkt->getPathHashCount() : 0;
+  x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1;
   int idx = the_mesh.findChannelIdx(ch.channel);
   m->key[0] = idx < 0 ? 0 : idx;
   strncpy(m->peer, ch.name, sizeof(m->peer) - 1);
@@ -454,6 +501,15 @@ bool UITask::sendAttempt(MSMessage* m) {
   m->timeout_ms = MSRetry::timeoutFor(est_timeout);   // firmware estimate plus 20 %
   if (rc == MSG_SEND_FAILED) m->status = MS_FAILED;
   else m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+  if (MSMsgX* x = xFor(m->id)) {
+    x->route = rc == MSG_SEND_SENT_FLOOD ? 1 : rc == MSG_SEND_FAILED ? 0 : 2;
+    x->path_len = 0xFF;
+    if (x->route == 2 && c->out_path_len != 0xFF) {
+      uint8_t bl = (uint8_t)((c->out_path_len & 63) * ((c->out_path_len >> 6) + 1));
+      if (bl <= sizeof(x->path)) { x->path_len = c->out_path_len; memcpy(x->path, c->out_path, bl); }
+    }
+    _x_dirty_ms = millis() | 1;
+  }
   return rc != MSG_SEND_FAILED;
 }
 
@@ -497,6 +553,8 @@ bool UITask::sendChannel(int channel_idx, const char* text) {
   bool ok = the_mesh.sendGroupMessage(m->ts, d.channel, _prefs->node_name, m->text, strlen(m->text));
   m->status = ok ? MS_SENT_FLOOD : MS_FAILED;
   m->sent_ms = millis();
+  if (MSMsgX* x = xFor(m->id)) { x->route = 1; _x_dirty_ms = millis() | 1; }
+  if (ok) { MSUplink::setTapForced(true, 2); _ch_listen_until = millis() + 120000UL; }   // hear the repeats even with logging off
   persistAdd(*m);
   uint8_t k[6] = { (uint8_t)channel_idx, 0, 0, 0, 0, 0 };
   markRead(1, k);
@@ -686,6 +744,8 @@ void UITask::loop() {
   MSUplink::loop();
   MSTcp::loop();
   MSDrive::loop(millis());
+  if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
+  xSaveIfDue();
   MSUI::loop();
 }
 
@@ -715,6 +775,18 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
     if (!body || strncmp(body + 2, m->text, strlen(m->text)) != 0) continue;
     if (m->status != MS_HEARD) { m->status = MS_HEARD; m->hops = 0; m->snr4 = snr4; }
     if (m->hops < 255) m->hops++;
+    if (MSMsgX* x = xFor(m->id)) {
+      if (x->nrep < MSX_REPS) {
+        MSRepeat& r = x->rep[x->nrep];
+        uint8_t hsz = pk.getPathHashSize(), cnt = pk.getPathHashCount();
+        r.hsz = hsz > 3 ? 3 : hsz; r.hops = cnt;
+        if (cnt) memcpy(r.hop, &pk.path[(cnt - 1) * hsz], r.hsz);   // the repeater we heard it from
+        r.snr4 = snr4; r.rssi = MSUplink::lastRawRssi();
+        uint32_t dt = (millis() - m->sent_ms) / 100; r.dt100 = dt > 65535 ? 65535 : (uint16_t)dt;
+      }
+      if (x->nrep < 255) x->nrep++;
+      _x_dirty_ms = millis() | 1;
+    }
     m->timeout_ms = m->hops;   // saved with the update record (unused for channel sends)
     if (snr4 > m->snr4) m->snr4 = snr4;
     persistUpdate(*m);

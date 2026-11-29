@@ -1,9 +1,13 @@
 // Firmware updates page (More > Updates): this firmware, channel (stable / beta), check now, what is new, install
-// with progress, restart, last result, daily check, and how to update from a computer or over USB. The work is in
+// with progress, restart, last result, daily check, and how to update from a computer or over USB.
+// Offline map card: the map pack on the radio and a one-tap download of the pack for the radio's MeshSonar region or the
+// region it is in (MSMapDl, docs/map-packs.md); "Other areas" lists the rest, nearest first when the position is known. The work is in
 // src/net/MSOta.cpp; a 300 ms timer here keeps the page live and raises the banner / restart question / upload page.
 #include "MSUIPriv.h"
 #include "MSOta.h"
 #include "MSWifi.h"
+#include "MSMapDl.h"
+#include "MSHandoff.h"
 #include "MyMesh.h"   // FIRMWARE_VERSION (MeshCore core)
 #include <esp_heap_caps.h>
 
@@ -18,6 +22,15 @@ static lv_obj_t *u_offer, *u_offer_title, *u_offer_notes, *u_install, *u_restart
 static lv_obj_t *u_bar, *u_pct, *u_local;
 static lv_timer_t* u_timer = nullptr;
 static int u_last_state = -1, u_last_prog = -1;
+
+// ---- offline map card
+static lv_obj_t *m_cur, *m_get, *m_why, *m_other, *m_bar, *m_status, *m_list, *m_pager, *m_prev, *m_next, *m_page;
+static int m_pick = -1;                  // region chosen (suggested or from the list)
+static int* m_ord = nullptr;             // list order: nearest first with a position, else A-Z (PSRAM)
+static int m_pg = 0, m_last_state = -1, m_last_prog = -1;
+static bool m_list_open = false, m_tried = false, m_was_ready = false;
+static const int M_ROWS = 6;
+static void refresh_maps();
 
 static void set_btn_text(lv_obj_t* b, const char* t) { lv_obj_t* l = lv_obj_get_child(b, 0); if (l) lv_label_set_text(l, t); }
 static void set_btn_colors(lv_obj_t* b, bool on) {
@@ -73,10 +86,188 @@ static void tick(lv_timer_t* t) {
              MSOta::readyVersion(), MS_FW_VERSION);
     askYesNo("Restart now?", q, "Restart", "Later", restart_answer, nullptr);
   }
+  if (cur_page == P_UPDATE && m_cur) {
+    // the region list (about 25 KB) loads by itself the first time the page is open on Wi-Fi: then Download is one tap
+    if (!m_tried && MSWifi::connected() && !MSMapDl::listReady() && !MSMapDl::working() && !MSOta::busy()) { m_tried = true; MSMapDl::fetchList(); }
+    int ms = (int)MSMapDl::state() + (MSMapDl::listReady() ? 8 : 0) + (MSWeb::busy() ? 16 : 0) + (MSHandoff::mapBusy() ? 32 : 0);
+    int mp = MSWeb::busy() ? MSWeb::progress() : 0;
+    if (ms != m_last_state || mp != m_last_prog) refresh_maps();
+  }
+  if (MSMapDl::working() || MSWeb::busy()) last_activity = millis();   // keep the screen on while a map is written
   int s = (int)MSOta::state(), p = MSOta::progress();
   if (MSOta::busy()) last_activity = millis();   // keep the screen on while an update runs
   if (cur_page == P_UPDATE && pages[P_UPDATE] && (s != u_last_state || p != u_last_prog || MSOta::pendingVerify()))
     refresh_update(false);
+}
+
+static void map_sort() {
+  int n = MSMapDl::count();
+  free(m_ord);
+  m_ord = n ? (int*)heap_caps_malloc(sizeof(int) * n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : nullptr;
+  if (!m_ord) return;
+  for (int i = 0; i < n; i++) m_ord[i] = i;            // the list comes sorted by name
+  double la, lo;
+  if (!my_position(la, lo)) return;
+  for (int i = 1; i < n; i++) {                        // insertion sort by distance (about 200 entries, once)
+    int v = m_ord[i]; float dv = MSMapDl::distanceKm(v, la, lo); int j = i - 1;
+    while (j >= 0 && MSMapDl::distanceKm(m_ord[j], la, lo) > dv) { m_ord[j + 1] = m_ord[j]; j--; }
+    m_ord[j + 1] = v;
+  }
+}
+static void map_get_answer(bool yes, void* ud) {
+  (void)ud;
+  if (yes && !MSMapDl::install(m_pick)) toast("Offline map", MSMapDl::lastResult());
+  refresh_maps();
+}
+static void map_get_cb(lv_event_t* e) {
+  (void)e;
+  if (MSMapDl::working() || MSWeb::busy() || MSHandoff::mapBusy()) return;
+  if (!MSMapDl::listReady() || m_pick < 0) {           // no list yet, or nothing to suggest: load it / open the list
+    if (!MSMapDl::listReady()) { if (!MSMapDl::fetchList()) toast("Offline map", MSMapDl::lastResult()); }
+    else { m_list_open = true; m_pg = 0; }
+    refresh_maps();
+    return;
+  }
+  const MSMapDl::Region* r = MSMapDl::at(m_pick);
+  char cur[28]; uint32_t bytes = 0;
+  bool have = MSMapDl::current(cur, sizeof(cur), bytes);
+  char q[240];
+  snprintf(q, sizeof(q), "Download the %s map (%.1f MB) over Wi-Fi? It takes a minute or two%s%s%s. Settings, contacts and messages are kept.",
+           r->name, r->size / 1048576.0, have ? " and replaces the map on the radio now (" : "", have ? cur : "", have ? ")" : "");
+  askYesNo("Download map?", q, "Download", "Cancel", map_get_answer, nullptr);
+}
+static void map_other_cb(lv_event_t* e) { (void)e; m_list_open = !m_list_open; m_pg = 0; refresh_maps(); }
+static void map_pick_async(void* ud) { (void)ud; refresh_maps(); map_get_cb(nullptr); }
+static void map_pick_cb(lv_event_t* e) {
+  m_pick = (int)(intptr_t)lv_event_get_user_data(e);
+  m_list_open = false;
+  lv_async_call(map_pick_async, nullptr);   // the list rows are rebuilt: never delete the row whose event is running
+}
+static void map_page_cb(lv_event_t* e) {
+  int d = lv_event_get_user_data(e) ? 1 : -1, pages = (MSMapDl::count() + M_ROWS - 1) / M_ROWS;
+  if (pages < 1) return;
+  m_pg = (m_pg + d + pages) % pages;
+  refresh_maps();
+}
+
+static void build_maps_card(lv_obj_t* l, int W) {
+  lv_obj_t* c = card(l, W, LV_SIZE_CONTENT);
+  lv_obj_set_style_pad_all(c, 8, 0);
+  flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_t* t = label(c, &ms_font_15b, C_TEXT, "Offline map");
+  (void)t;
+  m_cur = label(c, &ms_font_13, C_MUTED, "");
+  lv_obj_set_width(m_cur, W - 18);
+  lv_label_set_long_mode(m_cur, LV_LABEL_LONG_WRAP);
+  m_get = button(c, W - 18, 40, C_ACCENT, C_ON_ACCENT, "", map_get_cb, nullptr);
+  lv_obj_t* gl = lv_obj_get_child(m_get, 0);
+  if (gl) { lv_obj_set_width(gl, W - 34); lv_label_set_long_mode(gl, LV_LABEL_LONG_DOT); lv_obj_set_style_text_align(gl, LV_TEXT_ALIGN_CENTER, 0); }
+  m_why = label(c, &ms_font_11, C_MUTED, "");
+  lv_obj_set_width(m_why, W - 18);
+  lv_label_set_long_mode(m_why, LV_LABEL_LONG_WRAP);
+  m_bar = lv_bar_create(c);
+  lv_obj_set_size(m_bar, W - 18, 12);
+  lv_bar_set_range(m_bar, 0, 100);
+  lv_obj_set_style_bg_color(m_bar, C(C_SURF_HST), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(m_bar, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(m_bar, C(C_ACCENT), LV_PART_INDICATOR);
+  lv_obj_set_style_radius(m_bar, 6, LV_PART_MAIN);
+  lv_obj_set_style_radius(m_bar, 6, LV_PART_INDICATOR);
+  m_status = label(c, &ms_font_13, C_TEXT, "");
+  lv_obj_set_width(m_status, W - 18);
+  lv_label_set_long_mode(m_status, LV_LABEL_LONG_WRAP);
+  m_other = button(c, W - 18, 34, C_SURF_HI, C_TEXT, "Other areas", map_other_cb, nullptr);
+  m_list = box(c, W - 18, LV_SIZE_CONTENT, NONE);
+  flex(m_list, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  m_pager = box(c, W - 18, 34, NONE);
+  m_prev = button(m_pager, 60, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, map_page_cb, nullptr);
+  lv_obj_align(m_prev, LV_ALIGN_LEFT_MID, 0, 0);
+  m_page = label(m_pager, &ms_font_13, C_MUTED, "");
+  lv_obj_align(m_page, LV_ALIGN_CENTER, 0, 0);
+  m_next = button(m_pager, 60, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_RIGHT, map_page_cb, (void*)1);
+  lv_obj_align(m_next, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED,
+#ifdef MS_HAS_SD
+    "Also: install a map from meshsonar.com/firmware over USB, or copy a pack to the microSD card as /maps/map.msmp.");
+#else
+    "Also: pick your area on meshsonar.com/firmware when you Install or Update over USB.");
+#endif
+  lv_obj_set_width(sd, W - 18);
+  lv_label_set_long_mode(sd, LV_LABEL_LONG_WRAP);
+  m_last_state = -1; m_last_prog = -1;
+}
+
+static void refresh_maps() {
+  if (!m_cur) return;
+  bool wifi = MSWifi::connected(), work = MSMapDl::working(), writing = MSWeb::busy(), bt = MSHandoff::mapBusy();
+  int pr = writing ? MSWeb::progress() : 0;
+  m_last_state = (int)MSMapDl::state() + (MSMapDl::listReady() ? 8 : 0) + (writing ? 16 : 0) + (bt ? 32 : 0); m_last_prog = pr;
+  char cur[28]; uint32_t bytes = 0;
+  if (writing || bt) lbl_set(m_cur, bt ? "A map is arriving over Bluetooth. Keep the radio powered." : "Writing a new map into the radio. Keep it powered.");
+  else if (MSMapDl::current(cur, sizeof(cur), bytes)) {
+    char b[80]; snprintf(b, sizeof(b), "On the radio: %s · %.1f MB", cur, bytes / 1048576.0); lbl_set(m_cur, b);
+  } else lbl_set(m_cur, "No offline map on the radio. Download the one for your area.");
+
+  bool ready = MSMapDl::listReady();
+  if (ready && !m_was_ready) map_sort();              // a new list: order it once
+  m_was_ready = ready;
+  char why[48] = "";
+  if (ready && (m_pick < 0 || !MSMapDl::at(m_pick))) {
+    double la = 0, lo = 0; bool pos = my_position(la, lo);
+    m_pick = MSMapDl::suggest(pos, la, lo, why, sizeof(why));
+  } else if (ready && m_pick >= 0) {
+    double la = 0, lo = 0; char w2[48];
+    bool pos = my_position(la, lo);
+    if (MSMapDl::suggest(pos, la, lo, w2, sizeof(w2)) == m_pick) strcpy(why, w2);
+  }
+  const MSMapDl::Region* r = MSMapDl::at(m_pick);
+  char g[80];
+  if (!ready) snprintf(g, sizeof(g), work ? "Loading areas..." : LV_SYMBOL_DOWNLOAD "  Find the map for my area");
+  else if (r) snprintf(g, sizeof(g), LV_SYMBOL_DOWNLOAD "  %s · %.1f MB", r->name, r->size / 1048576.0);
+  else snprintf(g, sizeof(g), "Choose your area");
+  set_btn_text(m_get, g);
+  lv_obj_set_style_bg_color(m_get, C(wifi && !work && !writing && !bt ? C_ACCENT : C_SURF_HST), 0);
+  if (r && why[0]) { char w[80]; snprintf(w, sizeof(w), "Suggested: %s.", why); lbl_set(m_why, w); }
+  else if (ready && !r) lbl_set(m_why, "Set your position (Settings) or MeshSonar region (map) to get a suggestion, or pick below.");
+  else lbl_set(m_why, "");
+  show(m_why, lv_label_get_text(m_why)[0] != 0);
+
+  show(m_bar, writing);
+  if (writing) lv_bar_set_value(m_bar, pr, LV_ANIM_OFF);
+  const char* line = MSMapDl::stateText();
+  if (writing && !line[0]) line = "Receiving a map pack from a computer...";
+  if (!line[0]) line = MSMapDl::lastResult();
+  if (!line[0] && !wifi) line = "Connect to Wi-Fi (More > Wi-Fi) to download a map.";
+  char sl[150];
+  if (writing && pr > 0) { snprintf(sl, sizeof(sl), "%s %d %%", line, pr); line = sl; }
+  lbl_set(m_status, line);
+  show(m_status, line[0] != 0);
+
+  show(m_other, ready && !work && !writing);
+  set_btn_text(m_other, m_list_open ? "Close the list" : "Other areas");
+  bool lst = ready && m_list_open && !work && !writing;
+  show(m_list, lst); show(m_pager, lst);
+  if (!lst) { lv_obj_clean(m_list); return; }
+  int n = MSMapDl::count(), pages = (n + M_ROWS - 1) / M_ROWS;
+  if (m_pg >= pages) m_pg = 0;
+  lv_obj_clean(m_list);
+  double la = 0, lo = 0; bool pos = my_position(la, lo) && m_ord;
+  for (int k = m_pg * M_ROWS; k < n && k < (m_pg + 1) * M_ROWS; k++) {
+    int i = m_ord ? m_ord[k] : k;
+    const MSMapDl::Region* x = MSMapDl::at(i);
+    if (!x) continue;
+    char t[80];
+    float d = pos ? MSMapDl::distanceKm(i, la, lo) : -1;
+    if (d == 0) snprintf(t, sizeof(t), "%s · here · %.1f MB", x->name, x->size / 1048576.0);
+    else if (d > 0) snprintf(t, sizeof(t), "%s · %.0f km · %.1f MB", x->name, d, x->size / 1048576.0);
+    else snprintf(t, sizeof(t), "%s · %.1f MB", x->name, x->size / 1048576.0);
+    lv_obj_t* b = button(m_list, lv_obj_get_width(m_pager) > 0 ? lv_obj_get_width(m_pager) : SW - 34, 34, i == m_pick ? C_ACCENT_CT : C_SURF_HI,
+                         C_TEXT, t, map_pick_cb, (void*)(intptr_t)i);
+    lv_obj_t* bl = lv_obj_get_child(b, 0);
+    if (bl) { lv_obj_set_width(bl, lv_obj_get_width(b) - 12); lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT); }
+  }
+  char pg[40]; snprintf(pg, sizeof(pg), "%d / %d%s", m_pg + 1, pages, pos ? " · nearest first" : " · A-Z");
+  lbl_set(m_page, pg);
 }
 
 void build_update() {
@@ -145,6 +336,9 @@ void build_update() {
   lv_label_set_long_mode(u_offer_notes, LV_LABEL_LONG_WRAP);
   u_install = button(u_offer, W - 18, 40, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_DOWNLOAD "  Install", install_cb, nullptr);
 
+  // offline map for the owner's area
+  build_maps_card(l, W);
+
   // other ways
   u_local = label(l, &ms_font_11, C_ON_ACCENT_CT, "");
   lv_obj_set_width(u_local, W);
@@ -165,6 +359,7 @@ void build_update() {
 void refresh_update(bool lists) {
   (void)lists;
   if (!pages[P_UPDATE]) return;
+  refresh_maps();
   MSOta::State s = MSOta::state();
   bool busy = MSOta::busy();
   int pr = MSOta::progress();

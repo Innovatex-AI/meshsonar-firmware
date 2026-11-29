@@ -18,6 +18,7 @@
 #include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include "MSAppApi.h"   // local app API (/api/app/v1), MSAppApi.cpp
+#include "MSMapDl.h"    // map packs downloaded over Wi-Fi write the same partition
 
 namespace MSWeb {
 
@@ -47,9 +48,15 @@ static size_t written = 0, erased = 0, expected = 0;
 static bool reject = false;
 
 const char* code() { return session_code; }
-bool busy() { return is_busy; }
-int progress() { return prog; }
-bool takePackChanged() { if (pack_changed) { pack_changed = false; return true; } return false; }
+// the maps partition is written by a browser upload (here) or by a download on the radio (MSMapDl): the map closes its
+// pack while either runs and reopens it after either ends
+bool busy() { return is_busy || MSMapDl::busy(); }
+int progress() { return is_busy ? prog : MSMapDl::busy() ? MSMapDl::progress() : prog; }
+bool takePackChanged() {
+  bool dl = MSMapDl::takeChanged();
+  if (pack_changed || dl) { pack_changed = false; return true; }
+  return false;
+}
 const char* lastResult() { return result; }
 
 void serviceUI() { MSAppApi::serviceUI(); }   // app API calls (own handoff, MSAppApi.cpp)
@@ -83,6 +90,7 @@ static void handle_maps_upload() {
     expected = server->arg("size").toInt();
     if (!ok) { reject = true; return; }
     reject = false;
+    if (MSMapDl::working()) { snprintf(result, sizeof(result), "The radio is downloading a map. Try again when it is done."); reject = true; return; }
     if (MSHandoff::mapBusy()) { snprintf(result, sizeof(result), "A map pack is being loaded over Bluetooth."); reject = true; return; }
     part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "maps");
     if (!part) { snprintf(result, sizeof(result), "This firmware has no map partition."); reject = true; return; }

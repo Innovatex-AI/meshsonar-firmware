@@ -6,6 +6,7 @@
 #include "MSUplink.h"
 #include "MSWifi.h"
 #include "MSOta.h"
+#include "MSMapDl.h"
 #include "MSSd.h"
 #include "MSTcp.h"
 #include "UITask.h"
@@ -176,6 +177,14 @@ static void run(char* cmd) {
     Serial.printf("OK wifi %s\n", arg);
   } else if (strcmp(cmd, "web") == 0) {   // web server status: URL, running, screen code
     MSWeb::consoleStatus();
+  } else if (strcmp(cmd, "mapdl") == 0) {   // map pack download: "mapdl", "mapdl list", "mapdl get <slug>"
+    if (arg && strcmp(arg, "list") == 0) Serial.println(MSMapDl::fetchList() ? "OK mapdl list" : MSMapDl::lastResult());
+    else if (arg && strncmp(arg, "get ", 4) == 0) {
+      int k = -1;
+      for (int i = 0; i < MSMapDl::count(); i++) if (strcmp(MSMapDl::at(i)->slug, arg + 4) == 0) k = i;
+      if (k < 0) Serial.println("ERR unknown region (run mapdl list first)");
+      else Serial.println(MSMapDl::install(k) ? "OK mapdl get" : MSMapDl::lastResult());
+    } else MSMapDl::consoleStatus();
   } else if (strcmp(cmd, "ota") == 0) {
     MSOta::console(arg ? arg : "status");
   } else if (strcmp(cmd, "up") == 0) {

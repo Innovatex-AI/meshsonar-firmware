@@ -1,5 +1,6 @@
 // MeshSonar BLE hand-off: see MSHandoff.h and docs/handoff-protocol.md.
 #include "MSHandoff.h"
+#include "MSMapDl.h"    // Wi-Fi map download (same partition)
 #include "MSUplink.h"
 #include "MSWifi.h"
 #include "MSOta.h"
@@ -166,7 +167,7 @@ static void fx_begin_upload(uint8_t kind, uint32_t size, const uint8_t* sha, uin
     if (!MSOta::bleBegin(size, sha, e, sizeof(e))) { fx_fail(strstr(e, "busy") ? FE_BUSY : FE_TOO_LARGE, "%s", e); return; }
     fx.ota_on = true;
   } else {
-    if (MSWeb::busy()) { fx_fail(FE_BUSY, "A map pack is being loaded over Wi-Fi."); return; }
+    if (MSWeb::busy() || MSMapDl::working()) { fx_fail(FE_BUSY, "A map pack is being loaded over Wi-Fi."); return; }
     fx.part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "maps");
     uint32_t room = fx.part ? fx.part->size : 0;
     if (size > room) {

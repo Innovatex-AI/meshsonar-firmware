@@ -1,6 +1,7 @@
 // Firmware updates: MeshSonar feed check, HTTPS download into the inactive app slot, local upload (POST /update),
 // rollback safety. See MSOta.h for the design. Only the other app slot is written; nvs, spiffs (MeshCore identity,
 // contacts, settings, messages) and the maps partition are never touched.
+#include "MSUplink.h"
 #include "MSNetGate.h"
 #include "MSTlsWdt.h"
 #include "MSOta.h"
@@ -463,6 +464,7 @@ static void ota_task(void* arg) {
   task = nullptr;
   if (gated) MSNetGate::give();
   MSTlsWdt::end();
+  MSUplink::jobEnd();
   vTaskDelete(nullptr);
 }
 
@@ -471,13 +473,15 @@ static bool start_job(Job j) {
   if (st == REBOOTING) return false;
   if (!MSWifi::connected()) { save_result("No Wi-Fi: connect to a network first (More > Wi-Fi)."); return false; }
   // TLS buffers go to PSRAM (MSUplink sets the mbedTLS allocator); the task stack must be internal RAM (it writes flash)
+  MSUplink::makeRoom(6144 + 2048);
   size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   uint32_t stack = big >= 6144 + 2048 ? 6144 : 5120;
   if (big < stack + 1024) { save_result("Not enough free memory right now (%u KB). Turn off sharing or Bluetooth and try again.", (unsigned)(big / 1024)); return false; }
   prog = 0;
   st = (j == J_CHECK || j == J_CHECK_QUIET) ? CHECKING : DOWNLOADING;
+  MSUplink::jobStart();
   if (xTaskCreatePinnedToCore(ota_task, "msota", stack, (void*)(intptr_t)j, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) {
-    task = nullptr; st = IDLE;
+    MSUplink::jobEnd(); task = nullptr; st = IDLE;
     save_result("Could not start the update task (memory).");
     return false;
   }

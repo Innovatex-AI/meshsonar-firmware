@@ -412,6 +412,27 @@ static void mqtt_stop() {
   client = nullptr; mq_up = false;
 }
 
+// ---- other network jobs (see MSUplink.h)
+static volatile int jobs = 0;
+static volatile uint32_t job_end_ms = 0;
+static bool yielded = false;   // the live connection was stopped to make room
+static bool paused_for_job() {
+  if (!yielded) return false;
+  if (jobs > 0 || millis() - job_end_ms < 3000) return true;
+  yielded = false; return false;
+}
+bool makeRoom(size_t need) {
+  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= need) return true;
+  if (!client) return false;
+  mqtt_stop();
+  yielded = true; job_end_ms = millis();
+  snprintf(state, sizeof(state), "Paused while a download runs");
+  delay(30);   // the stopped task's stack is freed by the idle task
+  return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= need;
+}
+void jobStart() { jobs = jobs + 1; }
+void jobEnd() { if (jobs > 0) jobs = jobs - 1; job_end_ms = millis(); }
+
 #ifndef MS_MODEL_NAME
   #define MS_MODEL_NAME "Heltec V4 + Expansion Kit (MeshSonar)"
 #endif
@@ -567,7 +588,7 @@ void loop() {
     }
   }
 
-  bool want = share_on && MSWifi::connected() && MSWifi::timeSynced();
+  bool want = share_on && MSWifi::connected() && MSWifi::timeSynced() && !paused_for_job();
   if (want && !client) mqtt_start();
   if (!want && client) { mqtt_stop(); strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
   if (client && rtc_clock.getCurrentTime() + 600 > token_exp) { mqtt_stop(); }   // new token before the old one expires

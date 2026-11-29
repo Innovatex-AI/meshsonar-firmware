@@ -475,17 +475,19 @@ static void task_fn(void*) {
   task = nullptr; task_on = false;
   if (gated) MSNetGate::give();
   MSTlsWdt::end();
+  MSUplink::jobEnd();
   vTaskDelete(nullptr);
 }
 
 static bool ensure_task() {
   if (task_on) return true;
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (size_t)STACK + 1536) {
+  if (!MSUplink::makeRoom((size_t)STACK + 1536)) {
     snprintf(last_err, sizeof(last_err), "not enough internal RAM for the download task (%u)", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     return false;
   }
   task_on = true;
-  if (xTaskCreatePinnedToCore(task_fn, "msmapnet", STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) { task_on = false; task = nullptr; return false; }
+  MSUplink::jobStart();
+  if (xTaskCreatePinnedToCore(task_fn, "msmapnet", STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) { MSUplink::jobEnd(); task_on = false; task = nullptr; return false; }
   return true;
 }
 

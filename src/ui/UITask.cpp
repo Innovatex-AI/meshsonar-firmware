@@ -23,7 +23,20 @@
 // before setup() runs, sends those allocations to PSRAM. Buffers that must be internal (DMA, ISR) are allocated with
 // explicit caps by their drivers and are not affected.
 #include <esp_heap_caps.h>
-static struct ExtmemThreshold { ExtmemThreshold() { heap_caps_malloc_extmem_enable(256); } } s_extmem_threshold;
+// TLS (mbedTLS) allocates its record buffers and handshake state with heap_caps_calloc(INTERNAL) in this framework
+// build (CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC): ~40 KB a connection. With "Share live" holding one connection open, the
+// V4 (2 MB PSRAM) had no internal RAM left for a second one (update check, driver key, drive upload). Blocks of 256 bytes
+// and up now go to PSRAM (falling back to internal RAM), the way ESP-IDF's CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC does.
+#include <mbedtls/platform.h>
+static void* tls_calloc(size_t n, size_t size) {
+  size_t b = n * size;
+  void* p = b >= 256 ? heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : nullptr;
+  return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+static void tls_free(void* p) { heap_caps_free(p); }
+static struct ExtmemThreshold {
+  ExtmemThreshold() { heap_caps_malloc_extmem_enable(256); mbedtls_platform_set_calloc_free(tls_calloc, tls_free); }
+} s_extmem_threshold;
 
 static UITask* s_self = nullptr;
 static void raw_rx_hook(const uint8_t* raw, size_t len, int8_t snr4) { if (s_self) s_self->onRawRx(raw, len, snr4); }
@@ -409,9 +422,12 @@ static bool is_drive_ping(const ChannelDetails& ch, const char* text) {
   if (strcasecmp(ch.name, "#wardriving") != 0) return false;
   const char* sep = strstr(text, ": ");
   const char* t = sep ? sep + 2 : text;
-  if (strncmp(t, "MS:", 3) != 0) return false;
-  for (int i = 3; i < 13; i++) { char c = t[i]; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'))) return false; }
-  return t[13] == 0;
+  // MeshSonar's "MS:" + 10 [0-9a-z], and other wardriving apps' pings of the same shape ("MM:T1V2XUPB0g"): two capital
+  // letters, a colon, then 6 to 24 letters, digits, '_' or '-' (base64url) and nothing else
+  if (!(t[0] >= 'A' && t[0] <= 'Z' && t[1] >= 'A' && t[1] <= 'Z' && t[2] == ':')) return false;
+  int n = 0;
+  for (const char* c = t + 3; *c; c++, n++) if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || *c == '_' || *c == '-')) return false;
+  return n >= 6 && n <= 24;
 }
 
 void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const char* text) {
@@ -723,12 +739,12 @@ static void wardriving_read_once() {
   if (done) return;
   done = true;
   Preferences p;
-  if (p.begin("msui", true)) { bool m = p.getBool("mig3w", false); p.end(); if (m) return; }
+  if (p.begin("msui", true)) { bool m = p.getBool("mig3w2", false); p.end(); if (m) return; }
   for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
     ChannelDetails cd;
     if (the_mesh.getChannel(i, cd) && strcasecmp(cd.name, "#wardriving") == 0) { uint8_t k[6] = { (uint8_t)i, 0, 0, 0, 0, 0 }; s_self_mark_read(k); }
   }
-  if (p.begin("msui", false)) { p.putBool("mig3w", true); p.end(); }
+  if (p.begin("msui", false)) { p.putBool("mig3w2", true); p.end(); }
 }
 
 void UITask::loop() {

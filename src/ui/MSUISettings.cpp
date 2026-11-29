@@ -104,12 +104,12 @@ void clock_watch(uint32_t now) {
   if (gps) { if (!gps_since) gps_since = now ? now : 1; } else gps_since = 0;
   static uint32_t saved_ms = 0;
   if (!last_ms) {
-    if (t >= T2025) clk_src = CS_EST;
-    else {
-      Preferences p; uint32_t st = 0;
-      if (p.begin("msui", true)) { st = p.getUInt("clkt", 0); p.end(); }
-      if (st >= T2025) { rtc_clock.setCurrentTime(st); t = st; clk_src = CS_SAVED; Serial.printf("CLOCK restored from saved time %lu\n", (unsigned long)st); }
-    }
+    // after a restart the ESP32 keeps only the time last *set* (MeshCore's RTC backup), which can be well behind;
+    // the time saved every 10 minutes is newer then, and a clock never runs backwards across a restart
+    Preferences p; uint32_t st = 0;
+    if (p.begin("msui", true)) { st = p.getUInt("clkt", 0); p.end(); }
+    if (st >= T2025 && st > t + 60) { rtc_clock.setCurrentTime(st); t = st; clk_src = CS_SAVED; Serial.printf("CLOCK restored from saved time %lu\n", (unsigned long)st); }
+    else if (t >= T2025) clk_src = CS_EST;
     saved_ms = now ? now : 1;
   } else if (clk_manual_pending) {
     clk_manual_pending = false; clk_src = CS_MANUAL; clock_save(t); saved_ms = now ? now : 1;

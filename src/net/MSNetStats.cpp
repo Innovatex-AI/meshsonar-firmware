@@ -271,6 +271,7 @@ static void fetch_task(void*) {
   task_done = true;
   if (gated) MSNetGate::give();
   MSTlsWdt::end();
+  MSUplink::jobEnd();
   vTaskDelete(nullptr);
 }
 
@@ -295,7 +296,7 @@ void loop() {
   if (!wifi_since) { wifi_since = now; if (!force) next_ms = now + 10000; }   // let Wi-Fi and time settle first
   if (!force && (int32_t)(now - next_ms) < 0) return;
   if (done_ms && now - done_ms < 5000) return;   // the previous task's memory is released by the idle task first
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < STACK + 1536) {
+  if (!MSUplink::makeRoom(STACK + 1536)) {
     snprintf(state, sizeof(state), "Waiting for free memory");
     next_ms = now + 30000; force = false;
     return;
@@ -307,8 +308,9 @@ void loop() {
   work = cur;
   task_running = true;
   snprintf(state, sizeof(state), "Updating");
+  MSUplink::jobStart();
   if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ nullptr, 0) != pdPASS) {
-    task_running = false; snprintf(state, sizeof(state), "Waiting for free memory"); next_ms = now + 30000;
+    MSUplink::jobEnd(); task_running = false; snprintf(state, sizeof(state), "Waiting for free memory"); next_ms = now + 30000;
   }
 }
 

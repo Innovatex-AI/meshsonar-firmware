@@ -7,6 +7,7 @@
 // Threads: this file runs in the web task. Calls that need the UI loop's data go through MSAppApi's own handoff, which
 // the UI loop runs in serviceUI().
 #include "MSWifi.h"
+#include "MSUplink.h"
 #include "MSJOut.h"
 #include "MSWebPage.h"
 #include "MSOta.h"
@@ -19,9 +20,20 @@
 
 namespace MSWeb {
 
-static WebServer* server = nullptr;
+// sees whether a request is being handled (activity keeps the server open)
+class MSServer : public WebServer {
+public:
+  explicit MSServer(int port) : WebServer(port) {}
+  bool handling() const { return _currentStatus != HC_NONE; }
+};
+static MSServer* server = nullptr;
+// On demand (off by default): open(minutes) from the phone (BLE WEB_OPEN) or the Wi-Fi screen's "Phone/computer transfer"
+// button. It closes after that many minutes with no request; mDNS runs only while it is open.
+static volatile bool want_open = false;
+static volatile uint32_t idle_ms = 600000, last_activity = 0;
+static portMUX_TYPE open_mux = portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t task = nullptr;
-static bool running = false;
+static volatile bool srv_running = false;
 static char session_code[7] = "";
 static volatile bool is_busy = false;
 static volatile int prog = 0;
@@ -106,18 +118,52 @@ bool authorized(WebServer& s) { return &s == server && MSAppApi::authorized(s); 
 
 static void web_task(void*) {
   for (;;) {
+    uint32_t now = millis();
+    if (is_busy || (srv_running && server->handling())) last_activity = now;
+    if (want_open && now - last_activity > idle_ms) { want_open = false; Serial.println("WEB idle: closing"); }
+    if (!want_open) {
+      if (srv_running) { server->stop(); srv_running = false; Serial.println("WEB server off"); }
+      MSAppApi::webTick(false);   // closes the mDNS socket
+      bool die = false;
+      portENTER_CRITICAL(&open_mux);
+      if (!want_open) { task = nullptr; die = true; }
+      portEXIT_CRITICAL(&open_mux);
+      if (die) vTaskDelete(nullptr);
+    }
     bool want = MSWifi::connected();
-    if (want && !running) { server->begin(); running = true; Serial.println("WEB server on"); }
-    if (running && want) server->handleClient();
-    MSAppApi::webTick(running);   // mDNS responder for the app API
+    if (want && !srv_running) { server->begin(); srv_running = true; Serial.println("WEB server on"); }
+    if (srv_running && want) server->handleClient();
+    MSAppApi::webTick(srv_running);   // mDNS responder for the app API
     vTaskDelay(is_busy ? 1 : 5);
   }
+}
+
+void open(uint16_t minutes) {
+  if (minutes == 0) { close(); return; }
+  begin();
+  idle_ms = (uint32_t)minutes * 60000UL; last_activity = millis();
+  bool need = false;
+  portENTER_CRITICAL(&open_mux);
+  want_open = true; need = task == nullptr;
+  portEXIT_CRITICAL(&open_mux);
+  if (!need) return;
+  MSUplink::makeRoom(4096 + 1024);   // the task's stack is internal RAM
+  if (xTaskCreatePinnedToCore(web_task, "msweb", 4096, nullptr, 1, &task, 0) != pdPASS) { task = nullptr; want_open = false; Serial.println("WEB: no memory for the task"); }
+  else Serial.printf("WEB open for %u min idle, code %s\n", (unsigned)minutes, session_code);
+}
+void close() { want_open = false; }
+bool isOpen() { return want_open; }
+bool running() { return srv_running; }
+uint16_t minutesLeft() {
+  if (!want_open) return 0;
+  uint32_t used = millis() - last_activity;
+  return used >= idle_ms ? 0 : (uint16_t)((idle_ms - used + 59999) / 60000);
 }
 
 void begin() {
   if (server) return;
   snprintf(session_code, sizeof(session_code), "%06u", (unsigned)(esp_random() % 1000000));
-  server = new WebServer(80);
+  server = new MSServer(80);
   static const char* hdrs[] = { "X-MS", "Authorization" };   // app API: POST marker and token
   server->collectHeaders(hdrs, 2);
   server->on("/", HTTP_GET, handle_root);
@@ -125,14 +171,13 @@ void begin() {
   MSOta::registerRoutes(*server);
   MSAppApi::registerRoutes(*server);
   server->onNotFound([]() { send_err(404, "Not found"); });
-  xTaskCreatePinnedToCore(web_task, "msweb", 4096, nullptr, 1, &task, 0);
-  Serial.printf("WEB server on port 80, code %s\n", session_code);
+  Serial.printf("WEB routes ready (port 80 while open), code %s\n", session_code);
 }
 
 // ------------------------------------------------------------------ console
 void consoleStatus() {
   String ip = MSWifi::ip();
-  Serial.printf("WEB url=http://%s running=%d screen_code=%s maps_busy=%d stack_free=%u\n", ip.length() ? ip.c_str() : "-", running,
+  Serial.printf("WEB open=%d min_left=%u url=http://%s running=%d screen_code=%s maps_busy=%d stack_free=%u\n", (int)want_open, (unsigned)minutesLeft(), ip.length() ? ip.c_str() : "-", (int)srv_running,
                 session_code[0] ? session_code : "-", (int)is_busy, task ? (unsigned)uxTaskGetStackHighWaterMark(task) : 0);
 }
 

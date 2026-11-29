@@ -407,11 +407,11 @@ void refresh_thread() {
       lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
     }
     char meta[64];
-    if (m->kind == MK_CLI_OUT) { char clk[8]; fmt_clock(clk, sizeof(clk), m->ts); snprintf(meta, sizeof(meta), "%s · command%s", clk, m->status == MS_FAILED ? " not sent" : ""); }
+    if (m->kind == MK_CLI_OUT) { char clk[8], st[40]; fmt_clock(clk, sizeof(clk), m->ts); cli_state(m, st, sizeof(st)); snprintf(meta, sizeof(meta), "%s · command · %s", clk, st); }
     else if (m->kind == MK_CLI_IN) { char clk[8]; fmt_clock(clk, sizeof(clk), m->ts); snprintf(meta, sizeof(meta), "%s · reply · %.1f dB", clk, m->snr4 / 4.0f); }
     else if (mine) status_text(m, meta, sizeof(meta));
     else { char clk[8]; fmt_clock(clk, sizeof(clk), m->ts); snprintf(meta, sizeof(meta), "%s · %.1f dB · %d hop%s", clk, m->snr4 / 4.0f, m->hops, m->hops == 1 ? "" : "s"); }
-    uint32_t mc = m->kind == MK_CLI_OUT ? C_ON_ACCENT_CT : mine ? (m->status == MS_FAILED ? C_DANGER : (m->status == MS_DELIVERED ? C_ON_ACCENT_CT : C_BEACON)) : C_MUTED;
+    uint32_t mc = m->kind == MK_CLI_OUT ? (m->status == MS_FAILED ? C_DANGER : C_ON_ACCENT_CT) : mine ? (m->status == MS_FAILED ? C_DANGER : (m->status == MS_DELIVERED ? C_ON_ACCENT_CT : C_BEACON)) : C_MUTED;
     label(b, &ms_font_11, mc, meta);
     if (!mine && notify_is_mention(m->text)) {   // you were mentioned: make it stand out
       lv_obj_set_style_border_color(b, C(C_ACCENT), 0); lv_obj_set_style_border_width(b, 2, 0);

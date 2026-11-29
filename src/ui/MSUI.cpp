@@ -1837,6 +1837,7 @@ void loop() {
   MSWeb::serviceUI();                              // web console requests that need UI/mesh data run here
   home_loop();
   chat_loop();
+  nodes_loop(now);                                 // contact page answers and countdowns, discovery history
   map_loop(now);                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }
   MSRf::loop();                                   // spectrum scan bursts and signal probes (MSUIRf.cpp)

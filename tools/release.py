@@ -23,7 +23,9 @@ dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/
     <board>/<version>/boot_app0.bin, SHA256SUMS, release.json
     maps/<region>-<basemap>.msmp, maps/index.json, maps/index.txt
                                              offline map packs for the US regions (tools/regionpacks.py, --map-dir), shared
-                                             by every board: the flasher's area picker and More > Updates > Offline map
+                                             by every board: the flasher's area picker and More > Updates > Offline map.
+                                             --site does NOT copy maps/: the packs are served from a folder on the server
+                                             (meshsonar-infra stack/fwmaps, uploaded by scripts/deploy/fwmaps-sync.sh)
 
 A stable release also becomes a board's beta build when beta has nothing newer, so beta radios never lag stable.
 --site DIR copies dist/firmware into DIR: the current files (pages, feeds, manifests, ewt/) are replaced, older version
@@ -397,6 +399,8 @@ def main() -> None:
             dst.mkdir(parents=True, exist_ok=True)
             for item in src.iterdir():
                 d = dst / item.name
+                if src == out_root and item.name == "maps":
+                    continue                        # map packs live on the server, not in the site repo (Andy, Nov 29 2026)
                 if item.is_dir():
                     if item.name in ("ewt", "shots") or re.match(r"^\d+\.\d+\.\d+", item.name):
                         if d.exists():
@@ -404,8 +408,6 @@ def main() -> None:
                         shutil.copytree(item, d)
                     else:
                         sync(item, d)               # a board folder: older version folders in DIR stay
-                elif d.exists() and item.suffix == ".msmp" and d.stat().st_size == item.stat().st_size and sha256(d) == sha256(item):
-                    continue                        # map packs: about 1.3 GB, copy only the changed ones
                 else:
                     shutil.copyfile(item, d)
         sync(out_root, site)

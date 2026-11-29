@@ -476,7 +476,7 @@ static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "
 const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] : "?"; }
 
 bool pageByName(const char* n) {
-  for (int i = 0; i < P_COUNT; i++) if (strcmp(n, PAGE_NAMES[i]) == 0) { show_page((Page)i, true); return true; }
+  for (int i = 0; i < P_COUNT; i++) if (strcmp(n, PAGE_NAMES[i]) == 0) { wake(); show_page((Page)i, true); return true; }   // the console page command also wakes a dark or dimmed screen
   return false;
 }
 
@@ -1273,7 +1273,9 @@ static void build_wifi() {
   lv_obj_set_style_pad_all(w_web, 8, 0);
 
   lv_obj_t* hdr = box(body, SW - 12, 28, NONE);
-  lv_obj_t* hl = label(hdr, &ms_font_13, C_MUTED, "Networks · hold a saved one to forget it");
+  lv_obj_t* hl = label(hdr, &ms_font_13, C_MUTED, "Networks · hold one to forget it");
+  lv_obj_set_size(hl, SW - 12 - 64, lv_font_get_line_height(&ms_font_13));   // stops short of Scan (Large text ran under it)
+  lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT);
   lv_obj_align(hl, LV_ALIGN_LEFT_MID, 2, 0);
   lv_obj_t* sb = button(hdr, 56, 26, C_SURF_HI, C_ACCENT, "Scan", wifi_scan, nullptr);
   lv_obj_align(sb, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -1352,6 +1354,7 @@ static void build_sonar() {
     pressable(c);
     lv_obj_add_event_cb(c, sonar_toggle, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     s_sw_lbl[i] = label(c, &ms_font_13, C_TEXT, titles[i]);
+    lv_obj_set_size(s_sw_lbl[i], SW - 90, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(s_sw_lbl[i], LV_LABEL_LONG_DOT);   // clear of the On/Off pill
     lv_obj_align(s_sw_lbl[i], LV_ALIGN_TOP_LEFT, 10, 4);
     s_sw_sub[i] = label(c, &ms_font_11, C_MUTED, "");
     lv_obj_set_width(s_sw_sub[i], SW - 90); lv_label_set_long_mode(s_sw_sub[i], LV_LABEL_LONG_DOT);

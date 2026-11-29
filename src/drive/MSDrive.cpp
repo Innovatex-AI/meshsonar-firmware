@@ -4,6 +4,7 @@
 // server's validator (meshcore-insights src/lib/drive/validate.ts, handlers.ts, docs/MESHSONAR_DRIVE_FORMAT.md).
 // Notes, limits and the file format: docs/FEATURES.md "Drive".
 #include "MSDrive.h"
+#include "MSTlsWdt.h"
 #include "UITask.h"
 #include "MSUplink.h"
 #include "MSWifi.h"
@@ -942,6 +943,7 @@ static void wait_uplink_quiet() {
 }
 
 static void http_task(void*) {
+  MSTlsWdt::begin();   // see MSTlsWdt.h
   bool gated = MSNetGate::take();   // one background HTTPS job at a time
   wait_uplink_quiet();
   hdr_retry = -1;
@@ -981,6 +983,7 @@ static void http_task(void*) {
   job.status = status; job.retry_after = hdr_retry;
   if (gated) MSNetGate::give();
   job.running = false; job.done = true;
+  MSTlsWdt::end();
   vTaskDelete(nullptr);
 }
 

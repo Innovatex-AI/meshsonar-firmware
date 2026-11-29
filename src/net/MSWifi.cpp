@@ -197,17 +197,20 @@ void loop() {
       connecting = false;
       snprintf(state, sizeof(state), "Connected to %s", cur_ssid);
       auth_fails = 0;
-      MSWeb::begin();
-    } else if (st == WL_CONNECT_FAILED || now - connect_started > 20000 ||
+      // the web server (maps, updates, the app's Wi-Fi API, mDNS) no longer starts here: it opens on demand (MSWeb::open)
+    } else if ((st == WL_CONNECT_FAILED && (last_reason != 0 || now - connect_started > 8000)) || now - connect_started > 20000 ||
                last_reason == 15 || last_reason == 202 || last_reason == 204 || last_reason == 201) {
+      // WL_CONNECT_FAILED is left over from the previous attempt until the driver reports again: taken at face value,
+      // every retry after one real failure ended at 0 s and Wi-Fi never came back (Andy's V4, 2026-11-29). Only a
+      // disconnect reason reported since this attempt began (last_reason), or 8 s of it, counts.
       connecting = false;
       int r = last_reason;
-      bool auth = r == 15 || r == 202 || r == 204 || r == 2 || st == WL_CONNECT_FAILED;
+      bool auth = r == 15 || r == 202 || r == 204 || r == 2 || (st == WL_CONNECT_FAILED && r != 0);
       // The first try after a boot often fails with an auth reason (202) on some routers and the second works
       // (Greg's R8, 2026-11-29). A saved network: retry in 5 s, and only call it a wrong password after 3 in a row.
       if (auth) auth_fails++; else auth_fails = 0;
       if (auth && auth_fails < 3) snprintf(state, sizeof(state), "Connecting to %s (try %u)", cur_ssid, (unsigned)auth_fails + 1);
-      else if (auth) snprintf(state, sizeof(state), "Wrong password for %s", cur_ssid);
+      else if (auth) snprintf(state, sizeof(state), "%s refused the password: retrying (check it if this stays)", cur_ssid);
       else if (r == 201) snprintf(state, sizeof(state), "%s not found", cur_ssid);
       else snprintf(state, sizeof(state), "No answer from %s (reason %d)", cur_ssid, r);
       WiFi.disconnect(false, false);

@@ -859,10 +859,11 @@ static void free_buffers() {
 }
 
 static bool launch_task() {
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (size_t)STACK + 1536) { set_up("Waiting for free memory"); return false; }
+  if (!MSUplink::makeRoom((size_t)STACK + 1536)) { set_up("Waiting for free memory"); return false; }
   job.running = true; job.done = false; job.status = 0; job.retry_after = -1; job.resp_len = 0;
+  MSUplink::jobStart();
   if (xTaskCreatePinnedToCore(http_task, "msdrive", STACK, nullptr, 0,   /* idle priority, like MSNetStats / MSMapNet */ nullptr, 0) != pdPASS) {
-    job.running = false; set_up("Waiting for free memory"); return false;
+    MSUplink::jobEnd(); job.running = false; set_up("Waiting for free memory"); return false;
   }
   return true;
 }
@@ -936,7 +937,7 @@ static esp_err_t http_ev(esp_http_client_event_t* e) {
 static void wait_uplink_quiet() {
   uint32_t since = millis();
   for (int i = 0; i < 40; i++) {
-    if (!MSUplink::shareOn() || !MSWifi::connected() || MSUplink::mqttConnected()) return;
+    if (!MSUplink::connecting() || !MSWifi::connected()) return;
     if (millis() - since > 120000) return;
     vTaskDelay(pdMS_TO_TICKS(500));
   }
@@ -984,6 +985,7 @@ static void http_task(void*) {
   if (gated) MSNetGate::give();
   job.running = false; job.done = true;
   MSTlsWdt::end();
+  MSUplink::jobEnd();
   vTaskDelete(nullptr);
 }
 

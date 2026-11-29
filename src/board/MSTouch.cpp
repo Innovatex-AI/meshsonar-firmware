@@ -91,8 +91,15 @@ int MSTouch::readFrame(int pts[2][2], int ids[2]) {
   uint8_t sum = 0;
   for (int i = 0; i < 7; i++) sum += buf[i];
   bool ck = sum == buf[7];
-  if (ck && (buf[2] & 0x07)) _ck_seen = true;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  // Kit V2 (V4-R8): its controller sends the checksum; enforce it after 4 matching touch reports in a row. The V4 kit's
+  // controller puts something else in byte 7 (Andy's V4, 2026-11-29): there one chance match (1 in 256) used to turn
+  // checking on and every later touch was dropped, so the screen stopped answering to touch.
+  if (buf[2] & 0x07) { if (ck) { if (_ck_run < 4) _ck_run++; if (_ck_run >= 4) _ck_seen = true; } else if (!_ck_seen) _ck_run = 0; }
   if (_ck_seen && !ck) return -1;
+#else
+  (void)ck;
+#endif
   if (buf[2] == 0xFF) return -1;                                                     // bus read error
   int points = buf[2] & 0x07;
   if (points > 2) return -1;

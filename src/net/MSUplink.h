@@ -20,7 +20,7 @@ namespace MSUplink {
     bool mqtt_connected;
   };
 
-  struct RfPkt { uint32_t ts, ms; int8_t snr4, rssi; uint8_t len; uint8_t raw[40]; };
+  struct RfPkt { uint32_t ts, ms; int8_t snr4, rssi; uint8_t len; uint8_t raw[184]; };   // whole packet (Packets popup decodes it)
   int  recentPackets(RfPkt* out, int max);   // newest first (needs "Log what this radio hears" on)
   uint32_t packetsSeen();
   // the newest packet in the ring (true when there is one): its own SNR and RSSI, unlike the companion's radio stats,
@@ -35,14 +35,29 @@ namespace MSUplink {
   // with "Log what this radio hears" off: forced on, the tap is connected but nothing is logged or shared. Each user
   // forces it under its own bit (who: 0 the drive engine, 1 Drive's "Coverage now"); the tap stays forced while any is set.
   void setTapForced(bool on, uint8_t who = 0);
-  bool tapOn();                 // raw packets are reaching the hooks (capture on, or forced)
+  bool tapOn();
+  // Other network jobs (update check and download, map tiles, drive upload, region stats) each need a task stack of
+  // ~6-8 KB in one piece of internal RAM. With Bluetooth, Wi-Fi and the live connection up, the V4 (2 MB PSRAM) has
+  // ~12 KB left in small pieces (2026-11-29). makeRoom: true when the largest internal block is at least need; if it
+  // is not, the live connection steps aside (its task and socket are freed) until the job ends. Packets wait in the
+  // backlog meanwhile, nothing is lost. jobStart before creating the job's task, jobEnd when it finishes.
+  bool makeRoom(size_t need);
+  void jobStart();
+  void jobEnd();                 // raw packets are reaching the hooks (capture on, or forced)
 
   void begin(MultiSerialInterface* mux);
   void loop();
 
   bool captureOn();             // logging what the radio hears
   void setCapture(bool on);
-  bool shareOn();               // live upload to MeshSonar
+  // share mode (Settings > MeshSonar, NVS): Hand off (default: log; upload through the phone over BLE and in Wi-Fi batches),
+  // Live (persistent MQTT on Wi-Fi), Off. shareOn() = mode is not Off. setShare(true) picks Hand off when it was Off.
+  enum : uint8_t { SHARE_OFF = 0, SHARE_HANDOFF = 1, SHARE_LIVE = 2 };
+  uint8_t shareMode();
+  void setShareMode(uint8_t m);
+  const char* shareModeName(uint8_t m);
+  bool connecting();            // the MQTT client exists but is not connected yet (other TLS jobs wait for it)
+  bool shareOn();               // sharing (any mode but Off)
   bool mqttConnected();         // uplink session up (cheap, any task)
   void setShare(bool on);
   bool wardriveOn();            // also log a GPS point every 15 s while moving
@@ -53,7 +68,7 @@ namespace MSUplink {
   const char* stateText();
   void setLiveWindow(uint32_t seconds);   // test: shorter live window to exercise the backlog path
   uint32_t backlogSent();
-  void setBacklogMax(uint32_t seconds);   // oldest backlog the MeshSonar server accepts (3300 until PR #63 is live)
+  void setBacklogMax(uint32_t seconds);   // oldest backlog the MeshSonar server accepts (default 7 days less 10 min)
   uint32_t backlogMax();
   void getStats(Stats& s);
   // packets per hour for the last 24 hours, oldest first (from the log)
@@ -68,6 +83,22 @@ namespace MSUplink {
   int  setOwner(const char* key_hex, const char* name);   // 0 ok, -1 not 64 hex, -2 this radio's own key
   void clearOwner();
   int  tokenText(char* out, size_t n);        // the token claims (JSON) the next login sends
-  int  uniqueLastHops(int window_s);   // distinct last-hop repeaters (1-byte hash) heard in the window
+  int  uniqueLastHops(int window_s);
+
+  // BLE hand-off (MSHandoff, docs/handoff-protocol.md): read pending (shared, unsent) records from the flash log by seq,
+  // and clear the ranges the phone uploaded. Arduino loop task only (same as loop()).
+  struct HandRec { uint32_t seq, ts; uint16_t ms; int32_t lat, lon; int8_t snr4, rssi; uint8_t kind, len; uint8_t raw[184]; };
+  uint32_t pendingCount();
+  // while a MeshSonar app on BLE has done BK_INFO in Hand off mode it publishes live packets itself: records heard then are
+  // logged with shared = 0 (not backlog). Cleared on disconnect.
+  void setPhoneLive(bool on);
+  bool phoneLive();
+  uint32_t pendingFirst();                 // 0 when none
+  uint32_t pendingLast();
+  uint32_t pendingAfter(uint32_t seq);     // pending with a seq above this
+  void flushNow();                         // write buffered records to the log now
+  void handoffBegin(uint32_t from_seq);
+  int  handoffNext(HandRec& r, int budget);   // 1: r filled; 0: budget used, call again; -1: no more
+  uint32_t handoffAck(uint32_t first_seq, uint32_t last_seq);   // inclusive; returns how many were cleared   // distinct last-hop repeaters (1-byte hash) heard in the window
 
 }

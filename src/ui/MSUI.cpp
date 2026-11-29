@@ -7,7 +7,9 @@
 #include "MSImu.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
+#include "MSNetStats.h"
 #include "MSOta.h"
+#include "MSHandoff.h"
 #include "MSKeyboard.h"
 #include "MSHomeData.h"
 #include "MSDrive.h"
@@ -1062,7 +1064,7 @@ static void refresh_more() {
 // SD card, touch, motion sensor, rotation), Contacts and messages. Cells are made once; refresh changes their text.
 enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
        I_BLE, I_APP, I_WIFI, I_IP, I_WEB, I_UPLINK, I_OWNER, I_DRIVEKEY,
-       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT,
+       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP,
        I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
 static lv_obj_t* i_v[I_COUNT];
 
@@ -1100,7 +1102,8 @@ static void build_info() {
   i_v[I_RAM] = fact(g, F_WIDE, "Internal RAM free · largest block"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
   i_v[I_FLASH] = fact(g, F_WIDE, "Flash storage (SPIFFS)"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
-  i_v[I_ROT] = fact(g, F_HALF, "Rotation");
+  i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temperature");
+  button(body, iw, 34, C_SURF_HST, C_TEXT, "Sensor readings and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
   fact_caption(body, "CONTACTS AND MESSAGES");
   g = fact_grid(body, iw);
   i_v[I_CONTACTS] = fact(g, F_HALF, "Contacts");       i_v[I_HEARD1H] = fact(g, F_HALF, "Heard recently");
@@ -1187,6 +1190,7 @@ static void refresh_info() {
   if (TOUCH.isOk()) snprintf(b, sizeof(b), "OK · sensitivity %s", SENS[TOUCH.sensitivity() % 3]);
   lbl_set(i_v[I_TOUCH], b);
   lbl_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
+  snprintf(b, sizeof(b), "%.1f C (not air)", temperatureRead()); lbl_set(i_v[I_TEMP], b);
   snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); lbl_set(i_v[I_ROT], b);
   // contacts and messages
   snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); lbl_set(i_v[I_CONTACTS], b);
@@ -1250,6 +1254,9 @@ static void build_wifi() {
   lv_obj_set_style_bg_opa(w_web, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(w_web, 8, 0);
   lv_obj_set_style_pad_all(w_web, 8, 0);
+  pressable(w_web);   // "Phone/computer transfer": opens the radio's web server for 10 min idle, or closes it
+  lv_obj_add_event_cb(w_web, [](lv_event_t* e) { (void)e; if (MSWeb::isOpen()) MSWeb::close(); else MSWeb::open(10); refresh_page(P_WIFI, false); },
+                      LV_EVENT_CLICKED, nullptr);
 
   lv_obj_t* hdr = box(body, SW - 12, 28, NONE);
   lv_obj_t* hl = label(hdr, &ms_font_13, C_MUTED, "Networks · hold one to forget it");
@@ -1274,8 +1281,10 @@ static void refresh_wifi() {
   lv_label_set_text(w_state, st);
   if (MSWifi::connected()) {
     if (MSWeb::busy()) lv_label_set_text_fmt(w_web, "Receiving map pack... %d %%", MSWeb::progress());
-    else lv_label_set_text_fmt(w_web, "Load maps from a computer on this network:\nopen  http://%s  and enter code  %s%s%s",
-                               MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
+    else if (MSWeb::isOpen())
+      lv_label_set_text_fmt(w_web, "Phone/computer transfer is on (closes after %u min idle, tap to close):\nopen  http://%s  and enter code  %s%s%s",
+                            (unsigned)MSWeb::minutesLeft(), MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
+    else lv_label_set_text(w_web, LV_SYMBOL_UPLOAD "  Phone/computer transfer\nTap to open the radio's web page on this network (maps, updates, the app over Wi-Fi) for 10 min.");
     lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
   } else lv_obj_add_flag(w_web, LV_OBJ_FLAG_HIDDEN);
 
@@ -1315,7 +1324,10 @@ static void sonar_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
 static void sonar_toggle(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i == 0) MSUplink::setCapture(!MSUplink::captureOn());
-  if (i == 1) MSUplink::setShare(!MSUplink::shareOn());
+  if (i == 1) {   // Hand off -> Live -> Off -> Hand off
+    uint8_t m = MSUplink::shareMode();
+    MSUplink::setShareMode(m == MSUplink::SHARE_HANDOFF ? MSUplink::SHARE_LIVE : m == MSUplink::SHARE_LIVE ? MSUplink::SHARE_OFF : MSUplink::SHARE_HANDOFF);
+  }
   if (i == 2) MSUplink::setWardrive(!MSUplink::wardriveOn());
   refresh_page(P_SONAR, false);
 }
@@ -1327,18 +1339,18 @@ static void build_sonar() {
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 6, 0);
-  static const char* titles[3] = { "Log what this radio hears", "Share live to MeshSonar", "Wardrive: GPS track" };
+  static const char* titles[3] = { "Log what this radio hears", "Share with MeshSonar (tap: mode)", "Wardrive: GPS track" };
   for (int i = 0; i < 3; i++) {
     lv_obj_t* c = card(body, SW - 12, 42);
     pressable(c);
     lv_obj_add_event_cb(c, sonar_toggle, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     s_sw_lbl[i] = label(c, &ms_font_13, C_TEXT, titles[i]);
-    lv_obj_set_size(s_sw_lbl[i], SW - 90, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(s_sw_lbl[i], LV_LABEL_LONG_DOT);   // clear of the On/Off pill
+    lv_obj_set_size(s_sw_lbl[i], SW - 100, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(s_sw_lbl[i], LV_LABEL_LONG_DOT);   // clear of the On/Off pill
     lv_obj_align(s_sw_lbl[i], LV_ALIGN_TOP_LEFT, 10, 4);
     s_sw_sub[i] = label(c, &ms_font_11, C_MUTED, "");
-    lv_obj_set_width(s_sw_sub[i], SW - 90); lv_label_set_long_mode(s_sw_sub[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_width(s_sw_sub[i], SW - 100); lv_label_set_long_mode(s_sw_sub[i], LV_LABEL_LONG_DOT);
     lv_obj_align(s_sw_sub[i], LV_ALIGN_BOTTOM_LEFT, 10, -4);
-    lv_obj_t* pill = box(c, 48, 22, C_SURF_HI, 11);
+    lv_obj_t* pill = box(c, 62, 22, C_SURF_HI, 11);
     lv_obj_align(pill, LV_ALIGN_RIGHT_MID, -8, 0);
     label(pill, &ms_font_11, C_TEXT, "");
     lv_obj_center(lv_obj_get_child(pill, 0));
@@ -1380,11 +1392,14 @@ static void refresh_sonar() {
     lv_obj_t* pill = lv_obj_get_child(lv_obj_get_parent(s_sw_lbl[i]), 2);
     lv_obj_set_style_bg_color(pill, C(on[i] ? C_ACCENT : C_SURF_HI), 0);
     lv_obj_t* pl = lv_obj_get_child(pill, 0);
-    lv_label_set_text(pl, on[i] ? "On" : "Off");
+    lv_label_set_text(pl, i == 1 ? MSUplink::shareModeName(MSUplink::shareMode()) : on[i] ? "On" : "Off");
     lv_obj_set_style_text_color(pl, C(on[i] ? C_ON_ACCENT : C_MUTED), 0);
   }
   MSUplink::Stats st; MSUplink::getStats(st);
-  if (MSUplink::shareOn() && !MSWifi::connected())
+  if (MSUplink::shareMode() == MSUplink::SHARE_HANDOFF && !MSUplink::mqttConnected())
+    lv_label_set_text_fmt(s_state, "Hand off: kept in the log and uploaded by the MeshSonar app over Bluetooth, or in a short burst every 15 min on Wi-Fi. %lu to upload.",
+                          (unsigned long)MSUplink::pendingCount());
+  else if (MSUplink::shareOn() && !MSWifi::connected())
     lv_label_set_text(s_state, "Sharing is on. The radio uploads when it is on Wi-Fi; until then everything is kept in its log.");
   else if (MSUplink::shareOn())
     lv_label_set_text_fmt(s_state, "%s · region %s · as observer %02X%02X%02X%02X", MSUplink::stateText(), MSUplink::iata(),
@@ -1420,7 +1435,7 @@ static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == 
 
 void refresh_page(Page p, bool lists) {
   switch (p) {
-    case P_HOME: refresh_home(); break;
+    case P_HOME: MSNetStats::refreshIfOlder(15 * 60); refresh_home(); break;
     case P_CHATS: if (lists) refresh_chats(); break;
     case P_THREAD: if (lists) refresh_thread(); break;
     case P_NODES: if (lists) refresh_nodes(); break;
@@ -1678,6 +1693,16 @@ void loop() {
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MSWifi::loop();
   MSOta::loop();
+  {   // Bluetooth file transfer (MSHandoff): progress banner, keep the screen on, then the outcome
+    static int fx_last = -1; static uint32_t fx_shown = 0;
+    char b[96];
+    if (MSHandoff::progressText(b, sizeof(b))) {
+      last_activity = now;
+      int p = MSHandoff::progress();
+      if (p != fx_last || now - fx_shown > 3000) { fx_last = p; fx_shown = now; toast("Bluetooth transfer", b, -1); }
+    } else fx_last = -1;
+    if (MSHandoff::takeResult(b, sizeof(b))) toast("Bluetooth transfer", b, -1);
+  }
   MSWeb::serviceUI();                              // phone app API calls that need UI/mesh data run here
   home_loop();
   chat_loop();

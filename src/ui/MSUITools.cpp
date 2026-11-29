@@ -9,6 +9,10 @@
 #include "MSOta.h"
 #include "MSHomeData.h"
 #include <esp_heap_caps.h>
+#include <Packet.h>
+#include <Utils.h>
+#include <helpers/AdvertDataHelpers.h>
+#include "MSMapNet.h"
 
 namespace MSUI {
 
@@ -22,7 +26,7 @@ static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool 
   MSI_GPS, MSI_SENSORS, MSI_SONAR, MSI_WIFI, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
   "Chats", "Nodes", "Drive", "Discover", "Packets", "Trace", "Radio", "Radio stats", "GPS",
-  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert here", "Advert flood", "Screen off" };
+  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert", "Advert flood", "Screen off" };
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
 
@@ -31,7 +35,32 @@ enum { TS_NOISE, TS_LAST, TS_TX, TS_RX, TS_RECV, TS_ERR, TS_SENT, TS_BUDGET, TS_
 static lv_obj_t* ts_v[TS_COUNT];
 static lv_obj_t* tl_st[L_COUNT];
 static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_RFMON, L_TRACE, L_RADIO, L_STATS, L_GPS,
-                                 L_SENSORS, L_SONAR, L_ADVERT, L_FLOOD };
+                                 L_SONAR, L_ADVERT };   // Sensors moved to Device info; Advert asks nearby or whole mesh
+
+// Advert: one tile, two choices (nearby = zero hop, whole mesh = flood)
+static lv_obj_t* adv_pop = nullptr;
+static void adv_close() { if (adv_pop) { lv_obj_delete(adv_pop); adv_pop = nullptr; } }
+static void adv_pick(lv_event_t* e) {
+  int k = (int)(intptr_t) lv_event_get_user_data(e);
+  adv_close();
+  if (k == 1) { MSCmd::advert(false); toast("Advert", "Sent to nodes in direct range (zero hop)", -1); }
+  else if (k == 2) { MSCmd::advert(true); toast("Advert", "Sent by flood across the mesh", -1); }
+}
+static void adv_open() {
+  adv_close();
+  adv_pop = box(lv_layer_top(), SW, SH, NONE);
+  lv_obj_set_style_bg_color(adv_pop, lv_color_black(), 0); lv_obj_set_style_bg_opa(adv_pop, LV_OPA_50, 0);
+  lv_obj_add_flag(adv_pop, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(adv_pop, [](lv_event_t* ev) { if (lv_event_get_target_obj(ev) == adv_pop) adv_close(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* c = box(adv_pop, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
+  lv_obj_center(c); lv_obj_set_style_pad_all(c, 8, 0);
+  flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  label(c, &ms_font_13, C_TEXT, "Send an advert");
+  int bw = SW - 56;
+  button(c, bw, 38, C_ACCENT, C_ON_ACCENT, "Nearby (zero hop)", adv_pick, (void*)1);
+  button(c, bw, 38, C_SURF_HST, C_TEXT, "Whole mesh (flood)", adv_pick, (void*)2);
+  button(c, bw, 34, C_SURF_HST, C_MUTED, "Cancel", adv_pick, (void*)0);
+}
 
 static void show_stats() {   // Radio stats: ask the radio, open Tools and bring the stats card into view
   MSCmd::stats(1); MSCmd::stats(2); MSCmd::stats(0);
@@ -55,7 +84,7 @@ void launch_go(int id) {
     case L_WIFI: if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); break;
     case L_UPDATE: showPage(P_UPDATE); break;
     case L_SETTINGS: showPage(P_SETTINGS); break;
-    case L_ADVERT: MSCmd::advert(false); toast("Advert", "Sent to nodes in direct range (zero hop)", -1); break;
+    case L_ADVERT: adv_open(); break;
     case L_FLOOD: MSCmd::advert(true); toast("Advert", "Sent by flood across the mesh", -1); break;
     case L_SCREEN_OFF: ui_sleep(); break;
   }
@@ -110,7 +139,8 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       break;
     }
     case L_SONAR:
-      if (MSUplink::shareOn()) { snprintf(out, n, "%s", MSUplink::mqttConnected() ? "Sharing" : "Share waiting"); *hot = MSUplink::mqttConnected(); }
+      if (MSUplink::shareMode() == MSUplink::SHARE_LIVE) { snprintf(out, n, "%s", MSUplink::mqttConnected() ? "Live" : "Live waiting"); *hot = MSUplink::mqttConnected(); }
+      else if (MSUplink::shareMode() == MSUplink::SHARE_HANDOFF) { snprintf(out, n, "Hand off"); *hot = true; }
       else snprintf(out, n, "%s", MSUplink::captureOn() ? "Logging" : "Off");
       break;
     case L_WIFI:
@@ -123,7 +153,7 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       else snprintf(out, n, "v" MS_FW_VERSION);
       break;
     case L_SETTINGS: snprintf(out, n, "All settings"); break;
-    case L_ADVERT: snprintf(out, n, "Nearby only"); break;
+    case L_ADVERT: snprintf(out, n, "Nearby or mesh"); break;
     case L_FLOOD: snprintf(out, n, "Whole mesh"); break;
     case L_SCREEN_OFF: snprintf(out, n, "Saves power"); break;
   }
@@ -212,7 +242,113 @@ static void rf_raw(const uint8_t* raw, size_t len, int8_t snr4) {
 static const int RF_ROWS = 30, RF_RING = 48;
 static lv_obj_t *rf_list, *rf_sub, *rf_empty, *rf_chip[G_COUNT];
 static lv_obj_t *rf_row[RF_ROWS], *rf_type[RF_ROWS], *rf_route[RF_ROWS], *rf_age[RF_ROWS], *rf_sig[RF_ROWS];
+static int rf_map[RF_ROWS];   // row -> index in rf_buf
 static MSUplink::RfPkt* rf_buf = nullptr;   // PSRAM (48 x 52 bytes is too much for the loop task's stack)
+
+// ------------------------------------------------------------------ Packets: tap a row for the packet's analysis
+// Type, route, every hop with its repeater name (contacts, then MeshSonar's repeater list), signal, size; adverts:
+// name, kind and position; group text: shown only for channels this radio has the key for (the packet's MAC must
+// check out with that key, so nothing is guessed); direct messages stay encrypted (only their two ends can read them).
+static MSUplink::RfPkt pa_pkt;
+static lv_obj_t* pa_sheet = nullptr;
+static void pa_close() { if (pa_sheet) { lv_obj_delete(pa_sheet); pa_sheet = nullptr; } }
+static void pa_hop(const uint8_t* h, int sz, char* out, size_t n) {
+  char hex[8]; int k = 0; for (int i = 0; i < sz && i < 3; i++) k += snprintf(hex + k, sizeof(hex) - k, "%02X", h[i]);
+  ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo c; int hits = 0; char first[33] = "";
+  while (it.hasNext(&the_mesh, c)) if (memcmp(c.id.pub_key, h, sz) == 0) { if (!hits) strncpy(first, c.name, 32); hits++; }
+  if (hits) { snprintf(out, n, hits > 1 ? "%s %s (+%d)" : "%s %s", hex, first, hits - 1); return; }
+  const MSMapNet::Rpt* rp = MSMapNet::rpts();
+  for (int i = 0; rp && i < MSMapNet::rptCount() && sz <= 4; i++) if (memcmp(rp[i].key, h, sz) == 0 && rp[i].name[0]) { snprintf(out, n, "%s %s", hex, rp[i].name); return; }
+  snprintf(out, n, "%s (unknown)", hex);
+}
+static void pa_row(lv_obj_t* c, const char* k, const char* v) {
+  lv_obj_t* r = box(c, LV_PCT(100), LV_SIZE_CONTENT, NONE);
+  flex(r, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  label(r, &ms_font_11, C_MUTED, k);
+  lv_obj_t* l = label(r, &ms_font_13, C_TEXT, v);
+  lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+}
+static const char* PA_TYPE[16] = { "Request", "Response", "Direct message", "Acknowledgement", "Advert", "Group text",
+  "Group data", "Anonymous request", "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw custom" };
+static const char* PA_ROUTE[4] = { "Flood with transport codes", "Flood", "Direct", "Direct with transport codes" };
+static void pa_show() {
+  pa_close();
+  const MSUplink::RfPkt& p = pa_pkt;
+  int len = p.len < (int)sizeof(p.raw) ? p.len : (int)sizeof(p.raw);
+  mesh::Packet pk;
+  bool ok = len >= 2 && pk.readFrom(p.raw, (uint8_t)len);
+  pa_sheet = box(lv_layer_top(), SW, SH, NONE);
+  lv_obj_set_style_bg_color(pa_sheet, lv_color_black(), 0); lv_obj_set_style_bg_opa(pa_sheet, LV_OPA_60, 0);
+  lv_obj_add_flag(pa_sheet, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* pnl = box(pa_sheet, SW - 12, SH - 12, C_SURF_HI, 12);
+  lv_obj_center(pnl); lv_obj_set_style_pad_all(pnl, 8, 0);
+  flex(pnl, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_t* hd = box(pnl, LV_PCT(100), 30, NONE);
+  int type = (p.raw[0] >> 2) & 15, route = p.raw[0] & 3;
+  lv_obj_t* tl = label(hd, &ms_font_13, C_ACCENT, PA_TYPE[type]); lv_obj_align(tl, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* cb = button(hd, 40, 30, C_SURF_HST, C_TEXT, LV_SYMBOL_CLOSE, [](lv_event_t*) { pa_close(); }, nullptr);
+  lv_obj_align(cb, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_t* c = box(pnl, LV_PCT(100), SH - 12 - 16 - 36, NONE);
+  lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_scroll_dir(c, LV_DIR_VER);
+  flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  char v[420];
+  time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), "%a %b %d, %H:%M:%S", &lt);
+  pa_row(c, "Heard", p.ts > 1700000000UL ? v : "Time not set");
+  pa_row(c, "Route", PA_ROUTE[route]);
+  if (!ok) { snprintf(v, sizeof(v), "Could not decode this packet (%d bytes kept)", len); pa_row(c, "Packet", v); return; }
+  int hops = pk.getPathHashCount(), hsz = pk.getPathHashSize();
+  if (!hops) pa_row(c, "Hops", pk.isRouteDirect() ? "0: direct, no repeaters left in the path" : "0: heard straight from the sender");
+  else {
+    int k = snprintf(v, sizeof(v), "%d repeater%s (first first):", hops, hops == 1 ? "" : "s");
+    for (int i = 0; i < hops && k < (int)sizeof(v) - 50; i++) { char nm[48]; pa_hop(&pk.path[i * hsz], hsz, nm, sizeof(nm)); k += snprintf(v + k, sizeof(v) - k, "\n> %s", nm); }
+    if (pk.isRouteFlood()) snprintf(v + k, sizeof(v) - k, "\n> this radio");
+    pa_row(c, pk.isRouteDirect() ? "Path still to go (direct)" : "Path so far", v);
+  }
+  snprintf(v, sizeof(v), "SNR %+.1f dB · RSSI %d dBm · %d bytes (payload %d)", p.snr4 / 4.0f, p.rssi, p.len, pk.payload_len);
+  pa_row(c, "Signal and size", v);
+  if (type == PAYLOAD_TYPE_ADVERT && pk.payload_len > PUB_KEY_SIZE + 4 + SIGNATURE_SIZE) {
+    const uint8_t* ad = pk.payload + PUB_KEY_SIZE + 4 + SIGNATURE_SIZE;
+    AdvertDataParser ap(ad, pk.payload_len - (PUB_KEY_SIZE + 4 + SIGNATURE_SIZE));
+    static const char* KIND[5] = { "?", "Companion", "Repeater", "Room", "Sensor" };
+    int kd = ap.getType(); if (kd > 4) kd = 0;
+    char key[16]; snprintf(key, sizeof(key), "%02X%02X%02X%02X%02X%02X", pk.payload[0], pk.payload[1], pk.payload[2], pk.payload[3], pk.payload[4], pk.payload[5]);
+    int k = snprintf(v, sizeof(v), "%s · %s · key %s", ap.hasName() ? ap.getName() : "(no name)", KIND[kd], key);
+    if (ap.hasLatLon()) snprintf(v + k, sizeof(v) - k, "\nPosition %.5f, %.5f", ap.getLat(), ap.getLon());
+    pa_row(c, "Advert", v);
+  } else if (type == PAYLOAD_TYPE_GRP_TXT && pk.payload_len > PATH_HASH_SIZE + CIPHER_MAC_SIZE) {
+    bool shown = false;
+    for (int i = 0; i < MAX_GROUP_CHANNELS && !shown; i++) {
+      ChannelDetails d;
+      if (!the_mesh.getChannel(i, d) || d.name[0] == 0 || memcmp(pk.payload, d.channel.hash, PATH_HASH_SIZE) != 0) continue;
+      uint8_t plain[MAX_PACKET_PAYLOAD + 1];
+      int n = mesh::Utils::MACThenDecrypt(d.channel.secret, plain, &pk.payload[PATH_HASH_SIZE], pk.payload_len - PATH_HASH_SIZE);
+      if (n <= 5) continue;   // MAC failed: not this channel (hashes are only 1 byte)
+      plain[n] = 0;
+      snprintf(v, sizeof(v), "%s\n%s", d.name, (const char*)&plain[5]);
+      pa_row(c, "Group message (your channel)", v); shown = true;
+    }
+    if (!shown) pa_row(c, "Group message", "Encrypted for a channel this radio does not have");
+  } else if (type == PAYLOAD_TYPE_TXT_MSG || type == PAYLOAD_TYPE_REQ || type == PAYLOAD_TYPE_RESPONSE || type == PAYLOAD_TYPE_PATH) {
+    if (pk.payload_len >= 2) {
+      char to[48], fr[48]; pa_hop(&pk.payload[0], 1, to, sizeof(to)); pa_hop(&pk.payload[1], 1, fr, sizeof(fr));
+      bool mine = pk.payload[0] == the_mesh.self_id.pub_key[0];
+      snprintf(v, sizeof(v), "To %s%s\nFrom %s\nEncrypted: only the two ends can read it%s", to, mine ? " (maybe this radio)" : "", fr, mine ? ". Messages to you are in Chats." : "");
+      pa_row(c, "Addressed", v);
+    }
+  } else if (type == PAYLOAD_TYPE_ACK && pk.payload_len >= 4) {
+    uint32_t a; memcpy(&a, pk.payload, 4); snprintf(v, sizeof(v), "Checksum %08lX (confirms a direct message arrived)", (unsigned long)a);
+    pa_row(c, "Acknowledgement", v);
+  }
+  int k = 0; for (int i = 0; i < len && k < (int)sizeof(v) - 4; i++) k += snprintf(v + k, sizeof(v) - k, "%02X%s", p.raw[i], (i % 16 == 15) ? "\n" : " ");
+  pa_row(c, "Raw bytes", v);
+}
+static void rf_row_cb(lv_event_t* e) {
+  int k = (int)(intptr_t) lv_event_get_user_data(e);
+  if (!rf_buf || k < 0 || k >= RF_ROWS) return;
+  pa_pkt = rf_buf[rf_map[k]];
+  pa_show();
+}
 static bool rf_paused = false;
 static void rf_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
 static void rf_pause(lv_event_t* e) {
@@ -268,6 +404,8 @@ void build_rfmon() {
     rf_sig[i] = label(r, &ms_font_11, C_MUTED, "");
     lv_obj_set_size(rf_sig[i], SW - 16, l11); lv_label_set_long_mode(rf_sig[i], LV_LABEL_LONG_DOT); lv_obj_set_pos(rf_sig[i], 8, 2 + l13);
     lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r, rf_row_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
   rf_empty = label(rf_list, &ms_font_13, C_MUTED, "");
   lv_obj_set_width(rf_empty, SW - 20); lv_label_set_long_mode(rf_empty, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(rf_empty, 10, 0);
@@ -307,6 +445,7 @@ void refresh_rfmon() {
     int hops = 0, hsz = 1; uint8_t last_hop = 0;
     if (o < p.len) { hsz = (p.raw[o] >> 6) + 1; hops = p.raw[o] & 63; if (hops && o + hsz * hops < (int)sizeof(p.raw)) last_hop = p.raw[o + 1 + hsz * (hops - 1)]; }
     int k = shown++;
+    rf_map[k] = i;
     lv_obj_remove_flag(rf_row[k], LV_OBJ_FLAG_HIDDEN);
     lbl_set(rf_type[k], PTYPE[type]);
     lbl_color(rf_type[k], group_color(g));

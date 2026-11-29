@@ -13,6 +13,8 @@
 #include "MSRf.h"
 #include "MSHomeData.h"
 #include "MSDrive.h"
+#include "MSSd.h"
+#include <SPIFFS.h>
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
 #include <src/core/lv_obj_draw_private.h>
@@ -67,7 +69,6 @@ static lv_obj_t* nav; static lv_obj_t* nav_btn[5]; static lv_obj_t* nav_badge;
 lv_obj_t* pages[P_COUNT];
 Page cur_page = P_HOME;
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
-static lv_obj_t* i_text;
 
 static uint32_t last_seq = 0, last_list_refresh = 0, last_status = 0, last_label_refresh = 0;
 bool list_dirty = true;
@@ -121,6 +122,45 @@ lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const
   if (txt) { lv_obj_t* l = label(b, &ms_font_13, fg, txt); lv_obj_center(l); }
   if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
   return b;
+}
+
+// ------------------------------------------------------------------ fact grids (GPS, Device info, Radio stats)
+static const int FACT_GAP = 4;
+lv_obj_t* fact_grid(lv_obj_t* parent, int w) {
+  lv_obj_t* g = box(parent, w, LV_SIZE_CONTENT, NONE);
+  flex(g, LV_FLEX_FLOW_ROW_WRAP, FACT_GAP, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_user_data(g, (void*)(intptr_t)w);   // coords are not laid out yet when cells are added
+  return g;
+}
+lv_obj_t* fact(lv_obj_t* grid, int span, const char* key) {
+  int gw = (int)(intptr_t) lv_obj_get_user_data(grid);
+  bool full = span == F_FULL || (span == F_WIDE && portrait());
+  int w = full ? gw : (gw - FACT_GAP) / 2;
+  int lk = lv_font_get_line_height(&ms_font_11), lv = lv_font_get_line_height(&ms_font_13);
+  lv_obj_t* c = box(grid, w, 3 + lk + lv + 3, C_SURF, 6);
+  lv_obj_t* k = label(c, &ms_font_11, C_MUTED, key);
+  lv_obj_set_size(k, w - 12, lk); lv_label_set_long_mode(k, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(k, 7, 2);
+  lv_obj_t* v = label(c, &ms_font_13, C_TEXT, "-");
+  lv_obj_set_size(v, w - 12, lv); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(v, 7, 2 + lk);
+  return v;
+}
+lv_obj_t* fact_caption(lv_obj_t* parent, const char* t) {
+  lv_obj_t* l = label(parent, &ms_font_11, C_ACCENT, t);
+  lv_obj_set_style_pad_top(l, 4, 0);
+  lv_obj_set_style_pad_left(l, 2, 0);
+  return l;
+}
+bool lbl_set(lv_obj_t* l, const char* t) {
+  if (!l || !strcmp(lv_label_get_text(l), t)) return false;
+  lv_label_set_text(l, t);
+  return true;
+}
+void lbl_color(lv_obj_t* l, uint32_t c) {
+  if (!l) return;
+  lv_color_t want = C(c);
+  if (!lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), want)) lv_obj_set_style_text_color(l, want, 0);
 }
 
 // ------------------------------------------------------------------ launcher tiles (Home, Tools, More)
@@ -1042,38 +1082,146 @@ static void refresh_more() {
   launch_status(L_WEBCON, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WEBCON], b, hot);
 }
 
+// Device info: a dense two-column table in groups, what people check first on top: Radio (name, key, frequency and
+// modulation, TX power, airtime, noise), Connections (Bluetooth and its PIN, phone app, Wi-Fi and IP, web console,
+// MeshSonar uplink and account, drive driver key), Device (board, firmware, MeshCore, battery, uptime, memory, storage,
+// SD card, touch, motion sensor, rotation), Contacts and messages. Cells are made once; refresh changes their text.
+enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
+       I_BLE, I_APP, I_WIFI, I_IP, I_WEB, I_UPLINK, I_OWNER, I_DRIVEKEY,
+       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT,
+       I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
+static lv_obj_t* i_v[I_COUNT];
+
 static void info_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
 
 static void build_info() {
   lv_obj_t* p = pages[P_INFO] = make_page(true);
-  header(p, "Device info", info_back, nullptr, nullptr, nullptr);
-  lv_obj_t* l = scroll_list(p, SW, FH() - 34);
-  lv_obj_set_pos(l, 0, 34);
-  lv_obj_set_style_pad_all(l, 8, 0);
-  i_text = label(l, &ms_font_13, C_TEXT, "");
-  lv_obj_set_width(i_text, SW - 16);
-  lv_label_set_long_mode(i_text, LV_LABEL_LONG_WRAP);
+  lv_obj_t* sub = nullptr;
+  header(p, "Device info", info_back, nullptr, nullptr, &sub);
+  lv_label_set_text(sub, "MeshSonar " MS_FW_VERSION " · MeshCore " MS_CORE_VERSION);
+  lv_obj_set_width(sub, SW - 56); lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
+  lv_obj_t* body = scroll_list(p, SW, FH() - 34);
+  lv_obj_set_pos(body, 0, 34);
+  lv_obj_set_style_pad_all(body, 6, 0);
+  lv_obj_set_style_pad_row(body, 4, 0);
+  int iw = SW - 12;
+  fact_caption(body, "RADIO");
+  lv_obj_t* g = fact_grid(body, iw);
+  i_v[I_NAME] = fact(g, F_WIDE, "Name");               i_v[I_KEY] = fact(g, F_WIDE, "Public key");
+  i_v[I_FREQ] = fact(g, F_HALF, "Frequency");          i_v[I_MOD] = fact(g, F_HALF, "Bandwidth · SF · CR");
+  i_v[I_TX] = fact(g, F_HALF, "TX power");             i_v[I_AIR] = fact(g, F_HALF, "Airtime since start");
+  i_v[I_NOISE] = fact(g, F_HALF, "Noise floor");       i_v[I_LAST] = fact(g, F_HALF, "Last packet");
+  fact_caption(body, "CONNECTIONS");
+  g = fact_grid(body, iw);
+  i_v[I_BLE] = fact(g, F_HALF, "Bluetooth");           i_v[I_APP] = fact(g, F_HALF, "Phone app");
+  i_v[I_WIFI] = fact(g, F_HALF, "Wi-Fi");              i_v[I_IP] = fact(g, F_HALF, "IP address");
+  i_v[I_WEB] = fact(g, F_FULL, "Web console (upload code)");
+  i_v[I_UPLINK] = fact(g, F_HALF, "MeshSonar uplink"); i_v[I_OWNER] = fact(g, F_HALF, "MeshSonar account");
+  i_v[I_DRIVEKEY] = fact(g, F_FULL, "Drive upload (driver key)");
+  fact_caption(body, "DEVICE");
+  g = fact_grid(body, iw);
+  i_v[I_BOARD] = fact(g, F_FULL, "Board");
+  i_v[I_FW] = fact(g, F_HALF, "MeshSonar firmware");   i_v[I_CORE] = fact(g, F_HALF, "MeshCore");
+  i_v[I_BATT] = fact(g, F_HALF, "Battery");            i_v[I_UP] = fact(g, F_HALF, "Uptime");
+  i_v[I_RAM] = fact(g, F_WIDE, "Internal RAM free · largest block"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
+  i_v[I_FLASH] = fact(g, F_WIDE, "Flash storage (SPIFFS)"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
+  i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
+  i_v[I_ROT] = fact(g, F_HALF, "Rotation");
+  fact_caption(body, "CONTACTS AND MESSAGES");
+  g = fact_grid(body, iw);
+  i_v[I_CONTACTS] = fact(g, F_HALF, "Contacts");       i_v[I_HEARD1H] = fact(g, F_HALF, "Heard recently");
+  i_v[I_MSGS] = fact(g, F_HALF, "Messages stored");    i_v[I_UNREAD] = fact(g, F_HALF, "Unread");
+}
+
+static void fmt_kb(char* out, size_t n, uint32_t bytes) {
+  if (bytes >= 1048576) snprintf(out, n, "%.1f MB", bytes / 1048576.0f); else snprintf(out, n, "%u KB", (unsigned)(bytes / 1024));
 }
 
 static void refresh_info() {
   NodePrefs* pr = T->prefs();
   const uint8_t* pk = the_mesh.self_id.pub_key;
+  char b[128], x[24], y[24];
+  static uint32_t asked = 0, fs_at = 0;
+  static char fs_txt[40] = "-";
+  uint32_t now = millis();
+  if (!asked || now - asked > 15000) { asked = now; MSCmd::stats(1); }
+  // radio
+  lbl_set(i_v[I_NAME], pr->node_name);
+  snprintf(b, sizeof(b), "%02X%02X%02X%02X %02X%02X%02X%02X...", pk[0], pk[1], pk[2], pk[3], pk[4], pk[5], pk[6], pk[7]);
+  lbl_set(i_v[I_KEY], b);
+  snprintf(b, sizeof(b), "%.3f MHz", pr->freq); lbl_set(i_v[I_FREQ], b);
+  snprintf(b, sizeof(b), "%g kHz · SF%d · CR%d", pr->bw, pr->sf, pr->cr); lbl_set(i_v[I_MOD], b);
+  snprintf(b, sizeof(b), "%d dBm", pr->tx_power_dbm); lbl_set(i_v[I_TX], b);
+  const MSCmd::Reply* rr = MSCmd::lastRadio();
+  if (rr) {
+    uint32_t up = now / 1000; if (!up) up = 1;
+    snprintf(b, sizeof(b), "TX %.2f %% · RX %.1f %%", rr->air_tx_s * 100.0f / up, rr->air_rx_s * 100.0f / up); lbl_set(i_v[I_AIR], b);
+    snprintf(b, sizeof(b), "%d dBm", rr->noise_floor); lbl_set(i_v[I_NOISE], b);
+    snprintf(b, sizeof(b), "%d dBm · SNR %.1f", rr->last_rssi, rr->last_snr4 / 4.0f); lbl_set(i_v[I_LAST], b);
+  } else { lbl_set(i_v[I_AIR], "Asking..."); lbl_set(i_v[I_NOISE], "Asking..."); lbl_set(i_v[I_LAST], "-"); }
+  // connections
+  if (!T->bleOn()) lbl_set(i_v[I_BLE], "Off");
+  else { snprintf(b, sizeof(b), "On · PIN %06u", (unsigned)the_mesh.getBLEPin()); lbl_set(i_v[I_BLE], b); }
+  lbl_set(i_v[I_APP], T->appConnected() ? "Connected" : "Not connected");
+  lbl_color(i_v[I_APP], T->appConnected() ? C_GOOD : C_TEXT);
+  bool wc = MSWifi::connected();
+  String ip = MSWifi::ip();
+  if (wc) { snprintf(b, sizeof(b), "%s · %d dBm", MSWifi::ssid(), MSWifi::rssi()); lbl_set(i_v[I_WIFI], b); }
+  else lbl_set(i_v[I_WIFI], MSWifi::enabled() ? MSWifi::stateText() : "Off");
+  lbl_set(i_v[I_IP], wc && ip.length() ? ip.c_str() : "-");
+  if (!MSWebCon::enabled()) lbl_set(i_v[I_WEB], "Off (More > Web console)");
+  else if (wc && ip.length()) { snprintf(b, sizeof(b), "http://%s · code %s", ip.c_str(), MSWeb::code()); lbl_set(i_v[I_WEB], b); }
+  else lbl_set(i_v[I_WEB], "On, waiting for Wi-Fi");
+  lbl_set(i_v[I_UPLINK], MSUplink::shareOn() ? (MSUplink::mqttConnected() ? "Sharing" : MSUplink::stateText()) : (MSUplink::captureOn() ? "Off (logging only)" : "Off"));
+  lbl_color(i_v[I_UPLINK], MSUplink::shareOn() && MSUplink::mqttConnected() ? C_GOOD : C_TEXT);
+  lbl_set(i_v[I_OWNER], MSUplink::linked() ? (MSUplink::ownerName()[0] ? MSUplink::ownerName() : "Linked") : "Not linked");
+  MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
+  const char* ks = us.key == MSDrive::KEY_OK ? "key OK" : us.key == MSDrive::KEY_REQUESTING ? "asking for a key" : us.key == MSDrive::KEY_BAD ? "key refused" : "no key yet (needs Wi-Fi)";
+  if (us.key == MSDrive::KEY_OK && us.key_prefix && us.key_prefix[0]) snprintf(b, sizeof(b), "Key %s... · %lu waiting · %s", us.key_prefix, (unsigned long)us.pending, us.last ? us.last : "");
+  else snprintf(b, sizeof(b), "%c%s · %lu waiting", toupper(ks[0]), ks + 1, (unsigned long)us.pending);
+  lbl_set(i_v[I_DRIVEKEY], b);
+  lbl_color(i_v[I_DRIVEKEY], us.key == MSDrive::KEY_BAD ? C_DANGER : C_TEXT);
+  // device
+  lbl_set(i_v[I_BOARD], MS_MODEL_NAME);
+  lbl_set(i_v[I_FW], MS_FW_VERSION);
+  lbl_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
+  { int mv = T->board()->getBattMilliVolts(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }
+  { uint32_t m = now / 60000;
+    if (m < 60) snprintf(b, sizeof(b), "%lu min", (unsigned long)m);
+    else if (m < 1440) snprintf(b, sizeof(b), "%lu h %lu min", (unsigned long)(m / 60), (unsigned long)(m % 60));
+    else snprintf(b, sizeof(b), "%lu d %lu h", (unsigned long)(m / 1440), (unsigned long)(m / 60 % 24));
+    lbl_set(i_v[I_UP], b); }
+  fmt_kb(x, sizeof(x), heap_caps_get_free_size(MALLOC_CAP_INTERNAL)); fmt_kb(y, sizeof(y), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  snprintf(b, sizeof(b), "%s · %s", x, y); lbl_set(i_v[I_RAM], b);
+  lbl_color(i_v[I_RAM], heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 10240 ? C_BEACON : C_TEXT);
+  if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM)) {
+    fmt_kb(x, sizeof(x), heap_caps_get_free_size(MALLOC_CAP_SPIRAM)); fmt_kb(y, sizeof(y), heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
+    snprintf(b, sizeof(b), "%s of %s", x, y); lbl_set(i_v[I_PSRAM], b);
+  } else lbl_set(i_v[I_PSRAM], "No PSRAM");
+  if (!fs_at || now - fs_at > 10000) {   // filesystem info: every 10 s, not every refresh
+    fs_at = now ? now : 1;
+    size_t tot = SPIFFS.totalBytes(), used = SPIFFS.usedBytes();
+    if (tot) { fmt_kb(x, sizeof(x), used); fmt_kb(y, sizeof(y), tot); snprintf(fs_txt, sizeof(fs_txt), "%s of %s used", x, y); }
+    else snprintf(fs_txt, sizeof(fs_txt), "Not mounted");
+  }
+  lbl_set(i_v[I_FLASH], fs_txt);
+  lbl_set(i_v[I_SD], MSSd::stateText());   // worked out when the card is mounted (reading the FAT usage is slow)
   const MSTouchCal& tc = TOUCH.cal();
-  char buf[700];
-  snprintf(buf, sizeof(buf),
-    "MeshSonar firmware %s\nMeshCore core companion-v1.18.0 (unchanged)\n\n"
-    "Name: %s\nKey: %02X%02X%02X%02X%02X%02X...\nRadio: %.3f MHz, BW %g kHz, SF%d, CR%d\n"
-    "Bluetooth: %s, PIN %06u\nBattery: %.2f V (%d %%)\nContacts: %d of %d\n"
-    "Uptime: %lu min\nFree heap: %u KB, PSRAM: %u KB\nTouch: %s (I2C 0x%02X), %s\nMotion sensor: %s\nRotation: %d°, %s",
-    MS_FW_VERSION, pr->node_name, pk[0], pk[1], pk[2], pk[3], pk[4], pk[5],
-    pr->freq, pr->bw, pr->sf, pr->cr,
-    T->bleOn() ? (T->appConnected() ? "on, connected" : "on") : "off", (unsigned)the_mesh.getBLEPin(),
-    T->board()->getBattMilliVolts() / 1000.0f, batt_pct(), the_mesh.getNumContacts(), MAX_CONTACTS,
-    (unsigned long)(millis() / 60000), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
-    TOUCH.isOk() ? "found" : "not found", TOUCH.address(), tc.valid ? "calibrated" : "not calibrated",
-    IMU.isOk() ? "DA217 found" : "not found", rot * 90, rot_locked ? "locked" : "auto");
-  lv_label_set_text(i_text, buf);
+  snprintf(b, sizeof(b), "%s%s", TOUCH.isOk() ? "OK" : "Not found", TOUCH.isOk() ? (tc.valid ? ", calibrated" : ", not calibrated") : "");
+  lbl_set(i_v[I_TOUCH], b);
+  lbl_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
+  snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); lbl_set(i_v[I_ROT], b);
+  // contacts and messages
+  snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); lbl_set(i_v[I_CONTACTS], b);
+  snprintf(b, sizeof(b), "%d", T->messageCount()); lbl_set(i_v[I_MSGS], b);
+  snprintf(b, sizeof(b), "%d", T->unread()); lbl_set(i_v[I_UNREAD], b);
+  lbl_color(i_v[I_UNREAD], T->unread() ? C_ACCENT : C_TEXT);
+  { static AdvertPath* hb = nullptr;   // PSRAM
+    if (!hb) hb = (AdvertPath*) heap_caps_calloc(16, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    int n = hb ? the_mesh.getRecentlyHeard(hb, 16) : 0, h1 = 0;
+    uint32_t t = rtc_clock.getCurrentTime();
+    for (int i = 0; i < n; i++) if (hb[i].recv_timestamp && t - hb[i].recv_timestamp < 3600) h1++;
+    snprintf(b, sizeof(b), "%d in the last hour", h1); lbl_set(i_v[I_HEARD1H], b); }
 }
 
 // ------------------------------------------------------------------ Wi-Fi page
@@ -1290,7 +1438,8 @@ static void refresh_sonar() {
 }
 
 // ------------------------------------------------------------------ refresh
-static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP || p == P_NEWCHAT || p == P_RFMON || p == P_DISCOVER; }
+// Packets is not a list page: its rows are made once and refresh with the 2 s label refresh
+static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP || p == P_NEWCHAT || p == P_DISCOVER; }
 
 void refresh_page(Page p, bool lists) {
   switch (p) {
@@ -1306,7 +1455,7 @@ void refresh_page(Page p, bool lists) {
     case P_NEWCHAT: if (lists) refresh_newchat(); break;
     case P_CONTACT: refresh_contact(); break;
     case P_TOOLS: refresh_tools(); break;
-    case P_RFMON: if (lists) refresh_rfmon(); break;
+    case P_RFMON: refresh_rfmon(); break;
     case P_RADIO: refresh_radio(); break;
     case P_DISCOVER: if (lists) refresh_discover(); break;
     case P_SETTINGS: refresh_settings(); break;

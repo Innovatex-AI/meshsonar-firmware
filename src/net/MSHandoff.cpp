@@ -26,7 +26,7 @@ public:
   BaseSerialInterface* in = nullptr;
 
   void enable() override { in->enable(); }
-  void disable() override { in->disable(); reset(); }
+  void disable() override { in->disable(); reset(); MSUplink::setPhoneLive(false); }
   bool isEnabled() const override { return in->isEnabled(); }
   bool isConnected() const override { return in->isConnected(); }
   void loop() override { in->loop(); }
@@ -37,7 +37,7 @@ public:
     size_t n = in->checkRecvFrame(dest);   // (the stock BLE link also sends its queued frames from here)
     if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_WEB_OPEN) { handle(dest, n); n = 0; }
     if (n > 0) return n;                   // a MeshCore command: it replies this round, we wait
-    if (!in->isConnected()) { reset(); was_web = false; return 0; }
+    if (!in->isConnected()) { reset(); was_web = false; if (MSUplink::phoneLive()) MSUplink::setPhoneLive(false); return 0; }
     pump();
     return 0;
   }
@@ -79,6 +79,7 @@ private:
     switch (f[0]) {
       case CMD_BK_INFO:
         info_due = true;   // answered when no transfer is running (pump)
+        MSUplink::setPhoneLive(MSUplink::shareMode() == MSUplink::SHARE_HANDOFF);
         break;
       case CMD_BK_GET: {
         if (n < 6) break;
@@ -111,7 +112,8 @@ private:
     out[0] = PUSH_BK_INFO_RESP;
     put32(out + 1, MSUplink::pendingCount()); put32(out + 5, oldest_ts);
     put32(out + 9, MSUplink::pendingFirst()); put32(out + 13, MSUplink::pendingLast());
-    out[17] = MSUplink::shareMode();
+    uint8_t m = MSUplink::shareMode();   // bitmask: 0x01 radio uploads over its own Wi-Fi, 0x02 hand off to the phone
+    out[17] = m == MSUplink::SHARE_HANDOFF ? 0x03 : m == MSUplink::SHARE_LIVE ? 0x01 : 0x00;
     out_len = 18;
   }
 

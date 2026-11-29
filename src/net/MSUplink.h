@@ -89,6 +89,10 @@ namespace MSUplink {
   // and clear the ranges the phone uploaded. Arduino loop task only (same as loop()).
   struct HandRec { uint32_t seq, ts; uint16_t ms; int32_t lat, lon; int8_t snr4, rssi; uint8_t kind, len; uint8_t raw[184]; };
   uint32_t pendingCount();
+  // while a MeshSonar app on BLE has done BK_INFO in Hand off mode it publishes live packets itself: records heard then are
+  // logged with shared = 0 (not backlog). Cleared on disconnect.
+  void setPhoneLive(bool on);
+  bool phoneLive();
   uint32_t pendingFirst();                 // 0 when none
   uint32_t pendingLast();
   uint32_t pendingAfter(uint32_t seq);     // pending with a seq above this

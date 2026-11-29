@@ -197,7 +197,7 @@ void loop() {
       connecting = false;
       snprintf(state, sizeof(state), "Connected to %s", cur_ssid);
       auth_fails = 0;
-      MSWeb::begin();
+      // the web server (maps, updates, the app's Wi-Fi API, mDNS) no longer starts here: it opens on demand (MSWeb::open)
     } else if ((st == WL_CONNECT_FAILED && (last_reason != 0 || now - connect_started > 8000)) || now - connect_started > 20000 ||
                last_reason == 15 || last_reason == 202 || last_reason == 204 || last_reason == 201) {
       // WL_CONNECT_FAILED is left over from the previous attempt until the driver reports again: taken at face value,

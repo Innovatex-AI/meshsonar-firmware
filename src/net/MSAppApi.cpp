@@ -465,6 +465,7 @@ static void put_uplink(JOut& o) {
   MSUplink::Stats st; MSUplink::getStats(st);
   o.key("uplink"); o.raw("{");
   o.kstr("state", MSUplink::stateText()); o.kbool("capture", MSUplink::captureOn()); o.kbool("share", MSUplink::shareOn());
+  o.kstr("share_mode", MSUplink::shareModeName(MSUplink::shareMode())); o.knum("to_upload", MSUplink::pendingCount());
   o.kbool("wardrive", MSUplink::wardriveOn()); o.kstr("iata", MSUplink::iata()); o.kbool("mqtt", st.mqtt_connected);
   o.kbool("linked", MSUplink::linked());
   o.raw("}");

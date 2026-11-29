@@ -2,6 +2,7 @@
 #include "MSUI.h"
 #include "MSConsole.h"
 #include "MSUplink.h"
+#include "MSHandoff.h"
 #include "MSRetry.h"
 #include "MSCmd.h"
 #include "MSTcp.h"
@@ -124,6 +125,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   MSConsole::begin(this);
   MSUplink::begin(_interfaceManager);
   MSTcp::begin(_interfaceManager);
+#ifdef BLE_PIN_CODE
+  MSHandoff::begin(_interfaceManager, &bluetooth_interface);   // BLE hand-off decorator (docs/handoff-protocol.md)
+#endif
   MSDrive::begin(this);   // after MSUplink: the drive listens to raw packets through its tap
 }
 

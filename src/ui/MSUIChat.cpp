@@ -2,6 +2,7 @@
 // (message a contact, join a #hashtag channel, add a private channel).
 #include "MSUIPriv.h"
 #include "MSCmd.h"
+#include "MSMapNet.h"
 #include <esp_heap_caps.h>
 #include <SHA256.h>
 #include <helpers/AdvertDataHelpers.h>
@@ -201,6 +202,126 @@ static void bell_cb(lv_event_t* e) {
   toast(t_name, m ? "Muted: no banners, still counted as unread" : "Unmuted", -1);
   refresh_thread();
 }
+// ------------------------------------------------------------------ message details sheet
+// Long-press > Details: everything known about how the message travelled. Incoming: route, hops, the path with
+// repeater names, SNR, RSSI, size. Sent DM: status, round trip, tries, the route used. Sent channel post: every repeat
+// heard (which repeater, how many hops, SNR, RSSI, how long after sending).
+static lv_obj_t* d_sheet = nullptr;
+static void d_close() { if (d_sheet) { lv_obj_delete(d_sheet); d_sheet = nullptr; } }
+// name for a path hash (1-3 bytes of a public key); "?" when no contact matches, "(n match)" when several do
+static void hop_name(const uint8_t* h, int sz, char* out, size_t n) {
+  int hits = 0; char first[24] = "";
+  for (int i = 0; i < the_mesh.getNumContacts(); i++) {
+    ContactInfo c;
+    if (!the_mesh.getContactByIdx(i, c) || memcmp(c.id.pub_key, h, sz) != 0) continue;
+    if (!hits) strncpy(first, c.name, sizeof(first) - 1);
+    hits++;
+  }
+  char hex[8]; int k = 0; for (int i = 0; i < sz && i < 3; i++) k += snprintf(hex + k, sizeof(hex) - k, "%02X", h[i]);
+  if (!hits) {   // not a contact: MeshSonar's repeater list for the region (cached on the radio) often knows it
+    const MSMapNet::Rpt* rp = MSMapNet::rpts();
+    for (int i = 0; rp && i < MSMapNet::rptCount() && sz <= 4; i++) if (memcmp(rp[i].key, h, sz) == 0 && rp[i].name[0]) { snprintf(out, n, "%s %s", hex, rp[i].name); return; }
+    snprintf(out, n, "%s (not in your contacts)", hex);
+  }
+  else if (hits == 1) snprintf(out, n, "%s %s", hex, first);
+  else snprintf(out, n, "%s %s (+%d)", hex, first, hits - 1);
+}
+static void d_row(lv_obj_t* c, const char* k, const char* v, uint32_t col = C_TEXT) {
+  lv_obj_t* r = box(c, LV_PCT(100), LV_SIZE_CONTENT, NONE);
+  flex(r, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  label(r, &ms_font_11, C_MUTED, k);
+  lv_obj_t* l = label(r, &ms_font_13, col, v);
+  lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+}
+static void d_when(char* out, size_t n, uint32_t t) {
+  time_t tt = t; struct tm lt; localtime_r(&tt, &lt); strftime(out, n, "%a %b %d, %H:%M:%S", &lt);
+}
+static void d_path(char* out, size_t n, uint8_t path_len, const uint8_t* path, bool incoming) {
+  int cnt = path_len & 63, sz = (path_len >> 6) + 1, k = 0; out[0] = 0;
+  for (int i = 0; i < cnt && k < (int)n - 40; i++) {
+    char nm[40]; hop_name(&path[i * sz], sz, nm, sizeof(nm));
+    k += snprintf(out + k, n - k, "%s%s", i ? "\n> " : "", nm);
+  }
+  if (incoming && cnt) snprintf(out + k, n - k, "\n> this radio");
+}
+static void show_details(const MSMessage* m) {
+  d_close();
+  const MSMsgX* x = T->msgX(m->id);
+  bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT || m->kind == MK_CLI_OUT;
+  d_sheet = box(lv_layer_top(), SW, SH, NONE);
+  lv_obj_set_style_bg_color(d_sheet, lv_color_black(), 0); lv_obj_set_style_bg_opa(d_sheet, LV_OPA_60, 0);
+  lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* pnl = box(d_sheet, SW - 12, SH - 12, C_SURF_HI, 12);
+  lv_obj_center(pnl);
+  lv_obj_set_style_pad_all(pnl, 8, 0);
+  flex(pnl, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_t* hd = box(pnl, LV_PCT(100), 30, NONE);
+  lv_obj_t* tl = label(hd, &ms_font_13, C_ACCENT, out ? "Sent message" : "Received message");
+  lv_obj_align(tl, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* cb = button(hd, 40, 30, C_SURF_HST, C_TEXT, LV_SYMBOL_CLOSE, [](lv_event_t*) { d_close(); }, nullptr);
+  lv_obj_align(cb, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_t* c = box(pnl, LV_PCT(100), LV_SIZE_CONTENT, NONE);
+  lv_obj_set_flex_grow(c, 1);
+  lv_obj_set_height(c, SH - 12 - 16 - 36);
+  lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);   // clickable: drags must land on it to scroll
+  lv_obj_set_scroll_dir(c, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(c, LV_SCROLLBAR_MODE_AUTO);
+  flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  char v[400], w[48];
+  lv_obj_t* tx = label(c, &ms_font_13, C_TEXT, m->text);
+  lv_obj_set_width(tx, LV_PCT(100)); lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
+  d_when(w, sizeof(w), m->ts);
+  if (!out) {
+    if (m->sender[0]) { snprintf(v, sizeof(v), "%s in %s", m->sender, m->peer); d_row(c, "From", v); }
+    else d_row(c, "From", m->peer);
+    d_row(c, "Received", w);
+    const char* rt = x ? (x->route == 2 ? "Direct (a stored route)" : x->route == 1 ? "Flood (passed on by every repeater)" : "Unknown") : "Unknown";
+    d_row(c, "Route", rt);
+    if (m->hops == 0) d_row(c, "Hops", "0: heard straight from the sender");
+    else { snprintf(v, sizeof(v), "%d repeater%s between the sender and you", m->hops, m->hops == 1 ? "" : "s"); d_row(c, "Hops", v); }
+    if (x && x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, true); d_row(c, "Path (first repeater first)", v); }
+    if (x) snprintf(v, sizeof(v), "SNR %+.1f dB · RSSI %d dBm", m->snr4 / 4.0f, x->rssi);
+    else snprintf(v, sizeof(v), "SNR %+.1f dB", m->snr4 / 4.0f);
+    d_row(c, "Signal of the last hop", v);
+    if (x && x->len) { snprintf(v, sizeof(v), "%d bytes", x->len); d_row(c, "Packet size", v); }
+  } else {
+    d_row(c, m->kind == MK_CH_OUT ? "Channel" : "To", m->peer);
+    d_row(c, "Sent", w);
+    if (m->kind == MK_CH_OUT) {
+      if (m->status == MS_FAILED) d_row(c, "Status", "Not sent", C_DANGER);
+      else if (m->status == MS_HEARD) {
+        int best = m->snr4;
+        if (x && x->nrep) { best = -128; for (int i = 0; i < x->nrep && i < MSX_REPS; i++) if (x->rep[i].snr4 > best) best = x->rep[i].snr4; }
+        snprintf(v, sizeof(v), "Heard repeated %d time%s · best SNR %+.1f dB", m->hops, m->hops == 1 ? "" : "s", best / 4.0f); d_row(c, "Status", v, C_GOOD);
+      }
+      else d_row(c, "Status", "Sent by flood · no repeat heard yet");
+      d_row(c, "Route", "Flood (every repeater that hears it passes it on)");
+      if (x && x->nrep) {
+        int k = 0, nr = x->nrep < MSX_REPS ? x->nrep : MSX_REPS;
+        for (int i = 0; i < nr && k < (int)sizeof(v) - 80; i++) {
+          const MSRepeat& r = x->rep[i]; char nm[40];
+          if (r.hops) hop_name(r.hop, r.hsz, nm, sizeof(nm)); else snprintf(nm, sizeof(nm), "no path");
+          k += snprintf(v + k, sizeof(v) - k, "%s%s\n   %d hop%s · SNR %+.1f · %d dBm · +%.1f s", i ? "\n" : "", nm, r.hops, r.hops == 1 ? "" : "s",
+                        r.snr4 / 4.0f, r.rssi, r.dt100 / 10.0f);
+        }
+        if (x->nrep > MSX_REPS) snprintf(v + k, sizeof(v) - k, "\n+ %d more", x->nrep - MSX_REPS);
+        d_row(c, "Repeaters heard passing it on", v);
+      } else if (m->status == MS_HEARD) d_row(c, "Repeaters heard passing it on", "Not kept for this message (sent before this update)");
+    } else {
+      const char* st = m->status == MS_DELIVERED ? "Delivered" : m->status == MS_FAILED ? "Not delivered" :
+                       m->status == MS_SENT_DIRECT ? "Sent direct, waiting for the reply" : m->status == MS_SENT_FLOOD ? "Sent by flood, waiting for the reply" : "Sending";
+      if (m->status == MS_DELIVERED) { snprintf(v, sizeof(v), "%s · round trip %.1f s", st, m->timeout_ms / 1000.0f); d_row(c, "Status", v, C_GOOD); }
+      else d_row(c, "Status", st, m->status == MS_FAILED ? C_DANGER : C_TEXT);
+      snprintf(v, sizeof(v), "%d of 3", m->attempt + 1); d_row(c, "Tries", v);
+      if (x && x->route == 2) {
+        if (x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, false); d_row(c, "Route: direct, by these repeaters", v); }
+        else d_row(c, "Route", "Direct (no repeaters: the contact is in range)");
+      } else if (x && x->route == 1) d_row(c, "Route", "Flood (no stored route, or the last try)");
+      if (m->status == MS_DELIVERED && m->hops) { snprintf(v, sizeof(v), "%d", m->hops); d_row(c, "Hops", v); }
+    }
+  }
+}
+
 // Long-press any message: a small menu (Reply, Copy to message, Resend, Details) instead of one hidden gesture.
 static uint32_t menu_id = 0;
 static void menu_close() { if (t_menu) { lv_obj_delete(t_menu); t_menu = nullptr; } }
@@ -221,21 +342,7 @@ static void menu_btn(lv_event_t* e) {
   } else if (act == 2) {
     T->resend(m->id); refresh_thread();
   } else {
-    char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
-    char d[220];
-    bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT || m->kind == MK_CLI_OUT;
-    if (out) {
-      const char* st = m->status == MS_DELIVERED ? "delivered" : m->status == MS_FAILED ? "not delivered" : m->status == MS_HEARD ? "heard repeated" :
-                       m->status == MS_SENT_DIRECT ? "sent direct" : m->status == MS_SENT_FLOOD ? "sent by flood" : "sending";
-      int n = snprintf(d, sizeof(d), "Sent %s · %s", clk, st);
-      if (m->status == MS_DELIVERED) n += snprintf(d + n, sizeof(d) - n, " in %.1f s", m->timeout_ms / 1000.0f);
-      if (m->status == MS_HEARD) n += snprintf(d + n, sizeof(d) - n, " by %d", m->hops);
-      if (m->attempt) snprintf(d + n, sizeof(d) - n, " · try %d", m->attempt + 1);
-    } else {
-      snprintf(d, sizeof(d), "Heard %s · SNR %.1f dB · %d hop%s%s%s", clk, m->snr4 / 4.0f, m->hops, m->hops == 1 ? "" : "s",
-               m->sender[0] ? " · from " : "", m->sender[0] ? m->sender : "");
-    }
-    toast("Message", d, -1);
+    show_details(m);
   }
 }
 static void msg_hold_cb(lv_event_t* e) {
@@ -263,6 +370,7 @@ static void msg_hold_cb(lv_event_t* e) {
 
 void build_thread() {
   share_picker_close();   // an open picker was sized for the old orientation
+  d_close();
   lv_obj_t* p = pages[P_THREAD] = make_page(true);
   lv_obj_t* h = header(p, "", thread_back, nullptr, &t_title, &t_sub);
   lv_obj_t* mb = button(h, 36, 30, C_SURF, C_MUTED, LV_SYMBOL_TRASH, thread_menu_cb, nullptr);

@@ -54,6 +54,15 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
 lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h);
 lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right);
 void nav_cb(lv_event_t* e);
+// dense fact grids (GPS, Device info, Radio stats): a wrapping grid of cells, each a small muted key over a one-line
+// value (LONG_DOT, fixed height from the font line heights, so Large text never overlaps). Two cells per row; F_FULL
+// spans the row, F_WIDE is half in landscape and full width in portrait (values that need the room).
+enum FactSpan { F_HALF = 1, F_FULL = 2, F_WIDE = 3 };
+lv_obj_t* fact_grid(lv_obj_t* parent, int w);
+lv_obj_t* fact(lv_obj_t* grid, int span, const char* key);   // returns the value label
+lv_obj_t* fact_caption(lv_obj_t* parent, const char* t);     // section caption (accent)
+bool lbl_set(lv_obj_t* l, const char* t);                   // changes the label only when the text differs
+void lbl_color(lv_obj_t* l, uint32_t c);
 // launcher tiles (MSUI.cpp): one look for the Home, Tools and More grids. A tile is a card with a big icon, its name
 // and a small live status line; 4 columns in landscape, 3 in portrait.
 static const int TILE_GAP = 6;

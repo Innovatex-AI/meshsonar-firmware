@@ -22,6 +22,10 @@ namespace MSUplink {
 
 // ------------------------------------------------------------------ settings
 static bool cap_on = true, share_on = false, wd_on = false;
+// share mode (NVS "smode"): SHARE_HANDOFF logs and uploads through the phone (BLE hand-off, MSHandoff) and in Wi-Fi batches
+// (MQTT opened, backlog published, closed); SHARE_LIVE holds the persistent MQTT connection on Wi-Fi; SHARE_OFF shares nothing.
+// share_on = mode != SHARE_OFF (records heard are marked shared).
+static uint8_t share_mode = SHARE_HANDOFF;
 static char iata_code[8] = "CMH";
 static char owner_hex[65] = "";      // MeshSonar account link: the owner radio key named in the login token ("" = not linked)
 static char owner_name[33] = "";     // what the person called it when linking (display only)
@@ -32,6 +36,11 @@ static void load_prefs() {
   if (!p.begin("msup", true)) return;
   cap_on = p.getBool("cap", true);
   share_on = p.getBool("share", false);
+  // first boot with share modes: a radio that had sharing off keeps it off; on (or a new radio) starts in Hand off
+  if (p.isKey("smode")) share_mode = p.getUChar("smode", SHARE_HANDOFF);
+  else share_mode = (p.isKey("share") && !share_on) ? SHARE_OFF : SHARE_HANDOFF;
+  if (share_mode > SHARE_LIVE) share_mode = SHARE_HANDOFF;
+  share_on = share_mode != SHARE_OFF;
   wd_on = p.getBool("wd", false);
   String s = p.getString("iata", "CMH");
   strncpy(iata_code, s.c_str(), sizeof(iata_code) - 1);
@@ -47,7 +56,7 @@ static void load_prefs() {
 static void save_prefs() {
   Preferences p;
   if (!p.begin("msup", false)) return;
-  p.putBool("cap", cap_on); p.putBool("share", share_on); p.putBool("wd", wd_on); p.putString("iata", iata_code);
+  p.putBool("cap", cap_on); p.putBool("share", share_on); p.putUChar("smode", share_mode); p.putBool("wd", wd_on); p.putString("iata", iata_code);
   p.end();
 }
 
@@ -74,9 +83,10 @@ static Flight flight[16]; static int nflight = 0;
 static volatile int ack_ring[32]; static volatile uint32_t ack_w = 0; static uint32_t ack_r = 0;
 static uint32_t live_window_s = 3300;
 static uint32_t boot_seq = 0;   // records logged before this boot cannot be in the (RAM) live queue
-// Oldest backlog the server takes. 3300 s until the ingest with the backlog rule (meshsonar-infra PR #63) is live, because the old
-// ingest refuses older packets as clock errors and 20 of those in 10 minutes quarantine the observer. Console "bkmax 604800" after deploy.
-static uint32_t backlog_max_s = 3300;   // newer than this goes live; console "bklive N" shortens it for testing
+// Oldest backlog the server takes: 7 days (the ingest's backlog rule, meshsonar-infra PR #63, is live), less 10 minutes of
+// margin for clock error. Console "bkmax N" changes it (saved).
+static const uint32_t BACKLOG_MAX_DEFAULT = 7 * 86400 - 600;
+static uint32_t backlog_max_s = BACKLOG_MAX_DEFAULT;
 
 // counters
 static uint32_t heard_total = 0, sent_total = 0, dropped = 0, logged = 0, gps_points = 0, pending_old = 0;
@@ -184,7 +194,7 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
 
   portENTER_CRITICAL(&q_mux);
   if (pend_n < PEND_MAX) pend[pend_n++] = r;
-  if (share_on) {
+  if (share_mode == SHARE_LIVE) {   // Hand off: no live queue, everything goes through the flash backlog
     if (q_count == QMAX) { q_head = (q_head + 1) % QMAX; q_count--; dropped++; }   // oldest leaves the live queue; the backlog still has it
     int slot = (q_head + q_count) % QMAX;
     queue[slot] = r;
@@ -221,6 +231,8 @@ static Range bk[MAX_RANGES]; static int nbk = 0;
 static bool bk_dirty = false;
 static int bk_file = 0; static uint32_t bk_off = 0;   // read cursor: 0 = old file, 1 = current file
 static uint32_t bk_next_pass = 0;
+static bool bk_pass_done = false;   // bk_step finished a whole pass over both files (ends a Wi-Fi batch)
+static uint32_t log_gen = 0;        // bumped when the log rotates (the hand-off reader's cursor is then stale)
 
 static uint32_t bk_count() { uint32_t n = 0; for (int i = 0; i < nbk; i++) n += bk[i].to - bk[i].from + 1; return n; }
 
@@ -296,6 +308,7 @@ static void flush_log() {
     f.close();
     SPIFFS.remove(LOG_OLD);
     SPIFFS.rename(LOG_PATH, LOG_OLD);
+    log_gen++;
     if (bk_file == 1) { bk_file = 0; } else { bk_off = 0; }   // the cursor's file moved (or the old file it read is gone)
     bk_dirty = true;
     f = SPIFFS.open(LOG_PATH, FILE_APPEND);
@@ -306,7 +319,7 @@ static void flush_log() {
     uint8_t hdr[24];
     hdr[0] = 0xA5; hdr[1] = r.kind; hdr[2] = r.len; hdr[3] = (uint8_t)r.snr4;
     memcpy(hdr + 4, &r.seq, 4); memcpy(hdr + 8, &r.ts, 4); memcpy(hdr + 12, &r.ms, 2);
-    hdr[14] = (uint8_t)r.rssi; hdr[15] = 0;
+    hdr[14] = (uint8_t)r.rssi; hdr[15] = (uint8_t)(0x80 | (r.shared ? 1 : 0));   // bit 7: flags valid, bit 0: shared
     memcpy(hdr + 16, &r.lat, 4); memcpy(hdr + 20, &r.lon, 4);
     f.write(hdr, sizeof(hdr));
     if (r.len) f.write(r.raw, r.len);
@@ -512,7 +525,7 @@ static void bk_step() {
   if (!f || bk_off >= f.size()) {
     if (f) f.close();
     if (bk_file == 0) { bk_file = 1; bk_off = 0; }
-    else { bk_file = 0; bk_off = 0; bk_next_pass = millis() + 120000; }   // a full pass done; look again in 2 min
+    else { bk_file = 0; bk_off = 0; bk_next_pass = millis() + 120000; bk_pass_done = true; }   // a full pass done; look again in 2 min
     bk_dirty = true;
     return;
   }
@@ -530,7 +543,8 @@ static void bk_step() {
     if (r.len > sizeof(r.raw) || (r.len && f.read(r.raw, r.len) != r.len)) { bk_off = f.size(); break; }
     bk_off += 24 + r.len; scanned++;
     if (r.kind != 0 || !bk_has(r.seq)) continue;
-    if (r.seq >= boot_seq && now - r.ts < live_window_s) continue;   // still the live queue's job (this boot only)
+    if ((hdr[15] & 0x80) && !(hdr[15] & 1)) { bk_remove(r.seq); continue; }   // not shared (inside a merged range)
+    if (share_mode == SHARE_LIVE && r.seq >= boot_seq && now - r.ts < live_window_s) continue;   // still the live queue's job (this boot only)
     if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }   // the ingest takes up to 7 days
     if (now - r.ts > backlog_max_s) continue;            // held until the server takes older backlog (stays marked)
     bool flying = false;
@@ -557,7 +571,7 @@ void begin(MultiSerialInterface* mux) {
   flushbuf = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   rf_ring = (RfPkt*) heap_caps_calloc(48, sizeof(RfPkt), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Preferences p;
-  if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; backlog_max_s = p.getUInt("bkmax", 3300); p.end(); }   // +100: skip any unsaved tail
+  if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; uint32_t m = p.getUInt("bkmax", BACKLOG_MAX_DEFAULT); backlog_max_s = m == 3300 ? BACKLOG_MAX_DEFAULT : m; p.end(); }   // +100: skip any unsaved tail
   boot_seq = next_seq;
   bk_load();
   token = (char*) heap_caps_calloc(1, MSToken::TOKEN_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -567,7 +581,7 @@ void begin(MultiSerialInterface* mux) {
   snprintf(client_id, sizeof(client_id), "meshsonar_%.13s", key_hex);
   mbedtls_platform_set_calloc_free(tls_calloc, free);
   if (mux) mux->addInterface(InterfaceType::NONE, &tap);
-  strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off");
+  strcpy(state, share_mode == SHARE_LIVE ? "Waiting for Wi-Fi" : share_on ? "Hand off: waiting for the phone or Wi-Fi" : "Sharing off");
 }
 
 void loop() {
@@ -589,9 +603,30 @@ void loop() {
     }
   }
 
-  bool want = share_on && MSWifi::connected() && MSWifi::timeSynced() && !paused_for_job();
+  bool wifi_ok = MSWifi::connected() && MSWifi::timeSynced();
+  bool want;
+  if (share_mode == SHARE_HANDOFF) {
+    // Wi-Fi batch: every 15 min, when more than 200 wait, or when Wi-Fi comes up, open MQTT, publish the backlog (QoS 1,
+    // acks clear it), close. Never held open.
+    static bool batch = false, was_wifi = false; static uint32_t batch_start = 0, last_batch = 0;
+    bool edge = wifi_ok && !was_wifi; was_wifi = wifi_ok;
+    if (!batch && wifi_ok && nbk > 0 && jobs == 0 && !paused_for_job() &&
+        (edge || last_batch == 0 || now - last_batch > 15UL * 60000 || (bk_count() > 200 && now - last_batch > 60000)) &&
+        heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= 6144) {
+      batch = true; batch_start = now; bk_file = 0; bk_off = 0; bk_next_pass = 0; bk_pass_done = false; bk_dirty = true;
+      Serial.printf("UPLINK batch start, %lu to upload\n", (unsigned long)bk_count());
+    }
+    if (batch && (!wifi_ok || ((bk_pass_done || nbk == 0) && nflight == 0) || now - batch_start > 10UL * 60000)) {
+      batch = false; last_batch = now ? now : 1;
+      Serial.printf("UPLINK batch end, %lu left\n", (unsigned long)bk_count());
+    }
+    want = batch && !paused_for_job();
+    if (!client) snprintf(state, sizeof(state), "Hand off: %lu to upload (phone app, or Wi-Fi every 15 min)", (unsigned long)bk_count());
+  } else {
+    want = share_mode == SHARE_LIVE && wifi_ok && !paused_for_job();
+  }
   if (want && !client) mqtt_start();
-  if (!want && client) { mqtt_stop(); strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
+  if (!want && client) { mqtt_stop(); if (share_mode != SHARE_HANDOFF) strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
   if (client && rtc_clock.getCurrentTime() + 600 > token_exp) { mqtt_stop(); }   // new token before the old one expires
   if (client && mq_up) {
     drain_queue();
@@ -620,7 +655,17 @@ bool lastHeard(int8_t& rssi, int8_t& snr4, uint32_t& age_ms) {
 bool captureOn() { return cap_on; }
 void setCapture(bool on) { cap_on = on; save_prefs(); }
 bool shareOn() { return share_on; }
-void setShare(bool on) { share_on = on; save_prefs(); if (!on) strcpy(state, "Sharing off"); }
+void setShare(bool on) { setShareMode(on ? (share_mode == SHARE_OFF ? SHARE_HANDOFF : share_mode) : SHARE_OFF); }
+uint8_t shareMode() { return share_mode; }
+void setShareMode(uint8_t m) {
+  if (m > SHARE_LIVE) m = SHARE_HANDOFF;
+  share_mode = m; share_on = m != SHARE_OFF; save_prefs();
+  if (m != SHARE_LIVE) { portENTER_CRITICAL(&q_mux); q_count = 0; portEXIT_CRITICAL(&q_mux); }   // the backlog still has them
+  if (client) mqtt_stop();   // the loop opens it again when the new mode wants it
+  if (m == SHARE_OFF) strcpy(state, "Sharing off");
+}
+const char* shareModeName(uint8_t m) { return m == SHARE_LIVE ? "Live" : m == SHARE_HANDOFF ? "Hand off" : "Off"; }
+bool connecting() { return client != nullptr && !mq_up; }
 bool wardriveOn() { return wd_on; }
 void setWardrive(bool on) { wd_on = on; save_prefs(); }
 const char* iata() { return iata_code; }
@@ -688,6 +733,82 @@ int uniqueLastHops(int window_s) {
     if (hops_seen[i].ts && now - hops_seen[i].ts < (uint32_t)window_s && !seen[hops_seen[i].hop]) { seen[hops_seen[i].hop] = true; n++; }
   }
   return n;
+}
+
+// ------------------------------------------------------------------ BLE hand-off reader (MSHandoff)
+// Same thread as loop() (the Arduino loop task). The cursor is kept between calls so the phone's next BK_GET (from the
+// last seq + 1) continues where the last one stopped instead of rescanning the log.
+static int hf_file = 0; static uint32_t hf_off = 0, hf_last_seq = 0, hf_gen = 0, hf_from = 0;
+static bool hf_valid = false;
+static int hf_mark_file = 0; static uint32_t hf_mark_off = 0, hf_mark_seq = 0;   // start of the last record returned
+
+uint32_t pendingCount() { return bk_count(); }
+uint32_t pendingFirst() { return nbk ? bk[0].from : 0; }
+uint32_t pendingLast() { return nbk ? bk[nbk - 1].to : 0; }
+uint32_t pendingAfter(uint32_t seq) {
+  uint32_t n = 0;
+  for (int i = 0; i < nbk; i++) { if (bk[i].to <= seq) continue; n += bk[i].to - (bk[i].from > seq ? bk[i].from : seq + 1) + 1; }
+  return n;
+}
+void flushNow() { flush_log(); }
+
+void handoffBegin(uint32_t from_seq) {
+  hf_from = from_seq;
+  if (hf_valid && hf_gen == log_gen) {
+    if (from_seq > hf_last_seq) return;                                              // continue from the cursor
+    if (from_seq >= hf_mark_seq) { hf_file = hf_mark_file; hf_off = hf_mark_off; hf_last_seq = hf_mark_seq ? hf_mark_seq - 1 : 0; return; }
+  }
+  hf_file = 0; hf_off = 0; hf_last_seq = 0; hf_gen = log_gen; hf_valid = true;
+  hf_mark_file = 0; hf_mark_off = 0; hf_mark_seq = 0;
+}
+
+int handoffNext(HandRec& r, int budget) {
+  if (!hf_valid || hf_gen != log_gen) handoffBegin(hf_from);
+  uint32_t now = rtc_clock.getCurrentTime();
+  while (budget > 0) {
+    if (hf_file > 1) return -1;
+    File f = SPIFFS.open(hf_file == 0 ? LOG_OLD : LOG_PATH, FILE_READ);
+    if (!f || hf_off >= f.size()) { if (f) f.close(); hf_file++; hf_off = 0; if (hf_file > 1) return -1; continue; }
+    f.seek(hf_off);
+    while (budget-- > 0) {
+      uint8_t hdr[24];
+      uint32_t at = hf_off;
+      if (f.read(hdr, 24) != 24) { hf_off = f.size(); break; }
+      if (hdr[0] != 0xA5) { hf_off = f.size(); break; }
+      r.kind = hdr[1]; r.len = hdr[2]; r.snr4 = (int8_t)hdr[3];
+      memcpy(&r.seq, hdr + 4, 4); memcpy(&r.ts, hdr + 8, 4); memcpy(&r.ms, hdr + 12, 2);
+      r.rssi = (int8_t)hdr[14]; memcpy(&r.lat, hdr + 16, 4); memcpy(&r.lon, hdr + 20, 4);
+      if (r.len > sizeof(r.raw) || (r.len && f.read(r.raw, r.len) != r.len)) { hf_off = f.size(); break; }
+      hf_off = at + 24 + r.len;
+      if (r.seq < hf_from || r.kind != 0 || !bk_has(r.seq)) continue;
+      if ((hdr[15] & 0x80) && !(hdr[15] & 1)) { bk_remove(r.seq); continue; }   // not shared
+      if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }       // older than the server takes
+      hf_mark_file = hf_file; hf_mark_off = at; hf_mark_seq = r.seq;
+      hf_last_seq = r.seq; hf_from = r.seq + 1;
+      f.close();
+      return 1;
+    }
+    f.close();
+    if (budget <= 0) return 0;
+  }
+  return 0;
+}
+
+uint32_t handoffAck(uint32_t a, uint32_t b) {
+  if (b < a) return 0;
+  uint32_t removed = 0;
+  for (int i = 0; i < nbk; i++) {
+    if (bk[i].to < a || bk[i].from > b) continue;
+    uint32_t lo = a > bk[i].from ? a : bk[i].from, hi = b < bk[i].to ? b : bk[i].to;
+    removed += hi - lo + 1;
+    if (lo == bk[i].from && hi == bk[i].to) { memmove(&bk[i], &bk[i + 1], (nbk - i - 1) * sizeof(Range)); nbk--; i--; }
+    else if (lo == bk[i].from) bk[i].from = hi + 1;
+    else if (hi == bk[i].to) bk[i].to = lo - 1;
+    else if (nbk < MAX_RANGES) { memmove(&bk[i + 2], &bk[i + 1], (nbk - i - 1) * sizeof(Range)); bk[i + 1] = { hi + 1, bk[i].to }; bk[i].to = lo - 1; nbk++; i++; }
+    else bk[i].from = hi + 1;   // no room to split: drop the lower part (rare)
+  }
+  if (removed) { sent_total += removed; backlog_sent += removed; bk_dirty = true; bk_save(); }
+  return removed;
 }
 
 }  // namespace MSUplink

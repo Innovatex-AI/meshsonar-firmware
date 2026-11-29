@@ -937,7 +937,7 @@ static esp_err_t http_ev(esp_http_client_event_t* e) {
 static void wait_uplink_quiet() {
   uint32_t since = millis();
   for (int i = 0; i < 40; i++) {
-    if (!MSUplink::shareOn() || !MSWifi::connected() || MSUplink::mqttConnected()) return;
+    if (!MSUplink::connecting() || !MSWifi::connected()) return;
     if (millis() - since > 120000) return;
     vTaskDelay(pdMS_TO_TICKS(500));
   }

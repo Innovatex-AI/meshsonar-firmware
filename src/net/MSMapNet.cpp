@@ -445,7 +445,7 @@ static void do_overlay() {
 static uint32_t uplink_down_since = 0;
 static void wait_uplink_quiet() {
   for (int i = 0; i < 40; i++) {
-    if (!MSUplink::shareOn() || !MSWifi::connected() || MSUplink::mqttConnected()) { uplink_down_since = 0; return; }
+    if (!MSUplink::connecting() || !MSWifi::connected()) { uplink_down_since = 0; return; }   // (Hand off: usually no client)
     uint32_t now = millis();
     if (!uplink_down_since) uplink_down_since = now;
     if (now - uplink_down_since > 120000) return;

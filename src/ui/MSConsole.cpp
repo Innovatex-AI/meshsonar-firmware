@@ -113,6 +113,18 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "bkmax") == 0 && arg) {
     MSUplink::setBacklogMax(atoi(arg));
     Serial.printf("OK backlog max age %d s (saved)\n", atoi(arg));
+  } else if (strcmp(cmd, "wifi") == 0 && arg && strncmp(arg, "join ", 5) == 0) {
+    // wifi join <ssid> <password>  (or wifi join "ssid with spaces" <password>): typed by the owner on a computer,
+    // easier than the on-screen keyboard. The password is saved like one typed on the screen and never printed.
+    char ssid[33] = ""; const char* p = arg + 5;
+    while (*p == ' ') p++;
+    int n = 0;
+    if (*p == '"') { p++; while (*p && *p != '"' && n < 32) ssid[n++] = *p++; if (*p == '"') p++; }
+    else while (*p && *p != ' ' && n < 32) ssid[n++] = *p++;
+    ssid[n] = 0;
+    while (*p == ' ') p++;
+    if (!ssid[0]) Serial.println("ERR wifi join <ssid> <password>");
+    else { MSWifi::setEnabled(true); MSWifi::connectTo(ssid, p); Serial.printf("OK wifi joining %s (password %u characters)\n", ssid, (unsigned)strlen(p)); }
   } else if (strcmp(cmd, "wifi") == 0 && arg) {
     MSWifi::setEnabled(strcmp(arg, "on") == 0);
     Serial.printf("OK wifi %s\n", arg);

@@ -167,7 +167,10 @@ void refresh_tools() {
   if (have_radio) {
     uint32_t up = millis() / 1000; if (!up) up = 1;
     snprintf(b, sizeof(b), "%d dBm", radio_rep.noise_floor); lbl_set(ts_v[TS_NOISE], b);
-    snprintf(b, sizeof(b), "%d dBm · SNR %.1f", radio_rep.last_rssi, radio_rep.last_snr4 / 4.0f); lbl_set(ts_v[TS_LAST], b);
+    { int8_t lr, ls; uint32_t la;
+      if (MSUplink::lastHeard(lr, ls, la)) snprintf(b, sizeof(b), "%d dBm · SNR %+.1f", lr, ls / 4.0f);
+      else if (MSUplink::tapOn()) snprintf(b, sizeof(b), "None yet");
+      else snprintf(b, sizeof(b), "%d dBm · SNR %+.1f", radio_rep.last_rssi, radio_rep.last_snr4 / 4.0f); } lbl_set(ts_v[TS_LAST], b);
     snprintf(b, sizeof(b), "%lus · %.2f %%", (unsigned long)radio_rep.air_tx_s, radio_rep.air_tx_s * 100.0f / up); lbl_set(ts_v[TS_TX], b);
     snprintf(b, sizeof(b), "%lus · %.1f %%", (unsigned long)radio_rep.air_rx_s, radio_rep.air_rx_s * 100.0f / up); lbl_set(ts_v[TS_RX], b);
   } else for (int i = TS_NOISE; i <= TS_RX; i++) lbl_set(ts_v[i], "Asking...");

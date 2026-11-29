@@ -104,9 +104,9 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
     <li>Pick the port in the browser's list: <code>USB JTAG/serial debug unit</code> (on a Mac <code>cu.usbmodem…</code>) and press Connect.</li>
     <li><b>No port in the list?</b> Hold the radio's <b>BOOT</b> button (also labelled PRG or USER), tap <b>RST</b> (reset), let go of BOOT, then press Install again.</li>
     <li>Wait for "Installation complete" (about a minute), then press <b>RST</b> on the radio or unplug it and plug it back in.</li>
-    <li><b>After a fresh install</b> the screen asks you to tap a few targets: that calibrates the touch screen. You can redo it any time
-      from <b>More &gt; Calibrate</b>.</li>
-    <li>Pair the MeshCore app over Bluetooth with PIN <code>123456</code>, or use the radio on its own.</li>
+    <li>The touch screen needs no calibration. If taps feel too eager or too slow, change <b>Settings &gt; Touch sensitivity</b>.</li>
+    <li>Pair the MeshCore app over Bluetooth with PIN <code>000000</code> (shown on the radio's More screen), or use the radio on its own.
+      A radio updated from an older version keeps the PIN it had.</li>
   </ol>
   <h3>Install or Update?</h3>
   <p class="muted"><b>Install</b> erases the whole radio first: its identity key, contacts, channels, messages, settings, Wi-Fi networks and
@@ -141,23 +141,27 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
         <li>Join a hashtag channel by name, add a private channel with its key, or start a chat with a contact (favourites first).</li>
         <li>Filters: All, Unread, Not replied, Direct, Channels. Unread badges, mark all read.</li>
         <li>Delivery you can see: a DM retries, then resets the path and floods; "Not delivered" if it still fails, tap to resend. Your channel posts show "heard N repeats".</li>
-        <li>Full-width QWERTY with key popovers, quick replies and auto capitals. Reply with <code>@[name]</code>, mute a chat, share contact cards.</li>
+        <li>Full-width QWERTY in portrait and landscape, with key popovers, emoji and auto capitals. Quick messages fill in live hops, SNR and nearest town: tap to add, hold to send.</li>
+        <li>Hold a message to Reply, Copy, Send again or see Details. Mentions stand out and a "new" line marks where you left off. Mute a chat, share contact cards.</li>
       </ul>
     </section>
     <section>
       <h3><i>NODE</i>Nodes and repeater admin</h3>
       <ul>
         <li>Contacts, repeaters and rooms with filters (Fav, People, Repeaters, Rooms, Heard), search and distance.</li>
-        <li>Each node: key, last heard, path and position.</li>
-        <li>Log in, Status, Telemetry, Neighbours, Trace, repeater Command line, Reset path, Share, Favourite, Remove.</li>
+        <li>Each node: key, last heard, path, distance and bearing, with Message, Telemetry and On map one tap away.</li>
+        <li>Repeater admin: log in once (kept across restarts), then Status, Telemetry, Neighbours, Trace, Advert, Reboot and the repeater command line.</li>
+        <li><b>Discover</b> nearby repeaters: how well each hears you and you hear it, with Ping and Trace on each row.</li>
         <li>Repeater ping: the SNR and RSSI it heard you at, its battery, uptime and round trip, written into the thread.</li>
         <li>Room posts show their author.</li>
       </ul>
     </section>
     <section>
-      <h3><i>MAP</i>Maps, offline</h3>
+      <h3><i>MAP</i>Drive and maps, offline</h3>
       <ul>
         <li>The map lives in the radio's own flash: web installs include a Columbus, Ohio base map, street level across about 50 km.</li>
+        <li>The Drive tab is the map plus a Start button: drive pings <code>#wardriving</code>, maps which repeaters echo it and uploads the drive to MeshSonar over Wi-Fi. The radio requests its own driver key the first time it is online, so there is nothing to type.</li>
+        <li><b>Coverage now</b>: live SNR and RSSI of what the radio hears, with a 10-minute chart.</li>
         <li>Drag, zoom, centre on me; node markers, and pulses as packets are heard.</li>
         <li>MeshSonar coverage and repeater overlays, cached for offline use.</li>
         <li>On Wi-Fi: online vector tiles from zoom 11, drawn on the radio. Map packs for other areas can be uploaded from a browser.</li>
@@ -168,6 +172,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
       <ul>
         <li><b>Packets</b>: every packet heard, with type, route, hops, SNR and RSSI. Pause to read.</li>
         <li><b>Discover</b> nearby nodes, <b>Trace</b> a path, radio stats, airtime, Advert here or flood.</li>
+        <li>Transmits at the Heltec V4's full 22 dBm by default; lower it in Radio.</li>
       </ul>
     </section>
     <section class="wide">
@@ -201,7 +206,9 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
         <li>Sounds for DMs, mentions, delivered and failed messages and low battery, with quiet hours. Uses the plug-in buzzer module, or flashes the screen.</li>
         <li>Lock screen with a PIN. While locked, banners only say "New message".</li>
         <li>CardKB keyboard support, Normal or Large text, auto-rotate with a lock, and a dim-clock screensaver.</li>
-        <li>Up to 5 saved Wi-Fi networks, with Wi-Fi and Bluetooth running together. Plus time zones, battery calibration and touch calibration.</li>
+        <li>Up to 5 saved Wi-Fi networks, with Wi-Fi and Bluetooth running together. Plus time zones, battery calibration and touch sensitivity.</li>
+        <li>Bluetooth pairing PIN 000000 unless you change it, shown on the More screen.</li>
+        <li>Status bar: unread messages, newly heard repeaters, drive running, Bluetooth and battery.</li>
       </ul>
     </section>
   </div>
@@ -282,10 +289,14 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
 // straight from the repo (no list) every name is tried and missing ones are dropped quietly.
 (function () {
   var SHOTS = [
-    ['home.png', 'Home', 'Every screen one tap away, with live status: clock and nearest town, unread, last node heard, 24 h sensor chart.'],
+    ['home.png', 'Home', 'Clock and nearest town, the newest unread message, nodes heard in the last hour, new repeaters and drive status.'],
     ['chats.png', 'Chats', 'Direct messages and channels with filters, unread badges and delivery status, all from the screen.'],
     ['nodes.png', 'Nodes', 'Contacts, repeaters and rooms with search and distance. Log in, status, telemetry, neighbours, CLI.'],
-    ['map.png', 'Offline map', 'Stored in the radio\'s flash. Node markers and MeshSonar coverage, no internet needed.'],
+    ['compose.png', 'Compose', 'Full keyboard with quick messages and emoji. Tap a quick message to add it, hold to send.'],
+    ['contact.png', 'Contact', 'Distance, bearing and path, with Message, Telemetry and On map one tap away.'],
+    ['map.png', 'Drive', 'The offline map with a Start button: ping #wardriving, map which repeaters answer, upload to MeshSonar.'],
+    ['drive.png', 'Coverage now', 'Live SNR and RSSI of what the radio hears, with a 10-minute chart, and the drive summary.'],
+    ['discover.png', 'Discover', 'Nearby repeaters, how well each hears you and you hear it, with Ping and Trace.'],
     ['tools.png', 'Tools', 'Nodes, Discover, Packets, Trace, Radio, Radio stats, GPS, Sensors, MeshSonar and adverts.'],
     ['packets.png', 'Packets', 'Every packet the radio hears: type, route, hops, SNR and RSSI.'],
     ['sonar.png', 'MeshSonar', 'Log, share live and wardrive. Heard, sent and waiting backlog, with a 24 h chart.'],

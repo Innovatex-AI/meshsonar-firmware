@@ -29,7 +29,6 @@ namespace MSUI {
   void screenshot();          // writes the current frame to Serial
   void setTouchLog(bool on);
   void setImuLog(bool on);
-  void startCalibration();
   void setTouchStream(bool on);
   void setRotation(int quarter_turns, bool lock);   // 0..3 = 0/90/180/270 degrees; lock stops auto-rotate
   void setAutoRotate();

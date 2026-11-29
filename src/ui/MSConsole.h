@@ -13,6 +13,7 @@
 //   webapprove [no|new]  answer the waiting browser's approval (yes, or no); "new" prints a session cookie for curl
 //   webrevoke N|all   remove an approved browser
 //   webcode DIGITS|clear  set (4-8 digits) or clear the web console access code
+//   drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every N   drive engine (MSDrive)
 //   ota status|check|install [force]|channel stable|beta|auto on|off|feed URL|default|restart|valid   firmware updates
 #pragma once
 class UITask;

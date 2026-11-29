@@ -15,6 +15,7 @@
 #include "MSKeyboard.h"
 #include "lua/MSApps.h"
 #include "MSAppApi.h"
+#include "MSDrive.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
@@ -201,6 +202,8 @@ static void run(char* cmd) {
     // map commands: mapgo, mapz, mapsrc, mapov, mappulse, maptile, mapinfo (MSUIMap.cpp)
   } else if (strcmp(cmd, "app") == 0) {
     MSApps::console(arg);
+  } else if (strcmp(cmd, "drive") == 0) {   // drive start [label]|stop|now|status|list|upload|key [new]|set K N
+    MSDrive::console(arg);
   } else if (strcmp(cmd, "appapi") == 0) {   // local app API: status, tokens, test token, revoke, mDNS, pairing signature
     MSAppApi::console(arg);
   } else if (!MSUI::consoleExtra(cmd, arg)) {   // Home and chat extras (MSUIHome.cpp, MSUIChatExtras.cpp)

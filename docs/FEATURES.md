@@ -223,3 +223,81 @@ Reference: docs/APP-INTEGRATION.md. Prompt that built the app side (MeshSonar ap
 - Spectrum bins come from `MSRf::scanView` in `src/ui/MSUIRf.cpp` (merged for 0.2.0, APP-INTEGRATION.md section 5), so
   `/spectrum` reports `bins_available: true` and the last and peak levels of the running scan.
 - Console: `appapi`, `appapi tokens|token|revoke N|all|mdns on|off|signpair NONCE APPNONCE`.
+
+## Drive (src/drive/MSDrive.*; console `drive`)
+A coverage drive run from the radio itself, the same as the MeshSonar phone app's wardrive engine
+(meshsonar `lib/radio/wardrive_engine.dart`, `packet.dart`, `sync_service.dart`) and uploaded in the format MeshSonar's
+validator takes (meshcore-insights `src/lib/drive/validate.ts`, `handlers.ts`, `docs/MESHSONAR_DRIVE_FORMAT.md`).
+The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UITask::loop` (same task as the mesh).
+
+### Behaviour
+- **Channel**: hashtag channel `#wardriving`, key = first 16 bytes of SHA-256("#wardriving"). Starting a drive reuses a
+  slot with that name (its key is rewritten if it differs), else joins it in the first free slot (`MSCmd::setChannel`,
+  as Chats > Join does). "Couldn't join #wardriving" after 8 s without the slot.
+- **Refused while a phone app is connected** ("Phone app connected: drive from the app or disconnect it"). An app that
+  connects mid-drive pauses it (state PAUSED, no pings) until it disconnects.
+- **When a ping is due**: both the interval since the last ping (10-120 s, default 30) and the distance moved since it
+  (haversine, 15-500 m, default 15) are met. The first ping goes as soon as there is a GPS fix. Due times sit on a grid
+  (previous due + interval); a ping more than half an interval late restarts the grid from its send. "Ping now" works
+  any time while driving. GPS: MeshCore's LocationProvider, a valid fix (the GPS reports no accuracy, so
+  `gps_accuracy_m` and `speed_mps` are null). The RTC must be set (2025 or later) before pinging.
+- **Skipped, never queued**: radio transmitting or a packet arriving (`radio_driver.isInRecvMode()` / `isReceiving()`),
+  a Spectrum scan running, a chat message sent in the last 2 s, or ping airtime (MeshCore's own estimate) over 2 % of a
+  rolling 10 minutes. A skipped ping is asked again 2 s later.
+- **On air**: channel text `MS:` + 10 random characters `[0-9a-z]` (esp_random), sent with `UITask::sendChannel`, so it
+  also shows in the #wardriving chat. The timestamp the companion put in the GRP_TXT is that message's `ts`.
+- **Listening**: 10 s by default (4-20 s; at most interval - 1 s, at least 7 s). While repeats keep arriving (the newest
+  under 4 s old) it extends in 500 ms steps up to 15 s, never into the next due time (not for windows under 5 s).
+- **Echo**: a flood GRP_TXT heard through the MSUplink raw tap with our channel hash, a good MAC
+  (`mesh::Utils::MACThenDecrypt` with the slot's key), our timestamp, text equal to the ping or ending ": " + ping, and a
+  non-empty path. Repeater = first path hop (hash size `(path_len>>6)+1` bytes), hops = `path_len & 63`. One echo per
+  repeater: fewest hops, then best SNR. SNR and RSSI come from the companion's LOG_RX_DATA frame; delay = arrival - send.
+  Heard = at least one echo. A ping cut short by the radio (Spectrum scan, radio settings changed) with nothing heard
+  is not kept.
+- **Raw packets with logging off**: MeshCore only pushes raw packets to the tap while it reports "connected" (capture on).
+  During a drive the tap is forced connected (`MSUplink::setTapForced`), with nothing logged or shared.
+- **pkt_hash**: MeshCore `calculatePacketHash` (8 bytes) of a heard repeat, else rebuilt from the sent packet
+  (timestamp, node name and text, encrypted exactly as `BaseChatMesh::sendGroupMessage` does).
+- **Trail**: a position-only point every 25 m moved while driving (Map). Distance adds up GPS moves of 8 m or more.
+
+### Storage (SPIFFS)
+- One append-only file per drive, `/drv/<id 8 hex>.bin`: a header record (UUID v4 of the drive, start time, radio
+  frequency / bandwidth / SF / CR / TX power, node name, public key, label, firmware), then ping records (64 bytes:
+  UUID, time, position, tx epoch, tag, packet hash, window, noise floor, TX power) each followed by 8 bytes per echo
+  (repeater prefix, hash size + hops, SNR x4, RSSI, delay), trail records (16 bytes) and an end record (8 bytes).
+- `/drv/index.bin`: up to 64 drives (start, end, pings, heard, distance, label, upload progress: pings confirmed and the
+  file offset after them, end time sent, refused).
+- Drive files are kept under 1 MB together: when a new drive starts, the oldest fully uploaded drives are removed first,
+  then the oldest others (logged on serial). A drive also stops when SPIFFS has less than 48 KB free.
+- A restart mid-drive keeps the drive: at boot it becomes a stopped drive with its pings, its end time is the last
+  record. A drive with no pings is not kept.
+- PSRAM working set for the current (or last) drive: up to 4000 points (pings and trail), every echo SNR (median), up
+  to 64 repeaters.
+
+### Upload
+- Only over Wi-Fi (`MSWifi::connected()`): `POST https://meshsonar.com/api/cmh/drive-upload`, headers `x-driver-key`,
+  `Content-Type: application/json`, body `meshsonar.drive.v1.3` (session with id, started_at, ended_at, label, channel,
+  radio, antenna `{type:"internal",gain_dbi:null,height_m:null}`, companion `{public_key, name, firmware}`,
+  enrich `{weather:true}`; pings with id, ts, lat, lon, kind "tx", noise_floor_dbm, echoes (path null: only the first
+  hop is kept), neighbor null, pkt_hash, tx_epoch_s, wire_tag, tx_dbm, window_ms, outcome).
+- At most 200 pings per request, built a few pings per UI loop into a PSRAM buffer. Pings are marked uploaded only on
+  HTTP 200 (stored, duplicate and rejected all count, so nothing is sent forever). 413 halves the chunk (a single ping
+  refused as too large counts as rejected); 401 / 403 stop uploads and mark the key refused; 429 waits Retry-After or
+  60 s; 5xx, timeouts and no network back off 30 s doubling to 15 minutes; 400 / 409 mark that drive refused (`drive
+  upload` retries it).
+- During a drive every N minutes (default 5, "upload during drive" on); when it stops, the rest, then one upload with
+  no pings carrying `ended_at`. Older drives go up whenever Wi-Fi is there.
+- HTTPS like MSNetStats / MSMapNet: esp_http_client with the ESP-IDF certificate bundle, a short-lived task with a 7 KB
+  internal-RAM stack (stacks cannot be in PSRAM), started only when the largest free internal block is 10 KB or more,
+  one HTTPS job at a time (MSNetGate) and never while the uplink is (re)connecting.
+
+### Driver key (no user input)
+- On the first upload with Wi-Fi the radio asks for its own key: `POST https://meshsonar.com/api/cmh/driver-request`
+  `{"name":"<node name> radio"}` -> 201 `{driverId, key, status:"approved"}`. Kept in NVS `msdrive` (`key`, `drvid`,
+  `keybad`). Serial shows only the first 6 characters. `drive key new` forgets it and asks again.
+
+### Limits
+- No GPS accuracy or speed from the GPS driver: those fields are null. Echo `path` is null (only the first hop is
+  stored). No neighbour discovery. Settings in NVS `msdrive` (`int`, `dist`, `listen`, `uplive`, `upmin`).
+- Console: `drive status`, `drive start [label]`, `drive stop`, `drive now`, `drive list`, `drive upload`,
+  `drive key`, `drive key new`, `drive set interval|dist|listen|live|every N`.

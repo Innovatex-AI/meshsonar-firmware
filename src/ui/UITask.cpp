@@ -6,6 +6,7 @@
 #include "MSCmd.h"
 #include "MSTcp.h"
 #include "MSSd.h"
+#include "MSDrive.h"
 #ifdef BLE_PIN_CODE
 #include <helpers/esp32/SerialBLEInterface.h>
 #endif
@@ -57,6 +58,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   MSConsole::begin(this);
   MSUplink::begin(_interfaceManager);
   MSTcp::begin(_interfaceManager);
+  MSDrive::begin(this);   // after MSUplink: the drive listens to raw packets through its tap
 }
 
 #ifdef BLE_PIN_CODE
@@ -579,6 +581,7 @@ void UITask::loop() {
   MSConsole::loop();
   MSUplink::loop();
   MSTcp::loop();
+  MSDrive::loop(millis());
   MSUI::loop();
 }
 

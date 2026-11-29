@@ -859,7 +859,7 @@ static void free_buffers() {
 }
 
 static bool launch_task() {
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (size_t)STACK + 3072) { set_up("Waiting for free memory"); return false; }
+  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (size_t)STACK + 1536) { set_up("Waiting for free memory"); return false; }
   job.running = true; job.done = false; job.status = 0; job.retry_after = -1; job.resp_len = 0;
   if (xTaskCreatePinnedToCore(http_task, "msdrive", STACK, nullptr, 0,   /* idle priority, like MSNetStats / MSMapNet */ nullptr, 0) != pdPASS) {
     job.running = false; set_up("Waiting for free memory"); return false;
@@ -1094,13 +1094,15 @@ static void up_loop(uint32_t now) {
   if ((int32_t)(now - backoff_until) < 0) return;
   bool live = false;
   int di = pick_upload(now, &live);
-  if (di < 0) { force_up = false; return; }
+  // the driver key is made the first time the radio is on Wi-Fi ("generate a key at install", Andy 2026-11-28), not at
+  // the first upload: the radio is then ready to drive, and the key exists for the account link
+  if (di < 0 && !(key_state == KEY_NONE && MSWifi::connected())) { force_up = false; return; }
   if (!MSWifi::connected()) { if (strncmp(up_last, "Waiting", 7) != 0 && !strstr(up_last, "retry")) set_up("Waiting for Wi-Fi to upload"); return; }
   if (key_state == KEY_BAD) return;
   if (key_state == KEY_NONE) {   // a key made at install, no user input (Andy's decision): "<node name> radio"
     char name[61]; const char* nn = T->prefs()->node_name;
     snprintf(name, sizeof(name), "%s radio", nn[0] ? nn : "MeshSonar");
-    if (!alloc_buffers(1024)) return;
+    if (!alloc_buffers(8 * 1024)) { set_up("Waiting for free memory"); return; }   // the buffer helper keeps at least 8 KB
     job.body.add("{\"name\":"); job.body.str(name); job.body.add("}");
     job.kind = J_KEY; job.id = 0; job.n = 0; job.live = false; job.pingless = false;
     key_state = KEY_REQUESTING;
@@ -1108,6 +1110,7 @@ static void up_loop(uint32_t now) {
     set_up("Asking MeshSonar for a driver key");
     return;
   }
+  if (di < 0) { force_up = false; return; }
   if (!begin_build(di, live)) { if (!bld.on) backoff(30000); return; }
   if (idx[di].flags & F_UPFAIL) idx[di].flags &= ~F_UPFAIL;   // a forced retry
 }

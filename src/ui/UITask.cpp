@@ -17,6 +17,14 @@
 #include <esp_heap_caps.h>
 #include <Utils.h>
 
+// Internal RAM: this ESP-IDF build (CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL 4096) puts every plain malloc() under 4 KB in
+// internal RAM, so with Bluetooth and Wi-Fi up it was full of small blocks (14 KB free, largest 7.6 KB) and every TLS
+// task (update check, drive upload, map tiles, MeshSonar summary) failed to start. Lowering the threshold to 256 bytes,
+// before setup() runs, sends those allocations to PSRAM. Buffers that must be internal (DMA, ISR) are allocated with
+// explicit caps by their drivers and are not affected.
+#include <esp_heap_caps.h>
+static struct ExtmemThreshold { ExtmemThreshold() { heap_caps_malloc_extmem_enable(256); } } s_extmem_threshold;
+
 static UITask* s_self = nullptr;
 static void raw_rx_hook(const uint8_t* raw, size_t len, int8_t snr4) { if (s_self) s_self->onRawRx(raw, len, snr4); }
 

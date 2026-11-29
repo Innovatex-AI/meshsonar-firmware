@@ -27,7 +27,7 @@ enum : uint8_t {
 static const size_t FRAME_MAX = 176, REC_HDR = 25, PART_MAX = FRAME_MAX - REC_HDR;   // 151 raw bytes per part
 static const uint32_t PUSH_GAP_MS = 70;   // the stock BLE link sends one queued frame per 60 ms: leave its queue room
 #ifdef MS_BLE_NIMBLE
-static const uint32_t FX_GAP_MS = 0;      // NimBLE sends as fast as the stack takes them; isWriteBusy keeps 1/3 of its queue free
+static const uint32_t FX_GAP_MS = 15;     // NimBLE: paced, and isWriteBusy keeps 1/3 of its queue free for MeshCore frames
 #else
 static const uint32_t FX_GAP_MS = 70;
 #endif
@@ -46,7 +46,7 @@ enum : uint8_t {
   FE_OK = 0, FE_BUSY = 1, FE_BAD_REQUEST = 2, FE_TOO_LARGE = 3, FE_BAD_FILE = 4, FE_SHA = 5, FE_WRITE = 6, FE_NO_SPACE = 7,
   FE_ABORTED = 8, FE_TIMEOUT = 9, FE_LOG_CHANGED = 10, FE_INVALID = 11, FE_MEMORY = 12, FE_INCOMPLETE = 13,
 };
-static const size_t FX_DATA_HDR = 5, FX_DATA_MAX = FRAME_MAX - 6;   // 170 bytes of file data per frame
+static const size_t FX_DATA_HDR = 5, FX_DATA_MAX = 170 - FX_DATA_HDR;   // FX_DATA frames are at most 170 bytes: 165 data bytes (app PROTOCOL.md s18)
 static const uint32_t FX_SECTOR = 4096, FX_ACK_EVERY = 4096;
 static const uint32_t FX_IDLE_ABORT_MS = 10UL * 60UL * 1000UL;   // a partial upload nobody resumes is dropped after 10 min
 static const char* LOG_BIN = "/mslog.bin";   // MSUplink.cpp LOG_PATH / LOG_OLD
@@ -283,7 +283,7 @@ static void fx_begin_log() {
   fx.total = fx.old_sz + fx.bin_sz;
   fx.buf = (uint8_t*)ps_malloc_(FX_SECTOR);
   if (!fx.buf) { fx_fail(FE_MEMORY, "Not enough memory for the transfer."); return; }
-  fx.state = fx.total ? FS_RECV : FS_DONE;
+  fx.state = fx.total ? FS_READY : FS_DONE;   // READY (total = log size) goes out first, then the data from offset 0
   fx_status(fx.total ? "Sending the packet log" : "The packet log is empty");
   Serial.printf("FX log download %lu + %lu bytes\n", (unsigned long)fx.old_sz, (unsigned long)fx.bin_sz);
 }
@@ -389,6 +389,7 @@ private:
       size_t m = strnlen(fx.msg, FRAME_MAX - 12);
       memcpy(out + 12, fx.msg, m); out_len = 12 + m;
       if (fx_upload()) fx.acked = fx.off;
+      if (fx.kind == FX_LOG && fx.state == FS_READY) fx.state = FS_RECV;   // stream after the READY status
       fx.msg[0] = 0;
       return true;
     }
@@ -431,6 +432,7 @@ private:
       case CMD_BK_GET: {
         if (n < 6) break;
         uint32_t from = get32(f + 1); get_from = from;
+        Serial.printf("HANDOFF get from %lu max %u\n", (unsigned long)from, f[5]);
         want = f[5] ? f[5] : 16; sent = 0; last_sent = 0; have_rec = false; done_due = false;
         if (MSUplink::shareMode() == MSUplink::SHARE_OFF) { done_due = true; st = SEND; break; }   // sharing off: nothing goes out
         MSUplink::flushNow();
@@ -497,7 +499,11 @@ private:
     put32(out + 9, MSUplink::pendingFirst()); put32(out + 13, MSUplink::pendingLast());
     uint8_t m = MSUplink::shareMode();   // bitmask: 0x01 radio uploads over its own Wi-Fi, 0x02 hand off to the phone
     out[17] = m == MSUplink::SHARE_HANDOFF ? 0x03 : m == MSUplink::SHARE_LIVE ? 0x01 : 0x00;
-    out_len = 18;
+    // optional tail: the radio's MeshSonar region code (IATA, 3 ASCII) so the app publishes to the right topic even
+    // when the phone has no region picked; older apps ignore the extra bytes
+    const char* ia = MSUplink::iata();
+    memcpy(out + 18, ia && strlen(ia) == 3 ? ia : "\0\0\0", 3);
+    out_len = 21;
   }
 
   void pump() {
@@ -528,7 +534,7 @@ private:
         else {
           int r = MSUplink::handoffNext(rec, 40);
           if (r == 0) return;
-          if (r < 0) done_due = true;
+          if (r < 0) { done_due = true; if (sent == 0 && get_from <= MSUplink::pendingFirst()) MSUplink::handoffDropOrphans(); }
           else { have_rec = true; part = 0; parts = rec.len ? (uint8_t)((rec.len + PART_MAX - 1) / PART_MAX) : 1; }
         }
       }
@@ -546,6 +552,7 @@ private:
       if (done_due) {
         out[0] = PUSH_BK_DONE; put32(out + 1, last_sent); put32(out + 5, MSUplink::pendingAfter(last_sent ? last_sent : (get_from ? get_from - 1 : 0)));
         out_len = 9; done_due = false; st = IDLE;
+        Serial.printf("HANDOFF done: sent %u, last %lu\n", sent, (unsigned long)last_sent);
       }
     }
   }

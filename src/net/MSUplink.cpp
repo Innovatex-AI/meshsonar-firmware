@@ -747,7 +747,7 @@ int uniqueLastHops(int window_s) {
 // ------------------------------------------------------------------ BLE hand-off reader (MSHandoff)
 // Same thread as loop() (the Arduino loop task). The cursor is kept between calls so the phone's next BK_GET (from the
 // last seq + 1) continues where the last one stopped instead of rescanning the log.
-struct Cursor { int file = 0; uint32_t off = 0, last_seq = 0, gen = 0, from = 0; bool valid = false;
+struct Cursor { int file = 0; uint32_t off = 0, last_seq = 0, gen = 0, from = 0, max_seen = 0; bool valid = false;
                 int mark_file = 0; uint32_t mark_off = 0, mark_seq = 0; };   // mark: start of the last record returned
 static Cursor hf;   // BLE hand-off
 static Cursor hb;   // HTTPS batch (MS_HTTPS_BATCH)
@@ -770,7 +770,7 @@ static void cur_begin(Cursor& c, uint32_t from_seq) {
     if (from_seq > c.last_seq) return;                                              // continue from the cursor
     if (from_seq >= c.mark_seq) { c.file = c.mark_file; c.off = c.mark_off; c.last_seq = c.mark_seq ? c.mark_seq - 1 : 0; return; }
   }
-  c.file = 0; c.off = 0; c.last_seq = 0; c.gen = log_gen; c.valid = true;
+  c.file = 0; c.off = 0; c.last_seq = 0; c.max_seen = 0; c.gen = log_gen; c.valid = true;
   c.mark_file = 0; c.mark_off = 0; c.mark_seq = 0;
 }
 
@@ -793,6 +793,7 @@ static int cur_next(Cursor& c, HandRec& r, int budget) {
       r.rssi = (int8_t)hdr[14]; memcpy(&r.lat, hdr + 16, 4); memcpy(&r.lon, hdr + 20, 4);
       if (r.len > sizeof(r.raw) || (r.len && f.read(r.raw, r.len) != r.len)) { c.off = f.size(); break; }
       c.off = at + 24 + r.len;
+      if (r.seq > c.max_seen) c.max_seen = r.seq;
       if (r.seq < c.from || r.kind != 0 || !bk_has(r.seq)) continue;
       if ((hdr[15] & 0x80) && !(hdr[15] & 1)) { bk_remove(r.seq); continue; }   // not shared
       if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }       // older than the server takes
@@ -808,6 +809,22 @@ static int cur_next(Cursor& c, HandRec& r, int budget) {
 }
 
 void handoffBegin(uint32_t from_seq) { cur_begin(hf, from_seq); }
+// A pass over the whole log found none of the listed records: the list holds sequence numbers whose packets are no
+// longer in the log (rotated out, or never written). Drop them up to the newest record seen, or the app is told
+// "N waiting" forever (Andy's V4, 2026-11-29: 2 such records).
+uint32_t handoffDropOrphans() {
+  uint32_t upto = hf.max_seen, dropped = 0;
+  if (!upto) return 0;
+  for (int i = 0; i < nbk; ) {
+    if (bk[i].from > upto) { i++; continue; }
+    uint32_t to = bk[i].to < upto ? bk[i].to : upto;
+    dropped += to - bk[i].from + 1;
+    if (bk[i].to <= upto) { memmove(&bk[i], &bk[i + 1], (nbk - i - 1) * sizeof(Range)); nbk--; }
+    else { bk[i].from = upto + 1; i++; }
+  }
+  if (dropped) { bk_dirty = true; bk_save(); Serial.printf("HANDOFF dropped %lu orphan record(s)\n", (unsigned long)dropped); }
+  return dropped;
+}
 int handoffNext(HandRec& r, int budget) { return cur_next(hf, r, budget); }
 
 // ------------------------------------------------------------------ Wi-Fi batch over HTTPS (MS_HTTPS_BATCH)

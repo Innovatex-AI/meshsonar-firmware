@@ -8,6 +8,8 @@ void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE 
 #include "MSTouch.h"
 #include "MSImu.h"
 #include "MSWifi.h"
+#include "MSNetStats.h"
+#include "MSMapNet.h"
 #include "MSHomeData.h"
 #include <Preferences.h>
 #include <math.h>
@@ -391,6 +393,17 @@ static void st_cb(lv_event_t* e) {
     case 28: touch()->setSensitivity((touch()->sensitivity() + 1) % 3); break;   // Low -> Medium -> High
     case 15: promptText("Type reboot to restart the radio", "", reboot_done); return;
     case 16: showPage(P_NOTIFY); return;
+    case 32: promptText("Region code like cmh, empty = automatic", MSNetStats::manualRegion(), [](const char* t) {
+               MSNetStats::setManualRegion(t);
+               region_refresh_all();
+               refresh_page(P_SETTINGS, false);
+             }); return;
+    case 33:
+      if (!MSWifi::connected()) { toast("Region data", "Needs Wi-Fi: More > Wi-Fi", -1); return; }
+      region_refresh_all();
+      toast("Region data", "Updating repeater names, coverage and figures", -1);
+      refresh_page(P_SETTINGS, false);
+      return;
     case 17: showPage(P_LINK); return;
     case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
     case 19: screensaver_on = !screensaver_on; save_settings(); break;
@@ -426,8 +439,8 @@ static void st_cb(lv_event_t* e) {
 
 // Rows: title on the left, value on the right; when both do not fit on one line (long values, Large text, portrait)
 // the row grows to two lines, title above and value under it, so nothing ever overlaps.
-static lv_obj_t *st_ttl[32], *st_row[32];
-static int8_t st_two[32];
+static lv_obj_t *st_ttl[40], *st_row[40];
+static int8_t st_two[40];
 static int st_rh1 = 36, st_rh2 = 44;
 
 static void section(lv_obj_t* body, const char* t) {
@@ -458,11 +471,14 @@ static void fit_row(int id) {
     lv_obj_set_width(st_ttl[id], inner); lv_label_set_long_mode(st_ttl[id], LV_LABEL_LONG_DOT);
     lv_obj_align(st_ttl[id], LV_ALIGN_TOP_LEFT, 10, 4);
     lv_obj_set_width(st_val[id], inner); lv_label_set_long_mode(st_val[id], LV_LABEL_LONG_DOT);
+    // one line each: LONG_DOT with a content height wraps instead of ending in "..."
+    int lh = lv_font_get_line_height(&ms_font_13);
+    lv_obj_set_height(st_ttl[id], lh); lv_obj_set_height(st_val[id], lh);
     lv_obj_align(st_val[id], LV_ALIGN_BOTTOM_LEFT, 10, -4);
   } else {
-    lv_obj_set_width(st_ttl[id], LV_SIZE_CONTENT);
+    lv_obj_set_width(st_ttl[id], LV_SIZE_CONTENT); lv_obj_set_height(st_ttl[id], LV_SIZE_CONTENT);
     lv_obj_align(st_ttl[id], LV_ALIGN_LEFT_MID, 10, 0);
-    lv_obj_set_width(st_val[id], LV_SIZE_CONTENT);
+    lv_obj_set_width(st_val[id], LV_SIZE_CONTENT); lv_obj_set_height(st_val[id], LV_SIZE_CONTENT);
     lv_obj_align(st_val[id], LV_ALIGN_RIGHT_MID, -10, 0);
   }
 }
@@ -475,7 +491,7 @@ static lv_obj_t* note(lv_obj_t* body, const char* t) {
 // Order: what people change most often first. Every setting from earlier builds is still here.
 static lv_obj_t* st_about;
 void build_settings() {
-  for (int i = 0; i < 32; i++) { st_row[i] = st_ttl[i] = st_val[i] = nullptr; st_two[i] = -1; }
+  for (int i = 0; i < 40; i++) { st_row[i] = st_ttl[i] = st_val[i] = nullptr; st_two[i] = -1; }
   int l13 = lv_font_get_line_height(&ms_font_13);
   st_rh1 = l13 + 16 < 36 ? 36 : l13 + 16;
   st_rh2 = 2 * l13 + 12;
@@ -499,6 +515,9 @@ void build_settings() {
   row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)");
   row(body, 31, "Flood scope (region)");
   note(body, "Name, frequency, bandwidth, SF, CR and TX power: Tools > Radio.");
+  section(body, "MESHSONAR REGION");
+  row(body, 32, "Region"); row(body, 33, "Refresh region data");
+  note(body, "Repeater names and positions, coverage and the Home figures. Updates by itself every 6 hours on Wi-Fi.");
   section(body, "POSITION AND PRIVACY");
   row(body, 7, "Position in my adverts"); row(body, 10, "Who can read my position"); row(body, 9, "Who can read my battery");
   row(body, 11, "Who can read my sensors"); row(body, 8, "Add new contacts");
@@ -542,6 +561,26 @@ void refresh_settings() {
                                            case 0x0A: sv(8, "Companions and rooms"); break; case 0: sv(8, "Ask me"); break; default: sv(8, "Custom"); }
   sv(30, p->isRepeatEn() ? "On" : "Off");
   sv(31, p->default_scope_name[0] ? p->default_scope_name : "None");
+  {
+    const MSNetStats::Data& d = MSNetStats::data();
+    const char* how = MSNetStats::manualRegion()[0] ? "set by you" : "auto";
+    if (d.slug[0]) svf(32, "%s (%s) · %s", d.name, d.code, how);
+    else if (MSNetStats::manualRegion()[0]) svf(32, "%s · %s", MSNetStats::manualRegion(), how);
+    else sv(32, "Automatic");
+    if (region_refreshing()) sv(33, "Updating...");
+    else {
+      uint32_t f = MSMapNet::overlayFetchedAt(), t = rtc_clock.getCurrentTime();
+      if (!f) sv(33, MSWifi::connected() ? "Not yet · tap" : "Not yet · needs Wi-Fi");
+      else {
+        uint32_t a = t > f ? t - f : 0; char ago[24];
+        if (a < 120) snprintf(ago, sizeof(ago), "just now");
+        else if (a < 7200) snprintf(ago, sizeof(ago), "%u min ago", (unsigned)(a / 60));
+        else if (a < 172800) snprintf(ago, sizeof(ago), "%u h ago", (unsigned)(a / 3600));
+        else snprintf(ago, sizeof(ago), "%u days ago", (unsigned)(a / 86400));
+        svf(33, "%d repeaters · %s", MSMapNet::rptCount(), ago);
+      }
+    }
+  }
   sv(9, WHO[p->telemetry_mode_base % 3]);
   sv(10, WHO[p->telemetry_mode_loc % 3]);
   sv(11, WHO[p->telemetry_mode_env % 3]);
@@ -570,7 +609,7 @@ void refresh_settings() {
   sv(26, DBL[btn_double_action % 3]);
   sv(27, MSKbd::present() ? "Connected" : "Not found");
   sv(28, MSTouch::sensitivityName(touch()->sensitivity()));
-  for (int i = 0; i < 32; i++) fit_row(i);
+  for (int i = 0; i < 40; i++) fit_row(i);
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   char ab[220];
   snprintf(ab, sizeof(ab), "MeshSonar firmware %s · built on MeshCore %s (MIT licence)\nNode key %s...\n%s",

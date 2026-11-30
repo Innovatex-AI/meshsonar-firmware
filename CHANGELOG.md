@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 (2026-11-29)
+- Keyboard: the bottom-right key is now a new line. Messages are sent only with Send at the top (the old send key sent
+  half-typed messages by accident). A Wi-Fi password or name prompt stays one line.
+- New message popup shows the whole message and stays up longer for long ones.
+- Settings > MeshSonar region: one region for Home, the map and repeater names (automatic or a code you set), Refresh
+  region data (repeater names and positions, coverage, Home figures), and a refresh by itself every 6 hours on Wi-Fi.
+  Before, repeater names were updated only while the Map page was open.
+- Settings rows with a long value no longer draw the value over the title.
+
 ## 0.3.0 (2026-11-29)
 **Every phone must pair again once** (Bluetooth now uses NimBLE): forget the radio in the phone's Bluetooth settings, then pair with the radio's PIN.
 - Offline maps for every US MeshSonar region (211 packs, docs/map-packs.md): `tools/regionpacks.py` builds them from the

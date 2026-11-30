@@ -12,6 +12,7 @@
 #include "MSHandoff.h"
 #include "MSUplink.h"
 #include "MSMapNet.h"
+#include "MSNetStats.h"
 #include "MSDrive.h"
 #include <lvgl.h>
 #include <src/draw/lv_draw_private.h>
@@ -780,6 +781,7 @@ static void opts_fill();
 static void opts_close(lv_event_t* e) { (void)e; lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN); }
 static void region_done(const char* text) {
   if (!*text) return;
+  MSNetStats::setManualRegion(text);   // one region for Home, map and repeater names (Settings > MeshSonar region)
   MSMapNet::setRegion(text);
   double la, lo; world_to_ll(mcx, mcy, mz, la, lo);
   MSMapNet::fetchOverlays(la, lo);

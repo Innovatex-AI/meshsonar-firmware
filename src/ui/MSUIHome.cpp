@@ -12,6 +12,7 @@
 #include "MSIcons.h"
 #include "MSHomeData.h"
 #include "MSNetStats.h"
+#include "MSMapNet.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include "MSDrive.h"
@@ -629,6 +630,38 @@ static void update_near(double lat, double lon) {
   else snprintf(near_text, sizeof(near_text), "No listed US place within 200 km");
 }
 
+// ------------------------------------------------------------------ region data: refresh on request and every 6 hours
+// Repeater names and positions (hop names in Message Details, Packets, Discover, map markers) and coverage come from
+// MSMapNet's overlays; before this they were fetched only while the Map page was open (Andy, 2026-11-29).
+static bool rg_want = false;          // a refresh asked for: overlays after the Home figures
+static char rg_seen[16] = "";         // overlay region last seen: a new region fetches at once
+static uint32_t rg_next = 0;
+static const uint32_t RG_EVERY_S = 6UL * 3600, RG_RETRY_MS = 30UL * 60 * 1000;
+
+void region_refresh_all() { MSNetStats::refreshNow(); rg_want = true; }
+bool region_refreshing() { return rg_want || MSNetStats::busy() || MSMapNet::overlayBusy(); }
+
+static void region_loop(uint32_t now) {
+  if (!MSWifi::connected() || MSNetStats::busy() || MSMapNet::overlayBusy()) return;
+  const char* r = MSMapNet::region();
+  if (!r[0]) return;
+  bool changed = strcmp(r, rg_seen) != 0;
+  uint32_t fetched = MSMapNet::overlayFetchedAt(), rtc = rtc_clock.getCurrentTime();
+  bool old = !fetched || rtc < fetched || rtc - fetched > RG_EVERY_S;
+  bool due = (int32_t)(now - rg_next) >= 0;
+  if (!(rg_want || changed || (old && due))) return;
+  double la, lo;
+  if (!my_position(la, lo)) {
+    const MSNetStats::Data& d = MSNetStats::data();
+    if (d.slug[0] && strcmp(d.slug, r) == 0) { la = (d.bbox[1] + d.bbox[3]) / 2; lo = (d.bbox[0] + d.bbox[2]) / 2; }
+    else { la = 0; lo = 0; }
+  }
+  strncpy(rg_seen, r, sizeof(rg_seen) - 1);
+  rg_want = false;
+  rg_next = now + RG_RETRY_MS;
+  MSMapNet::fetchOverlays(la, lo);
+}
+
 void home_loop() {
   static bool started = false; static uint32_t next_pos = 0;
   if (!started) { started = true; if (!prefs_loaded) prefs_load(); MSSensorLog::begin(T->sensors(), T->board()); }
@@ -643,6 +676,11 @@ void home_loop() {
     if (!ok) near_text[0] = 0, near_lat = near_lon = 1000;
   }
   MSNetStats::loop();
+  static Page shown = P_HOME; static bool was = false;
+  bool busy = region_refreshing();
+  region_loop(now);
+  if (cur_page == P_SETTINGS && (busy != was || shown != cur_page)) refresh_page(P_SETTINGS, false);
+  was = busy; shown = cur_page;
 }
 
 // ------------------------------------------------------------------ console

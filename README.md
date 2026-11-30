@@ -9,7 +9,7 @@ built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1
 
 [**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com)
 
-<img src="web/flasher/shots/home.png" width="320" alt="Home: every tool one tap away">
+<img src="docs/montage-0.3.1.png" width="100%" alt="MeshSonar firmware 0.3.1 screens: Home, Chats, a channel, the keyboard, Drive map, Coverage now, Nodes, Discover, Packets, Tools, MeshSonar uplink, Settings > MeshSonar region">
 
 </div>
 
@@ -22,13 +22,24 @@ MeshCore phone apps still pair over Bluetooth whenever you want them.
 
 Made for the community, free and open source (MIT).
 
+### New in 0.3.1
+
+- **No more accidental sends**: the keyboard's bottom-right key starts a new line; only **Send** at the top sends.
+- **New-message banners show the whole message.**
+- **Settings > MeshSonar region**: one region for Home, the map and repeater names. **Refresh region data** pulls repeater
+  names and positions, coverage and the Home figures at once, and the radio refreshes them by itself every 6 hours on Wi-Fi.
+- **Write map** on the flasher page: put your area's offline map on the radio over USB without reinstalling.
+
+Full list: [CHANGELOG.md](CHANGELOG.md).
+
 ## Install
 
 1. Open **<https://meshsonar.com/firmware/>** in **Chrome or Edge** on a computer.
 2. Plug the radio in with a USB-C **data** cable and press **Install** (first time; erases the radio) or **Update** (keeps everything).
-3. Tap the targets to calibrate the touch screen. Done in about a minute.
+3. Wait for "Installation complete" (about a minute) and press RST. The touch screen needs no calibration.
 
-Every US MeshSonar region has an offline street map: pick your area on the flasher page and Install or Update writes it,
+Every US MeshSonar region has an offline street map: pick your area on the flasher page and press **Write map** (or
+Install / Update, which write it too),
 or download it on the radio over Wi-Fi (More > Updates > Offline map: the radio suggests your region, two taps). With no
 area picked, Install writes the **Columbus, OH** map. Firmware updates after that can come over Wi-Fi from the radio
 itself (More > Updates). See [docs/map-packs.md](docs/map-packs.md).
@@ -36,7 +47,7 @@ itself (More > Updates). See [docs/map-packs.md](docs/map-packs.md).
 | Board | Status |
 |---|---|
 | Heltec WiFi LoRa 32 **V4** + Expansion Kit (Touch) | tested on hardware |
-| Heltec WiFi LoRa 32 **V4-R8** + Expansion Kit V2 | new, not yet tested on hardware: tell us how it goes |
+| Heltec WiFi LoRa 32 **V4-R8** + Expansion Kit V2 | tested on hardware |
 
 ## What it does
 

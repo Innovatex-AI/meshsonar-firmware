@@ -544,7 +544,8 @@ void toast(const char* title, const char* text, int kind, const uint8_t* key, co
     lv_obj_set_pos(t, 10, 4);
     lv_obj_t* b = label(toast_obj, &ms_font_11, C_TEXT, "");
     lv_obj_set_pos(b, 10, 25);
-    lv_label_set_long_mode(b, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);   // the whole message (Andy, 2026-11-29), the box grows to fit
+    lv_obj_set_style_pad_bottom(toast_obj, 8, 0);
   }
   lv_obj_set_width(toast_obj, SW - 16);
   lv_obj_align(toast_obj, LV_ALIGN_TOP_MID, 0, 20);
@@ -552,12 +553,14 @@ void toast(const char* title, const char* text, int kind, const uint8_t* key, co
   lv_obj_set_width(t, SW - 36); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_width(b, SW - 36);
   lv_label_set_text(t, title);
   lv_label_set_text(b, text);
+  lv_obj_set_height(toast_obj, LV_SIZE_CONTENT);
   toast_kind = kind;
   if (key) memcpy(toast_key, key, 6);
   strncpy(toast_name, name ? name : "", sizeof(toast_name) - 1);
   lv_obj_remove_flag(toast_obj, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(toast_obj);
-  toast_until = millis() + 5000;
+  size_t tl = text ? strlen(text) : 0;
+  toast_until = millis() + 5000 + (uint32_t)(tl > 150 ? 150 : tl) * 50;   // longer messages stay up longer (up to 12.5 s)
 }
 
 void onIncoming(const MSMessage* m) {
@@ -679,22 +682,22 @@ static const char* const KM_LOWER[] = {
   "q","w","e","r","t","y","u","i","o","p","\n",
   "a","s","d","f","g","h","j","k","l","\n",
   "ABC","z","x","c","v","b","n","m",LV_SYMBOL_BACKSPACE,"\n",
-  "1#",","," ",".",LV_SYMBOL_OK,"" };
+  "1#",","," ",".",LV_SYMBOL_NEW_LINE,"" };
 static const char* const KM_UPPER[] = {
   "Q","W","E","R","T","Y","U","I","O","P","\n",
   "A","S","D","F","G","H","J","K","L","\n",
   "abc","Z","X","C","V","B","N","M",LV_SYMBOL_BACKSPACE,"\n",
-  "1#",","," ",".",LV_SYMBOL_OK,"" };
+  "1#",","," ",".",LV_SYMBOL_NEW_LINE,"" };
 static const char* const KM_SPECIAL[] = {
   "1","2","3","4","5","6","7","8","9","0","\n",
   "-","/",":",";","(",")","@","&","\"","\n",
   "abc","?","!","'","#","+","=","%",LV_SYMBOL_BACKSPACE,"\n",
-  "abc",","," ",".",LV_SYMBOL_OK,"" };
+  "abc",","," ",".",LV_SYMBOL_NEW_LINE,"" };
 static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
   K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
   K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
   K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
-  K_FN3,K_LET,(lv_buttonmatrix_ctrl_t)(9 | LV_BUTTONMATRIX_CTRL_NO_REPEAT),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED) };
+  K_FN3,K_LET,(lv_buttonmatrix_ctrl_t)(9 | LV_BUTTONMATRIX_CTRL_NO_REPEAT),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG) };
 
 static int k_mode = 0;            // 0 = message, 1 = Wi-Fi password, 2 = text prompt
 static char k_ssid[33] = "";
@@ -790,7 +793,9 @@ static void auto_shift() {
 
 static void kb_cb(lv_event_t* e) {
   lv_event_code_t code = lv_event_get_code(e);
-  if (code == LV_EVENT_READY) compose_send();
+  // The bottom-right key is a new line (Andy, 2026-11-29: the old send key sent half-typed messages by accident).
+  // Messages are sent only with Send at the top; a password or name prompt is one line, so its new-line key is Join / OK.
+  if (code == LV_EVENT_READY) { if (k_mode != 0) compose_send(); }
   else if (code == LV_EVENT_CANCEL) compose_close();
   else if (code == LV_EVENT_VALUE_CHANGED) { last_activity = millis(); auto_shift(); }
 }
@@ -859,6 +864,7 @@ static void compose_open(lv_event_t* e) {
   lv_obj_set_style_text_color(k_to, C(clk_warn ? C_BEACON : C_MUTED), 0);
   lv_obj_set_pos(k_to, 50, clk_warn ? 3 : 10);
   lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
+  lv_textarea_set_one_line(k_ta, k_mode != 0);   // a message takes new lines; a password or name is one line
   if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : (k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
@@ -947,7 +953,7 @@ static void build_compose() {
   k_ta = lv_textarea_create(k_overlay);
   lv_obj_set_pos(k_ta, 4, 36);
   lv_obj_set_size(k_ta, SW - 8, ta_h);
-  lv_textarea_set_one_line(k_ta, !por);
+  lv_textarea_set_one_line(k_ta, k_mode != 0);
   lv_textarea_set_max_length(k_ta, 150);
   lv_textarea_set_placeholder_text(k_ta, "Message");
   lv_obj_set_style_text_font(k_ta, &ms_font_13, 0);

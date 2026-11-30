@@ -156,6 +156,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
         <li>Filters: All, Unread, Not replied, Direct, Channels. Unread badges, mark all read.</li>
         <li>Delivery you can see: a DM retries, then resets the path and floods; "Not delivered" if it still fails, tap to resend. Your channel posts show "heard N repeats".</li>
         <li>Full-width QWERTY in portrait and landscape, with key popovers, emoji and auto capitals. Quick messages fill in live hops, SNR and nearest town: tap to add, hold to send.</li>
+        <li>Only <b>Send</b> at the top sends: the bottom-right key starts a new line, so a stray tap never sends a half-typed message. New-message banners show the whole message.</li>
         <li>Hold a message to Reply, Copy, Send again or see Details. Mentions stand out and a "new" line marks where you left off. Mute a chat, share contact cards.</li>
       </ul>
     </section>
@@ -197,6 +198,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
         <li>Wardrive mode adds a GPS point every 15 seconds.</li>
         <li>Offline backlog: what it hears while out of range is kept and uploaded when it is back online, up to 7 days later, and is never shown as live traffic.</li>
         <li>Home shows your MeshSonar region's numbers: repeaters and companions active today, packets in 24 hours.</li>
+        <li>Settings &gt; MeshSonar region: one region for Home, the map and repeater names (automatic, or a code you set). <b>Refresh region data</b> pulls repeater names and positions, coverage and the figures at once, and it refreshes by itself every 6 hours on Wi-Fi.</li>
       </ul>
     </section>
     <section>
@@ -401,7 +403,8 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
     ['home.png', 'Home', 'Clock and nearest town, the newest unread message, nodes heard in the last hour, new repeaters and drive status.'],
     ['chats.png', 'Chats', 'Direct messages and channels with filters, unread badges and delivery status, all from the screen.'],
     ['nodes.png', 'Nodes', 'Contacts, repeaters and rooms with search and distance. Log in, status, telemetry, neighbours, CLI.'],
-    ['compose.png', 'Compose', 'Full keyboard with quick messages and emoji. Tap a quick message to add it, hold to send.'],
+    ['thread.png', 'Chat', 'Your posts show how many repeaters passed them on; replies show route, SNR and hops.'],
+    ['compose.png', 'Compose', 'Full keyboard with quick messages and emoji. The bottom-right key is a new line; only Send at the top sends.'],
     ['contact.png', 'Contact', 'Distance, bearing and path, with Message, Telemetry and On map one tap away.'],
     ['map.png', 'Drive', 'The offline map with a Start button: ping #wardriving, map which repeaters answer, upload to MeshSonar.'],
     ['drive.png', 'Coverage now', 'Live SNR and RSSI of what the radio hears, with a 10-minute chart, and the drive summary.'],
@@ -409,7 +412,8 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
     ['tools.png', 'Tools', 'Nodes, Discover, Packets, Trace, Radio, Radio stats, GPS, Sensors, MeshSonar and adverts.'],
     ['packets.png', 'Packets', 'Every packet the radio hears: type, route, hops, SNR and RSSI.'],
     ['sonar.png', 'MeshSonar', 'Log, share live and wardrive. Heard, sent and waiting backlog, with a 24 h chart.'],
-    ['settings.png', 'Settings', 'Screen, lock PIN, sounds and quiet hours, Bluetooth, time zone, who can read your position.']
+    ['settings.png', 'Settings', 'Screen, lock PIN, sounds and quiet hours, Bluetooth, time zone, who can read your position.'],
+    ['region.png', 'MeshSonar region', 'One region for Home, map and repeater names. Refresh region data any time; it also updates itself every 6 hours on Wi-Fi.']
   ];
   var MSc = window.MS || {}, base = (MSc.base || '') + 'shots/';
   var have = Array.isArray(MSc.shots) ? MSc.shots : null;

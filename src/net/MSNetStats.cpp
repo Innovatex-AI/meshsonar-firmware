@@ -3,6 +3,7 @@
 #include "MSNetStats.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
+#include "MSMapNet.h"
 #include <esp_http_client.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
@@ -29,6 +30,7 @@ static char task_state[64];
 static uint32_t task_hw = 0, done_ms = 0, next_ms = 0, wifi_since = 0;
 static bool need_region = true, region_by_code = false, force = false;
 static bool pos_valid = false; static double pos_lat = 0, pos_lon = 0;
+static char manual[24] = "";          // region picked by the owner (slug), empty = automatic
 static char* sbuf = nullptr;          // summary body (PSRAM)
 static const int SBUF = 16384;
 static char* rbuf = nullptr;          // read chunk (PSRAM)
@@ -45,6 +47,16 @@ void refreshIfOlder(uint32_t sec) {
 }
 void refreshNow() { force = true; }
 void forgetRegion() { need_region = true; force = true; }
+const char* manualRegion() { return manual; }
+void setManualRegion(const char* in) {
+  char t[24]; int o = 0;
+  for (; in && *in && o < (int)sizeof(t) - 1; in++) { char c = tolower(*in); if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') t[o++] = c; }
+  t[o] = 0;
+  strcpy(manual, t);
+  Preferences p;
+  if (p.begin("msnet", false)) { p.putString("manual", manual); p.end(); }
+  need_region = true; force = true;
+}
 
 static void load() {
   loaded = true;
@@ -53,6 +65,7 @@ static void load() {
   if (p.begin("msnet", true)) {
     if (p.getBytesLength("d") == sizeof(Data)) { Data d; p.getBytes("d", &d, sizeof(d)); if (d.version == VERSION) cur = d; }
     region_by_code = p.getBool("bycode", false);
+    String m = p.getString("manual", ""); strncpy(manual, m.c_str(), sizeof(manual) - 1);
     p.end();
   }
   need_region = cur.slug[0] == 0;
@@ -70,7 +83,7 @@ void setPosition(bool valid, double lat, double lon) {
   if (!loaded) load();
   bool was = pos_valid;
   pos_valid = valid; pos_lat = lat; pos_lon = lon;
-  if (!valid) return;
+  if (!valid || manual[0]) return;   // a region the owner picked never changes by itself
   if (!was && region_by_code) need_region = true;   // first position: pick by position rather than by code
   if (cur.slug[0] && !region_by_code) {
     const float m = 0.2f;   // about 20 km outside the box: the radio has moved to another region
@@ -109,11 +122,12 @@ static int http_get(const char* url, ChunkFn fn, void* ud) {
 // ------------------------------------------------------------------ /v1/regions, read as a stream (about 280 KB)
 // Each region row starts with "code", then "slug", "name", ..., "bbox":[w,s,e,n]; the group list ("groups") follows.
 struct Scan {
-  char want[8];
+  char want[8]; char want_slug[24];
   char code[8], slug[24], name[48]; bool name_set; float bb[4]; int nb;
   char tail[12]; int mode; char* dest; int cap, len; bool esc; char num[24]; int nl; bool done;
   bool found; double best_area; char b_code[8], b_slug[24], b_name[48]; float b_bb[4];
   bool by_code; char c_code[8], c_slug[24], c_name[48]; float c_bb[4];
+  bool by_slug; char m_code[8], m_slug[24], m_name[48]; float m_bb[4];
   double near_d; char n_code[8], n_slug[24], n_name[48]; float n_bb[4];
 };
 static Scan* sc = nullptr;   // PSRAM
@@ -122,6 +136,9 @@ static bool ends(const char* t, const char* suf) { size_t a = strlen(t), b = str
 
 static void region_done(Scan& s) {
   if (!s.slug[0] || s.nb != 4) return;
+  if (s.want_slug[0] && !s.by_slug && (strcasecmp(s.slug, s.want_slug) == 0 || strcasecmp(s.code, s.want_slug) == 0)) {
+    s.by_slug = true; strcpy(s.m_code, s.code); strcpy(s.m_slug, s.slug); strcpy(s.m_name, s.name); memcpy(s.m_bb, s.bb, sizeof(s.bb));
+  }
   if (strcasecmp(s.code, s.want) == 0 && !s.by_code) {
     s.by_code = true; strcpy(s.c_code, s.code); strcpy(s.c_slug, s.slug); strcpy(s.c_name, s.name); memcpy(s.c_bb, s.bb, sizeof(s.bb));
   }
@@ -178,11 +195,15 @@ static bool resolve_region() {
   memset(sc, 0, sizeof(Scan));
   sc->near_d = 1e9;
   strncpy(sc->want, MSUplink::iata(), sizeof(sc->want) - 1);
+  strncpy(sc->want_slug, manual, sizeof(sc->want_slug) - 1);
   char url[96]; snprintf(url, sizeof(url), "%s/v1/regions", HOST);
   int st = http_get(url, scan_chunk, sc);
   if (st != 200) { snprintf(task_state, sizeof(task_state), st < 0 ? "Can't reach MeshSonar" : "MeshSonar answered %d", st); return false; }
   const char *c, *sl, *nm; const float* bb;
-  if (sc->found) { c = sc->b_code; sl = sc->b_slug; nm = sc->b_name; bb = sc->b_bb; region_by_code = false; }
+  if (manual[0]) {
+    if (!sc->by_slug) { snprintf(task_state, sizeof(task_state), "No MeshSonar region \"%s\"", manual); return false; }
+    c = sc->m_code; sl = sc->m_slug; nm = sc->m_name; bb = sc->m_bb; region_by_code = false;
+  } else if (sc->found) { c = sc->b_code; sl = sc->b_slug; nm = sc->b_name; bb = sc->b_bb; region_by_code = false; }
   else if (pos_valid && sc->near_d < 150) { c = sc->n_code; sl = sc->n_slug; nm = sc->n_name; bb = sc->n_bb; region_by_code = false; }
   else if (sc->by_code) { c = sc->c_code; sl = sc->c_slug; nm = sc->c_name; bb = sc->c_bb; region_by_code = true; }
   else { snprintf(task_state, sizeof(task_state), "No MeshSonar region here yet"); return false; }
@@ -291,6 +312,8 @@ void loop() {
     if (task_ok) {
       cur = work; cur.version = VERSION;
       save();
+      // the map overlays and repeater names follow this region
+      if (cur.slug[0] && strcmp(MSMapNet::region(), cur.slug) != 0) MSMapNet::setRegion(cur.slug);
       snprintf(state, sizeof(state), "Updated");
       next_ms = now + EVERY_MS;
     } else {

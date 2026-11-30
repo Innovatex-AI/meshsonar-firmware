@@ -87,6 +87,9 @@ void open_discover(Page back_to);                            // starts a discove
 extern Page discover_back;                                   // where Discover's back arrow goes
 void refresh_page(Page p, bool lists);
 bool my_position(double& lat, double& lon);
+// MeshSonar region data (Settings > Refresh region data): Home figures, then repeater names / positions and coverage
+void region_refresh_all();
+bool region_refreshing();
 const char* type_name(uint8_t t);
 void hex6(const uint8_t* k, char* out);   // "A1B2C3D4E5F6"
 

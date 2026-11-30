@@ -21,6 +21,10 @@ namespace MSNetStats {
   void refreshIfOlder(uint32_t sec);           // fetch soon if the last good values are older than sec (Home)
   void refreshNow();                            // fetch on the next loop (Wi-Fi permitting)
   void forgetRegion();                          // pick the region again on the next fetch
+  // The one MeshSonar region of the radio (Home figures, map overlays, repeater names). Empty = automatic (position,
+  // else the uplink's IATA code). Saved in NVS; the map's overlay region (MSMapNet) follows the region picked here.
+  void setManualRegion(const char* slug);
+  const char* manualRegion();
   const Data& data();                           // last good values (fetched_at == 0: none yet)
   const char* stateText();                      // "Updated", "Waiting for Wi-Fi", "Can't reach MeshSonar"...
   bool busy();

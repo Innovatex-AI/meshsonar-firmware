@@ -1,3 +1,4 @@
+#include "MSBoard.h"
 #include "UITask.h"
 #include "MSUI.h"
 #include "MSConsole.h"
@@ -105,6 +106,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
                    void* /*mesh: the_mesh global is used*/, uint32_t /*ble_pin*/, const char* /*fw_version*/,
                    const char* /*fw_build_date*/) {
   _interfaceManager = serial;
+  MSBoard::begin();   // board facts, FEM type, restart record (before anything that can crash)
   _recent = (AdvertPath*) calloc(RECENT_N, sizeof(AdvertPath));
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
   heap_caps_malloc_extmem_enable(128);
@@ -765,6 +767,7 @@ static void wardriving_read_once() {
 }
 
 void UITask::loop() {
+  MSBoard::tick();
   cleanup_removed_once();
   wardriving_read_once();
 #ifdef BLE_PIN_CODE

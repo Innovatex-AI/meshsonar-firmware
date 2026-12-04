@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Smoke test on the connected radio: opens every page, screenshots it, and checks the radio did not reboot and that
-memory stays above the limits. Usage: smoketest.py PORT OUTDIR [--pages a,b,c]"""
+memory stays above the limits. Usage: smoketest.py PORT OUTDIR [--pages a,b,c] [--rot 0|1|2|3]
+--rot locks that rotation for the run (0/2 landscape, 1/3 portrait) and puts it back to auto at the end."""
 import re
 import subprocess
 import sys
@@ -23,9 +24,12 @@ def cmd(s, c, wait=1.2):
 
 
 def stats(s):
-    out = cmd(s, "stats", 1.5)
-    m = re.search(r"up=(\d+)s heap=(\d+) psram=(\d+).*?minheap=(\d+)", out)
-    return tuple(int(x) for x in m.groups()) if m else None
+    for _ in range(3):   # USB on the S3 drops a reply now and then; a missing reply is a fault only if it repeats
+        out = cmd(s, "stats", 1.5)
+        m = re.search(r"up=(\d+)s heap=(\d+) psram=(\d+).*?minheap=(\d+)", out)
+        if m:
+            return tuple(int(x) for x in m.groups())
+    return None
 
 
 def main():
@@ -34,6 +38,9 @@ def main():
     if "--pages" in sys.argv:
         pages = sys.argv[sys.argv.index("--pages") + 1].split(",")
     s = serial.Serial(port, 115200, timeout=0.3)
+    rot = sys.argv[sys.argv.index("--rot") + 1] if "--rot" in sys.argv else None
+    if rot is not None:
+        cmd(s, "rot " + rot, 1.5)
     first = stats(s)
     print("start", first)
     failures = []
@@ -43,8 +50,12 @@ def main():
             failures.append(f"page {p}: {r.strip()[:60]}")
             continue
         s.close()
-        rc = subprocess.run([sys.executable, "-I", f"{HERE}/devconsole.py", port, "shot", f"{outdir}/{p}.png"],
-                            capture_output=True, text=True)
+        for _ in range(2):   # one retry: a frame can arrive a few bytes short over USB
+            rc = subprocess.run([sys.executable, "-I", f"{HERE}/devconsole.py", port, "shot", f"{outdir}/{p}.png"],
+                                capture_output=True, text=True)
+            if rc.returncode == 0:
+                break
+            time.sleep(1)
         s.open()
         if rc.returncode != 0:
             failures.append(f"shot {p}: {rc.stderr.strip()[-80:]}")
@@ -57,8 +68,10 @@ def main():
             failures.append(f"after {p}: REBOOTED (uptime {up}s)")
         if heap < MIN_HEAP or psram < MIN_PSRAM:
             failures.append(f"after {p}: low memory heap={heap} psram={psram}")
-        print(f"{p:10s} heap={heap} psram={psram} minheap={minheap}")
+        print(f"{p:10s} heap={heap} psram={psram} minheap={minheap}", flush=True)
     cmd(s, "page home")
+    if rot is not None:
+        cmd(s, "rot auto")
     print("RESULT", "PASS" if not failures else "FAIL")
     for f in failures:
         print("  -", f)

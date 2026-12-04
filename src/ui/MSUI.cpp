@@ -3,6 +3,7 @@
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSCmd.h"
+#include "MSBoard.h"
 #include "MSTouch.h"
 #include "MSImu.h"
 #include "MSWifi.h"
@@ -432,11 +433,13 @@ static Page origin_tab = P_HOME;
 static bool is_tab(Page p) { for (int i = 0; i < 5; i++) if (NAV_PAGES[i] == p) return true; return false; }
 void refresh_page(Page p, bool lists);
 static void show_page(Page p, bool exact);
+const char* page_name(Page p);
 static void tab_cb(lv_event_t* e) { show_page((Page)(intptr_t)lv_event_get_user_data(e), true); }
 
 void showPage(Page p) { show_page(p, false); }
 
 static void show_page(Page p, bool exact) {
+  if (p >= 0 && p < P_COUNT) { static char bc[24]; snprintf(bc, sizeof(bc), "page %s", page_name(p)); MSBoard::breadcrumb(bc); }
   if (p < 0 || p >= P_COUNT || !pages[p]) return;
   if (!exact && !is_tab(cur_page) && (p == P_TOOLS || p == P_MORE) && origin_tab != p) p = origin_tab;
   if (is_tab(p)) origin_tab = p;
@@ -1070,7 +1073,7 @@ static void refresh_more() {
 // SD card, touch, motion sensor, rotation), Contacts and messages. Cells are made once; refresh changes their text.
 enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
        I_BLE, I_APP, I_WIFI, I_IP, I_WEB, I_UPLINK, I_OWNER, I_DRIVEKEY,
-       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP,
+       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP, I_RESTART, I_LOOP,
        I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
 static lv_obj_t* i_v[I_COUNT];
 
@@ -1109,6 +1112,7 @@ static void build_info() {
   i_v[I_FLASH] = fact(g, F_WIDE, "Flash storage (SPIFFS)"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
   i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temperature");
+  i_v[I_RESTART] = fact(g, F_WIDE, "Last restart");    i_v[I_LOOP] = fact(g, F_WIDE, "Slowest screen update");
   button(body, iw, 34, C_SURF_HST, C_TEXT, "Sensor readings and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
   fact_caption(body, "CONTACTS AND MESSAGES");
   g = fact_grid(body, iw);
@@ -1134,7 +1138,10 @@ static void refresh_info() {
   lbl_set(i_v[I_KEY], b);
   snprintf(b, sizeof(b), "%.3f MHz", pr->freq); lbl_set(i_v[I_FREQ], b);
   snprintf(b, sizeof(b), "%g kHz · SF%d · CR%d", pr->bw, pr->sf, pr->cr); lbl_set(i_v[I_MOD], b);
-  snprintf(b, sizeof(b), "%d dBm", pr->tx_power_dbm); lbl_set(i_v[I_TX], b);
+  { int16_t a = MSBoard::antennaDbm10(pr->tx_power_dbm);
+    if (a != INT16_MIN) snprintf(b, sizeof(b), "%d dBm · ~%.0f at antenna", pr->tx_power_dbm, a / 10.0f);
+    else snprintf(b, sizeof(b), "%d dBm", pr->tx_power_dbm);
+    lbl_set(i_v[I_TX], b); }
   const MSCmd::Reply* rr = MSCmd::lastRadio();
   if (rr) {
     uint32_t up = now / 1000; if (!up) up = 1;
@@ -1167,7 +1174,12 @@ static void refresh_info() {
   lbl_set(i_v[I_DRIVEKEY], b);
   lbl_color(i_v[I_DRIVEKEY], us.key == MSDrive::KEY_BAD ? C_DANGER : C_TEXT);
   // device
-  lbl_set(i_v[I_BOARD], MS_MODEL_NAME);
+  snprintf(b, sizeof(b), "%s · front end %s", MSBoard::caps().model, MSBoard::femName()); lbl_set(i_v[I_BOARD], b);
+  if (MSBoard::lastWasCrash() && MSBoard::lastCrashNote()[0]) snprintf(b, sizeof(b), "%s · was on %s", MSBoard::resetReason(), MSBoard::lastCrashNote());
+  else snprintf(b, sizeof(b), "%s", MSBoard::resetReason());
+  lbl_set(i_v[I_RESTART], b); lbl_color(i_v[I_RESTART], MSBoard::lastWasCrash() ? C_DANGER : C_TEXT);
+  snprintf(b, sizeof(b), "%lu ms · %lu over 100 ms", (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount());
+  lbl_set(i_v[I_LOOP], b);
   lbl_set(i_v[I_FW], MS_FW_VERSION);
   lbl_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
   { int mv = T->board()->getBattMilliVolts(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }
@@ -1205,7 +1217,7 @@ static void refresh_info() {
   lbl_color(i_v[I_UNREAD], T->unread() ? C_ACCENT : C_TEXT);
   { static AdvertPath* hb = nullptr;   // PSRAM
     if (!hb) hb = (AdvertPath*) heap_caps_calloc(16, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    int n = hb ? the_mesh.getRecentlyHeard(hb, 16) : 0, h1 = 0;
+    int n = hb ? T->getRecentlyHeard(hb, 16) : 0, h1 = 0;
     uint32_t t = rtc_clock.getCurrentTime();
     for (int i = 0; i < n; i++) if (hb[i].recv_timestamp && t - hb[i].recv_timestamp < 3600) h1++;
     snprintf(b, sizeof(b), "%d in the last hour", h1); lbl_set(i_v[I_HEARD1H], b); }
@@ -1603,7 +1615,7 @@ static void button_back() {
 static uint32_t btn_tap_pending = 0;
 static void button_double() {
   if (btn_double_action == 1) sleep_screen(true);
-  else if (btn_double_action == 2) { the_mesh.advert(); toast("Advert", "Sent", -1); }
+  else if (btn_double_action == 2) { T->sendAdvert(); toast("Advert", "Sent", -1); }
 }
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
@@ -1740,6 +1752,12 @@ MSImu* imu() { return &IMU; }
 void setTouchLog(bool on) { touch_log = on; }
 void setImuLog(bool on) { imu_log = on; }
 
+// Writes a screenshot strip over USB. HWCDC::write blocks while the computer reads and returns short once it has made no
+// progress for its timeout (100 ms): then the reader went away and the rest of the frame is dropped, so a reader that
+// stops half way never holds the radio for more than one strip. (A loop on availableForWrite() was tried and stalls:
+// the buffer only drains while write() keeps the USB interrupt armed.)
+static bool shot_write(const uint8_t* p, size_t n) { return Serial.write(p, n) == n; }
+
 // Renders the active screen in 24-line strips into a small buffer (same method as lv_snapshot, without a full-frame
 // allocation, so it works while TLS and the map cache hold most of the PSRAM).
 void screenshot() {
@@ -1752,6 +1770,7 @@ void screenshot() {
   if (!buf) { Serial.println("SHOT ERR"); return; }
   uint32_t stride = buf->header.stride;
   Serial.printf("SHOT %u %u %u\n", (unsigned)w, (unsigned)h, (unsigned)stride);
+  bool aborted = false;
   lv_display_t* disp_old = lv_refr_get_disp_refreshing();
   lv_display_t* d = lv_obj_get_display(target);
   for (int32_t y = full.y1; y <= full.y2; y += SH_) {
@@ -1773,11 +1792,10 @@ void screenshot() {
     lv_obj_redraw(&layer, lv_layer_top());   // lock pad, banners and the keyboard draw on the top layer
     while (layer.draw_task_head) { lv_draw_dispatch_wait_for_request(); lv_draw_dispatch(); }
     d->layer_head = layer_old;
-    Serial.write(buf->data, (size_t)stride * rows);
+    if (!shot_write(buf->data, (size_t)stride * rows)) { aborted = true; break; }
   }
   lv_refr_set_disp_refreshing(disp_old);
-  Serial.flush();
-  Serial.println("\nEND");
+  if (!aborted) Serial.println("\nEND");
   lv_draw_buf_destroy(buf);
 }
 

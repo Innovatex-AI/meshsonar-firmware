@@ -99,7 +99,7 @@ void test_status_body() {
   TEST_ASSERT_EQUAL_STRING("910.525,62.5,7,5", j.get("radio")->str.c_str());
   TEST_ASSERT_EQUAL_CHAR('o', j.get("stats")->type);
   TEST_ASSERT_NOT_NULL(strstr(j.get("stats")->raw.c_str(), "\"packets_received\":98765"));
-  TEST_ASSERT_EQUAL_STRING("meshsonar-fw 0.1.0 (MeshCore companion-v1.18.0)", j.get("firmware_version")->str.c_str());
+  TEST_ASSERT_EQUAL_STRING("meshsonar-fw 0.1.0 (MeshCore companion-v1.19.0)", j.get("firmware_version")->str.c_str());
   char small[80];
   TEST_ASSERT_EQUAL(-1, MSPayload::statusBody(small, sizeof(small), s));
 }

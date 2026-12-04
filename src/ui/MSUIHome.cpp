@@ -206,7 +206,7 @@ static void build_attention() {
   lv_obj_t* row = box(h_att, iw, th, NONE);
   flex(row, LV_FLEX_FLOW_ROW, 6);
   int tw = (iw - 12) / 3;
-  att_tile(row, tw, th, "Heard 1 h", &a_heard, nav_cb, (void*)(intptr_t)P_NODES);
+  att_tile(row, tw, th, "Nodes 1 h", &a_heard, nav_cb, (void*)(intptr_t)P_NODES);
   att_tile(row, tw, th, portrait() ? "New rptrs" : "New repeaters", &a_new, att_new_cb, nullptr);
   a_drive_cap = att_tile(row, tw, th, "Drive", &a_drive, nav_cb, (void*)(intptr_t)P_MAP);
 }
@@ -354,7 +354,7 @@ static AdvertPath* heard_buf = nullptr;   // PSRAM (16 x 110 bytes would be a lo
 static const int HEARD_MAX = 16;
 static int recently_heard() {
   if (!heard_buf) heard_buf = (AdvertPath*) heap_caps_calloc(HEARD_MAX, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return heard_buf ? the_mesh.getRecentlyHeard(heard_buf, HEARD_MAX) : 0;
+  return heard_buf ? T->getRecentlyHeard(heard_buf, HEARD_MAX) : 0;
 }
 static int heard_last_hour(const AdvertPath* ap, int n) {
   uint32_t now = rtc_clock.getCurrentTime();

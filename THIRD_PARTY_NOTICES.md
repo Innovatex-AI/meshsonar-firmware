@@ -8,14 +8,15 @@ Toolchain: PlatformIO platform `espressif32@6.11.0`, framework-arduinoespressif3
 on ESP-IDF **v4.4.7** (38eeba213a), toolchain xtensa-esp32s3 8.4.0.
 
 Keep this file current: every new library, font or data set gets a row (name, version, licence, URL) in the same commit.
-`scripts/check-licences.sh` checks that no GPL/LGPL text and no wadamesh strings are in our own source.
+`scripts/check-licences.sh` checks that every licence named in our own source is GPL-3.0 compatible and that code
+taken from other projects is credited in the table "Code and ideas from other firmwares" below.
 
 ## Our code and the mesh core
 
 | Component | Version | Licence | URL | Notes |
 |---|---|---|---|---|
-| MeshSonar Firmware UI and drivers (`src/`, `include/`, `tools/`) | 0.1.0 | Proprietary (Innovatex / MeshSonar) | — | Clean room: no wadamesh code or assets |
-| MeshCore | tag `companion-v1.18.0` (81dbae592ffad40b4212bc0b37e82b38da08f4bc) | MIT | https://github.com/meshcore-dev/MeshCore | Git submodule `core/MeshCore`, never patched (`scripts/check-core-pin.sh`). Its companion_radio example, variants `heltec_v4` / `heltec_v4_r8` and helpers are compiled in |
+| MeshSonar Firmware UI and drivers (`src/`, `include/`, `tools/`) | 0.4.0 | GPL-3.0 (0.3.1 and earlier: MIT) | https://github.com/Innovatex-AI/meshsonar-firmware | `LICENSE` |
+| MeshCore | tag `companion-v1.19.0` (a2921870ce519bc05db29e1a8aa6d717ba19624c) | MIT | https://github.com/meshcore-dev/MeshCore | Git submodule `core/MeshCore`, never patched (`scripts/check-core-pin.sh`). Its companion_radio example, variants `heltec_v4` / `heltec_v4_r8` and helpers are compiled in |
 | ed25519 (orlp, "Nightcracker's Ed25519") | as shipped in MeshCore `lib/ed25519` | zlib | https://github.com/orlp/ed25519 | Radio identity, broker token signature |
 
 ## Libraries (PlatformIO `lib_deps`)
@@ -171,3 +172,11 @@ section. MeshCore (MIT), LVGL (MIT), LovyanGFX (FreeBSD) and the Barlow fonts (S
 ## Noto Emoji (assets/fonts/NotoEmoji-wght.ttf, src/fonts/ms_emoji_*.c)
 Copyright 2021 Google Inc. SIL Open Font License 1.1 (assets/fonts/NotoEmoji-OFL.txt). About 55 monochrome emoji are
 converted with lv_font_conv 1.5.3 at 13, 16 and 18 px (2 bpp) as fallbacks of the text fonts.
+
+## Code and ideas from other firmwares
+
+Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every reuse gets a row here in the same commit.
+
+| Project | URL | Licence | What we took | Files |
+|---|---|---|---|---|
+| (none yet) | | | | |

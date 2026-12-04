@@ -1,3 +1,4 @@
+#include "MSBoard.h"
 #include "UITask.h"
 #include "MSUI.h"
 #include "MSConsole.h"
@@ -101,7 +102,15 @@ static void x_from_packet(MSMsgX* x, mesh::Packet* pkt) {
 }
 
 // ------------------------------------------------------------------ start-up
-void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
+void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+                   void* /*mesh: the_mesh global is used*/, uint32_t /*ble_pin*/, const char* /*fw_version*/,
+                   const char* /*fw_build_date*/) {
+  _interfaceManager = serial;
+  MSBoard::begin();   // board facts, FEM type, restart record (before anything that can crash)
+  // USB serial (HWCDC) keeps the framework's 100 ms write timeout: it is bounded (a write never waits longer for a
+  // computer that stops reading). 10 ms was tried and makes HWCDC drop data whenever the computer pauses for >10 ms.
+  // Large output (screenshots) goes through MSUI shot_write, which gives up after 2 s without progress.
+  _recent = (AdvertPath*) calloc(RECENT_N, sizeof(AdvertPath));
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
   heap_caps_malloc_extmem_enable(128);
   s_self = this;
@@ -193,6 +202,9 @@ void UITask::persistUpdate(const MSMessage& m) {
 }
 
 void UITask::loadStore() {
+  // A compaction writes /msgs.tmp, removes the store, then renames: a power cut between the last two steps leaves only
+  // the complete .tmp. Finish the rename so the history is not lost.
+  if (!SPIFFS.exists(MSG_PATH) && SPIFFS.exists("/msgs.tmp")) SPIFFS.rename("/msgs.tmp", MSG_PATH);
   File f = SPIFFS.open(MSG_PATH, FILE_READ);
   if (!f) return;
   MSMessage tmp;
@@ -459,7 +471,19 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const c
 void UITask::onQueueSizeChanged(int msgcount) { (void)msgcount; _seq++; }
 
 void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) {
-  (void)contact; (void)is_new; (void)path_len; (void)path;
+  (void)is_new;
+  if (_recent && path && mesh::Packet::isValidPathLen(path_len)) {   // as MeshCore 1.18 MyMesh::onDiscoveredContact
+    AdvertPath* p = _recent;
+    uint32_t oldest = 0xFFFFFFFF;
+    for (int i = 0; i < RECENT_N; i++) {
+      if (memcmp(_recent[i].pubkey_prefix, contact.id.pub_key, sizeof(AdvertPath::pubkey_prefix)) == 0) { p = &_recent[i]; break; }
+      if (_recent[i].recv_timestamp < oldest) { oldest = _recent[i].recv_timestamp; p = &_recent[i]; }
+    }
+    memcpy(p->pubkey_prefix, contact.id.pub_key, sizeof(p->pubkey_prefix));
+    strncpy(p->name, contact.name, sizeof(p->name) - 1); p->name[sizeof(p->name) - 1] = 0;
+    p->recv_timestamp = the_mesh.getRTCClock()->getCurrentTime();
+    p->path_len = mesh::Packet::copyPath(p->path, path, path_len);
+  }
   _seq++;
   MSUI::onEvent(MSUI::EV_NODES);
 }
@@ -749,6 +773,7 @@ static void wardriving_read_once() {
 }
 
 void UITask::loop() {
+  MSBoard::tick();
   cleanup_removed_once();
   wardriving_read_once();
 #ifdef BLE_PIN_CODE
@@ -811,4 +836,31 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
     MSUI::onEvent(MSUI::EV_MESSAGE);
     return;
   }
+}
+
+// ------------------------------------------------------------------ MeshCore 1.19 replacements
+static int ms_sort_by_recent(const void* a, const void* b) {
+  uint32_t ta = ((const AdvertPath*) a)->recv_timestamp, tb = ((const AdvertPath*) b)->recv_timestamp;
+  return ta < tb ? 1 : (ta > tb ? -1 : 0);
+}
+
+int UITask::getRecentlyHeard(AdvertPath dest[], int max_num) {
+  if (!_recent) return 0;
+  if (max_num > RECENT_N) max_num = RECENT_N;
+  AdvertPath tmp[RECENT_N];
+  memcpy(tmp, _recent, sizeof(tmp));
+  qsort(tmp, RECENT_N, sizeof(tmp[0]), ms_sort_by_recent);
+  int n = 0;
+  for (int i = 0; i < max_num; i++) dest[n++] = tmp[i];
+  return n;
+}
+
+bool UITask::sendAdvert() {   // zero-hop self advert, as MeshCore 1.18 MyMesh::advert()
+  NodePrefs* p = the_mesh.getNodePrefs();
+  mesh::Packet* pkt = (p->advert_loc_policy == ADVERT_LOC_NONE)
+      ? the_mesh.createSelfAdvert(p->node_name)
+      : the_mesh.createSelfAdvert(p->node_name, ::sensors.node_lat, ::sensors.node_lon);
+  if (!pkt) return false;
+  the_mesh.sendZeroHop(pkt);
+  return true;
 }

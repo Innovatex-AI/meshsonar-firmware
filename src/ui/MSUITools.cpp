@@ -1,5 +1,6 @@
 // Tools: the launcher entries (shared with the Home grid), the Tools tab grid, Packets (every packet heard, decoded header, filter chips), radio statistics, and the radio / node settings
 // (name, preset, frequency, bandwidth, spreading factor, coding rate, TX power, adverts).
+#include "MSBoard.h"
 #include "MSUIPriv.h"
 #include "MSDrive.h"
 #include "MSIcons.h"
@@ -467,7 +468,7 @@ void refresh_rfmon() {
 }
 
 // ------------------------------------------------------------------ radio and node settings
-static lv_obj_t *rd_vals, *rd_note;
+static lv_obj_t *rd_vals, *rd_note, *rd_tx_note;
 static float e_freq, e_bw; static int e_sf, e_cr, e_tx; static bool rd_loaded = false;
 static const float BWS[] = { 7.8f, 10.4f, 15.6f, 20.8f, 31.25f, 41.7f, 62.5f, 125.0f, 250.0f, 500.0f };
 
@@ -548,6 +549,8 @@ void build_radio() {
   v_sf = stepper(body, "Spreading factor", 4, 5);
   v_cr = stepper(body, "Coding rate", 6, 7);
   v_tx = stepper(body, "TX power", 8, 9);
+  rd_tx_note = label(body, &ms_font_11, C_MUTED, "");   // MSBoard::txAdvice: what the last few dB cost on this front end
+  lv_obj_set_width(rd_tx_note, SW - 12); lv_label_set_long_mode(rd_tx_note, LV_LABEL_LONG_WRAP);
   lv_obj_t* ap = button(body, SW - 12, 38, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_SAVE "  Save radio settings", apply_cb, nullptr);
   (void)ap;
   rd_note = label(body, &ms_font_11, C_MUTED, "Tap the frequency to type it. Changes apply when saved; every node you talk to needs the same frequency, bandwidth, SF and CR.");
@@ -563,7 +566,12 @@ void refresh_radio() {
   lv_label_set_text_fmt(v_bw, "%g kHz", e_bw);
   lv_label_set_text_fmt(v_sf, "SF%d", e_sf);
   lv_label_set_text_fmt(v_cr, "4/%d", e_cr);
-  lv_label_set_text_fmt(v_tx, "%d dBm", e_tx);
+  { int16_t a = MSBoard::antennaDbm10(e_tx);
+    lv_label_set_text_fmt(v_tx, "%d dBm", e_tx);   // the chip setting; the antenna figure goes in the note (no room by the buttons)
+    const char* adv = MSBoard::txAdvice(e_tx);
+    if (a != INT16_MIN) lv_label_set_text_fmt(rd_tx_note, "About %d dBm at the antenna.%s%s", (int)((a + 5) / 10), adv ? " " : "", adv ? adv : "");
+    else lv_label_set_text(rd_tx_note, adv ? adv : "");
+    if (a != INT16_MIN || adv) lv_obj_remove_flag(rd_tx_note, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(rd_tx_note, LV_OBJ_FLAG_HIDDEN); }
 }
 
 }  // namespace MSUI

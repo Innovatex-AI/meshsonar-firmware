@@ -5,7 +5,7 @@
 **A full MeshCore radio in your hand. No phone, no internet, no app required.**
 
 Touch firmware for the **Heltec WiFi LoRa 32 V4 + Expansion Kit (Touch)** and the **V4-R8 + Expansion Kit V2**,
-built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1.18.0, MIT).
+built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1.19.0, MIT).
 
 [**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com)
 
@@ -20,7 +20,7 @@ same time. Read and send messages, administer repeaters, watch the packets aroun
 touch screen. The mesh side is stock MeshCore, so it talks to every other MeshCore node exactly as normal, and the
 MeshCore phone apps still pair over Bluetooth whenever you want them.
 
-Made for the community, free and open source (MIT).
+Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were MIT).
 
 ### New in 0.3.1
 
@@ -99,7 +99,7 @@ itself (More > Updates). See [docs/map-packs.md](docs/map-packs.md).
 
 ## How it is put together
 
-- `core/MeshCore` is the official repo as a git submodule, pinned at tag `companion-v1.18.0`. **It is never edited.**
+- `core/MeshCore` is the official repo as a git submodule, pinned at tag `companion-v1.19.0`. **It is never edited.**
   MeshCore's own `build_as_lib.py` hook compiles its `companion_radio` example and the `heltec_v4` variant
   (`-D BUILD_EXAMPLE=companion_radio`, `-D MC_VARIANT=heltec_v4`), so the mesh code, BLE companion protocol and
   storage are stock. Phones see a normal MeshCore companion radio.
@@ -176,7 +176,7 @@ Wi-Fi TCP build: join a network in More > Wi-Fi on the screen, then point the Me
 pio test -e native                        # unit tests on the Mac/PC: token, uplink payloads, DM retries, map pack index
 scripts/check-core-pin.sh                 # core/MeshCore must be an unmodified official tag
 scripts/diff-companion.sh                 # MeshCore files we depend on vs the pinned tag (OLD NEW to compare releases)
-scripts/check-licences.sh                 # no GPL/LGPL text, no wadamesh strings in our code
+scripts/check-licences.sh                 # GPL-3.0 compatible licences only, credits recorded, fonts licensed
 python test/fixtures/make_msmp_fixture.py # rebuild the map-pack test fixture with tools/mappack.py (--check to verify)
 ```
 
@@ -198,8 +198,10 @@ python tools/devconsole.py PORT cmd stats
 
 Every component in the binary, with versions: `THIRD_PARTY_NOTICES.md` (including the LGPL-2.1 notes for the
 Arduino-ESP32 core, MicroNMEA and Arduino_LPS22HB, which come with the platform and MeshCore).
-MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1.
-No GPL code. No wadamesh code: wadamesh was used only as a feature checklist.
+MeshSonar Firmware: GPL-3.0 (`LICENSE`) from 0.4.0 (Andy Lamb, 2026-12-03); 0.3.1 and earlier were released under MIT.
+MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. NimBLE-Arduino: Apache-2.0. Barlow: SIL OFL 1.1.
+Code or ideas taken from other community firmwares (GPL-3.0, MIT or Apache-2.0) are credited in `THIRD_PARTY_NOTICES.md`.
+Projects without a licence (for example CAIRN) are used for ideas only, never code.
 
 ## MeshSonar account link
 

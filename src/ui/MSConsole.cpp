@@ -219,11 +219,11 @@ static void run(char* cmd) {
     const uint8_t* pk = the_mesh.self_id.pub_key;
     int16_t a = MSBoard::antennaDbm10(pr->tx_power_dbm);
     Serial.printf("INFO fw=%s core=%s board=%s model=\"%s\" fem=\"%s\" name=\"%s\" key=%02X%02X%02X%02X freq=%.3f bw=%g sf=%d cr=%d tx=%d ant10=%d "
-                  "contacts=%d channels=%d msgs=%d unread=%d psram=%u reset=\"%s\" crash=\"%s\" loopmax=%lu slow=%lu up=%lu\n",
+                  "contacts=%d channels=%d msgs=%d unread=%d psram=%u reset=\"%s\" crash=\"%s\" loopmax=%lu slow=%lu usbstuck=%lu up=%lu\n",
       MS_FW_VERSION, MS_CORE_VERSION, MSBoard::caps().id, T->board()->getManufacturerName(), MSBoard::femName(), pr->node_name,
       pk[0], pk[1], pk[2], pk[3], pr->freq, pr->bw, pr->sf, pr->cr, pr->tx_power_dbm, a == INT16_MIN ? -1 : (int)a,
       the_mesh.getNumContacts(), ms_channel_count(), T->messageCount(), T->unread(), (unsigned)MSBoard::caps().psram_bytes,
-      MSBoard::resetReason(), MSBoard::lastCrashNote(), (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount(),
+      MSBoard::resetReason(), MSBoard::lastCrashNote(), (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount(), (unsigned long)MSBoard::usbStuckSeconds(),
       (unsigned long)(millis() / 1000));
   } else if (strcmp(cmd, "broker") == 0) {   // broker: slots and presets; broker <slot 1|2> <preset id|off>
     if (arg) {

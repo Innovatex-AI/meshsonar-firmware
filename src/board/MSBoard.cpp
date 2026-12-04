@@ -5,6 +5,9 @@
 #include <esp_heap_caps.h>
 #include <string.h>
 #include <target.h>
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+#include <hal/usb_serial_jtag_ll.h>
+#endif
 
 #ifndef MS_FW_BOARD
 #define MS_FW_BOARD "heltec_v4_touch"
@@ -123,10 +126,32 @@ void breadcrumb(const char* where) {
   s_crumb.int_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
 }
 
+// ---- USB serial keep-alive (Arduino-ESP32 2.0.17 HWCDC)
+// The driver's interrupt handler re-arms "TX FIFO empty" only while it believes a host is connected, and its own write
+// timeout sets that belief false when a computer stops reading half way (an abandoned screenshot). Data left in the
+// TX ring then never drains and USB goes silent until a reset, while the radio itself keeps running (seen on Andy's V4,
+// 2026-12-03, several times). Re-arming the interrupt once a second restarts the drain; with nothing queued it fires
+// once and switches itself off again.
+static uint32_t s_usb_at = 0, s_usb_stuck = 0; static int s_usb_free_prev = -1;
+static void usb_keepalive(uint32_t now) {
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  if (now - s_usb_at < 1000) return;
+  s_usb_at = now;
+  int free_now = Serial.availableForWrite();
+  if (free_now < 256 && free_now == s_usb_free_prev) s_usb_stuck++;   // data waiting and nothing moved for a second
+  s_usb_free_prev = free_now;
+  usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
+#else
+  (void)now;
+#endif
+}
+uint32_t usbStuckSeconds() { return s_usb_stuck; }
+
 // ---- loop timing
 static uint32_t s_last = 0, s_max = 0, s_slow = 0, s_crumb_at = 0;
 void tick() {
   uint32_t now = millis();
+  usb_keepalive(now);
   if (s_last) {
     uint32_t d = now - s_last;
     if (d > s_max) s_max = d;

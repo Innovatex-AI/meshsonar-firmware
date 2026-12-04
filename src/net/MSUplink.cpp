@@ -2,6 +2,7 @@
 #include "MSWifi.h"
 #include "MSCmd.h"
 #include "MSToken.h"
+#include "MSRoute.h"
 #include "MSBrokers.h"
 #include "MSPayload.h"
 #include <helpers/MultiSerialInterface.h>
@@ -243,10 +244,14 @@ public:
   size_t writeFrame(const uint8_t src[], size_t len) override {
     if (tap_debug) Serial.printf("TAP frame 0x%02X len %u\n", src[0], (unsigned)len);
     if (len > 3 && src[0] == 0x88) on_rx_frame(src, len);   // PUSH_CODE_LOG_RX_DATA: snr*4, rssi, raw packet
-    else MSCmd::onFrame(src, len);
+    else if (len && MSRoute::deliver(this, src)) MSCmd::onFrame(src, len);   // replies to a phone app's commands are not ours
     return len;
   }
-  size_t checkRecvFrame(uint8_t dest[]) override { return MSCmd::takeFrame(dest); }
+  size_t checkRecvFrame(uint8_t dest[]) override {
+    size_t n = MSCmd::takeFrame(dest);
+    if (n > 0) MSRoute::onCommand(this, dest[0]);
+    return n;
+  }
 };
 static MSTap tap;
 

@@ -8,6 +8,7 @@
 #include <helpers/BaseSerialInterface.h>
 #include <helpers/MultiSerialInterface.h>
 #include "MSWifi.h"
+#include "MSRoute.h"
 
 #ifndef TCP_PORT
   #define TCP_PORT 5000
@@ -72,6 +73,10 @@ public:
   bool isWriteBusy() const override { return false; }
 
   size_t writeFrame(const uint8_t src[], size_t len) override {
+    if (len && !MSRoute::deliver(this, src)) return len;   // a reply to another link's command
+    return enqueue(src, len);
+  }
+  size_t enqueue(const uint8_t src[], size_t len) {
     if (!isConnected() || len == 0 || len > MAX_FRAME_SIZE || !q) return 0;
     if (qn >= QN) return 0;
     q[qn].len = (uint8_t)len; memcpy(q[qn].buf, src, len); qn++;
@@ -114,7 +119,7 @@ public:
 
   void reply_err(uint8_t code) {
     uint8_t r[2] = { RESP_CODE_ERR, code };
-    writeFrame(r, 2);
+    enqueue(r, 2);   // our own answer: straight to this client
   }
 
   size_t checkRecvFrame(uint8_t dest[]) override {
@@ -141,6 +146,7 @@ public:
       reply_err(ERR_CODE_BAD_STATE);
       return 0;
     }
+    MSRoute::onCommand(this, dest[0]);
     return h_len;
   }
 };

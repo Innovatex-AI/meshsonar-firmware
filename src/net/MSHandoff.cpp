@@ -1,4 +1,5 @@
 // MeshSonar BLE hand-off: see MSHandoff.h and docs/handoff-protocol.md.
+#include "MSRoute.h"
 #include "MSHandoff.h"
 #include "MSMapDl.h"    // Wi-Fi map download (same partition)
 #include "MSUplink.h"
@@ -333,7 +334,10 @@ public:
   bool isConnected() const override { return in->isConnected(); }
   void loop() override { in->loop(); }
   bool isWriteBusy() const override { return in->isWriteBusy(); }
-  size_t writeFrame(const uint8_t src[], size_t len) override { return in->writeFrame(src, len); }
+  size_t writeFrame(const uint8_t src[], size_t len) override {
+    if (len && !MSRoute::deliver(this, src)) return len;   // a reply to another link's command (MSRoute)
+    return in->writeFrame(src, len);
+  }
 
   size_t checkRecvFrame(uint8_t dest[]) override {
     fx_tick();
@@ -345,7 +349,7 @@ public:
     for (int i = 0; i < rounds; i++) {
       size_t n = in->checkRecvFrame(dest);   // (the stock BLE link also sends its queued frames from here)
       if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_FX_ABORT) { handle(dest, n); n = 0; }
-      else if (n > 0) return n;              // a MeshCore command: it replies this round, we wait
+      else if (n > 0) { MSRoute::onCommand(this, dest[0]); return n; }   // a MeshCore command: it replies this round, we wait
       if (!in->isConnected()) { reset(); was_web = false; if (MSUplink::phoneLive()) MSUplink::setPhoneLive(false); fx_link_lost(); return 0; }
       pump();
       if (millis() - t0 > 12) break;

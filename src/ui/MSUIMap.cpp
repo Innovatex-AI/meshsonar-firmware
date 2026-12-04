@@ -178,7 +178,7 @@ static bool mem_ok() {
 // beside the buttons. It used to be sized to its content with dots for overflow, and on a device with nothing loaded
 // LVGL cut it to a bare "..." (the text was dotted while the label still had no width). Now its width is measured
 // from the text and set explicitly, and the text is only touched when it changes.
-static const int MB = 26, MB_GAP = 4;   // map buttons (zoom in, out, locate) stacked on the map's right edge
+static const int MB = 24, MB_GAP = 4;   // map buttons (zoom in, out, locate) stacked on the map's right edge
 static bool map_btn_column() { return true; }
 static int map_btn_room() { return MB + 8; }    // width the buttons take on the right (cards, legend)
 static int map_chip_room() { return MB + 8; }
@@ -1290,6 +1290,18 @@ static bool update_link() {
 
 lv_obj_t* map_host() { return m_host; }
 void map_opts_open() { opts_show(); }
+// the Drive dock at the bottom of the map changed height: attribution, scale bar and the node card stay above it
+void map_bottom_changed() {
+  int b = drive_bar_height();
+  if (m_attr) lv_obj_align(m_attr, LV_ALIGN_BOTTOM_LEFT, 2, -1 - b - 8);
+  if (m_scale) lv_obj_align(m_scale, LV_ALIGN_BOTTOM_LEFT, 6, -18 - b - 8);
+  if (m_scale_lbl) lv_obj_align(m_scale_lbl, LV_ALIGN_BOTTOM_LEFT, 10, -25 - b - 8);
+  if (m_card && !lv_obj_has_flag(m_card, LV_OBJ_FLAG_HIDDEN)) {
+    int h = lv_obj_get_height(m_card);
+    if (h > MH - 12 - b) lv_obj_set_height(m_card, MH - 12 - b);
+    lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6 - b - 6);
+  }
+}
 void map_set_viewport(int x, int y, int w, int h) {
   if (!m_host || w < 40 || h < 40) return;
   bool same = w == MW && h == MH;

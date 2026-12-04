@@ -22,6 +22,7 @@ struct Point {             // one ping (or a position-only trail point when ping
   uint8_t heard;           // 0 not heard, 1 heard (repeated back by at least one repeater), 2 pending (waiting)
   uint8_t repeaters;       // how many distinct repeaters were heard repeating it
   int8_t best_snr4;        // best SNR x4 of what came back (only when heard)
+  uint8_t brk;             // 1: a pause (or the start) lies between the point before and this one: no distance driven
 };
 
 enum State { IDLE = 0, RUNNING = 1, PAUSED = 2 };   // PAUSED: a phone app connected mid-drive (no pings until it leaves)
@@ -98,10 +99,22 @@ struct Repeater {
   char hex[7];               // first path hop: 1-3 bytes as lower-case hex
   uint16_t count;            // pings it repeated
   int8_t best_snr4;
+  int8_t worst_snr4;         // 0.4: the weakest of its repeats
+  int8_t avg_snr4;           // 0.4: mean of its repeats
+  uint8_t id;                // 0.4: stable slot (echoAt().rep), unlike i, which follows the ping count order
 };
 void stats(Stats& out);
 int repeaterCount();                     // most pings first
 bool repeaterAt(int i, Repeater& out);
+bool repeaterById(int id, Repeater& out);
+// 0.4: every echo of the drive (capped at 8000), oldest first: which ping point it answered and which repeater (id)
+struct EchoEntry { int point; uint8_t rep; int8_t snr4; };   // point -1 = the point list was full
+int echoCount();
+bool echoAt(int i, EchoEntry& out);
+// 0.4: every answered two-way check of the drive (capped at 1024): our SNR of the repeater (in) and its SNR of us (out)
+struct TwoWay { int8_t in4, out4; };
+int twoWayCount();
+bool twoWayAt(int i, TwoWay& out);
 // the ping on the air or the last one sent this session: its echoes so far (-1 = none sent yet); read-only
 struct LastEcho { char hex[7]; int8_t snr4; };
 int lastPing(LastEcho* out, int max, bool* listening_now = nullptr);

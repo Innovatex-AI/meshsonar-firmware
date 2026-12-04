@@ -50,3 +50,6 @@ LV_FONT_DECLARE(ms_icons_14);   // same glyphs at 14 px (card headers, rows); 0.
 #define MSI_STAR         "\xEE\xAC\xAE"   // U+EB2E
 #define MSI_ALERT        "\xEE\xA8\x86"   // U+EA06
 #define MSI_BATTERY      "\xEE\xA8\xB2"   // U+EA32
+// ms_icons_14 only (Drive dock, 0.4)
+#define MSI_PAUSE        "\xEE\xB5\x85"   // U+ED45 player-pause
+#define MSI_PLAY         "\xEE\xB5\x86"   // U+ED46 player-play

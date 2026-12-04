@@ -18,6 +18,7 @@
 #include <src/draw/lv_draw_private.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
+#include "MSThemePal.h"
 #include <math.h>
 #include <new>
 #include <helpers/AdvertDataHelpers.h>
@@ -40,7 +41,12 @@ static const int MAX_NODES = 120, MAX_MARKS = 60, MAX_PULSES = 10, RAW_RING = 16
 static const int MAX_DRV = 3000;      // drive points kept for drawing (a long drive is thinned to this, pings first)
 
 // colours of the marker types and pulse kinds
-static const uint32_t C_CHAT = 0x5AA9FF, C_ROOM = 0xB48CFF, C_SENSOR = 0x8BE07A, C_ACK = 0x7BE07A, C_CHAN = 0xC07BFF;
+// (theme colours, MSThemePal.h: blue and violet in Dark, amber shades in Amber night)
+#define C_CHAT C_M_CHAT
+#define C_ROOM C_M_ROOM
+#define C_SENSOR C_M_SENSOR
+#define C_ACK C_M_ACK
+#define C_CHAN C_M_CHAN
 
 // ------------------------------------------------------------------ state
 static int mz = 12; static double mcx = 0, mcy = 0;   // zoom and centre in world pixels at zoom mz
@@ -223,9 +229,9 @@ static void map_layout() {
   bool redraw = m_fb && m_fb_img && (m_fb_dirty || mz != m_fb_z || left != m_fb_left || top != m_fb_top || W != m_fb_w || H != m_fb_h);
   if (redraw) {
     m_fb_dirty = false; m_fb_z = mz; m_fb_left = left; m_fb_top = top; m_fb_w = W; m_fb_h = H;
-    static const uint16_t BG = ((0x0D >> 3) << 11) | ((0x1B >> 2) << 5) | (0x26 >> 3);   // 0x0D1B26, the view background
+    const uint16_t BG = theme_map_bg565();   // the view background (0x0D1B26 in Dark)
     for (int i = 0; i < W * H; i++) m_fb[i] = BG;
-    const uint16_t* pal = PACK.pal565();
+    const uint16_t* pal = theme_map_pal(PACK.pal565());   // Amber night recolours the map
     for (int j = 0; j < 3; j++) {
       for (int i = 0; i < 3; i++) {
         int tx = tx0 + i, ty = ty0 + j;
@@ -892,11 +898,11 @@ static void legend_show() {
     lv_obj_t* h = label(m_legend, &ms_font_11, C_MUTED, head); lv_obj_set_pos(h, 8, y); y += rh;
     for (int i = 0; i < n; i++) { legend_item(m_legend, 8 + (i & 1) * cw, y, cw, it[i].k, it[i].c, it[i].letter, it[i].text); if (i & 1 || i == n - 1) y += rh; }
   };
-  static const It marks[] = { { SW_ME, C_ACCENT, nullptr, "You" }, { SW_DOT, C_CHAT, nullptr, "Companion" }, { SW_SQ, C_BEACON, "R", "Repeater" },
+  const It marks[] = { { SW_ME, C_ACCENT, nullptr, "You" }, { SW_DOT, C_CHAT, nullptr, "Companion" }, { SW_SQ, C_BEACON, "R", "Repeater" },
                               { SW_SQ, C_ROOM, "#", "Room" }, { SW_DOT, C_SENSOR, nullptr, "Sensor" }, { SW_ME, C_DANGER, nullptr, "Pinned point" } };
-  static const It sonar[] = { { SW_OUTLINE, C_BEACON, nullptr, "Repeater" }, { SW_OUTLINE, C_MUTED, nullptr, "Quiet repeater" },
+  const It sonar[] = { { SW_OUTLINE, C_BEACON, nullptr, "Repeater" }, { SW_OUTLINE, C_MUTED, nullptr, "Quiet repeater" },
                               { SW_CELL, C_ACCENT, nullptr, "Heard" }, { SW_CELL, C_BEACON, nullptr, "Partly heard" }, { SW_CELL, C_DANGER, nullptr, "Not heard" } };
-  static const It drive[] = { { SW_PING, C_HEARD, nullptr, "Ping heard" }, { SW_PING, C_DANGER, nullptr, "Not heard" },
+  const It drive[] = { { SW_PING, C_HEARD, nullptr, "Ping heard" }, { SW_PING, C_DANGER, nullptr, "Not heard" },
                               { SW_PING, C_BEACON, nullptr, "Waiting" }, { SW_LINE, C_ACCENT, nullptr, "Route" } };
   section("Contacts (tap one for details)", marks, 6);
   section("MeshSonar coverage and repeaters", sonar, 5);
@@ -914,8 +920,9 @@ void build_map() {
   lv_obj_t* p = m_page = pages[P_MAP] = make_page(false);
   mem_ok();
   if (M) { M->n_marks = 0; for (int i = 0; i < MAX_PULSES; i++) M->pobj[i] = nullptr; }
-  lv_obj_set_style_bg_color(p, C(0x0D1B26), 0);
-  m_view = box(p, SW, CH(), 0x0D1B26);
+  lv_obj_set_style_bg_color(p, C(MSTheme::map_bg(theme_id)), 0);
+  m_view = box(p, SW, CH(), MSTheme::map_bg(theme_id));
+  m_fb_dirty = true;   // a theme change rebuilds the screens: redraw the tiles in the new colours
   lv_obj_add_flag(m_view, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(m_view, map_view_cb, LV_EVENT_ALL, nullptr);
   m_fb_img = lv_image_create(m_view);

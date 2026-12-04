@@ -23,6 +23,8 @@
 #include <src/core/lv_obj_draw_private.h>
 #include <src/core/lv_refr_private.h>
 #include <src/display/lv_display_private.h>
+#include <src/widgets/buttonmatrix/lv_buttonmatrix_private.h>   // the key rectangles, for nearest-key picking
+#include "MSKeySnap.h"
 #include <target.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
@@ -93,7 +95,7 @@ lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius) {
 lv_obj_t* card(lv_obj_t* parent, int w, int h) {
   lv_obj_t* o = box(parent, w, h, C_SURF, 8);
   lv_obj_set_style_border_color(o, C(C_OUTLINE_V), 0);
-  lv_obj_set_style_border_width(o, 1, 0);
+  lv_obj_set_style_border_width(o, BORDER_W, 0);   // 2 px in High contrast
   return o;
 }
 
@@ -122,6 +124,11 @@ void pressable(lv_obj_t* o) {
 lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const char* txt, lv_event_cb_t cb, void* ud) {
   lv_obj_t* b = box(parent, w, h, bg, 7);
   pressable(b);
+  // High contrast: surface-coloured buttons are near black on black, so they get the white outline cards have
+  if (BORDER_W > 1 && (bg == C_SURF || bg == C_SURF_HI || bg == C_SURF_HST)) {
+    lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0);
+    lv_obj_set_style_border_width(b, BORDER_W, 0);
+  }
   if (txt) { lv_obj_t* l = label(b, &ms_font_13, fg, txt); lv_obj_center(l); }
   if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
   return b;
@@ -678,9 +685,12 @@ static void update_status() {
 // Portrait: keys would be under 4 mm wide, so portrait shows big quick replies and asks to turn the radio sideways;
 // turning it rebuilds this overlay with the keyboard and keeps the draft.
 #define KW(n) ((lv_buttonmatrix_ctrl_t)(n))
-// Letters type where the finger lands (the controller's first report is its most accurate) and never auto-repeat: a
-// held or slow tap typed "oooo" before (Greg's V4-R8, 2026-11-28). The popover shows the key under the finger.
-static const lv_buttonmatrix_ctrl_t K_LET = (lv_buttonmatrix_ctrl_t)(2 | LV_BUTTONMATRIX_CTRL_POPOVER | LV_BUTTONMATRIX_CTRL_NO_REPEAT);
+// Every key types on LIFT (0.4 Phase 7): the popover follows the finger while it is down, and the key under the finger
+// when it comes up is the one typed, so a finger that lands a little off and rolls onto the right key still types it
+// (before, LVGL typed on touch-down and dropped the key when the finger slid). A touch in the gap between keys or in the
+// edge padding snaps to the nearest key (MSKeySnap). Keys never auto-repeat: a held or slow tap typed "oooo" before
+// (Greg's V4-R8, 2026-11-28).
+static const lv_buttonmatrix_ctrl_t K_LET = (lv_buttonmatrix_ctrl_t)(2 | LV_BUTTONMATRIX_CTRL_POPOVER | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG);
 static const lv_buttonmatrix_ctrl_t K_FN3 = (lv_buttonmatrix_ctrl_t)(3 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_CHECKED);
 
 static const char* const KM_LOWER[] = {
@@ -702,7 +712,7 @@ static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
   K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
   K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
   K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
-  K_FN3,K_LET,(lv_buttonmatrix_ctrl_t)(9 | LV_BUTTONMATRIX_CTRL_NO_REPEAT),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG) };
+  K_FN3,K_LET,(lv_buttonmatrix_ctrl_t)(9 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG) };
 
 static int k_mode = 0;            // 0 = message, 1 = Wi-Fi password, 2 = text prompt
 static char k_ssid[33] = "";
@@ -733,6 +743,7 @@ static const QuickMsg QUICK[] = {
 };
 static const int QUICK_N = sizeof(QUICK) / sizeof(QUICK[0]);
 static lv_obj_t *k_qrow = nullptr, *k_qpanel = nullptr;
+static lv_obj_t *k_send = nullptr, *k_qbtn = nullptr;   // Send / OK / Join, and (landscape) the quick-message button
 
 // Fill the placeholders. false = a value is not known here (the phrase is then not offered).
 static bool quick_expand(const char* in, char* out, size_t n) {
@@ -823,16 +834,18 @@ static void quick_more_cb(lv_event_t* e) { (void)e; quick_panel_show(k_qpanel &&
 
 // the chip row (most used) and the full grouped panel; rebuilt on every open so {hops}/{snr}/{near} are current
 static void quick_fill() {
-  if (!k_qrow || !k_qpanel) return;
+  if (!k_qpanel) return;
+  char q[64];
+  if (k_qrow) {   // portrait: chips above the keyboard (landscape has no room for them: the keys get it)
   lv_obj_clean(k_qrow);
   lv_obj_t* more = button(k_qrow, LV_SIZE_CONTENT, 26, C_SURF_HI, C_TEXT, LV_SYMBOL_LIST " All", quick_more_cb, nullptr);
   lv_obj_set_style_pad_hor(more, 10, 0); lv_obj_set_style_radius(more, 13, 0);
-  char q[64];
   for (int i = 0; i < QUICK_N; i++) {
     if (!QUICK[i].chip || !quick_expand(QUICK[i].text, q, sizeof(q))) continue;
     lv_obj_t* b = button(k_qrow, LV_SIZE_CONTENT, 26, C_ACCENT_CT, C_ON_ACCENT_CT, q, quick_cb, (void*)(intptr_t)i);
     lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
     lv_obj_set_style_pad_hor(b, 10, 0); lv_obj_set_style_radius(b, 13, 0);
+  }
   }
   lv_obj_t* list = lv_obj_get_child(k_qpanel, 1);
   lv_obj_clean(list);
@@ -867,21 +880,29 @@ static void compose_open(lv_event_t* e) {
   else lv_label_set_text_fmt(k_to, "To %s", k_toname);
   bool clk_warn = k_mode == 0 && !clock_set();   // the message would carry a 1970/2024 time stamp
   lv_obj_set_style_text_color(k_to, C(clk_warn ? C_BEACON : C_MUTED), 0);
-  lv_obj_set_pos(k_to, 50, clk_warn ? 3 : 10);
+  lv_obj_set_pos(k_to, 50, portrait() ? (clk_warn ? 3 : 10) : (clk_warn ? 2 : 9));
   lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
   lv_textarea_set_one_line(k_ta, k_mode != 0);   // a message takes new lines; a password or name is one line
   if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : (k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
-  if (k_qrow) { if (k_mode != 0) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else { lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); quick_fill(); } }
-  lv_obj_t* sendb = lv_obj_get_child(k_overlay, 2);
+  if (k_qrow) { if (k_mode != 0) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); }
+  if (k_qbtn) { if (k_mode != 0) lv_obj_add_flag(k_qbtn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qbtn, LV_OBJ_FLAG_HIDDEN); }
+  if (k_mode == 0) quick_fill();
+  lv_obj_t* sendb = k_send;
   if (sendb && lv_obj_get_child(sendb, 0)) lv_label_set_text(lv_obj_get_child(sendb, 0), k_mode == 0 ? "Send" : (k_mode == 1 ? "Join" : "OK"));
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(k_overlay);
   auto_shift();
 }
 
-// ------------------------------------------------------------------ yes/no dialog
+// ------------------------------------------------------------------ dialogs
+// Safety (0.4 Phase 7): a dialog ignores taps for DIALOG_LOCK_MS after it opens, so a tap meant for the screen under it
+// (the dialog popped up just as the finger came down) cannot answer it; the safe answer is always on the left.
+static uint32_t dlg_opened = 0;
+static void dialog_opened() { dlg_opened = millis(); }
+bool dialog_locked() { return dlg_opened && millis() - dlg_opened < DIALOG_LOCK_MS; }
+
 static lv_obj_t* yn_ov = nullptr; static void (*yn_cb)(bool, void*) = nullptr; static void* yn_ud = nullptr; static uint32_t yn_until = 0;
 static void yn_close(bool yes) {
   if (yn_ov) { lv_obj_delete(yn_ov); yn_ov = nullptr; }
@@ -889,11 +910,12 @@ static void yn_close(bool yes) {
   void (*cb)(bool, void*) = yn_cb; void* ud = yn_ud; yn_cb = nullptr;
   if (cb) cb(yes, ud);
 }
-static void yn_btn(lv_event_t* e) { yn_close(lv_event_get_user_data(e) != nullptr); }
+static void yn_btn(lv_event_t* e) { if (dialog_locked()) return; yn_close(lv_event_get_user_data(e) != nullptr); }
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool, void*), void* ud, uint32_t timeout_ms) {
   if (yn_ov) yn_close(false);
   wake();
   yn_cb = cb; yn_ud = ud; yn_until = timeout_ms ? millis() + timeout_ms : 0;
+  dialog_opened();
   yn_ov = box(lv_layer_top(), SW, SH, NONE);
   lv_obj_set_style_bg_color(yn_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(yn_ov, LV_OPA_70, 0);
   lv_obj_add_flag(yn_ov, LV_OBJ_FLAG_CLICKABLE);
@@ -906,7 +928,7 @@ void askYesNo(const char* title, const char* text, const char* yes, const char* 
   lv_obj_set_width(t, SW - 64); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
   lv_obj_t* row = box(c, SW - 64, 38, NONE);
   int bw = (SW - 72) / 2;
-  lv_obj_t* nb = button(row, bw, 36, C_SURF_HST, C_TEXT, no, yn_btn, nullptr);
+  lv_obj_t* nb = button(row, bw, 36, C_SURF_HST, C_TEXT, no, yn_btn, nullptr);   // the safe answer: left
   lv_obj_align(nb, LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_t* yb = button(row, bw, 36, C_ACCENT, C_ON_ACCENT, yes, yn_btn, (void*)1);
   lv_obj_align(yb, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -923,9 +945,10 @@ void pickList(const char* title, const char* const* rows, int n, int current, vo
   if (pk_ov) pick_close(-1);
   wake();
   pk_cb = cb;
+  dialog_opened();
   pk_ov = box(lv_layer_top(), SW, SH, C_BG);
   lv_obj_add_flag(pk_ov, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* hb = button(pk_ov, 44, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { pick_close(-1); }, nullptr);
+  lv_obj_t* hb = button(pk_ov, 44, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { if (!dialog_locked()) pick_close(-1); }, nullptr);
   lv_obj_set_pos(hb, 4, 3);
   lv_obj_t* t = label(pk_ov, &ms_font_15b, C_TEXT, title);
   lv_obj_set_width(t, SW - 60); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
@@ -937,11 +960,103 @@ void pickList(const char* title, const char* const* rows, int n, int current, vo
   for (int i = 0; i < n; i++) {
     lv_obj_t* r = card(list, SW - 12, 38);
     pressable(r);
-    lv_obj_add_event_cb(r, [](lv_event_t* e) { pick_close((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_add_event_cb(r, [](lv_event_t* e) { if (!dialog_locked()) pick_close((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* l = label(r, &ms_font_13, i == current ? C_ACCENT : C_TEXT, i == current ? (String(LV_SYMBOL_OK "  ") + rows[i]).c_str() : rows[i]);
     lv_obj_set_width(l, SW - 32); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
   }
+}
+
+// Hold to confirm (0.4 Phase 7): for actions that destroy something (delete a chat, remove a contact, forget a network,
+// restart a repeater...). Cancel on the left; on the right a button that must be held for HOLD_MS while a bar fills
+// across it. Lifting early empties the bar and nothing happens. Like the yes/no dialog it ignores the first 300 ms.
+static lv_obj_t *hd_ov = nullptr, *hd_fill = nullptr, *hd_btn = nullptr;
+static void (*hd_cb)(void*) = nullptr; static void* hd_ud = nullptr;
+static bool hd_firing = false;
+static void hold_close() {
+  if (hd_fill) lv_anim_delete(hd_fill, nullptr);
+  if (hd_ov) { lv_obj_delete(hd_ov); hd_ov = nullptr; }
+  hd_fill = hd_btn = nullptr;
+}
+static void hold_fire(void*) {   // async: never delete the dialog from inside its own animation
+  hd_firing = false;
+  void (*cb)(void*) = hd_cb; void* ud = hd_ud; hd_cb = nullptr;
+  hold_close();
+  if (cb) cb(ud);
+}
+static void hold_width(void* o, int32_t v) { lv_obj_set_width((lv_obj_t*)o, v); }
+static void hold_done(lv_anim_t*) { if (!hd_firing) { hd_firing = true; lv_async_call(hold_fire, nullptr); } }
+static void hold_btn_cb(lv_event_t* e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  if (!hd_fill || hd_firing) return;
+  if (code == LV_EVENT_PRESSED) {
+    if (dialog_locked()) return;
+    lv_anim_t a; lv_anim_init(&a);
+    lv_anim_set_var(&a, hd_fill);
+    lv_anim_set_exec_cb(&a, hold_width);
+    lv_anim_set_values(&a, lv_obj_get_width(hd_fill), lv_obj_get_width(hd_btn));
+    lv_anim_set_duration(&a, HOLD_MS);
+    lv_anim_set_completed_cb(&a, hold_done);
+    lv_anim_start(&a);
+  } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    lv_anim_delete(hd_fill, nullptr);
+    lv_obj_set_width(hd_fill, 0);
+  }
+}
+void askHold(const char* title, const char* text, const char* action, void (*cb)(void* ud), void* ud) {
+  if (hd_ov) { hd_cb = nullptr; hold_close(); }
+  if (yn_ov) yn_close(false);
+  wake();
+  hd_cb = cb; hd_ud = ud; hd_firing = false;
+  dialog_opened();
+  hd_ov = box(lv_layer_top(), SW, SH, NONE);
+  lv_obj_set_style_bg_color(hd_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(hd_ov, LV_OPA_70, 0);
+  lv_obj_add_flag(hd_ov, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* c = box(hd_ov, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
+  lv_obj_center(c);
+  lv_obj_set_style_pad_all(c, 12, 0);
+  lv_obj_set_style_border_color(c, C(C_DANGER), 0);
+  lv_obj_set_style_border_width(c, BORDER_W, 0);
+  flex(c, LV_FLEX_FLOW_COLUMN, 8, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  label(c, &ms_font_15b, C_TEXT, title);
+  lv_obj_t* t = label(c, &ms_font_13, C_MUTED, text);
+  lv_obj_set_width(t, SW - 64); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+  int bh = portrait() ? 46 : 38;   // portrait buttons are narrow: the label takes two lines
+  lv_obj_t* row = box(c, SW - 64, bh + 2, NONE);
+  int bw = (SW - 72) / 2;
+  lv_obj_t* nb = button(row, bw, bh, C_SURF_HST, C_TEXT, "Cancel", [](lv_event_t*) { if (!dialog_locked() && !hd_firing) { hd_cb = nullptr; hold_close(); } }, nullptr);
+  lv_obj_align(nb, LV_ALIGN_LEFT_MID, 0, 0);
+  hd_btn = box(row, bw, bh, C_SURF_HST, 7);
+  lv_obj_align(hd_btn, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_add_flag(hd_btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_ext_click_area(hd_btn, 4);
+  lv_obj_set_style_border_color(hd_btn, C(C_DANGER), 0);
+  lv_obj_set_style_border_width(hd_btn, 2, 0);
+  lv_obj_set_style_clip_corner(hd_btn, true, 0);
+  hd_fill = box(hd_btn, 0, LV_PCT(100), C_DANGER);
+  lv_obj_set_style_bg_opa(hd_fill, LV_OPA_50, 0);
+  lv_obj_align(hd_fill, LV_ALIGN_LEFT_MID, 0, 0);
+  char lb[40]; snprintf(lb, sizeof(lb), "Hold to %s", action ? action : "confirm");
+  lv_obj_t* l = label(hd_btn, &ms_font_13, C_TEXT, lb);
+  lv_obj_set_width(l, bw - 8); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_center(l);
+  lv_obj_add_event_cb(hd_btn, hold_btn_cb, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(hd_btn, hold_btn_cb, LV_EVENT_RELEASED, nullptr);
+  lv_obj_add_event_cb(hd_btn, hold_btn_cb, LV_EVENT_PRESS_LOST, nullptr);
+}
+bool hold_open() { return hd_ov != nullptr; }
+// console / test: "hold" shows a test dialog; "hold confirm" fires the open one as if held (the integrator's scripts)
+bool hold_console(const char* arg) {
+  if (arg && strcmp(arg, "confirm") == 0) {
+    if (!hd_ov) { Serial.println("ERR no hold dialog open"); return true; }
+    hd_firing = true; lv_async_call(hold_fire, nullptr); Serial.println("OK confirmed"); return true;
+  }
+  if (arg && strcmp(arg, "cancel") == 0) { hd_cb = nullptr; hold_close(); Serial.println("OK cancelled"); return true; }
+  askHold("Test", "Hold the right button for one second. Nothing is deleted: this is a test.", "test",
+          [](void*) { toast("Hold to confirm", "Held for one second: the action would run now", -1); Serial.println("HOLD fired"); }, nullptr);
+  Serial.println("OK hold dialog open");
+  return true;
 }
 
 void compose_open_with(const char* to_name, const char* initial) {
@@ -965,30 +1080,84 @@ void promptText(const char* title, const char* initial, void (*done)(const char*
   compose_open(nullptr);
 }
 
-// Compose: the same layout in both orientations (Andy, 2026-11-28: "it needs to work in port or landscape mode").
-// Top bar (close, recipient, Send), the text field, a row of quick-message chips (most used first, "All" opens the
-// grouped list over the keyboard), then a full QWERTY keyboard. Landscape keys are about 32 x 34 px; portrait keys are
-// 24 px wide but about 46 px tall, which keeps them hittable on the 2.4"/2.8" glass.
+// ---- key picking on the screen keyboard (MSKeySnap): nearest key, decided on lift
+static const int KB_SNAP_MAX = 14;   // px: a lift further than this from every key types nothing
+static int kb_lx = -1, kb_ly = -1;   // where the finger is (UI frame)
+static uint32_t kb_snaps = 0, kb_lifts = 0;   // console "kbsnap": touches that landed off a key, keys typed on lift
+static int kb_key_at(int x, int y) {
+  if (!k_kb) return -1;
+  lv_buttonmatrix_t* bm = (lv_buttonmatrix_t*)k_kb;
+  if (!bm->button_areas || !bm->ctrl_bits || bm->btn_cnt == 0) return -1;
+  lv_area_t oc; lv_obj_get_coords(k_kb, &oc);
+  auto rect_of = [&](int i, MSKeySnap::Rect& r) {
+    if (bm->ctrl_bits[i] & (LV_BUTTONMATRIX_CTRL_HIDDEN | LV_BUTTONMATRIX_CTRL_DISABLED)) return false;
+    const lv_area_t& a = bm->button_areas[i];   // relative to the keyboard's top-left corner
+    r.x1 = oc.x1 + a.x1; r.y1 = oc.y1 + a.y1; r.x2 = oc.x1 + a.x2; r.y2 = oc.y1 + a.y2;
+    return true;
+  };
+  return MSKeySnap::snap_key((int)bm->btn_cnt, rect_of, x, y, KB_SNAP_MAX);
+}
+static void kb_select(int id) {
+  if (id < 0) return;
+  if ((uint32_t)id != lv_buttonmatrix_get_selected_button(k_kb)) lv_buttonmatrix_set_selected_button(k_kb, (uint32_t)id);
+}
+// PRESSED / PRESSING run after LVGL's own handler (which drops the key when the finger leaves it): put the nearest key
+// back under the finger, so the highlight and popover follow it. RELEASED runs BEFORE LVGL's handler (LV_EVENT_PREPROCESS):
+// the key under the finger now is selected, and LVGL then types it (every key is CLICK_TRIG: typed on release).
+static void kb_touch_cb(lv_event_t* e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  lv_indev_t* in = lv_indev_active();
+  if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING) {
+    if (!in) return;
+    lv_point_t p; lv_indev_get_point(in, &p);
+    kb_lx = p.x; kb_ly = p.y;
+    uint32_t before = lv_buttonmatrix_get_selected_button(k_kb);
+    int id = kb_key_at(p.x, p.y);
+    if (code == LV_EVENT_PRESSED && id >= 0 && before == LV_BUTTONMATRIX_BUTTON_NONE) kb_snaps++;
+    kb_select(id);
+  } else if (code == LV_EVENT_RELEASED) {
+    int id = kb_lx >= 0 ? kb_key_at(kb_lx, kb_ly) : -1;
+    if (id >= 0) { kb_select(id); kb_lifts++; }
+    else if (lv_buttonmatrix_get_selected_button(k_kb) != LV_BUTTONMATRIX_BUTTON_NONE) {
+      lv_buttonmatrix_set_selected_button(k_kb, LV_BUTTONMATRIX_BUTTON_NONE);   // lifted well off the keys: nothing typed
+    }
+    kb_lx = kb_ly = -1;
+  } else if (code == LV_EVENT_PRESS_LOST) {
+    kb_lx = kb_ly = -1;
+  }
+}
+
+// Compose: the same parts in both orientations (Andy, 2026-11-28: "it needs to work in port or landscape mode").
+// Portrait: top bar (close, recipient, Send), a 52 px text field, a row of quick-message chips ("All" opens the grouped
+// list over the keyboard), then a full QWERTY keyboard with keys about 24 x 46 px.
+// Landscape (0.4 Phase 7): the keyboard gets every pixel it can, so each of its 4 rows is at least 40 px tall (about
+// 30 x 41 px keys): one thin top bar (close, recipient, quick messages, Send) and a one-line text field. The chip row
+// does not fit there; the quick-message button opens the same grouped list over the keyboard.
 static void build_compose() {
   k_overlay = box(scr, SW, SH, C_BG);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_CLICKABLE);
-  k_kb = nullptr; k_qrow = nullptr; k_qpanel = nullptr;
+  k_kb = nullptr; k_qrow = nullptr; k_qpanel = nullptr; k_send = nullptr; k_qbtn = nullptr;
   bool por = portrait();
+  int bar_h = por ? 30 : 28;
 
-  // top bar: close, recipient, send
-  lv_obj_t* close = button(k_overlay, 40, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, compose_cancel_cb, nullptr);
-  lv_obj_set_pos(close, 4, 3);
+  // top bar: close, recipient, (landscape: quick messages), send
+  lv_obj_t* close = button(k_overlay, 40, bar_h, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, compose_cancel_cb, nullptr);
+  lv_obj_set_pos(close, 4, por ? 3 : 2);
   k_to = label(k_overlay, &ms_font_11, C_MUTED, "To");
   lv_obj_set_pos(k_to, 50, 10);
-  lv_obj_set_width(k_to, SW - 50 - 72);
+  lv_obj_set_width(k_to, SW - 50 - (por ? 72 : 116));
   lv_label_set_long_mode(k_to, LV_LABEL_LONG_DOT);
-  lv_obj_t* send = button(k_overlay, 64, 30, C_ACCENT, C_ON_ACCENT, "Send", compose_send_cb, nullptr);
-  lv_obj_set_pos(send, SW - 68, 3);
+  k_send = button(k_overlay, 64, bar_h, C_ACCENT, C_ON_ACCENT, "Send", compose_send_cb, nullptr);
+  lv_obj_set_pos(k_send, SW - 68, por ? 3 : 2);
+  if (!por) {
+    k_qbtn = button(k_overlay, 40, bar_h, C_ACCENT_CT, C_ON_ACCENT_CT, LV_SYMBOL_LIST, quick_more_cb, nullptr);
+    lv_obj_set_pos(k_qbtn, SW - 112, 2);
+  }
 
-  int ta_h = por ? 52 : 30;
+  int ta_y = por ? 36 : 32, ta_h = por ? 52 : 28;
   k_ta = lv_textarea_create(k_overlay);
-  lv_obj_set_pos(k_ta, 4, 36);
+  lv_obj_set_pos(k_ta, 4, ta_y);
   lv_obj_set_size(k_ta, SW - 8, ta_h);
   lv_textarea_set_one_line(k_ta, k_mode != 0);
   lv_textarea_set_max_length(k_ta, 150);
@@ -997,20 +1166,25 @@ static void build_compose() {
   lv_obj_set_style_bg_color(k_ta, C(C_SURF_HI), 0);
   lv_obj_set_style_text_color(k_ta, C(C_TEXT), 0);
   lv_obj_set_style_border_color(k_ta, C(C_ACCENT), 0);
-  lv_obj_set_style_border_width(k_ta, 1, 0);
-  lv_obj_set_style_pad_all(k_ta, 5, 0);
+  lv_obj_set_style_border_width(k_ta, BORDER_W, 0);
+  lv_obj_set_style_pad_all(k_ta, por ? 5 : 4, 0);
 
-  // quick-message chips: one tap adds the phrase, hold sends it
-  int qy = 36 + ta_h + 3;
-  k_qrow = box(k_overlay, SW, 30, NONE);
-  lv_obj_set_pos(k_qrow, 0, qy);
-  lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scroll_dir(k_qrow, LV_DIR_HOR);
-  lv_obj_set_scrollbar_mode(k_qrow, LV_SCROLLBAR_MODE_OFF);
-  flex(k_qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_hor(k_qrow, 4, 0);
+  int ky;
+  if (por) {
+    // quick-message chips: one tap adds the phrase, hold sends it
+    int qy = ta_y + ta_h + 3;
+    k_qrow = box(k_overlay, SW, 30, NONE);
+    lv_obj_set_pos(k_qrow, 0, qy);
+    lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(k_qrow, LV_DIR_HOR);
+    lv_obj_set_scrollbar_mode(k_qrow, LV_SCROLLBAR_MODE_OFF);
+    flex(k_qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(k_qrow, 4, 0);
+    ky = qy + 30 + 2;
+  } else {
+    ky = ta_y + ta_h + 2;   // 62: 178 px of keyboard, 41 px rows
+  }
 
-  int ky = qy + 30 + 2;
   k_kb = lv_keyboard_create(k_overlay);
   lv_obj_set_size(k_kb, SW, SH - ky);
   lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -1027,12 +1201,20 @@ static void build_compose() {
   lv_obj_set_style_bg_color(k_kb, C(C_SURF_HST), LV_PART_ITEMS);
   lv_obj_set_style_bg_color(k_kb, C(C_ACCENT), LV_PART_ITEMS | LV_STATE_PRESSED);
   lv_obj_set_style_text_color(k_kb, C(C_TEXT), LV_PART_ITEMS);
+  lv_obj_set_style_text_color(k_kb, C(C_ON_ACCENT), LV_PART_ITEMS | LV_STATE_PRESSED);
   lv_obj_set_style_bg_color(k_kb, C(C_SURF_HI), LV_PART_ITEMS | LV_STATE_CHECKED);
   lv_obj_set_style_text_color(k_kb, C(C_MUTED), LV_PART_ITEMS | LV_STATE_CHECKED);
-  lv_obj_set_style_border_width(k_kb, 0, LV_PART_ITEMS);
+  // High contrast: every key outlined; other themes: flat keys
+  lv_obj_set_style_border_width(k_kb, BORDER_W > 1 ? 1 : 0, LV_PART_ITEMS);
+  lv_obj_set_style_border_color(k_kb, C(C_OUTLINE_V), LV_PART_ITEMS);
   lv_obj_set_style_radius(k_kb, 5, LV_PART_ITEMS);
   lv_obj_set_style_shadow_width(k_kb, 0, LV_PART_ITEMS);
   lv_obj_add_event_cb(k_kb, kb_cb, LV_EVENT_ALL, nullptr);
+  lv_obj_add_event_cb(k_kb, kb_touch_cb, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(k_kb, kb_touch_cb, LV_EVENT_PRESSING, nullptr);
+  lv_obj_add_event_cb(k_kb, kb_touch_cb, LV_EVENT_PRESS_LOST, nullptr);
+  lv_obj_add_event_cb(k_kb, kb_touch_cb, (lv_event_code_t)(LV_EVENT_RELEASED | LV_EVENT_PREPROCESS), nullptr);
+  kb_lx = kb_ly = -1;
 
   // the full quick-message list, over the keyboard
   k_qpanel = box(k_overlay, SW, SH - ky, C_BG);
@@ -1047,6 +1229,30 @@ static void build_compose() {
   flex(list, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_all(list, 4, 0);
   lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN);
+}
+
+// console "kbsnap": the keyboard's key rows and the snap counters
+bool kb_console(const char* arg) {
+  if (!k_kb) { Serial.println("ERR no keyboard"); return true; }
+  lv_buttonmatrix_t* bm = (lv_buttonmatrix_t*)k_kb;
+  if (arg && *arg) {   // kbsnap X Y: which key a touch there types
+    int x = -1, y = -1;
+    if (sscanf(arg, "%d %d", &x, &y) == 2) {
+      int id = kb_key_at(x, y);
+      Serial.printf("KBSNAP %d,%d -> %d \"%s\"\n", x, y, id, id >= 0 ? lv_buttonmatrix_get_button_text(k_kb, id) : "");
+      return true;
+    }
+  }
+  lv_area_t oc; lv_obj_get_coords(k_kb, &oc);
+  int rows = 0, last_y = -1000, min_h = 999;
+  for (uint32_t i = 0; bm->button_areas && i < bm->btn_cnt; i++) {
+    const lv_area_t& a = bm->button_areas[i];
+    if (a.y1 != last_y) { rows++; last_y = a.y1; int h = a.y2 - a.y1 + 1; if (h < min_h) min_h = h; }
+  }
+  Serial.printf("KBSNAP keyboard %dx%d at y=%d, %d keys in %d rows, smallest row %d px; touches snapped=%lu typed on lift=%lu\n",
+                (int)lv_obj_get_width(k_kb), (int)lv_obj_get_height(k_kb), (int)oc.y1, (int)bm->btn_cnt, rows, min_h,
+                (unsigned long)kb_snaps, (unsigned long)kb_lifts);
+  return true;
 }
 
 // ------------------------------------------------------------------ more (device and settings) and info
@@ -1272,7 +1478,11 @@ static void wifi_net_cb(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i < 0 || i >= w_n) return;
   if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
-    if (w_nets[i].saved) { MSWifi::forget(w_nets[i].ssid); w_sig = 0; refresh_page(P_WIFI, true); }
+    if (!w_nets[i].saved) return;
+    // hold to confirm; the name is copied (the list can be rescanned while the dialog is open)
+    static char ssid[33]; strlcpy(ssid, w_nets[i].ssid, sizeof(ssid));
+    static char t[120]; snprintf(t, sizeof(t), "\"%s\" and its saved password are deleted from this radio.", ssid);
+    askHold("Forget this network?", t, "forget", [](void*) { MSWifi::forget(ssid); w_sig = 0; refresh_page(P_WIFI, true); }, nullptr);
     return;
   }
   if (w_nets[i].saved && strncmp(MSWifi::stateText(), "Wrong password", 14) != 0) { MSWifi::connectSaved(w_nets[i].ssid); return; }
@@ -1322,8 +1532,8 @@ static void build_wifi() {
   pressable(w_tcp);
   lv_obj_add_event_cb(w_tcp, [](lv_event_t* e) { (void)e;
       if (!MSTcp::trustedCount()) return;
-      askYesNo("Forget Wi-Fi apps", "Apps that connect over Wi-Fi will have to be allowed on this screen again.", "Forget", "Keep",
-               [](bool yes, void*) { if (yes) { MSTcp::forgetTrusted(); toast("Wi-Fi apps", "Forgotten", -1); } refresh_page(P_WIFI, false); }, nullptr);
+      askHold("Forget Wi-Fi apps?", "Apps that connect over Wi-Fi will have to be allowed on this screen again.", "forget",
+              [](void*) { MSTcp::forgetTrusted(); toast("Wi-Fi apps", "Forgotten", -1); refresh_page(P_WIFI, false); }, nullptr);
     }, LV_EVENT_LONG_PRESSED, nullptr);
 
   lv_obj_t* hdr = box(body, SW - 12, 28, NONE);
@@ -1352,7 +1562,7 @@ static void refresh_wifi() {
     else if (MSWeb::isOpen())
       lv_label_set_text_fmt(w_web, "Phone/computer transfer is on (closes after %u min idle, tap to close):\nopen  http://%s  and enter code  %s%s%s",
                             (unsigned)MSWeb::minutesLeft(), MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
-    else lv_label_set_text(w_web, LV_SYMBOL_UPLOAD "  Phone/computer transfer\nTap to open the radio's web page on this network (maps, updates, the app over Wi-Fi) for 10 min.");
+    else lv_label_set_text(w_web, LV_SYMBOL_UPLOAD "  Phone/computer transfer\nTap to open the radio's web page on this network (maps, backups, updates, the app over Wi-Fi) for 10 min.");
     lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
   } else lv_obj_add_flag(w_web, LV_OBJ_FLAG_HIDDEN);
   if (MSWifi::connected() && MSTcp::listening()) {
@@ -1476,7 +1686,7 @@ static void build_sonar() {
   lv_obj_t* chart = card(body, SW - 12, 64);
   int bw = (SW - 12 - 12) / 24;
   for (int i = 0; i < 24; i++) {
-    s_bars[i] = box(chart, bw - 2, 2, i == 23 ? C_ACCENT : 0x2E5A66, 1);
+    s_bars[i] = box(chart, bw - 2, 2, i == 23 ? C_ACCENT : C_CHART_BAR, 1);
     lv_obj_set_pos(s_bars[i], 6 + i * bw, 58);
   }
   s_note = label(body, &ms_font_11, C_MUTED, "");
@@ -1790,11 +2000,15 @@ void loop() {
   MSKbd::poll(now);
   notify_loop(now);
   clock_watch(now);
-  if (rebuild_pending) {   // font size changed: rebuild every screen (never from inside an LVGL event)
+  if (rebuild_pending) {   // font size or theme changed: rebuild every screen (never from inside an LVGL event)
     rebuild_pending = false;
     bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
     char draft[160] = "";
     if (kb_open) strncpy(draft, lv_textarea_get_text(k_ta), sizeof(draft) - 1);
+    // a theme change: LVGL's own theme (scrollbars, default widget parts) takes the new accent, and the banner on the
+    // top layer is made again in the new colours the next time it shows
+    lv_display_set_theme(disp, lv_theme_default_init(disp, C(C_ACCENT), C(C_BEACON), true, &ms_font_13));
+    if (toast_obj) { lv_obj_delete(toast_obj); toast_obj = nullptr; toast_until = 0; }
     build_ui();
     if (kb_open) { lv_textarea_set_text(k_ta, draft); compose_open(nullptr); }
   }

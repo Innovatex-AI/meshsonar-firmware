@@ -425,13 +425,13 @@ void resetPath(const uint8_t* pub) { with_key(CMD_RESET_PATH, pub); }
 void removeContact(const uint8_t* pub) { with_key(CMD_REMOVE_CONTACT, pub); }
 void shareContact(const uint8_t* pub) { with_key(CMD_SHARE_CONTACT, pub); }
 
-void setFavourite(const ContactInfo& c, bool fav) {
+static bool add_update(const ContactInfo& c, uint8_t flags) {
   uint8_t f[1 + 32 + 3 + MAX_PATH_SIZE + 32 + 4 + 8 + 4];
   int i = 0;
   f[i++] = CMD_ADD_UPDATE_CONTACT;
   memcpy(f + i, c.id.pub_key, 32); i += 32;
   f[i++] = c.type;
-  f[i++] = fav ? (c.flags | 1) : (c.flags & ~1);
+  f[i++] = flags;
   f[i++] = c.out_path_len;
   memcpy(f + i, c.out_path, MAX_PATH_SIZE); i += MAX_PATH_SIZE;
   memcpy(f + i, c.name, 32); i += 32;
@@ -441,8 +441,11 @@ void setFavourite(const ContactInfo& c, bool fav) {
   // last heard: without it MeshCore stamps "now" (MyMesh.cpp, CMD_ADD_UPDATE_CONTACT), which would move the contact
   // to the top of "last heard" just for being starred
   memcpy(f + i, &c.lastmod, 4); i += 4;
-  push(f, i);
+  return push(f, i);
 }
+void setFavourite(const ContactInfo& c, bool fav) { add_update(c, fav ? (c.flags | 1) : (c.flags & ~1)); }
+bool putContact(const ContactInfo& c) { return add_update(c, c.flags); }
+int queueFree() { ensure(); portENTER_CRITICAL(&mux); int n = QN - qn; portEXIT_CRITICAL(&mux); return n; }
 
 void setChannel(int idx, const char* name, const uint8_t secret16[16]) {
   uint8_t f[2 + 32 + 16] = { CMD_SET_CHANNEL, (uint8_t)idx };

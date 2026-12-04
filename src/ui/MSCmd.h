@@ -73,6 +73,8 @@ namespace MSCmd {
   void shareContact(const uint8_t* pub);
   void setFavourite(const ContactInfo& c, bool fav);
   void setChannel(int idx, const char* name, const uint8_t secret16[16]);
+  bool putContact(const ContactInfo& c);   // CMD_ADD_UPDATE_CONTACT with every field as given (backup restore); false = queue full
+  int  queueFree();                        // frames that fit in the queue to MeshCore now (restores pace themselves on it)
   void setRadio(float freq_mhz, float bw_khz, uint8_t sf, uint8_t cr, bool repeat);   // repeat: this radio also repeats (1.18, allowed bands only)
   void setAutoAdd(uint8_t config, uint8_t max_hops);   // CMD_SET_AUTOADD_CONFIG: AUTO_ADD_* bits
   void setFloodScope(const char* name);                 // CMD_SET_DEFAULT_FLOOD_SCOPE: region name (key = SHA-256 of it), "" = none

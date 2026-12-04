@@ -19,13 +19,24 @@ LV_FONT_DECLARE(ms_font_52c);
 
 namespace MSUI {
 
-// MeshSonar app palette (theme.dart, dark)
-static const uint32_t C_BG = 0x0A1620, C_SURF = 0x0F1E2A, C_SURF_HI = 0x152836, C_SURF_HST = 0x1D3343;
-static const uint32_t C_OUTLINE_V = 0x263E4E, C_TEXT = 0xE8F1F4, C_MUTED = 0x9FB6C2;
-static const uint32_t C_ACCENT = 0x3EE0CF, C_ON_ACCENT = 0x00201C, C_ACCENT_CT = 0x0E4B47, C_ON_ACCENT_CT = 0xA8F5EB;
-static const uint32_t C_DANGER = 0xFF6B5B, C_BEACON = 0xFFB547;
-static const uint32_t C_HEARD = 0x3FB950;   // a drive ping heard (Map trail, Drive tab)
-static const uint32_t C_GOOD = 0x5BD67A, C_DIM = 0x5E7584;   // fresh (heard < 1 h) / old (heard > 3 days)
+// MeshSonar palette: the colours of the current theme (Settings > Theme, MSTheme.cpp / MSThemePal.h). Dark is the app's
+// palette (theme.dart); Amber night and High contrast swap these values and rebuild every screen.
+extern uint32_t C_BG, C_SURF, C_SURF_HI, C_SURF_HST;
+extern uint32_t C_OUTLINE_V, C_TEXT, C_MUTED;
+extern uint32_t C_ACCENT, C_ON_ACCENT, C_ACCENT_CT, C_ON_ACCENT_CT;
+extern uint32_t C_DANGER, C_BEACON;
+extern uint32_t C_HEARD;            // a drive ping heard (Map trail, Drive tab)
+extern uint32_t C_GOOD, C_DIM;      // fresh (heard < 1 h) / old (heard > 3 days)
+extern uint32_t C_M_CHAT, C_M_ROOM, C_M_SENSOR, C_M_ACK, C_M_CHAN;   // map marker / pulse kinds
+extern uint32_t C_CHART_BAR;        // Sonar chart: bars before the current hour
+extern int BORDER_W;                // card and button outline width (2 in High contrast)
+extern uint8_t theme_id;            // MSTheme::Id
+void theme_load();                  // from NVS (msui/theme); called by settings_load before the UI is built
+void theme_apply(int t);            // copy that palette into the colour variables (no save, no rebuild)
+void theme_set(int t);              // apply, save and rebuild every screen
+const char* theme_name(int t);
+const uint16_t* theme_map_pal(const uint16_t* pal16);   // the offline map's 16 RGB565 colours in this theme
+uint16_t theme_map_bg565();
 static const uint32_t NONE = 0xFFFFFFFF;
 
 extern UITask* T;
@@ -135,6 +146,14 @@ void build_link(); void refresh_link(bool lists);
 // modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
 void pickList(const char* title, const char* const* rows, int n, int current, void (*cb)(int));
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
+// hold to confirm (destructive actions): Cancel on the left, "Hold to <action>" on the right must be held HOLD_MS while a
+// bar fills; cb(ud) runs only then. Every dialog (yes/no, pick list, hold) ignores taps for DIALOG_LOCK_MS after opening.
+static const uint32_t HOLD_MS = 1000, DIALOG_LOCK_MS = 300;
+void askHold(const char* title, const char* text, const char* action, void (*cb)(void* ud), void* ud);
+bool dialog_locked();
+bool hold_open();
+bool hold_console(const char* arg);   // serial: "hold" (test dialog), "hold confirm", "hold cancel"
+bool kb_console(const char* arg);     // serial: "kbsnap" (keyboard rows, snap counters), "kbsnap X Y" (key at a point)
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
 void set_screen_timeout(uint32_t ms);   // sets and saves (phone app API)

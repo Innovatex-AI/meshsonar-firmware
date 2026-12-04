@@ -16,7 +16,7 @@
 
 namespace MSUI {
 
-static lv_obj_t *d_bar = nullptr, *d_btn, *d_line1, *d_line2, *d_sheet = nullptr, *d_list;
+static lv_obj_t *d_bar = nullptr, *d_btn, *d_line1, *d_line2, *d_line3, *d_sheet = nullptr, *d_list;
 static uint32_t d_sheet_at = 0;
 
 // ------------------------------------------------------------------ Coverage now
@@ -170,7 +170,9 @@ static void cv_show(bool force) {
   }
 }
 
-int drive_bar_height() { return 46; }
+// three lines: the live state, the drive so far, and the last ping's two-way check (or Home zone / GPS fix is old)
+static int bar_text_h() { return lv_font_get_line_height(&ms_font_13) + 2 * lv_font_get_line_height(&ms_font_11); }
+int drive_bar_height() { int h = bar_text_h() + 8; return h < 46 ? 46 : h; }
 
 static void fmt_dur(char* o, size_t n, uint32_t s) {
   if (s < 3600) snprintf(o, n, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
@@ -191,6 +193,15 @@ static const char* rpt_name(const char* hex) {
   while (it.hasNext(&the_mesh, c))
     if (c.type == ADV_TYPE_REPEATER && memcmp(c.id.pub_key, b, n) == 0) { strncpy(name, c.name, sizeof(name) - 1); name[sizeof(name) - 1] = 0; return name; }
   return nullptr;
+}
+
+// "two-way: Hilltop in +3.5 / out -2.0 dB" (strip) or "Hilltop: in +3.5 / out -2.0 dB" (sheet)
+static void two_way_text(char* o, size_t n, const MSDrive::Live& lv, bool strip) {
+  if (lv.tw_state == 2) { snprintf(o, n, "%s", strip ? "two-way: no repeater answered" : "No repeater answered the last check"); return; }
+  const char* nm = rpt_name(lv.tw_hex);
+  char hx[9]; snprintf(hx, sizeof(hx), "%.8s", lv.tw_hex);
+  snprintf(o, n, "%s%s in %+.1f / out %+.1f dB", strip ? "two-way: " : "", nm ? nm : hx, lv.tw_in4 / 4.0f, lv.tw_out4 / 4.0f);
+  if (!strip && nm) { size_t l = strlen(o); snprintf(o + l, n - l, " · %s", hx); }
 }
 
 static void drive_sheet_fill();
@@ -227,7 +238,8 @@ void drive_ui_build(lv_obj_t* page) {
   lv_obj_add_flag(d_bar, LV_OBJ_FLAG_CLICKABLE);   // taps stay on the strip, not on the map under it
   d_btn = button(d_bar, 66, 36, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_PLAY " Start", start_stop_cb, nullptr);
   lv_obj_align(d_btn, LV_ALIGN_LEFT_MID, 5, 0);
-  lv_obj_t* txt = box(d_bar, w - 66 - 5 - 44 - 10, 40, NONE);
+  int th = bar_text_h();
+  lv_obj_t* txt = box(d_bar, w - 66 - 5 - 44 - 10, th, NONE);
   lv_obj_align(txt, LV_ALIGN_LEFT_MID, 76, 0);
   lv_obj_add_flag(txt, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(txt, ping_cb, LV_EVENT_CLICKED, nullptr);
@@ -236,10 +248,13 @@ void drive_ui_build(lv_obj_t* page) {
   int h1 = lv_font_get_line_height(&ms_font_13), h2 = lv_font_get_line_height(&ms_font_11);
   d_line1 = label(txt, &ms_font_13, C_TEXT, "");
   lv_obj_set_size(d_line1, tw, h1); lv_label_set_long_mode(d_line1, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(d_line1, 0, (40 - h1 - h2) / 2);
+  lv_obj_set_pos(d_line1, 0, 0);
   d_line2 = label(txt, &ms_font_11, C_MUTED, "");
   lv_obj_set_size(d_line2, tw, h2); lv_label_set_long_mode(d_line2, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(d_line2, 0, (40 - h1 - h2) / 2 + h1);
+  lv_obj_set_pos(d_line2, 0, h1);
+  d_line3 = label(txt, &ms_font_11, C_MUTED, "");
+  lv_obj_set_size(d_line3, tw, h2); lv_label_set_long_mode(d_line3, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(d_line3, 0, h1 + h2);
   lv_obj_t* more = button(d_bar, 38, 36, C_SURF_HST, C_TEXT, LV_SYMBOL_LIST, sheet_open_cb, nullptr);
   lv_obj_align(more, LV_ALIGN_RIGHT_MID, -5, 0);
 
@@ -276,6 +291,8 @@ static void set_cb(lv_event_t* e) {
     case 5: MSDrive::uploadNow(); toast("Drive", "Uploading when Wi-Fi allows", -1); drive_sheet_fill(); return;
     case 6: MSDrive::pingNow(); drive_sheet_fill(); return;
     case 7: s.two_way = !s.two_way; break;
+    case 9: s.smart = !s.smart; break;
+    case 10: MSWeb::open(10); drive_sheet_fill(); return;   // the radio's web page (exports at /drives) for 10 min idle
     case 8: {   // home zone: Off -> 200 m -> 500 m -> 1 km -> Off, centred on where the radio is now
       static const uint16_t HR[] = { 200, 500, 1000 };
       uint16_t r = s.home_radius_m == 0 ? HR[0] : s.home_radius_m < 500 ? HR[1] : s.home_radius_m < 1000 ? HR[2] : 0;
@@ -330,6 +347,21 @@ static void drive_sheet_fill() {
   else snprintf(b, sizeof(b), "%s", on ? "Nothing repeated yet" : "Start a drive from the strip on the map");
   lv_obj_t* sl = label(d_list, &ms_font_11, C_TEXT, b);
   lv_obj_set_style_pad_hor(sl, 8, 0);
+  lv_obj_set_width(sl, SW - 16); lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
+  if (st.skipped) {
+    snprintf(b, sizeof(b), "%u ping%s skipped in covered spots (Skip covered spots)", (unsigned)st.skipped, st.skipped == 1 ? "" : "s");
+    lv_obj_t* kl2 = label(d_list, &ms_font_11, C_MUTED, b);
+    lv_obj_set_style_pad_hor(kl2, 8, 0); lv_obj_set_width(kl2, SW - 16); lv_label_set_long_mode(kl2, LV_LABEL_LONG_WRAP);
+  }
+  // the states a driver needs to see plainly: inside the home zone, GPS fix too old to ping, the last two-way check
+  if (lv.in_home) list_row(d_list, LV_SYMBOL_HOME, C_SURF_HI, C_BEACON, "Home zone", "You are inside it: no pings or uploads here", nullptr);
+  if (on && lv.fix_old) list_row(d_list, LV_SYMBOL_GPS, C_SURF_HI, C_BEACON, "GPS fix is old", "Pings wait for a fix less than 5 s old", nullptr);
+  if (lv.tw_state) {
+    char tw[80], age[16] = "";
+    two_way_text(tw, sizeof(tw), lv, false);
+    if (lv.tw_age_s >= 60) snprintf(age, sizeof(age), "%u min ago", (unsigned)(lv.tw_age_s / 60)); else snprintf(age, sizeof(age), "last ping");
+    list_row(d_list, LV_SYMBOL_SHUFFLE, C_SURF_HI, lv.tw_state == 1 ? C_HEARD : C_MUTED, "Two-way check", tw, age);
+  }
   if (on) {
     lv_obj_t* r = list_row(d_list, LV_SYMBOL_UPLOAD, C_ACCENT_CT, C_ON_ACCENT_CT, "Ping now", lv.text ? lv.text : "", nullptr);
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)6);
@@ -363,6 +395,7 @@ static void drive_sheet_fill() {
   row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "After each ping: how well a repeater hears you", s.two_way ? "On" : "Off");
   if (s.home_radius_m) snprintf(a, sizeof(a), "%u m", s.home_radius_m); else snprintf(a, sizeof(a), "Off");
   row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads near home (set where you are now)", a);
+  row(9, LV_SYMBOL_EYE_CLOSE, "Skip covered spots", "No ping where MeshSonar shows coverage and you pinged within 300 m", s.smart ? "On" : "Off");
 
   // upload and the radio's own MeshSonar driver key
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
@@ -375,6 +408,18 @@ static void drive_sheet_fill() {
   lv_obj_t* kl = label(d_list, &ms_font_11, C_MUTED, b);
   lv_obj_set_style_pad_hor(kl, 8, 0);
   if (us.last && *us.last) { lv_obj_t* ll = label(d_list, &ms_font_11, C_MUTED, us.last); lv_obj_set_style_pad_hor(ll, 8, 0); }
+  // drive exports (CSV, GPX, KML) on the radio's web page: MSWebDrives.cpp
+  if (MSWeb::isOpen() && MSWeb::running() && MSWifi::connected()) {
+    snprintf(a, sizeof(a), "Exports: open http://%s/drives on Wi-Fi", MSWifi::ip().c_str());
+    snprintf(b, sizeof(b), "Code %s · CSV, GPX, KML · closes after %u min idle", MSWeb::code(), (unsigned)MSWeb::minutesLeft());
+    list_row(d_list, LV_SYMBOL_DOWNLOAD, C_ACCENT_CT, C_ON_ACCENT_CT, a, b, nullptr);
+  } else if (MSWifi::connected()) {
+    lv_obj_t* r = list_row(d_list, LV_SYMBOL_DOWNLOAD, C_SURF_HI, C_TEXT, "Export drives", "Tap to open the radio's web page (CSV, GPX, KML)", nullptr);
+    lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)10);
+  } else {
+    lv_obj_t* el = label(d_list, &ms_font_11, C_MUTED, "Exports (CSV, GPX, KML): join Wi-Fi, then tap Export drives here");
+    lv_obj_set_style_pad_hor(el, 8, 0); lv_obj_set_width(el, SW - 16); lv_label_set_long_mode(el, LV_LABEL_LONG_WRAP);
+  }
   if (us.key == MSDrive::KEY_BAD) {
     lv_obj_t* r = list_row(d_list, LV_SYMBOL_REFRESH, C_SURF_HI, C_BEACON, "Get a new driver key", "The old one was refused", nullptr);
     lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; MSDrive::newKey(); drive_sheet_fill(); }, LV_EVENT_CLICKED, nullptr);
@@ -413,19 +458,29 @@ void drive_ui_tick(bool force) {
   lv_obj_set_style_text_color(lv_obj_get_child(d_btn, 0), C(on ? C_TEXT : C_ON_ACCENT), 0);
   MSDrive::Live lv; MSDrive::live(lv);
   MSDrive::Stats st; MSDrive::stats(st);
-  char a[80], km[16], du[16];
+  char a[96], km[16], du[16], sk[24] = "";
   if (on) {
-    lv_label_set_text(d_line1, lv.text && *lv.text ? lv.text : (stt == MSDrive::PAUSED ? "Paused: phone app connected" : "Driving"));
-    lv_obj_set_style_text_color(d_line1, C(lv.listening ? C_ACCENT : (lv.heard_so_far > 0 ? C_HEARD : C_TEXT)), 0);
+    lbl_set(d_line1, lv.text && *lv.text ? lv.text : (stt == MSDrive::PAUSED ? "Paused: phone app connected" : "Driving"));
+    lv_obj_set_style_text_color(d_line1, C(lv.in_home || lv.fix_old ? C_BEACON : lv.listening ? C_ACCENT : (lv.heard_so_far > 0 ? C_HEARD : C_TEXT)), 0);
     fmt_km(km, sizeof(km), st.distance_m); fmt_dur(du, sizeof(du), st.duration_s);
-    snprintf(a, sizeof(a), "%u pings · %u%% heard · %s · %s · tap to ping", (unsigned)st.pings, st.heard_pct, km, du);
+    if (st.skipped) snprintf(sk, sizeof(sk), " · %u skipped", (unsigned)st.skipped);
+    snprintf(a, sizeof(a), "%u pings · %u%% heard%s · %s · %s", (unsigned)st.pings, st.heard_pct, sk, km, du);
   } else {
-    lv_label_set_text(d_line1, lv.gps_fix ? "Ready to drive" : "Needs a GPS fix");
+    lbl_set(d_line1, lv.gps_fix ? "Ready to drive" : "Needs a GPS fix");
     lv_obj_set_style_text_color(d_line1, C(lv.gps_fix ? C_TEXT : C_MUTED), 0);
     if (MSDrive::driveId() && st.pings) { fmt_km(km, sizeof(km), st.distance_m); snprintf(a, sizeof(a), "Last: %u pings, %u%% heard, %s", (unsigned)st.pings, st.heard_pct, km); }
     else snprintf(a, sizeof(a), "Pings #wardriving, maps who hears you");
   }
-  lv_label_set_text(d_line2, a);
+  lbl_set(d_line2, a);
+  // line 3: what blocks pings now (home zone, old GPS fix), else the last two-way check, else a hint
+  uint32_t c3 = C_MUTED;
+  if (lv.in_home) { snprintf(a, sizeof(a), "Home zone: no pings or uploads here"); c3 = C_BEACON; }
+  else if (on && lv.fix_old) { snprintf(a, sizeof(a), "GPS fix is old: waiting for a fresh one"); c3 = C_BEACON; }
+  else if (lv.tw_state && (on || lv.tw_age_s < 600)) { two_way_text(a, sizeof(a), lv, true); c3 = lv.tw_state == 1 ? C_HEARD : C_MUTED; }
+  else if (on) snprintf(a, sizeof(a), "Tap here to ping now%s", MSDrive::settings().smart ? " · skips covered spots" : "");
+  else snprintf(a, sizeof(a), "%s", MSDrive::settings().smart ? "Skip covered spots is on" : "List button: settings, exports");
+  lbl_set(d_line3, a);
+  lbl_color(d_line3, c3);
   // not while a finger is on the screen (a rebuild under the finger would drop the scroll or the tap)
   lv_indev_t* in = lv_indev_get_next(nullptr);
   bool touching = in && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;

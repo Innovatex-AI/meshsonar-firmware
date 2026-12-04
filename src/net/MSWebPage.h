@@ -19,7 +19,7 @@ progress{width:100%;height:14px;margin-top:12px}#msg{margin-top:10px}
 <label for="code">Code shown on the radio's Wi-Fi screen</label><input id="code" inputmode="numeric" maxlength="6" autocomplete="off">
 <label for="file">Map pack file</label><input id="file" type="file" accept=".msmp">
 <button id="go">Upload</button><progress id="bar" max="100" value="0" hidden></progress><div id="msg"></div></div>
-<p class="muted"><a href="/update">Firmware update</a></p>
+<p class="muted"><a href="/drives">Drive exports (CSV, GPX, KML)</a> · <a href="/update">Firmware update</a></p>
 </main><script>
 document.getElementById('go').onclick=function(){
  var f=document.getElementById('file').files[0],c=document.getElementById('code').value.trim(),m=document.getElementById('msg'),b=document.getElementById('bar');

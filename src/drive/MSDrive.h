@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 class UITask;
+namespace MSDriveExport { struct Ping; struct DriveMeta; }
 
 namespace MSDrive {
 
@@ -52,6 +53,9 @@ struct Settings {
                              // repeater's SNR both ways (Drive Format "neighbor"), when 4 s are left before the next ping
   uint16_t home_radius_m;    // 0 = off; no pings within this distance of the home point, and none uploaded from there
   int32_t home_lat_e6, home_lon_e6;
+  bool smart;                // default off: "Skip covered spots" (Smart pinging): a due ping is skipped where MeshSonar's
+                             // coverage overlay (MSMapNet) already shows the spot as covered AND this drive pinged within
+                             // 300 m; no overlay data = never skipped. Manual pings are never skipped.
 };
 Settings settings();
 void setSettings(const Settings& s);
@@ -65,6 +69,13 @@ struct Live {
   int next_in_s;             // seconds to the next due ping (-1 = unknown / not driving)
   int metres_to_go;          // metres still to move before the next ping (0 = met, -1 = unknown)
   bool gps_fix;
+  bool in_home;              // the radio is inside the home zone (no pings here)
+  bool fix_old;              // there is a position, but no fresh GPS fix in the last 5 s (pings wait)
+  // two-way check of the last ping: 0 = none yet / off, 1 = a repeater answered, 2 = asked, nobody answered
+  uint8_t tw_state;
+  char tw_hex[17];           // key prefix of the repeater that answered (8 bytes as hex)
+  int8_t tw_in4, tw_out4;    // our SNR of it / its SNR of us (x4)
+  uint32_t tw_age_s;         // seconds since that check
 };
 const char* statusText();
 void live(Live& out);
@@ -77,6 +88,7 @@ struct Stats {
   bool has_snr;              // best / median valid (at least one echo)
   int8_t best_snr4, median_snr4;   // over every echo heard (SNR x4)
   int repeaters;             // distinct repeaters heard
+  uint32_t skipped;          // due pings skipped by "Skip covered spots"
 };
 struct Repeater {
   char hex[7];               // first path hop: 1-3 bytes as lower-case hex
@@ -110,8 +122,19 @@ struct DriveInfo {
   bool synced;               // every ping and the end time are on MeshSonar
   bool running;
   char label[24];
+  uint32_t skipped;          // pings skipped by "Skip covered spots"
 };
 int driveCount();
 bool driveAt(int i, DriveInfo& out);
+
+// ---- export (MSWeb's /drives page: CSV, GPX, KML). These run in the web task: they read a copy of the drive list and
+// the home zone that loop() refreshes every second (under a lock), and the drive file on SPIFFS; never the working set.
+struct ExportDrive { uint32_t id, start, end, pings; uint8_t heard_pct; bool running; char label[24]; uint32_t bytes; };
+int exportList(ExportDrive* out, int max);   // newest first
+// opens a drive for reading (nullptr = no such drive / no memory); the cursor lives in PSRAM
+void* exportOpen(uint32_t id, MSDriveExport::DriveMeta* meta);
+bool exportNext(void* cur, MSDriveExport::Ping& out);   // the next ping outside the home zone; false = end of file
+uint32_t exportSkippedHome(void* cur);                  // pings left out so far because they were in the home zone
+void exportClose(void* cur);
 
 }  // namespace MSDrive

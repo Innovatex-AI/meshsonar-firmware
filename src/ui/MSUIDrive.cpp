@@ -14,6 +14,7 @@
 #include "MSMapNet.h"
 #include "MSDriveExport.h"
 #include "MSIcons.h"
+#include "MSHomeData.h"
 #include <math.h>
 #include <helpers/AdvertDataHelpers.h>
 #include <esp_heap_caps.h>
@@ -395,7 +396,7 @@ static int d_y0 = 0, d_ch = 0;              // content top and height (below the
 // Live
 static lv_obj_t *l_place = nullptr;
 // Stats
-static lv_obj_t *sc_val[8], *sc_sub[8], *s_chart, *s_cap;
+static lv_obj_t *sc_val[4], *sc_sub[4];
 // Repeaters / History
 static lv_obj_t *r_list, *h_list;
 static uint32_t r_ver = 0xFFFFFFFF, h_sig = 0xFFFFFFFF, s_ver = 0xFFFFFFFF;
@@ -752,160 +753,316 @@ static void live_tick() {
   }
 }
 
-// ---- Stats
-// SNR per ping along the route: one bar per ping (grouped when there are more pings than pixels), drawn in one object
-static const int CH_MAX = 300;
-static int8_t* ch_snr = nullptr; static uint8_t* ch_kind = nullptr; static int ch_n = 0; static int ch_group = 1;
+// ---- drive analysis (Drive v2 Stats and Repeaters): worked out from MSDrive's points, echo log and two-way log when the
+// drive version changes (a pass over at most 4000 points and 8000 echoes: a few ms), never per frame.
 enum { CK_HEARD = 0, CK_WEAK, CK_NONE, CK_PENDING };
 static const int SNR_LO = -20, SNR_HI = 15;
-static void chart_draw_cb(lv_event_t* e) {
-  lv_layer_t* layer = lv_event_get_layer(e);
-  lv_area_t oa; lv_obj_get_coords(s_chart, &oa);
-  int w = lv_area_get_width(&oa) - 4, h = lv_area_get_height(&oa) - 4;
-  int y0 = oa.y1 + 2 + h * SNR_HI / (SNR_HI - SNR_LO);   // the 0 dB line
-  lv_draw_rect_dsc_t z; lv_draw_rect_dsc_init(&z); z.bg_color = C(C_OUTLINE_V); z.bg_opa = LV_OPA_COVER;
-  lv_area_t za = { oa.x1 + 2, y0, oa.x2 - 2, y0 }; lv_draw_rect(layer, &z, &za);
-  if (!ch_n || !ch_snr) return;
-  lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d); d.bg_opa = LV_OPA_COVER;
-  for (int i = 0; i < ch_n; i++) {
-    int slot = w / ch_n > 8 ? 8 : w / ch_n;   // bars never wider than 8 px: one ping is a bar, not a line across the chart
-    int x1 = oa.x1 + 2 + (slot == 8 ? i * 8 : i * w / ch_n), x2 = slot == 8 ? x1 + 6 : oa.x1 + 2 + (i + 1) * w / ch_n - 1;
-    if (x2 - x1 >= 2) x2--;   // a gap between bars when there is room
-    if (x2 < x1) x2 = x1;
-    int k = ch_kind[i];
-    lv_area_t a;
-    if (k == CK_HEARD || k == CK_WEAK) {
-      float db = ch_snr[i] / 4.0f; if (db < SNR_LO) db = SNR_LO; if (db > SNR_HI) db = SNR_HI;
-      int py = y0 - (int)(db * h / (SNR_HI - SNR_LO));
-      if (py == y0) py = db >= 0 ? y0 - 1 : y0 + 1;
-      a = { x1, py < y0 ? py : y0 + 1, x2, py < y0 ? y0 - 1 : py };
-      d.bg_color = C(k == CK_HEARD ? C_GOOD : C_BEACON);
-    } else {   // not heard (no SNR): a short red stub below the line; waiting: grey
-      a = { x1, y0 + 1, x2, y0 + 4 };
-      d.bg_color = C(k == CK_NONE ? C_DANGER : C_MUTED);
+static const int AN_MAX = 4000;
+struct AnPing { float cum_m, seg_m; int32_t lat, lon; uint8_t kind; };
+struct AnRun { bool ok; float m; int pings; int32_t lat, lon; };
+struct Analysis {
+  uint32_t ver;
+  int n; float total_m;
+  bool spread; int8_t worst4, q1_4, med4, q3_4, best4;
+  AnRun best_run, dead_run;
+  int tw_n; float tw_med_db;   // median of (our SNR of them - their SNR of us) over answered checks
+  float reach_m[64]; bool reach_known[64];   // by repeater id
+};
+static AnPing* an_p = nullptr;
+static Analysis an = { 0xFFFFFFFF };
+
+static float dist_m(int32_t la1, int32_t lo1, int32_t la2, int32_t lo2) {   // equirectangular: fine over a ping gap or a repeater's reach
+  float dy = (la2 - la1) * 0.1113195f, dx = (lo2 - lo1) * 0.1113195f * cosf((la1 + la2) * 0.5e-6f * 0.0174533f);
+  return sqrtf(dx * dx + dy * dy);
+}
+// a repeater's position: from your contacts (key starts with its hash), else MeshSonar's repeater list of the region
+static bool rpt_pos(const char* hex, int32_t& la, int32_t& lo) {
+  ContactInfo c;
+  if (rpt_contact(hex, c) && (c.gps_lat || c.gps_lon)) { la = c.gps_lat; lo = c.gps_lon; return true; }
+  uint8_t b[3]; int n = 0;
+  for (const char* p = hex; p[0] && p[1] && n < 3; p += 2) { char t[3] = { p[0], p[1], 0 }; b[n++] = (uint8_t) strtoul(t, nullptr, 16); }
+  const MSMapNet::Rpt* r = MSMapNet::rpts(); int nr = MSMapNet::rptCount();
+  if (!n || !r || MSMapNet::overlayBusy()) return false;
+  for (int i = 0; i < nr; i++) if (memcmp(r[i].key, b, n) == 0 && (r[i].lat_e6 || r[i].lon_e6)) { la = r[i].lat_e6; lo = r[i].lon_e6; return true; }
+  return false;
+}
+static void find_run(bool heard, AnRun& out) {
+  out = { false, 0, 0, 0, 0 };
+  int i = 0;
+  while (i < an.n) {
+    bool hit = heard ? (an_p[i].kind == CK_HEARD || an_p[i].kind == CK_WEAK) : an_p[i].kind == CK_NONE;
+    if (!hit) { i++; continue; }
+    int j = i; while (j + 1 < an.n && (heard ? (an_p[j + 1].kind == CK_HEARD || an_p[j + 1].kind == CK_WEAK) : an_p[j + 1].kind == CK_NONE)) j++;
+    float m = an_p[j].cum_m - an_p[i].cum_m;
+    if (j > i && m > 0 && m > out.m) {
+      out.ok = true; out.m = m; out.pings = j - i + 1;
+      float mid = an_p[i].cum_m + m / 2; int k = i; while (k < j && an_p[k].cum_m < mid) k++;
+      out.lat = an_p[k].lat; out.lon = an_p[k].lon;
     }
-    lv_draw_rect(layer, &d, &a);
+    i = j + 1;
   }
 }
-static void chart_rebuild() {
-  if (!ch_snr) {
-    ch_snr = (int8_t*) heap_caps_calloc(CH_MAX, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    ch_kind = (uint8_t*) heap_caps_calloc(CH_MAX, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!ch_snr || !ch_kind) return;
-  }
-  int n = MSDrive::pointCount(), pings = 0;
-  MSDrive::Point pt;
-  for (int i = 0; i < n; i++) if (MSDrive::point(i, pt) && pt.ping) pings++;
-  int maxb = s_chart ? lv_obj_get_width(s_chart) - 4 : CH_MAX;
-  if (maxb > CH_MAX) maxb = CH_MAX; if (maxb < 10) maxb = 10;
-  ch_group = pings > maxb ? (pings + maxb - 1) / maxb : 1;
-  ch_n = 0; int gi = 0;
-  for (int i = 0; i < n; i++) {
-    if (!MSDrive::point(i, pt) || !pt.ping) continue;
+static void analyse() {
+  uint32_t v = MSDrive::version() ^ (MSMapNet::overlayVersion() << 20);
+  if (v == an.ver) return;
+  if (!an_p) { an_p = (AnPing*) heap_caps_calloc(AN_MAX, sizeof(AnPing), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!an_p) return; }
+  an.ver = v; an.n = 0; an.total_m = 0;
+  int np = MSDrive::pointCount();
+  MSDrive::Point pt, prev; bool have = false; float cum = 0, last_ping_cum = 0;
+  for (int i = 0; i < np && an.n < AN_MAX; i++) {
+    if (!MSDrive::point(i, pt)) continue;
+    if (have && !pt.brk && (pt.lat_e6 || pt.lon_e6) && (prev.lat_e6 || prev.lon_e6)) cum += dist_m(prev.lat_e6, prev.lon_e6, pt.lat_e6, pt.lon_e6);
+    if (pt.lat_e6 || pt.lon_e6) { prev = pt; have = true; }
+    if (!pt.ping) continue;
     int k = pt.heard == 2 ? CK_PENDING : pt.heard == 1 ? (drive_snr_weak(pt.best_snr4) ? CK_WEAK : CK_HEARD) : CK_NONE;
-    if (gi == 0) { ch_snr[ch_n] = pt.best_snr4; ch_kind[ch_n] = k; ch_n++; }
-    else {   // a group of pings: its best heard SNR; not heard only when none of them was
-      int j = ch_n - 1;
-      bool jh = ch_kind[j] <= CK_WEAK, kh = k <= CK_WEAK;
-      if (kh && (!jh || pt.best_snr4 > ch_snr[j])) { ch_snr[j] = pt.best_snr4; ch_kind[j] = k; }
-    }
-    if (++gi >= ch_group) gi = 0;
-    if (ch_n >= CH_MAX) break;
+    an_p[an.n++] = { cum, an.n ? cum - last_ping_cum : 0, pt.lat_e6, pt.lon_e6, (uint8_t)k };
+    last_ping_cum = cum;
   }
-  if (s_chart) lv_obj_invalidate(s_chart);
-  if (s_cap) {
-    char c[80];
-    if (!pings) snprintf(c, sizeof(c), "SNR per ping along the route: no pings yet");
-    else if (ch_group > 1) snprintf(c, sizeof(c), "SNR per ping along the route (%d pings, %d per bar, %d to +%d dB)", pings, ch_group, SNR_LO, SNR_HI);
-    else snprintf(c, sizeof(c), "SNR per ping along the route (%d pings, %d to +%d dB)", pings, SNR_LO, SNR_HI);
-    lbl_set(s_cap, c);
+  an.total_m = an.n ? an_p[an.n - 1].cum_m - an_p[0].cum_m : 0;
+  // signal spread: every echo SNR of the drive
+  static uint16_t cnt[256]; memset(cnt, 0, sizeof(cnt));
+  int ne = MSDrive::echoCount(), tot = 0;
+  for (int i = 0; i < 64; i++) { an.reach_m[i] = 0; an.reach_known[i] = false; }
+  int32_t rla[64], rlo[64]; int8_t rpos[64];   // -1 unknown, 0 not looked up, 1 known
+  memset(rpos, 0, sizeof(rpos));
+  for (int i = 0; i < ne; i++) {
+    MSDrive::EchoEntry e; if (!MSDrive::echoAt(i, e)) break;
+    cnt[(uint8_t)(e.snr4 + 128)]++; tot++;
+    if (e.rep >= 64 || e.point < 0) continue;
+    if (rpos[e.rep] == 0) { MSDrive::Repeater r; rpos[e.rep] = MSDrive::repeaterById(e.rep, r) && rpt_pos(r.hex, rla[e.rep], rlo[e.rep]) ? 1 : -1; }
+    if (rpos[e.rep] < 0 || !MSDrive::point(e.point, pt) || (!pt.lat_e6 && !pt.lon_e6)) continue;
+    float d = dist_m(pt.lat_e6, pt.lon_e6, rla[e.rep], rlo[e.rep]);
+    an.reach_known[e.rep] = true;
+    if (d > an.reach_m[e.rep]) an.reach_m[e.rep] = d;
   }
+  an.spread = tot > 0;
+  if (tot) {
+    int want[5] = { 0, tot / 4, tot / 2, (3 * tot) / 4, tot - 1 }; int8_t* out[5] = { &an.worst4, &an.q1_4, &an.med4, &an.q3_4, &an.best4 };
+    int acc = 0, w = 0;
+    for (int v2 = 0; v2 < 256 && w < 5; v2++) { acc += cnt[v2]; while (w < 5 && acc > want[w]) { *out[w] = (int8_t)(v2 - 128); w++; } }
+  }
+  find_run(true, an.best_run); find_run(false, an.dead_run);
+  // two-way: median of in - out
+  an.tw_n = MSDrive::twoWayCount();
+  if (an.tw_n) {
+    static uint16_t dc[512]; memset(dc, 0, sizeof(dc));
+    for (int i = 0; i < an.tw_n; i++) { MSDrive::TwoWay t; if (MSDrive::twoWayAt(i, t)) dc[t.in4 - t.out4 + 256]++; }
+    int acc = 0;
+    for (int d = 0; d < 512; d++) { acc += dc[d]; if (acc > an.tw_n / 2) { an.tw_med_db = (d - 256) / 4.0f; break; } }
+  }
+}
+static int snr_x(int8_t snr4, int w) {   // x on the -20..+15 dB scale
+  float db = snr4 / 4.0f; if (db < SNR_LO) db = SNR_LO; if (db > SNR_HI) db = SNR_HI;
+  return (int)((db - SNR_LO) * (w - 1) / (SNR_HI - SNR_LO));
+}
+static uint32_t snr3_color(int8_t snr4) {   // green clear, amber weak (within 5 dB of the floor), red under the floor
+  int sf = MSDrive::radioSf(); if (sf < 7 || sf > 12) sf = 8;
+  float floor_db = -7.5f - 2.5f * (sf - 7);
+  return snr4 / 4.0f < floor_db ? C_DANGER : drive_snr_weak(snr4) ? C_BEACON : C_GOOD;
+}
+static void near_town(char* o, size_t n, int32_t la, int32_t lo) {
+  o[0] = 0;
+  const char* nm; const char* stt; float km;
+  if ((la || lo) && MSPlaces::nearest(la / 1e6, lo / 1e6, &nm, &stt, &km) && nm && km < 25) snprintf(o, n, " near %s", nm);
 }
 
-// NEW CELLS: distinct coverage cells this drive pinged where MeshSonar's overlay shows no coverage (no cell, or a cell
-// heard on under half its pings). Worked out incrementally (only pings added since the last pass).
-static uint32_t nc_drive = 0, nc_ovv = 0; static int nc_done = 0; static int nc_n = 0, nc_cov = 0;
-static uint32_t* nc_keys = nullptr; static const int NC_MAX = 1024;
-static bool new_cells(int& out_new) {
-  int nc = MSMapNet::cellCount();
-  if (nc <= 0 || !MSMapNet::cells()) return false;
-  if (!nc_keys) { nc_keys = (uint32_t*) heap_caps_calloc(NC_MAX, 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!nc_keys) return false; }
-  if (nc_drive != MSDrive::driveId() || nc_ovv != MSMapNet::overlayVersion() || nc_done > MSDrive::pointCount()) {
-    nc_drive = MSDrive::driveId(); nc_ovv = MSMapNet::overlayVersion(); nc_done = 0; nc_n = 0; nc_cov = 0;
+// ---- Stats
+static lv_obj_t *sp_bar, *sp_cap, *rt_bar, *rt_cap, *in_box, *in_l[4];
+static void spread_draw_cb(lv_event_t* e) {
+  if (!an.spread) return;
+  lv_layer_t* layer = lv_event_get_layer(e);
+  lv_area_t oa; lv_obj_get_coords(sp_bar, &oa);
+  int w = lv_area_get_width(&oa) - 8, x0 = oa.x1 + 4, ym = (oa.y1 + oa.y2) / 2;
+  lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d); d.bg_opa = LV_OPA_COVER; d.radius = 3;
+  lv_area_t a = { x0 + snr_x(an.worst4, w), ym - 3, x0 + snr_x(an.best4, w), ym + 3 };
+  d.bg_color = C(C_MUTED); d.bg_opa = LV_OPA_60; lv_draw_rect(layer, &d, &a);
+  a = { x0 + snr_x(an.q1_4, w), ym - 6, x0 + snr_x(an.q3_4, w), ym + 6 };
+  if (a.x2 < a.x1 + 1) a.x2 = a.x1 + 1;
+  d.bg_color = C(C_ACCENT); d.bg_opa = LV_OPA_COVER; lv_draw_rect(layer, &d, &a);
+  int mx = x0 + snr_x(an.med4, w);
+  a = { mx - 1, ym - 9, mx, ym + 9 }; d.radius = 0; d.bg_color = C(0xFFFFFF); lv_draw_rect(layer, &d, &a);
+  // 0 dB mark under the bar
+  int zx = x0 + (int)((0 - SNR_LO) * (w - 1) / (SNR_HI - SNR_LO));
+  a = { zx, oa.y2 - 3, zx, oa.y2 - 1 }; d.bg_color = C(C_OUTLINE_V); lv_draw_rect(layer, &d, &a);
+}
+static void route_draw_cb(lv_event_t* e) {
+  lv_layer_t* layer = lv_event_get_layer(e);
+  lv_area_t oa; lv_obj_get_coords(rt_bar, &oa);
+  int w = lv_area_get_width(&oa) - 4, x0 = oa.x1 + 2;
+  if (!an.n || !an_p) return;
+  lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d); d.bg_opa = LV_OPA_COVER;
+  // segments by distance driven since the previous ping (equal widths when nothing was driven); runs of one colour
+  // are merged and a pixel is never drawn twice, so at most w rectangles
+  float total = 0; for (int i = 1; i < an.n; i++) total += an_p[i].seg_m;
+  bool by_dist = total > 1;
+  if (!by_dist) total = an.n;
+  float acc = 0; int run_k = -1, run_x = 0;
+  for (int i = 0; i <= an.n; i++) {
+    int xs = w, k = -2;
+    if (i < an.n) { xs = (int)(acc * w / total); acc += by_dist ? (i ? an_p[i].seg_m : 0) : 1; k = an_p[i].kind; }
+    if (k == run_k) continue;
+    if (run_k >= 0 && xs > run_x) {
+      d.bg_color = C(run_k == CK_HEARD ? C_GOOD : run_k == CK_WEAK ? C_BEACON : run_k == CK_NONE ? C_DANGER : C_MUTED);
+      lv_area_t a = { x0 + run_x, oa.y1 + 2, x0 + xs - 1, oa.y2 - 2 }; lv_draw_rect(layer, &d, &a);
+    }
+    run_k = k; run_x = xs;
   }
-  const MSDriveExport::CovCell* cc = reinterpret_cast<const MSDriveExport::CovCell*>(MSMapNet::cells());
-  int res = MSMapNet::cellRes();
-  double edge = MSDriveExport::h3EdgeKm(res) / 111.0;   // degrees (latitude) per cell edge, for pings outside every cell
-  if (edge <= 0) edge = 0.01;
-  int n = MSDrive::pointCount();
-  MSDrive::Point pt;
-  for (; nc_done < n; nc_done++) {
-    if (!MSDrive::point(nc_done, pt) || !pt.ping) continue;
-    double la = pt.lat_e6 / 1e6, lo = pt.lon_e6 / 1e6;
-    int k = MSDriveExport::cellAt(cc, nc, res, la, lo);
-    if (k >= 0 && MSDriveExport::cellCovered(cc[k])) { nc_cov++; continue; }
-    uint32_t key = k >= 0 ? (uint32_t)k : 0x80000000u | (((uint32_t)(int32_t)floor(la / edge) & 0x7FFF) << 16) | ((uint32_t)(int32_t)floor(lo / edge) & 0xFFFF);
-    bool seen = false;
-    for (int i = 0; i < nc_n; i++) if (nc_keys[i] == key) { seen = true; break; }
-    if (!seen && nc_n < NC_MAX) nc_keys[nc_n++] = key;
-  }
-  out_new = nc_n;
-  return true;
 }
 
 static void stats_build(lv_obj_t* pn) {
   bool por = portrait();
   lv_obj_t* l = scroll_list(pn, SW, d_ch);
   lv_obj_set_pos(l, 0, 0);
+  lv_obj_set_style_pad_bottom(l, 6, 0);
   lv_obj_t* g = box(l, SW, LV_SIZE_CONTENT, NONE);
   lv_obj_set_style_pad_all(g, 4, 0);
   flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(g, LV_OBJ_FLAG_EVENT_BUBBLE);
-  int cols = por ? 2 : 3;   // 3 across beside the rail: 4 cut every title (the page scrolls)
+  int cols = por ? 2 : 4;
   int cw = (SW - 8 - (cols - 1) * 4) / cols;
-  static const char* T8[8] = { "HEARD", "DISTANCE", "BEST SNR", "REPEATERS", "TWO-WAY", "NEW CELLS", "SKIPPED", "UPLOADED" };
-  static const uint32_t* C8[8] = { &C_GOOD, &C_ACCENT, &C_GOOD, &C_BEACON, &C_BEACON, &C_ACCENT, &C_MUTED, &C_ACCENT };
-  for (int i = 0; i < 8; i++) fig_card(g, cw, fig_h(), T8[i], *C8[i], &sc_val[i], &sc_sub[i]);
-  s_chart = box(l, SW - 8, por ? 70 : 56, C_SURF_HI, 6);
-  lv_obj_set_style_margin_left(s_chart, 4, 0);
-  lv_obj_remove_flag(s_chart, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(s_chart, LV_OBJ_FLAG_EVENT_BUBBLE);
-  lv_obj_add_event_cb(s_chart, chart_draw_cb, LV_EVENT_DRAW_MAIN_END, nullptr);
-  s_cap = label(l, &ms_font_11, C_MUTED, "");
-  lv_obj_set_width(s_cap, SW - 12); lv_label_set_long_mode(s_cap, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_pad_hor(s_cap, 6, 0); lv_obj_set_style_pad_bottom(s_cap, 6, 0);
+  static const char* T4[4] = { "HEARD", "DISTANCE", "REPEATERS", "NEW CELLS" };
+  static const uint32_t* C4[4] = { &C_AREA_DRIVE, &C_AREA_SONAR, &C_AREA_RADIO, &C_AREA_SONAR };
+  for (int i = 0; i < 4; i++) fig_card(g, cw, fig_h(), T4[i], *C4[i], &sc_val[i], &sc_sub[i]);
+  int w = SW - 8, l11 = lh(&ms_font_11);
+  // signal spread
+  lv_obj_t* k = dash_card(l, w, dash_top() + 22 + l11 + 6, MSI_CHART, "SIGNAL SPREAD", C_AREA_SONAR);
+  lv_obj_set_style_margin_left(k, 4, 0); lv_obj_remove_flag(k, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(k, LV_OBJ_FLAG_EVENT_BUBBLE);
+  sp_bar = box(k, w - 16, 22, NONE); lv_obj_set_pos(sp_bar, 6, dash_top());
+  lv_obj_remove_flag(sp_bar, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(sp_bar, spread_draw_cb, LV_EVENT_DRAW_MAIN_END, nullptr);
+  sp_cap = label(k, &ms_font_11, C_MUTED, ""); lv_obj_set_size(sp_cap, w - 16, l11); lv_label_set_long_mode(sp_cap, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(sp_cap, 6, dash_top() + 22 + 2);
+  // heard along the route
+  k = dash_card(l, w, dash_top() + 14 + l11 + 6, MSI_TRACE, "HEARD ALONG THE ROUTE", C_AREA_DRIVE);
+  lv_obj_set_style_margin_left(k, 4, 0); lv_obj_set_style_margin_top(k, 4, 0); lv_obj_remove_flag(k, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(k, LV_OBJ_FLAG_EVENT_BUBBLE);
+  rt_bar = box(k, w - 16, 14, C_SURF_HI, 3); lv_obj_set_pos(rt_bar, 6, dash_top());
+  lv_obj_remove_flag(rt_bar, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(rt_bar, route_draw_cb, LV_EVENT_DRAW_MAIN_END, nullptr);
+  rt_cap = label(k, &ms_font_11, C_MUTED, ""); lv_obj_set_size(rt_cap, w - 16, l11); lv_label_set_long_mode(rt_cap, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(rt_cap, 6, dash_top() + 14 + 3);
+  // insights
+  in_box = box(l, w, LV_SIZE_CONTENT, C_SURF, 6);
+  lv_obj_set_style_margin_left(in_box, 4, 0); lv_obj_set_style_margin_top(in_box, 4, 0);
+  lv_obj_set_style_border_side(in_box, LV_BORDER_SIDE_LEFT, 0); lv_obj_set_style_border_width(in_box, 3, 0);
+  lv_obj_set_style_border_color(in_box, C(C_AREA_SONAR), 0);
+  lv_obj_set_style_pad_all(in_box, 6, 0); lv_obj_set_style_pad_left(in_box, 9, 0);
+  flex(in_box, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_remove_flag(in_box, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(in_box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* it = label(in_box, &ms_font_11, C_AREA_SONAR, "INSIGHTS");
+  (void)it;
+  for (int i = 0; i < 4; i++) {
+    in_l[i] = label(in_box, &ms_font_11, C_TEXT, "");
+    lv_obj_set_width(in_l[i], w - 18); lv_label_set_long_mode(in_l[i], LV_LABEL_LONG_WRAP);
+  }
   s_ver = 0xFFFFFFFF;
+}
+
+// NEW CELLS: distinct coverage cells this drive pinged where MeshSonar's overlay shows no coverage (no cell, or a cell
+// heard on under half its pings). Pings outside every overlay cell are grouped on an equal-area square grid (an H3 cell
+// of that resolution has the area of a square 1.612 edges wide). Worked out incrementally; a ping still waiting for its
+// repeats is not counted until it is settled. heard = the cell had at least one heard ping (coverage this drive added).
+static uint32_t nc_drive = 0, nc_ovv = 0; static int nc_done = 0; static int nc_n = 0, nc_cov = 0, nc_heard = 0, nc_covered_cells = 0;
+static uint32_t* nc_keys = nullptr; static uint8_t* nc_h = nullptr; static const int NC_MAX = 1024;
+static bool new_cells(int& out_new) {
+  int nc = MSMapNet::cellCount();
+  if (nc <= 0 || !MSMapNet::cells() || MSMapNet::overlayBusy()) return false;
+  if (!nc_keys) { nc_keys = (uint32_t*) heap_caps_calloc(NC_MAX, 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); nc_h = (uint8_t*) heap_caps_calloc(NC_MAX, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!nc_keys || !nc_h) return false; }
+  const MSDriveExport::CovCell* cc = reinterpret_cast<const MSDriveExport::CovCell*>(MSMapNet::cells());
+  if (nc_drive != MSDrive::driveId() || nc_ovv != MSMapNet::overlayVersion() || nc_done > MSDrive::pointCount()) {
+    nc_drive = MSDrive::driveId(); nc_ovv = MSMapNet::overlayVersion(); nc_done = 0; nc_n = 0; nc_cov = 0; nc_heard = 0;
+    nc_covered_cells = 0; for (int i = 0; i < nc; i++) if (MSDriveExport::cellCovered(cc[i])) nc_covered_cells++;
+  }
+  int res = MSMapNet::cellRes();
+  double edge = MSDriveExport::h3EdgeKm(res) * 1.612 / 111.0;   // degrees of latitude per equal-area square
+  if (edge <= 0) edge = 0.01;
+  int n = MSDrive::pointCount();
+  MSDrive::Point pt;
+  for (; nc_done < n; nc_done++) {
+    if (!MSDrive::point(nc_done, pt)) continue;
+    if (!pt.ping) continue;
+    if (pt.heard == 2) break;   // still listening: settle it next time
+    double la = pt.lat_e6 / 1e6, lo = pt.lon_e6 / 1e6;
+    int k = MSDriveExport::cellAt(cc, nc, res, la, lo);
+    if (k >= 0 && MSDriveExport::cellCovered(cc[k])) { nc_cov++; continue; }
+    double lon_edge = edge / cos(la * M_PI / 180.0);
+    uint32_t key = k >= 0 ? (uint32_t)k : 0x80000000u | (((uint32_t)(int32_t)floor(la / edge) & 0x7FFF) << 16) | ((uint32_t)(int32_t)floor(lo / lon_edge) & 0xFFFF);
+    int f = -1;
+    for (int i = 0; i < nc_n; i++) if (nc_keys[i] == key) { f = i; break; }
+    if (f < 0 && nc_n < NC_MAX) { f = nc_n++; nc_keys[f] = key; nc_h[f] = 0; }
+    if (f >= 0 && pt.heard == 1 && !nc_h[f]) { nc_h[f] = 1; nc_heard++; }
+  }
+  out_new = nc_n;
+  return true;
 }
 
 static void stats_tick() {
   MSDrive::Stats st; MSDrive::stats(st);
   bool on = MSDrive::state() != MSDrive::IDLE;
-  char a[48], b[64], c[24];
-  if (st.pings) { snprintf(a, sizeof(a), "%u%%", st.heard_pct); snprintf(b, sizeof(b), "%u of %u pings", (unsigned)st.heard, (unsigned)st.pings);
-                  set_fig(sc_val[0], sc_sub[0], a, st.heard_pct >= 50 ? C_GOOD : st.heard_pct > 0 ? C_BEACON : C_DANGER, b); }
+  char a[48], b[64];
+  if (st.pings) { snprintf(a, sizeof(a), "%u%%", st.heard_pct); snprintf(b, sizeof(b), "%u of %u", (unsigned)st.heard, (unsigned)st.pings);
+                  set_fig(sc_val[0], sc_sub[0], a, pct_color(st.heard_pct), b); }
   else set_fig(sc_val[0], sc_sub[0], "—", C_MUTED, on ? "no pings yet" : "no drive yet");
-  fmt_mi(a, sizeof(a), st.distance_m); fmt_dur(c, sizeof(c), st.duration_s);
-  if (st.duration_s >= 60) snprintf(b, sizeof(b), "%s · avg %.0f mph", c, st.distance_m / (float)st.duration_s * 2.23694f);
-  else snprintf(b, sizeof(b), "%s", c);
+  fmt_mi(a, sizeof(a), st.distance_m);
+  if (st.duration_s >= 60 && st.distance_m > 0) snprintf(b, sizeof(b), "%.0f mph avg", st.distance_m / (float)st.duration_s * 2.23694f);
+  else snprintf(b, sizeof(b), "%s", st.duration_s < 60 ? "under a minute" : "not moved");
   set_fig(sc_val[1], sc_sub[1], MSDrive::startedAt() ? a : "—", C_TEXT, MSDrive::startedAt() ? b : "no drive yet");
-  if (st.has_snr) { snprintf(a, sizeof(a), "%+.1f dB", st.best_snr4 / 4.0f); snprintf(b, sizeof(b), "median %+.1f dB", st.median_snr4 / 4.0f);
-                    set_fig(sc_val[2], sc_sub[2], a, snr_color(st.best_snr4), b); }
-  else set_fig(sc_val[2], sc_sub[2], "—", C_MUTED, "nothing repeated");
   int nr = MSDrive::repeaterCount(), nnew = 0;
   for (int i = 0; i < nr; i++) { MSDrive::Repeater rp; if (MSDrive::repeaterAt(i, rp) && !rpt_name(rp.hex)) nnew++; }
-  snprintf(a, sizeof(a), "%d", st.repeaters); snprintf(b, sizeof(b), "%d new to you", nnew);
-  set_fig(sc_val[3], sc_sub[3], a, st.repeaters ? C_TEXT : C_MUTED, nr ? b : "none heard");
-  if (!MSDrive::settings().two_way && !st.tw_answered) set_fig(sc_val[4], sc_sub[4], "off", C_MUTED, "in drive settings");
-  else if (st.tw_asked_known) { snprintf(a, sizeof(a), "%u / %u", (unsigned)st.tw_answered, (unsigned)st.tw_asked); set_fig(sc_val[4], sc_sub[4], a, st.tw_answered ? C_TEXT : C_MUTED, "answered of asked"); }
-  else { snprintf(a, sizeof(a), "%u", (unsigned)st.tw_answered); set_fig(sc_val[4], sc_sub[4], a, C_TEXT, "answered (asked: not stored)"); }
+  snprintf(a, sizeof(a), "%d", st.repeaters); snprintf(b, sizeof(b), "%d new", nnew);
+  set_fig(sc_val[2], sc_sub[2], nr ? a : "—", nr ? C_TEXT : C_MUTED, nr ? b : "none heard yet");
   int nc;
-  if (new_cells(nc)) { snprintf(a, sizeof(a), "%d", nc); snprintf(b, sizeof(b), "%d pings in covered", nc_cov); set_fig(sc_val[5], sc_sub[5], a, nc ? C_ACCENT : C_TEXT, b); }
-  else set_fig(sc_val[5], sc_sub[5], "—", C_MUTED, "no coverage data");
-  snprintf(a, sizeof(a), "%u", (unsigned)st.skipped);
-  set_fig(sc_val[6], sc_sub[6], a, st.skipped ? C_TEXT : C_MUTED, MSDrive::settings().smart ? "covered spots" : "skip is off");
-  MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
-  snprintf(a, sizeof(a), "%u", (unsigned)us.synced); snprintf(b, sizeof(b), "%u waiting · all drives", (unsigned)us.pending);
-  set_fig(sc_val[7], sc_sub[7], a, us.pending ? C_BEACON : C_TEXT, b);
-  if (MSDrive::version() != s_ver) { s_ver = MSDrive::version(); chart_rebuild(); }
+  if (new_cells(nc)) {
+    snprintf(a, sizeof(a), "%d", nc);
+    if (nc_covered_cells > 0 && nc_heard > 0) {
+      float pct = nc_heard * 100.0f / nc_covered_cells;
+      snprintf(b, sizeof(b), pct < 10 ? "+%.1f%% area" : "+%.0f%% area", pct);
+    } else snprintf(b, sizeof(b), "%s", nc ? "not on MeshSonar" : "all covered");
+    set_fig(sc_val[3], sc_sub[3], a, nc ? C_ACCENT : C_TEXT, b);
+  } else set_fig(sc_val[3], sc_sub[3], "—", C_MUTED, MSMapNet::overlayBusy() ? "map data loading" : "no coverage data");
+  if (MSDrive::version() == s_ver) return;
+  s_ver = MSDrive::version();
+  analyse();
+  if (an.spread) {
+    char w[8], m[8], bs[8];
+    snprintf(w, sizeof(w), "%.4g", an.worst4 / 4.0f); snprintf(m, sizeof(m), "%.4g", an.med4 / 4.0f); snprintf(bs, sizeof(bs), "%+.4g", an.best4 / 4.0f);
+    char c[96]; snprintf(c, sizeof(c), "worst %s · median %s · best %s", w, m, bs);
+    lbl_set(sp_cap, c);
+  } else lbl_set(sp_cap, "— no repeats heard yet");
+  lv_obj_invalidate(sp_bar);
+  if (an.n) {
+    char c[96], mi[16]; fmt_mi(mi, sizeof(mi), (uint32_t)an.total_m);
+    snprintf(c, sizeof(c), "%d pings over %s · width = distance driven", an.n, mi);
+    lbl_set(rt_cap, c);
+  } else lbl_set(rt_cap, "— no pings yet");
+  lv_obj_invalidate(rt_bar);
+  // insights: only the ones with data
+  int k = 0; char t[128], tw[40], mi[16];
+  if (an.best_run.ok && an.best_run.m >= 100) {
+    fmt_mi(mi, sizeof(mi), (uint32_t)an.best_run.m); near_town(tw, sizeof(tw), an.best_run.lat, an.best_run.lon);
+    snprintf(t, sizeof(t), "Best stretch: %s, every ping heard (%d)%s", mi, an.best_run.pings, tw); lbl_set(in_l[k++], t);
+  }
+  if (an.dead_run.ok && an.dead_run.m >= 100) {
+    fmt_mi(mi, sizeof(mi), (uint32_t)an.dead_run.m); near_town(tw, sizeof(tw), an.dead_run.lat, an.dead_run.lon);
+    snprintf(t, sizeof(t), "Dead zone: %s, %d pings unheard%s", mi, an.dead_run.pings, tw); lbl_set(in_l[k++], t);
+  }
+  MSDrive::Repeater top;
+  if (st.pings >= 3 && MSDrive::repeaterAt(0, top)) {
+    const char* nm = rpt_name(top.hex);
+    snprintf(t, sizeof(t), "Workhorse: %s carried %u%% of your pings", nm ? nm : top.hex, (unsigned)((top.count * 100 + st.pings / 2) / st.pings)); lbl_set(in_l[k++], t);
+  }
+  if (st.tw_answered || (st.tw_asked_known && st.tw_asked)) {
+    int o = st.tw_asked_known ? snprintf(t, sizeof(t), "Two-way: %u of %u answered", (unsigned)st.tw_answered, (unsigned)st.tw_asked)
+                              : snprintf(t, sizeof(t), "Two-way: %u answered", (unsigned)st.tw_answered);
+    if (an.tw_n) {
+      float d = an.tw_med_db;
+      if (d > 0.05f) snprintf(t + o, sizeof(t) - o, "; they hear you %.1f dB worse", d);
+      else if (d < -0.05f) snprintf(t + o, sizeof(t) - o, "; they hear you %.1f dB better", -d);
+      else snprintf(t + o, sizeof(t) - o, "; they hear you as well as you hear them");
+    }
+    lbl_set(in_l[k++], t);
+  }
+  for (int i = 0; i < 4; i++) { if (i < k) lv_obj_remove_flag(in_l[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(in_l[i], LV_OBJ_FLAG_HIDDEN); }
+  if (k) lv_obj_remove_flag(in_box, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(in_box, LV_OBJ_FLAG_HIDDEN);
 }
 
 // ---- Repeaters

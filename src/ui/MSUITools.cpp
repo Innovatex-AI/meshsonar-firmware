@@ -173,6 +173,7 @@ void build_tools() {
     int id = TOOLS[i];
     tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, id == L_FLOOD ? C_BEACON : C_ACCENT);
   }
+  rftools_tiles(grid, w);   // Noise floor, Channel scan, Hear me, Link budget (MSUIRfTools.cpp)
   // radio statistics: a dense fact grid (the Radio stats tile scrolls it into view)
   tl_stats = box(tl_body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(tl_stats, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -187,6 +188,7 @@ void build_tools() {
 void refresh_tools() {
   char st[40]; bool hot;
   for (unsigned i = 0; i < sizeof(TOOLS); i++) { launch_status(TOOLS[i], st, sizeof(st), &hot); tile_set_status(tl_st[TOOLS[i]], st, hot); }
+  rftools_tiles_refresh();
   const MSCmd::Reply* rr = MSCmd::lastRadio();
   const MSCmd::Reply* pp = MSCmd::lastPackets();
   bool have_radio = rr != nullptr, have_pk = pp != nullptr;

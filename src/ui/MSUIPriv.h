@@ -132,6 +132,14 @@ void build_sensors(); void refresh_sensors();
 void build_notify(); void refresh_notify(bool lists);
 void build_update(); void refresh_update(bool lists);
 void build_link(); void refresh_link(bool lists);
+// Phase 6 tools (MSUIRfTools.cpp): noise floor, channel scan, Hear me, link budget; their Tools tiles; the visual trace
+void build_rftools(); void refresh_rftools();
+void rftools_loop(uint32_t now);                         // every UI loop: noise samples, scan steps, scan auto-stop
+void rftools_tiles(lv_obj_t* grid, int w);               // the four tiles on the Tools grid
+void rftools_tiles_refresh();
+bool rftools_console(const char* cmd, const char* arg);  // noise, scan, hearme, budget, tracevis, rftools
+lv_obj_t* trace_vis_create(lv_obj_t* parent, int w);     // contact page: the hop chain as coloured bars
+void trace_vis_update(lv_obj_t* host, const uint8_t* key6);   // key6 nullptr = hide
 // modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
 void pickList(const char* title, const char* const* rows, int n, int current, void (*cb)(int));
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);

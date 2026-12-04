@@ -475,3 +475,64 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
 - A ping needs a GPS fix from the last 5 s. Echoes louder than -30 dBm (a repeater in the same car) are ignored.
 - USB serial keep-alive (src/board/MSBoard.cpp): re-arms the HWCDC TX interrupt every second (Arduino-ESP32 2.0.17 leaves
   it off after a computer stops reading mid-transfer, which silenced USB until a reset). `info` shows `usbstuck`.
+
+## 0.4 Phase 6 (2026-12-03): radio tools
+
+Four new tiles on the Tools tab open one page (`P_RFTOOLS`, console `page rftools`) in four views; the contact page's
+trace also draws as bars. Code: `src/ui/MSUIRfTools.cpp` (screens, tiles, console), `src/ui/MSRfTools.*` (noise ring and
+scan engine, the only code that touches the radio), `src/ui/MSRfMath.*` (pure maths, native tests in `test/test_rfmath`).
+Ideas from Saitama (GPL-3.0: spectrum, CAD channel scan), Faro (link budget), Meck (MIT: visual trace) and CAIRN (band
+scan with loud state and auto-stop, passive noise trend; ideas only). No code copied from any of them.
+
+### Noise floor (passive)
+- MeshCore's own noise floor (`radio_driver.getNoiseFloor()`, the Radio stats figure) is sampled once a minute into a
+  24 h ring (1440 bytes, PSRAM), from power-on (not kept over a restart). Charts: the last hour per minute and the last
+  24 h as hourly averages (newest bar in accent, bars 10 dB over the average in amber), plus now / lowest / average /
+  highest. Never touches the radio: the mesh is not paused.
+- Console: `noise` (now, 24 h summary, hourly averages, last 10 minutes), `noise sample` (take this minute's sample
+  now), `noise show` (open the view).
+
+### Channel scan (pauses the mesh)
+- Band from the mesh frequency: US 902-928 MHz in 26 x 1 MHz steps (902.5 ... 927.5), EU 863-870 MHz in 28 x 0.25 MHz,
+  433 MHz ISM in 7 x 0.25 MHz, anything else 26 x 1 MHz around the mesh frequency. Bars: average RSSI per channel, a tick
+  at the loudest sample, an amber dot where LoRa was heard, the mesh channel in accent. Quietest / loudest channel listed.
+- How it stays safe: MeshCore's loop and the UI loop share one task. Each step (one channel) runs inside the UI loop and
+  puts the radio back on the mesh frequency in receive before it returns, so MeshCore never runs while the radio is on a
+  scan channel and nothing can be sent anywhere but the mesh frequency. The scan never transmits. A step starts only when
+  the radio is idle in receive (no packet arriving, no interrupt pending, nothing being sent); a step keeps the radio away
+  25-45 ms, then the mesh gets 60 ms. While away, the radio listens with no interrupt line mapped (DIO1 mask 0), so
+  nothing heard on a scan channel can reach MeshCore. Only the frequency changes; SF, bandwidth, coding rate and TX power
+  are never written. At the stop the saved frequency is written back and all four are read back (`scan status` shows
+  `restored=1`).
+- Loud state: a red "MESH PAUSED" banner with the seconds left, the header turns red, the tile says "Scanning". Stops
+  after 60 s, on Stop, when the page is left (any other page, the IO button, a tile) and on `scan stop`. It refuses to
+  start while a drive runs (its echoes would be missed).
+- Activity mark: a real SX1262 CAD (channel activity detection at the mesh SF and bandwidth) is run on each channel,
+  with no interrupt line mapped and the IRQ register polled (MeshCore's own receive interrupt would otherwise take the
+  CAD-done interrupt for a packet), plus a LoRa preamble seen during the RSSI dwell. CAD needs about 4 symbols, so it
+  runs only when that fits in 40 ms (SF7-SF10 at 62.5 kHz, up to SF11 at 125 kHz); at slower settings (e.g. SF12 / 62.5
+  kHz, 65 ms symbols, over 250 ms per CAD) the scan is RSSI only and says so. Activity is only for LoRa at the mesh's own
+  SF and bandwidth; other modulations show as RSSI.
+- Console: `scan start` (opens the view and starts), `scan stop`, `scan status` (per channel avg / peak / sweeps /
+  activity, the longest step, steps skipped because a packet was arriving, the restore check).
+
+### Hear me
+- One zero-hop discovery through `UITask::startDiscovery` (the Discover machinery; the run also lands in Discover's
+  history). After the 8 s window, every repeater that answered: name, "They hear you" (the SNR the repeater measured on our
+  request) and "you hear them" (our SNR on its answer), sorted best first by the weaker direction, and a verdict from the
+  margin over what the current SF can decode (10 dB or more good, under 5 dB poor): Good two-way link / Usable two-way
+  link, little to spare / They hear you poorly / You hear them poorly / Weak both ways. Other node types are counted.
+- Console: `hearme` (sends, prints the answers after 8 s), `hearme show`.
+
+### Visual trace (contact page)
+- Under the existing trace text, the hop chain You > hop > ... > You as one bar per hop, its length and colour from the
+  SNR the receiving end measured (green >= 10 dB over the SF's decode floor, amber >= 5 dB, red below). Names come from
+  contacts (repeaters and rooms) by the 1-byte hash. Console: `tracevis` prints the chain with each bar's colour.
+
+### Link budget
+- Starts from this radio's settings: TX power (shown with the power at the antenna from `MSBoard::antennaDbm10`, the
+  GC1109 table), SF and bandwidth; gains default 2 dBi each, losses 1 dB; a fixed 10 dB reserve for fading (a stepper for it was cut to keep
+  the page to six controls). All adjustable for what-if, nothing saved. Results: receiver sensitivity (SX1262: -174 dBm/Hz + 10 log10 BW + 6 dB noise figure + SF decode floor,
+  e.g. SF7/62.5 kHz -127.5 dBm), EIRP, the largest path loss it can bridge (with and without the margin) and the
+  line-of-sight free-space range for both. The screen says real ground range is often a tenth of that.
+- Console: `budget` (this radio's settings) or `budget <chip dBm> <gain tx> <gain rx> <loss> <margin> <sf> <bw>`.

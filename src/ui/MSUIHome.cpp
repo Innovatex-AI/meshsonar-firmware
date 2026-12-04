@@ -734,6 +734,6 @@ bool home_console(const char* cmd, const char* arg) {
   return false;
 }
 
-bool consoleExtra(const char* cmd, const char* arg) { return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg); }
+bool consoleExtra(const char* cmd, const char* arg) { return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg); }
 
 }  // namespace MSUI

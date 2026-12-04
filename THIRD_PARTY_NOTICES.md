@@ -179,4 +179,8 @@ Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every r
 
 | Project | URL | Licence | What we took | Files |
 |---|---|---|---|---|
-| (none yet) | | | | |
+| agessaman/MeshCore (observer-firmware) | https://github.com/agessaman/MeshCore | MIT | MQTT broker presets (hosts, JWT + TLS settings) | `src/net/MSBrokers.cpp` |
+| Wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0 | Idea only, no code: per-link reply routing for several companion links | `src/net/MSRoute.h` |
+| MeshMesh | https://github.com/IKrasnodymov/meshmesh | GPL-3.0-or-later | Idea only, no code: selective JSON settings backup and restore by group | `src/net/MSBackupFmt.*`, `src/net/MSBackup.*` |
+| MCLite | https://github.com/laserir/MCLite | MIT | Idea only, no code: night-vision (amber) and high-contrast themes | `src/ui/MSThemePal.h` |
+| CAIRN | https://github.com/cvhviz/CAIRN | none published (ideas only) | Idea only, no code: key decided on lift, snap to the nearest key, hold-to-confirm, dialog input lockout | `src/ui/MSKeySnap.h`, `src/ui/MSUI.cpp` |

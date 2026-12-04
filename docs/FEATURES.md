@@ -475,3 +475,49 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
 - A ping needs a GPS fix from the last 5 s. Echoes louder than -30 dBm (a repeater in the same car) are ignored.
 - USB serial keep-alive (src/board/MSBoard.cpp): re-arms the HWCDC TX interrupt every second (Arduino-ESP32 2.0.17 leaves
   it off after a computer stops reading mid-transfer, which silenced USB until a reset). `info` shows `usbstuck`.
+
+## 0.4 Phase 7 (2026-12-03): themes, keyboard accuracy, safety, backup
+
+### Themes (Settings > Screen and text > Theme; src/ui/MSThemePal.h, MSTheme.cpp)
+- **Dark** (default, the app's palette, unchanged), **Amber night** (amber and red on black, no blue at all, the map
+  recoloured to amber of the same brightness: keeps night vision while driving), **High contrast** (white on black, cyan
+  accent, 2 px white outlines on cards, buttons and keys: bright sun). Saved in NVS `msui/theme`; switching rebuilds every
+  screen (the text-size path) and re-initialises LVGL's theme. Console `theme [dark|amber|contrast]`.
+- Every theme is checked by test/test_theme with the WCAG 2.x formula: text, muted text and accent on every surface, the
+  labels on filled buttons and chips, status colours and map markers >= 4.5:1; the deliberately dim "old" colour >= 3:1;
+  Amber night has blue = 0 in every colour and in the recoloured map.
+
+### Keyboard accuracy (src/ui/MSKeySnap.h, MSUI.cpp compose)
+- Every key types on **lift**: the highlight and popover follow the finger, and the key under the finger when it comes up
+  is typed (LVGL used to type on touch-down and drop the key when the finger slid).
+- A touch in the gap between keys or in the edge padding **snaps to the nearest key**; lifting more than 14 px away from
+  every key types nothing (the way to cancel a press).
+- **Landscape rows are 41 px** (were 32): the top bar is one 28 px row (close, recipient, quick messages, Send) and the text
+  field one 28 px line. The chip row does not fit in landscape any more; the list button opens the same grouped quick
+  messages over the keyboard. Portrait is unchanged (rows 47 px, chips kept). Prompts, Wi-Fi password, compose, reply and
+  the CardKB are unchanged. Console `kbsnap` (rows, smallest row, snap counters) and `kbsnap X Y` (the key a touch types).
+
+### Safety
+- **Hold to confirm** (1 s, a red bar fills across the button; lifting early empties it): delete a chat, leave a channel,
+  remove a contact, forget a Wi-Fi network (was: instant on a long press), forget Wi-Fi apps, restart the radio, unlink the
+  MeshSonar account, and on a repeater's admin page Reboot and Clear stats. Typing "delete" / "remove" / "leave" /
+  "reboot" is gone. There is no factory-reset or erase action in the UI to guard. Console `hold`, `hold confirm|cancel`.
+- Every dialog (yes/no, pick list, hold) **ignores taps for 300 ms** after it opens, so a tap meant for the screen under
+  it (for example when "App on Wi-Fi" pops up) cannot answer it.
+- The safe answer is on the **left** in every dialog (checked: askYesNo, hold, pick list's Back).
+
+### Backup and restore (src/net/MSBackup.*, MSBackupFmt.*, the radio's web page)
+- More > Wi-Fi > Phone/computer transfer, then the page at the radio's address. The page now has one code field for all
+  actions, plus **Back up** (downloads `meshsonar-backup-<key>.json`) and **Restore** (choose the file, tick groups,
+  Restore). Same sign-in as the map upload: the code on the Wi-Fi screen or a paired app's token; 5 wrong codes lock
+  backup and restore for a minute.
+- In the file: settings by group (Screen, sounds and map; Drive; MeshSonar sharing and brokers; Region), channels (names
+  and keys), contacts (every field of MeshCore's contact record plus `advert`, MeshCore's own export of the signed advert),
+  the count of paired and trusted Wi-Fi apps, and the names of saved Wi-Fi networks. **Never** in it: the private key, Wi-Fi
+  passwords, app tokens, the lock PIN, the drive upload key. Restore writes only the allow-listed keys (a crafted file cannot
+  set a PIN or a token), checks types and ranges, adds or updates contacts (others stay) and sets channel slots.
+- Settings take effect after an automatic restart 8 s after the restore (MeshCore has saved the contacts by then). Wi-Fi
+  networks are listed only: without passwords they cannot be joined, so the page says to join them again.
+- Memory: the file is never held whole on the radio. The backup streams in 6 KB PSRAM pieces (about 12 contacts per UI
+  loop step); the page sends a restore in small requests (contacts 8 at a time), paced on MeshCore's command queue.
+- Console `backup` (what a backup holds now) and `backup settings` (prints the settings part).

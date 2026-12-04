@@ -366,7 +366,8 @@ const char* statusText() { return status_txt; }
 
 void live(Live& o) {
   o.text = status_txt; o.listening = listening; o.heard_so_far = listening && P ? P->n : 0;
-  o.gps_fix = gps_fix; o.metres_to_go = st == IDLE ? -1 : metres_to_go;
+  { int32_t la, lo; o.gps_fix = st == IDLE ? get_fix(la, lo) : gps_fix; }   // idle: track() does not run, read the GPS now
+  o.metres_to_go = st == IDLE ? -1 : metres_to_go;
   o.next_in_s = -1;
   if (st != IDLE && due_set && !listening) { int32_t d = (int32_t)(due_ms - millis()); o.next_in_s = d > 0 ? (d + 999) / 1000 : 0; }
 }

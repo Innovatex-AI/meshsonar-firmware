@@ -206,7 +206,7 @@ static void build_attention() {
   lv_obj_t* row = box(h_att, iw, th, NONE);
   flex(row, LV_FLEX_FLOW_ROW, 6);
   int tw = (iw - 12) / 3;
-  att_tile(row, tw, th, "Heard 1 h", &a_heard, nav_cb, (void*)(intptr_t)P_NODES);
+  att_tile(row, tw, th, "Nodes 1 h", &a_heard, nav_cb, (void*)(intptr_t)P_NODES);
   att_tile(row, tw, th, portrait() ? "New rptrs" : "New repeaters", &a_new, att_new_cb, nullptr);
   a_drive_cap = att_tile(row, tw, th, "Drive", &a_drive, nav_cb, (void*)(intptr_t)P_MAP);
 }

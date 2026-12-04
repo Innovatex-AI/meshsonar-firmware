@@ -41,6 +41,8 @@ Tools
 
 Reliability
 - Flash writes moved off the main loop (screen and mesh no longer freeze for up to 2 s while saving).
+- MeshCore's own contact, channel and advert saves also go through the background writer (an 80-contact list stalled
+  the mesh up to 1.26 s); restarts finish queued writes first.
 - USB stays answering after a computer stops reading half way (Arduino USB driver flaw worked around).
 - 20 s main-loop watchdog; Device info shows the last restart reason and what the radio was doing before a crash.
 - Wi-Fi scans before joining (the network list is never empty by mistake). Backup and restore of settings, channels

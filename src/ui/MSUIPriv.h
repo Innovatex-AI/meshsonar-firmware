@@ -259,4 +259,5 @@ lv_obj_t* map_host();
 void map_set_viewport(int x, int y, int w, int h);
 void map_center_place(char* out, size_t n);
 bool drive_snr_weak(int8_t snr4);
+void map_opts_open();   // the map's layer options (from Drive settings)
 }

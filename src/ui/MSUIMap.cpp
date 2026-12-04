@@ -177,17 +177,18 @@ static bool mem_ok() {
 // beside the buttons. It used to be sized to its content with dots for overflow, and on a device with nothing loaded
 // LVGL cut it to a bare "..." (the text was dotted while the label still had no width). Now its width is measured
 // from the text and set explicitly, and the text is only touched when it changes.
-static const int MB = 30, MB_GAP = 5;   // map buttons (zoom in, out, follow, options)
-static bool map_btn_column() { return 6 + 4 * (MB + MB_GAP) <= MH - drive_bar_height(); }
-static int map_btn_room() { return map_btn_column() ? MB + 10 : 0; }   // width the buttons take on the right (cards, legend)
-static int map_chip_room() { return map_btn_column() ? MB + 10 : 4 * (MB + MB_GAP) + 5; }   // the same along the top row
+static const int MB = 26, MB_GAP = 4;   // map buttons (zoom in, out, locate) stacked on the map's right edge
+static bool map_btn_column() { return true; }
+static int map_btn_room() { return MB + 8; }    // width the buttons take on the right (cards, legend)
+static int map_chip_room() { return MB + 8; }
 static void map_place_buttons() {
-  bool col = map_btn_column();
   for (int i = 0; i < 4; i++) {
     if (!m_btn[i]) continue;
+    if (i == 3) { lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }   // options: the Drive header gear (Drive settings > Map layers)
     lv_obj_set_size(m_btn[i], MB, MB);
-    if (col) lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -5, 5 + i * (MB + MB_GAP));
-    else lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -5 - (3 - i) * (MB + MB_GAP), 5);   // a short map: a row along the top (the legend chip is bottom left)
+    lv_obj_set_style_radius(m_btn[i], 7, 0);
+    lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_80, 0);
+    lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -4, 4 + i * (MB + MB_GAP));
   }
 }
 static void map_update_chip() {
@@ -1076,6 +1077,7 @@ void build_map() {
   lv_obj_add_flag(m_chip, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_ext_click_area(m_chip, 6);
   lv_obj_add_event_cb(m_chip, chip_cb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_flag(m_chip, LV_OBJ_FLAG_HIDDEN);   // the Drive map shows the place chip and the legend chip instead
   m_attr = label(m_host, &ms_font_11, C_MUTED, "© OpenStreetMap");
   lv_obj_set_style_bg_color(m_attr, C(C_BG), 0);
   lv_obj_set_style_bg_opa(m_attr, LV_OPA_60, 0);
@@ -1255,6 +1257,7 @@ static bool update_link() {
 }
 
 lv_obj_t* map_host() { return m_host; }
+void map_opts_open() { opts_show(); }
 void map_set_viewport(int x, int y, int w, int h) {
   if (!m_host || w < 40 || h < 40) return;
   bool same = w == MW && h == MH;

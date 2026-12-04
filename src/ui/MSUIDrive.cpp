@@ -318,6 +318,10 @@ static void drive_sheet_fill() {
 
   // settings: tap to step through the values
   MSDrive::Settings s = MSDrive::settings();
+  {
+    lv_obj_t* r = list_row(d_list, LV_SYMBOL_IMAGE, C_SURF_HI, C_TEXT, "Map layers", "Coverage, repeaters, contacts, trail, online tiles", nullptr);
+    lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; if (d_sheet) lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); map_opts_open(); }, LV_EVENT_CLICKED, nullptr);
+  }
   cap("Settings (tap to change)");
   auto row = [](int id, const char* tag, const char* t, const char* sub, const char* val) {
     lv_obj_t* r = list_row(d_list, tag, C_SURF_HI, C_TEXT, t, sub, val);
@@ -452,7 +456,14 @@ static lv_obj_t* fig_card(lv_obj_t* parent, int w, int h, const char* title, uin
   return k;
 }
 static int fig_h(const lv_font_t* vf = &ms_font_15b) { return 3 + lh(&ms_font_11) + lh(vf) + lh(&ms_font_11) + 4; }
-static void set_fig(lv_obj_t* v, lv_obj_t* sb, const char* val, uint32_t col, const char* sub) { lbl_set(v, val); lbl_color(v, col); lbl_set(sb, sub); }
+// the value in the card's bold font, or one size smaller when it would not fit whole ("paused", "+3/-12")
+static void set_fig(lv_obj_t* v, lv_obj_t* sb, const char* val, uint32_t col, const char* sub) {
+  if (lbl_set(v, val)) {
+    lv_point_t sz; lv_text_get_size(&sz, val, &ms_font_15b, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_obj_set_style_text_font(v, sz.x <= lv_obj_get_style_width(v, 0) ? &ms_font_15b : &ms_font_13, 0);
+  }
+  lbl_color(v, col); lbl_set(sb, sub);
+}
 
 // ---- controls
 static void start_cb(lv_event_t* e) { (void)e; if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1); drive_ui_tick(true); }
@@ -486,9 +497,7 @@ static void live_build(lv_obj_t* pn) {
     map_set_viewport(0, d_y0, mapw, H);
     lv_obj_set_pos(pn, mapw, d_y0); lv_obj_set_size(pn, W - mapw, H);   // the panel only covers the right side
     cx = gap; bw = W - mapw - 2 * gap; cw = (bw - gap) / 2;
-    int nowh = 2 * lh(&ms_font_11);
-    ch = (H - gap - nowh - gap - bh - gap - gap) / 2;
-    int mh = fig_h(&ms_font_15b); if (ch > mh + 6) ch = mh + 6;
+    ch = 3 + lh(&ms_font_11) + lh(&ms_font_15b) + 4;   // title + value only; the detail is the lines under the grid
     cy = gap;
   } else {
     // portrait: the 2x2 cards (title and value on one line) with Ping / Stop stacked on their right, the map above
@@ -533,12 +542,14 @@ static void live_build(lv_obj_t* pn) {
   for (int i = 0; i < 4; i++) {
     lv_obj_t* k = fig_card(pn, cw, ch, TL[i], *TC[i], &lc_val[i], &lc_sub[i]);
     lv_obj_set_pos(k, cx + (i & 1) * (cw + gap), cy + (i >> 1) * (ch + gap));
+    lv_obj_add_flag(lc_sub[i], LV_OBJ_FLAG_HIDDEN);   // kept for set_fig; the detail goes under the grid
   }
   int y = cy + 2 * ch + 2 * gap;
-  l_now = label(pn, &ms_font_11, C_TEXT, "");
-  lv_obj_set_size(l_now, bw, 2 * lh(&ms_font_11)); lv_label_set_long_mode(l_now, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(l_now, cx, y);
   int by = H - bh - gap;
+  l_now = label(pn, &ms_font_11, C_TEXT, "");
+  int nl = (by - y - 2) / lh(&ms_font_11); if (nl < 1) nl = 1;
+  lv_obj_set_size(l_now, bw, nl * lh(&ms_font_11)); lv_label_set_long_mode(l_now, LV_LABEL_LONG_WRAP);
+  lv_obj_set_pos(l_now, cx, y);
   int b2 = (bw - gap) / 2;
   l_ping = button(pn, b2, bh, C_SURF_HI, C_TEXT, LV_SYMBOL_UPLOAD " Ping", ping_cb, nullptr);
   lv_obj_set_pos(l_ping, cx, by);
@@ -554,19 +565,21 @@ static void live_build(lv_obj_t* pn) {
   lv_obj_t* host = map_host();
   if (host) {
     int ch11 = lh(&ms_font_11);
-    l_legend = box(host, LV_SIZE_CONTENT, ch11 + 6, C_SURF, 9);
-    lv_obj_set_style_bg_opa(l_legend, LV_OPA_80, 0);
+    l_legend = box(host, LV_SIZE_CONTENT, ch11 + 6, C_BG, 9);
+    lv_obj_set_style_bg_opa(l_legend, LV_OPA_70, 0);
+    lv_obj_set_style_border_color(l_legend, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(l_legend, 1, 0);
+    lv_obj_remove_flag(l_legend, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(l_legend, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_pad_hor(l_legend, 6, 0);
     flex(l_legend, LV_FLEX_FLOW_ROW, 4);
     struct { uint32_t c; const char* t; } it[3] = { { C_GOOD, "heard" }, { C_BEACON, "weak" }, { C_DANGER, "none" } };
     for (int i = 0; i < 3; i++) { box(l_legend, 7, 7, it[i].c, 4); label(l_legend, &ms_font_11, C_TEXT, it[i].t); }
     lv_obj_align(l_legend, LV_ALIGN_BOTTOM_LEFT, 4, -4);
+    lv_obj_move_foreground(l_legend);
     l_place = label(host, &ms_font_11, C_TEXT, "");
     lv_obj_set_style_bg_color(l_place, C(C_SURF), 0); lv_obj_set_style_bg_opa(l_place, LV_OPA_80, 0);
     lv_obj_set_style_pad_hor(l_place, 6, 0); lv_obj_set_style_pad_ver(l_place, 2, 0); lv_obj_set_style_radius(l_place, 9, 0);
-    lv_obj_set_style_max_width(l_place, por ? SW - 12 - 145 : SW * 57 / 100 - 52, 0);   // clear of the map buttons
     lv_label_set_long_mode(l_place, LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(l_place, 6, 6 + lh(&ms_font_11) + 6 + 4);
+    lv_obj_set_pos(l_place, 6, 6);
     lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);
   }
 }
@@ -589,30 +602,41 @@ static void live_tick() {
   for (int i = 0; i < ne; i++) if (best < 0 || le[i].snr4 > le[best].snr4) best = i;
   if (ne < 0) set_fig(lc_val[1], lc_sub[1], "—", C_MUTED, "no ping yet");
   else if (ne == 0) set_fig(lc_val[1], lc_sub[1], listening ? "..." : "none", listening ? C_ACCENT : (on ? C_DANGER : vc), listening ? "listening" : "not heard");
-  else { snprintf(a, sizeof(a), "%+.1f", le[best].snr4 / 4.0f); snprintf(b, sizeof(b), "%d rptr%s%s", ne, ne == 1 ? "" : "s", listening ? " so far" : "");
+  else { snprintf(a, sizeof(a), "%+.1f", le[best].snr4 / 4.0f); snprintf(b, sizeof(b), "%d rptr%s", ne, ne == 1 ? "" : "s");
          set_fig(lc_val[1], lc_sub[1], a, on ? snr_color(le[best].snr4) : vc, b); }
   // NEXT
   if (!on) set_fig(lc_val[2], lc_sub[2], "—", C_MUTED, "not driving");
-  else if (stt == MSDrive::PAUSED) set_fig(lc_val[2], lc_sub[2], "paused", C_BEACON, "phone app on");
-  else if (lv.in_home) set_fig(lc_val[2], lc_sub[2], "home", C_BEACON, "no pings here");
-  else if (!lv.gps_fix || lv.fix_old) set_fig(lc_val[2], lc_sub[2], "GPS", C_BEACON, "waiting for fix");
+  else if (stt == MSDrive::PAUSED) set_fig(lc_val[2], lc_sub[2], "paused", C_BEACON, "phone app");
+  else if (lv.in_home) set_fig(lc_val[2], lc_sub[2], "home", C_BEACON, "no pings");
+  else if (!lv.gps_fix || lv.fix_old) set_fig(lc_val[2], lc_sub[2], "GPS", C_BEACON, "no fix yet");
   else if (lv.listening) set_fig(lc_val[2], lc_sub[2], "now", C_ACCENT, "listening");
   else {
     if (lv.next_in_s >= 0) snprintf(a, sizeof(a), "%d s", lv.next_in_s); else snprintf(a, sizeof(a), "—");
-    if (lv.metres_to_go > 0) snprintf(b, sizeof(b), "or %d m", lv.metres_to_go); else snprintf(b, sizeof(b), "%s", lv.metres_to_go == 0 ? "moved enough" : "");
+    if (lv.metres_to_go > 0) snprintf(b, sizeof(b), "or %d m", lv.metres_to_go); else snprintf(b, sizeof(b), "%s", lv.metres_to_go == 0 ? "moved" : "");
     set_fig(lc_val[2], lc_sub[2], a, C_TEXT, b);
   }
   // TWO-WAY: the last check's repeater, our SNR of it / its SNR of us
-  if (!MSDrive::settings().two_way) set_fig(lc_val[3], lc_sub[3], "off", C_MUTED, "in drive settings");
+  if (!MSDrive::settings().two_way) set_fig(lc_val[3], lc_sub[3], "off", C_MUTED, "in settings");
   else if (lv.tw_state == 1) {
     snprintf(a, sizeof(a), "%+.0f/%+.0f", lv.tw_in4 / 4.0f, lv.tw_out4 / 4.0f);
     const char* nm = rpt_name(lv.tw_hex);
-    snprintf(b, sizeof(b), "%.12s hears you", nm ? nm : lv.tw_hex);
+    snprintf(b, sizeof(b), "%s", nm ? nm : lv.tw_hex);
     set_fig(lc_val[3], lc_sub[3], a, on ? snr_color(lv.tw_out4) : vc, b);
   } else if (lv.tw_state == 2) set_fig(lc_val[3], lc_sub[3], "none", on ? C_DANGER : vc, "no answer");
-  else set_fig(lc_val[3], lc_sub[3], "—", C_MUTED, on ? "after a ping" : "no check yet");
+  else set_fig(lc_val[3], lc_sub[3], "—", C_MUTED, on ? "after ping" : "none yet");
   // Now heard by
   if (l_now) {
+    // landscape: the card details as text (cards there show title and value only), then who heard the last ping
+    char det[200] = "";
+    if (on) {
+      MSDrive::Live& L = lv;
+      int o = 0;
+      if (st.pings) o += snprintf(det + o, sizeof(det) - o, "%u/%u heard", (unsigned)st.heard, (unsigned)st.pings);
+      const char* nx = lv_label_get_text(lc_sub[2]);
+      if (nx && *nx) o += snprintf(det + o, sizeof(det) - o, "%snext %s", o ? " · " : "", nx);
+      if (L.tw_state == 1) { const char* nm = rpt_name(L.tw_hex); o += snprintf(det + o, sizeof(det) - o, "%s%.12s hears you", o ? " · " : "", nm ? nm : L.tw_hex); }
+      if (o) snprintf(det + o, sizeof(det) - o, "\n");
+    }
     if (ne > 0) {
       int o = snprintf(a, sizeof(a), "%s", listening ? "Now heard by " : "Heard by ");
       char line[160]; snprintf(line, sizeof(line), "%s", a); o = strlen(line);
@@ -620,8 +644,9 @@ static void live_tick() {
         const char* nm = rpt_name(le[i].hex);
         o += snprintf(line + o, sizeof(line) - o, "%s%.10s %+.1f", i ? " · " : "", nm ? nm : le[i].hex, le[i].snr4 / 4.0f);
       }
-      lbl_set(l_now, line); lbl_color(l_now, on ? C_TEXT : C_MUTED);
-    } else if (on) { lbl_set(l_now, lv.text ? lv.text : ""); lbl_color(l_now, lv.in_home || lv.fix_old ? C_BEACON : C_MUTED); }
+      char all[360]; snprintf(all, sizeof(all), "%s%s", det, line);
+      lbl_set(l_now, all); lbl_color(l_now, on ? C_TEXT : C_MUTED);
+    } else if (on) { char all[300]; snprintf(all, sizeof(all), "%s%s", det, lv.text ? lv.text : ""); lbl_set(l_now, all); lbl_color(l_now, lv.in_home || lv.fix_old ? C_BEACON : C_MUTED); }
     else { lbl_set(l_now, lv.gps_fix ? "Ready: pings #wardriving and maps who hears you" : "Needs a GPS fix to drive"); lbl_color(l_now, C_MUTED); }
   }
   // buttons
@@ -630,7 +655,14 @@ static void live_tick() {
   // place chip
   if (l_place) {
     char pl[48]; map_center_place(pl, sizeof(pl));
-    if (pl[0]) { lbl_set(l_place, pl); lv_obj_remove_flag(l_place, LV_OBJ_FLAG_HIDDEN); } else lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);
+    if (pl[0]) {
+      if (lbl_set(l_place, pl)) {
+        lv_point_t sz; lv_text_get_size(&sz, pl, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        int maxw = lv_obj_get_width(map_host()) - 12 - 34, w = sz.x + 13;   // clear of the map buttons
+        lv_obj_set_size(l_place, w < maxw ? w : maxw, lh(&ms_font_11) + 4);
+      }
+      lv_obj_remove_flag(l_place, LV_OBJ_FLAG_HIDDEN);
+    } else lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
@@ -968,8 +1000,10 @@ void drive_ui_build(lv_obj_t* page) {
   // tab row: the selected tab is a teal pill
   lv_obj_t* tr = box(page, SW, th, C_BG);
   lv_obj_set_pos(tr, 0, hh);
-  static const char* TN[TAB_N] = { "Live", "Stats", "Repeaters", "History" };
+  // four equal tabs; "Repeaters" becomes "Rptrs" when it does not fit with the pill's padding
   int tw = (SW - 8 - 3 * 4) / TAB_N;
+  lv_point_t rp; lv_text_get_size(&rp, "Repeaters", &ms_font_13, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  const char* TN[TAB_N] = { "Live", "Stats", rp.x + 12 <= tw ? "Repeaters" : "Rptrs", "History" };
   for (int i = 0; i < TAB_N; i++) {
     d_tabs[i] = button(tr, tw, th - 4, C_ACCENT, C_MUTED, TN[i], tab_cb, (void*)(intptr_t)i);
     lv_obj_set_style_radius(d_tabs[i], (th - 4) / 2, 0);

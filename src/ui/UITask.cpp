@@ -824,7 +824,7 @@ void UITask::loop() {
 #endif
   static uint32_t next_check = 0;
   if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
-  t = millis(); MSCmd::loop(); MSScopes::loop(); MSConsole::loop(); MSBoard::secAdd(MSBoard::SEC_CMD, millis() - t);   // one companion request at a time
+  t = millis(); MSCmd::loop(); MSScopes::loop(); MSUI::sos_loop(); MSConsole::loop(); MSBoard::secAdd(MSBoard::SEC_CMD, millis() - t);   // one companion request at a time
   t = millis(); MSUplink::loop(); MSBoard::secAdd(MSBoard::SEC_UPLINK, millis() - t);
   t = millis(); MSTcp::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
   t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);

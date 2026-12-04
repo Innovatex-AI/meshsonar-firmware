@@ -2036,6 +2036,7 @@ void loop() {
   chat_loop();
   nodes_loop(now);                                 // contact page answers and countdowns, discovery history
   rftools_loop(now);                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)
+  radio_try_loop(now);                             // Radio page: 60 s keep-or-revert after Save (MSUITools.cpp)
   map_loop(now);                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }
 

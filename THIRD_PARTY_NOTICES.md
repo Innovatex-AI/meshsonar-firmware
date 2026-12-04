@@ -187,6 +187,10 @@ Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every r
 | agessaman/MeshCore (MQTT observer firmware) | https://github.com/agessaman/MeshCore | MIT | MQTT broker presets (JWT + TLS settings) from `src/helpers/MQTTPresets.h`; labels are ours | `src/net/MSBrokers.cpp` |
 | Wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0-or-later | Idea only, no code: per-client reply routing between companion links | `src/net/MSRoute.h` |
 | meshcore_cardputer (Bruce's MeshCore) | https://github.com/zbruceli/meshcore_cardputer | MIT | Idea only, no code: the MeshMapper-importable CSV column layout (`Time,Latitude,Longitude,Status,Repeater,Name,SNR,RSSI,RemoteSNR,Packet,Accuracy,RptLat,RptLon`, status 5/6/0) and KML dots coloured by SNR band | `src/drive/MSDriveExport.cpp` |
-| MeshMesh | https://github.com/IKrasnodymov/meshmesh | GPL-3.0-or-later | Idea only, no code: selective JSON settings backup and restore by group | `src/net/MSBackupFmt.*`, `src/net/MSBackup.*` |
+| MeshMesh | https://github.com/IKrasnodymov/meshmesh | MIT | Idea only, no code: selective JSON settings backup and restore by group | `src/net/MSBackupFmt.*`, `src/net/MSBackup.*` |
 | MCLite | https://github.com/laserir/MCLite | MIT | Idea only, no code: night-vision (amber) and high-contrast themes | `src/ui/MSThemePal.h` |
 | CAIRN | https://github.com/cvhviz/CAIRN | none published (ideas only) | Idea only, no code: key decided on lift, snap to the nearest key, hold-to-confirm, dialog input lockout | `src/ui/MSKeySnap.h`, `src/ui/MSUI.cpp` |
+| CAIRN | (no public licence) | none: idea only, no code | DM auto-retry schedule (3 tries on the stored route, reset, 2 floods, growing jittered waits) | `src/ui/MSRetry.h` (our code) |
+| Faro (sixi-tdeck-plus) | https://github.com/radeksixi/sixi-tdeck-plus (`app/core/RadioRegions.h`) | Apache-2.0 | idea only: check the whole channel (centre +/- half the bandwidth) against the region band | `src/ui/MSBand.h` (our code) |
+| MeshMesh | https://github.com/IKrasnodymov/meshmesh | MIT | idea only: radio try / keep / revert | `src/ui/MSUITools.cpp` (our code) |
+| wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0 | idea only: region discovery (zero-hop discover, then ANON_REQ_TYPE_REGIONS to each repeater) and per-channel scope | `src/ui/MSScopes.cpp`, `src/ui/MSScope.h` (our code) |

@@ -237,6 +237,7 @@ void refresh_nodes() {
   ContactsIterator it = the_mesh.startContactsIterator();
   ContactInfo c;
   while (n_count < MAX_CONTACTS && it.hasNext(&the_mesh, c)) {
+    if (c.type == ADV_TYPE_NONE && !c.name[0]) continue;   // MeshCore's temporary entry for a region request (until restart)
     if (n_mode == 1 && !c.isFav()) continue;
     if (n_mode == 2 && c.type != ADV_TYPE_CHAT) continue;
     if (n_mode == 3 && c.type != ADV_TYPE_REPEATER) continue;

@@ -14,6 +14,8 @@
 #include <Utils.h>
 #include <helpers/AdvertDataHelpers.h>
 #include "MSMapNet.h"
+#include "MSBand.h"
+#include <Preferences.h>
 
 namespace MSUI {
 
@@ -498,12 +500,155 @@ static void step_cb(lv_event_t* e) {
   refresh_radio();
 }
 
+// ------------------------------------------------------------------ Save: check, apply, then keep or revert
+// Save checks the settings (MSBand: the whole channel inside 902-928 MHz, TX power within the radio's limit), applies
+// them, and asks "Keep these radio settings?" for 60 s. Keep: done. Revert, or no answer in 60 s: the previous frequency,
+// bandwidth, SF, CR and TX power go back. A restart during the 60 s also goes back (the previous settings wait in NVS
+// "msradio" until kept). The radio refusing the new settings (repeat on outside the allowed bands) ends the try at once.
+// The try-then-keep idea is MeshMesh's radio try / keep / revert; this code is ours.
+struct RadioSet { float freq, bw; int8_t sf, cr, tx; };
+static RadioSet rt_prev, rt_new;
+static bool rt_on = false; static uint32_t rt_deadline = 0, rt_started = 0, rt_last_s = 0xFFFF; static bool rt_checked = false;
+static lv_obj_t *rt_ov = nullptr, *rt_lbl = nullptr;
+static const uint32_t RT_MS = 60000;
+
+static RadioSet rs_now() { NodePrefs* p = T->prefs(); RadioSet r = { p->freq, p->bw, (int8_t)p->sf, (int8_t)p->cr, (int8_t)p->tx_power_dbm }; return r; }
+static bool rs_same_params(const RadioSet& a, const RadioSet& b) { return fabsf(a.freq - b.freq) < 0.0005f && fabsf(a.bw - b.bw) < 0.05f && a.sf == b.sf && a.cr == b.cr; }
+static void rs_apply(const RadioSet& r) {
+  MSCmd::setRadio(r.freq, r.bw, r.sf, r.cr, T->prefs()->isRepeatEn());
+  if (r.tx != T->prefs()->tx_power_dbm) MSCmd::setTxPower(r.tx);
+}
+static void rt_store(bool pending) {
+  Preferences pf; if (!pf.begin("msradio", false)) return;
+  if (pending) pf.putBytes("prev", &rt_prev, sizeof(rt_prev)); else pf.remove("prev");
+  pf.end();
+}
+static void rt_close() { if (rt_ov) { lv_obj_delete(rt_ov); rt_ov = nullptr; rt_lbl = nullptr; } }
+static void rt_end(bool keep, const char* why) {
+  if (!rt_on) return;
+  rt_on = false; rt_close(); rt_store(false);
+  if (!keep) rs_apply(rt_prev);
+  rd_loaded = false;
+  char b[120];
+  if (keep) snprintf(b, sizeof(b), "Kept %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm", rt_new.freq, rt_new.bw, rt_new.sf, rt_new.cr, rt_new.tx);
+  else snprintf(b, sizeof(b), "%s: back to %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm", why, rt_prev.freq, rt_prev.bw, rt_prev.sf, rt_prev.cr, rt_prev.tx);
+  Serial.printf("RADIO %s\n", b);
+  toast("Radio", b, -1);
+  if (cur_page == P_RADIO) refresh_radio();
+}
+static void rt_btn(lv_event_t* e) { rt_end(lv_event_get_user_data(e) != nullptr, "Reverted"); }
+static void rt_dialog() {
+  rt_close();
+  ui_wake();
+  rt_ov = box(lv_layer_top(), SW, SH, NONE);
+  lv_obj_set_style_bg_color(rt_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(rt_ov, LV_OPA_70, 0);
+  lv_obj_add_flag(rt_ov, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* c = box(rt_ov, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
+  lv_obj_center(c);
+  lv_obj_set_style_pad_all(c, 12, 0);
+  flex(c, LV_FLEX_FLOW_COLUMN, 8, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  label(c, &ms_font_15b, C_TEXT, "Keep these radio settings?");
+  rt_lbl = label(c, &ms_font_13, C_MUTED, "");
+  lv_obj_set_width(rt_lbl, SW - 64); lv_label_set_long_mode(rt_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_t* row = box(c, SW - 64, 38, NONE);
+  int bw = (SW - 72) / 2;
+  lv_obj_t* nb = button(row, bw, 36, C_SURF_HST, C_TEXT, "Revert", rt_btn, nullptr);
+  lv_obj_align(nb, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* yb = button(row, bw, 36, C_ACCENT, C_ON_ACCENT, "Keep", rt_btn, (void*)1);
+  lv_obj_align(yb, LV_ALIGN_RIGHT_MID, 0, 0);
+  rt_last_s = 0xFFFF;
+}
+
+// the Save path, also used by the console ("radio try"). Returns false (with the reason in why) when refused.
+static bool radio_try(const RadioSet& r, char* why, size_t wn) {
+  MSBand::Result res = MSBand::check(r.freq, r.bw, r.sf, r.cr, r.tx, MAX_LORA_TX_POWER);
+  if (res != MSBand::OK) { MSBand::message(res, r.freq, r.bw, r.tx, MAX_LORA_TX_POWER, why, wn); return false; }
+  if (rt_on) { snprintf(why, wn, "Answer the Keep / Revert question first."); return false; }
+  RadioSet cur = rs_now();
+  if (rs_same_params(cur, r) && cur.tx == r.tx) { snprintf(why, wn, "No change."); return false; }
+  rt_prev = cur; rt_new = r;
+  rt_store(true);                    // a restart before Keep goes back to these
+  rs_apply(r);
+  rt_on = true; rt_checked = false; rt_started = millis(); rt_deadline = rt_started + RT_MS;
+  rt_dialog();
+  Serial.printf("RADIO try %.3f MHz %g kHz SF%d CR%d %d dBm: keep within 60 s (radio keep / radio revert)\n", r.freq, r.bw, r.sf, r.cr, r.tx);
+  return true;
+}
+
+void radio_try_loop(uint32_t now) {
+  static bool boot_done = false;
+  if (!boot_done) {   // restarted during a try: put the previous settings back
+    boot_done = true;
+    Preferences pf; RadioSet prev; bool have = false;
+    if (pf.begin("msradio", true)) { have = pf.getBytesLength("prev") == sizeof(prev) && pf.getBytes("prev", &prev, sizeof(prev)) == sizeof(prev); pf.end(); }
+    if (have) {
+      rt_prev = prev; rt_new = rs_now(); rt_on = true;
+      rt_end(false, "Restarted before Keep");
+    }
+  }
+  if (!rt_on) return;
+  if (!rt_checked && now - rt_started > 1500) {   // MeshCore answered by now: did it take them?
+    rt_checked = true;
+    RadioSet cur = rs_now();
+    if (!rs_same_params(cur, rt_new) || cur.tx != rt_new.tx) {
+      rt_on = false; rt_close(); rt_store(false); rd_loaded = false;
+      toast("Radio", "The radio refused these settings (repeating is only allowed on some frequencies). Nothing changed.", -1);
+      Serial.println("RADIO refused by MeshCore, try ended");
+      if (cur_page == P_RADIO) refresh_radio();
+      return;
+    }
+  }
+  if ((int32_t)(now - rt_deadline) >= 0) { rt_end(false, "No answer in 60 s"); return; }
+  uint32_t left = (rt_deadline - now + 999) / 1000;
+  if (rt_lbl && left != rt_last_s) {
+    rt_last_s = left;
+    lv_label_set_text_fmt(rt_lbl, "Now on %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm. If nodes still hear you, tap Keep. Going back to %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm in %lu s.",
+                          rt_new.freq, rt_new.bw, rt_new.sf, rt_new.cr, rt_new.tx, rt_prev.freq, rt_prev.bw, rt_prev.sf, rt_prev.cr, rt_prev.tx, (unsigned long)left);
+  }
+}
+
 static void apply_cb(lv_event_t* e) {
   (void)e;
-  MSCmd::setRadio(e_freq, e_bw, e_sf, e_cr, T->prefs()->isRepeatEn());
-  if (e_tx != T->prefs()->tx_power_dbm) MSCmd::setTxPower(e_tx);
-  toast("Radio", "Saved. Other nodes must use the same settings to hear you.", -1);
+  RadioSet r = { e_freq, e_bw, (int8_t)e_sf, (int8_t)e_cr, (int8_t)e_tx };
+  char why[160];
+  if (!radio_try(r, why, sizeof(why))) toast("Radio", why, -1);
 }
+
+// radio                                    current settings and any try in progress
+// radio check <MHz> <kHz> [dBm]            what Save would say
+// radio try <MHz> <kHz> <SF> <CR> [dBm]    the Save path: check, apply, 60 s to keep
+// radio keep | radio revert
+bool radio_console(const char* cmd, const char* arg) {
+  if (strcmp(cmd, "radio") != 0) return false;
+  RadioSet cur = rs_now();
+  if (!arg || !*arg) {
+    Serial.printf("RADIO %.3f MHz %g kHz SF%d CR%d %d dBm (max %d)%s", cur.freq, cur.bw, cur.sf, cur.cr, cur.tx, MAX_LORA_TX_POWER, rt_on ? "" : "\n");
+    if (rt_on) Serial.printf(" trying, %ld s left, previous %.3f MHz %g kHz SF%d CR%d %d dBm\n", (long)((int32_t)(rt_deadline - millis()) / 1000),
+                             rt_prev.freq, rt_prev.bw, rt_prev.sf, rt_prev.cr, rt_prev.tx);
+    return true;
+  }
+  char why[160];
+  if (strncmp(arg, "check ", 6) == 0) {
+    float f = 0, bw = 0; int tx = cur.tx;
+    if (sscanf(arg + 6, "%f %f %d", &f, &bw, &tx) < 2) { Serial.println("ERR radio check <MHz> <kHz> [dBm]"); return true; }
+    MSBand::Result r = MSBand::check(f, bw, cur.sf, cur.cr, tx, MAX_LORA_TX_POWER);
+    Serial.printf("RADIO check %s\n", MSBand::message(r, f, bw, tx, MAX_LORA_TX_POWER, why, sizeof(why)));
+    return true;
+  }
+  if (strncmp(arg, "try ", 4) == 0) {
+    float f = 0, bw = 0; int sf = 0, cr = 0, tx = cur.tx;
+    if (sscanf(arg + 4, "%f %f %d %d %d", &f, &bw, &sf, &cr, &tx) < 4) { Serial.println("ERR radio try <MHz> <kHz> <SF> <CR> [dBm]"); return true; }
+    RadioSet r = { f, bw, (int8_t)sf, (int8_t)cr, (int8_t)tx };
+    if (radio_try(r, why, sizeof(why))) Serial.println("OK radio try");
+    else Serial.printf("ERR %s\n", why);
+    return true;
+  }
+  if (strcmp(arg, "keep") == 0) { if (rt_on) { rt_end(true, ""); Serial.println("OK radio keep"); } else Serial.println("ERR no try in progress"); return true; }
+  if (strcmp(arg, "revert") == 0) { if (rt_on) { rt_end(false, "Reverted"); Serial.println("OK radio revert"); } else Serial.println("ERR no try in progress"); return true; }
+  Serial.println("ERR radio [check <MHz> <kHz> [dBm] | try <MHz> <kHz> <SF> <CR> [dBm] | keep | revert]");
+  return true;
+}
+
 static void rename_cb(lv_event_t* e) { (void)e; promptText("Node name (what others see)", T->prefs()->node_name, name_done); }
 
 // Landscape: caption, value, - and + on one line. Portrait (and Large text) has no room for that: the caption sits
@@ -555,7 +700,7 @@ void build_radio() {
   lv_obj_set_width(rd_tx_note, SW - 12); lv_label_set_long_mode(rd_tx_note, LV_LABEL_LONG_WRAP);
   lv_obj_t* ap = button(body, SW - 12, 38, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_SAVE "  Save radio settings", apply_cb, nullptr);
   (void)ap;
-  rd_note = label(body, &ms_font_11, C_MUTED, "Tap the frequency to type it. Changes apply when saved; every node you talk to needs the same frequency, bandwidth, SF and CR.");
+  rd_note = label(body, &ms_font_11, C_MUTED, "Tap the frequency to type it. Save checks the settings fit the US band (902-928 MHz), applies them and asks you to keep them: no answer in 60 s puts the old ones back. Every node you talk to needs the same frequency, bandwidth, SF and CR.");
   lv_obj_set_width(rd_note, SW - 12);
   lv_label_set_long_mode(rd_note, LV_LABEL_LONG_WRAP);
   rd_vals = nullptr;

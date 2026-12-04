@@ -41,8 +41,10 @@ static const uint32_t NONE = 0xFFFFFFFF;
 
 extern UITask* T;
 extern MSDisplay* D;
-extern int SW, SH;
-inline int CH() { return SH - 18 - 36; }   // page height with nav bar
+extern int SW, SH;   // SW = content width (landscape: the display width minus the nav rail)
+extern int DW, RAIL; // display width; nav rail width (46 in landscape, 0 in portrait)
+const int NAV_H = 40; // portrait bottom bar height
+inline int CH() { return SH - 18 - (RAIL ? 0 : NAV_H); }   // page height with the nav (rail: full height)
 inline int FH() { return SH - 18; }        // full page height
 inline bool portrait() { return SH > SW; }
 extern lv_obj_t* scr;

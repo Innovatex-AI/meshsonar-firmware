@@ -105,6 +105,7 @@ static int8_t* snrs = nullptr; static int nsnr = 0;
 struct Rep { uint8_t rep[3]; uint8_t hs; uint16_t count; int8_t best; };
 static Rep* reps = nullptr; static int nreps = 0;
 static uint32_t s_pings = 0, s_heard = 0, s_dist = 0, s_end = 0, s_skipped = 0;
+static uint32_t s_tw_asked = 0, s_tw_ok = 0; static bool s_tw_known = true;   // two-way checks of this drive (Drive Stats)
 static uint32_t ver = 1;
 
 // channel
@@ -296,7 +297,7 @@ static bool alloc_ws() {
   if (!idx) idx = (Idx*) ps_alloc(sizeof(Idx) * MAX_DRIVES);
   return pts && snrs && reps && P && cur_hdr && idx;
 }
-static void ws_clear() { npts = nsnr = nreps = 0; s_pings = s_heard = s_dist = s_end = s_skipped = 0; ver++; }
+static void ws_clear() { npts = nsnr = nreps = 0; s_pings = s_heard = s_dist = s_end = s_skipped = 0; s_tw_asked = s_tw_ok = 0; s_tw_known = true; ver++; }
 static void add_point(int32_t lat, int32_t lon, uint32_t ts, uint8_t ping, uint8_t heard, uint8_t nrep, int8_t best) {
   if (npts >= MAX_POINTS) return;
   pts[npts++] = { lat, lon, ts, ping, heard, nrep, best };
@@ -340,8 +341,9 @@ static uint32_t load_drive(uint32_t id, uint32_t* pings, uint32_t* heard) {
         EchoRec er; if (f.read((uint8_t*)&er, sizeof(er)) != sizeof(er)) { ok = false; break; }
         memcpy(e[k].rep, er.rep, 3); e[k].hs = (er.meta & 3) + 1; e[k].hops = er.meta >> 2; e[k].snr4 = er.snr4; e[k].rssi = er.rssi; e[k].delay = er.delay_ms;
       }
-      if (ok && (r.flags & PF_NEIGH)) { NeighRec nb; if (f.read((uint8_t*)&nb, sizeof(nb)) != sizeof(nb)) ok = false; }
+      if (ok && (r.flags & PF_NEIGH)) { NeighRec nb; if (f.read((uint8_t*)&nb, sizeof(nb)) != sizeof(nb)) ok = false; else s_tw_ok++; }
       if (!ok) break;
+      s_tw_known = false;   // the file keeps answers only, not how many checks were asked
       np++; if (r.n_echo) nh++;
       if (cur_hdr->start < CLOCK_MIN) cur_hdr->start = r.ts;
       note_echoes(e, r.n_echo);
@@ -415,6 +417,7 @@ void stats(Stats& o) {
   uint32_t start = startedAt();
   if (start) { uint32_t end = st != IDLE ? rtc_now() : s_end; o.duration_s = end > start ? end - start : 0; }
   o.repeaters = nreps; o.skipped = s_skipped;
+  o.tw_asked = s_tw_asked; o.tw_answered = s_tw_ok; o.tw_asked_known = s_tw_known;
   if (nsnr > 0) {
     o.has_snr = true;
     uint16_t cnt[256] = {};   // SNR x4 is an int8: count each value, then walk to the middle
@@ -428,6 +431,14 @@ void stats(Stats& o) {
     }
   }
 }
+int lastPing(LastEcho* out, int max, bool* listening_now) {
+  if (listening_now) *listening_now = listening;
+  if (!P || !P->sent_ms || (s_pings == 0 && !listening)) return -1;   // nothing sent in this drive yet
+  int n = 0;
+  for (int k = 0; k < P->n && n < max; k++) { hex(out[n].hex, P->e[k].rep, P->e[k].hs); out[n].snr4 = P->e[k].snr4; n++; }
+  return n;
+}
+uint8_t radioSf() { return T && T->prefs() ? T->prefs()->sf : 0; }
 int repeaterCount() { return nreps; }
 bool repeaterAt(int i, Repeater& o) {
   if (!reps || i < 0 || i >= nreps) return false;
@@ -442,6 +453,7 @@ bool driveAt(int i, DriveInfo& o) {
   o.id = e.id; o.start = e.start; o.end = (e.flags & F_RUNNING) ? 0 : e.end; o.pings = e.pings;
   o.heard_pct = e.pings ? (uint8_t)((e.heard * 100 + e.pings / 2) / e.pings) : 0;
   o.synced = idx_synced(e); o.running = (e.flags & F_RUNNING) != 0; o.skipped = e.skipped;
+  o.dist_m = e.dist_m; o.waiting = e.pings > e.synced ? e.pings - e.synced : 0;
   memcpy(o.label, e.label, sizeof(o.label)); o.label[sizeof(o.label) - 1] = 0;
   return true;
 }
@@ -763,6 +775,7 @@ static void finish_ping() {
   result_ms = millis();
   if (P->disc_sent) {   // the two-way check ran for this ping: keep its result for the Drive strip and sheet
     tw_state = P->neigh ? 1 : 2; tw_ms = result_ms;
+    s_tw_asked++; if (P->neigh) s_tw_ok++;
     if (P->neigh) { memcpy(tw_prefix, P->nb.prefix, 8); tw_in4 = P->nb.snr_in4; tw_out4 = P->nb.snr_out4; }
   }
   if (P->n) set_status("Heard by %d", P->n); else set_status("Heard nothing");

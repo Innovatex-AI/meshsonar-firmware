@@ -5,6 +5,10 @@ Licence: GPL-3.0 from this release (0.3.1 and earlier stay MIT). Built on MeshCo
 channel-message crash). Research behind it: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`.
 
 Look and layout
+- Map: town names (GeoNames) where the tiles have none: online tiles, outside the pack, enlarged tiles. A few per screen,
+  no overlaps, all three themes. Map options > Town names.
+- Privacy > Share position when moving (Off by default): a nearby advert after moving 500 m / 1 km / 5 km, at most every
+  5 minutes, never inside the Drive home zone, only while your position is shared.
 - Settings is a short menu: Display, Sounds and alerts, Radio, Messages, Phone and Wi-Fi, MeshSonar, Privacy, Clock and
   battery, Device. Radio settings (name, frequency, power) and MeshSonar sharing moved here from Tools.
 - Tools holds field tools only: Nodes, Discover, Trace, Packets, Advert, GPS, Radio stats, Channel scan, Link budget.

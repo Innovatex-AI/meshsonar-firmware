@@ -278,7 +278,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[40];
+static lv_obj_t* st_val[42];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
 static lv_obj_t *st_body = nullptr, *st_title = nullptr;
@@ -451,6 +451,7 @@ static void st_cb(lv_event_t* e) {
       break;
     }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
+    case 40: beacon_cycle(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
@@ -458,8 +459,8 @@ static void st_cb(lv_event_t* e) {
 
 // Rows: title on the left, value on the right; when both do not fit on one line (long values, Large text, portrait)
 // the row grows to two lines, title above and value under it, so nothing ever overlaps.
-static lv_obj_t *st_ttl[40], *st_row[40];
-static int8_t st_two[40];
+static lv_obj_t *st_ttl[42], *st_row[42];
+static int8_t st_two[42];
 static int st_rh1 = 36, st_rh2 = 44;
 
 static void section(lv_obj_t* body, const char* t) {
@@ -527,7 +528,7 @@ static const int NCATS = sizeof(CATS) / sizeof(CATS[0]);
 static void st_cat_cb(lv_event_t* e) { st_cat = (int)(intptr_t)lv_event_get_user_data(e); st_fill(); refresh_page(P_SETTINGS, false); }
 
 static void st_fill() {
-  for (int i = 0; i < 40; i++) { st_row[i] = st_ttl[i] = st_val[i] = nullptr; st_two[i] = -1; }
+  for (int i = 0; i < 42; i++) { st_row[i] = st_ttl[i] = st_val[i] = nullptr; st_two[i] = -1; }
   st_about = nullptr;
   lv_obj_clean(st_body);
   lv_obj_scroll_to_y(st_body, 0, LV_ANIM_OFF);
@@ -569,6 +570,8 @@ static void st_fill() {
     case 6:
       row(body, 7, "Position in my adverts"); row(body, 10, "Who can read my position"); row(body, 9, "Who can read my battery");
       row(body, 11, "Who can read my sensors"); row(body, 8, "Add new contacts");
+      row(body, 40, "Share position when moving");
+      note(body, "Sends an advert to nearby radios after you move that far, at most every 5 minutes, with a GPS fix, outside the Drive home zone, and only while Position in my adverts is Shared.");
       break;
     case 7:
       row(body, 20, "Clock"); row(body, 3, "Time zone");
@@ -678,6 +681,7 @@ void refresh_settings() {
   sv(37, !MSWifi::enabled() ? "Off" : MSWifi::connected() ? MSWifi::ssid() : "On, not connected");
   sv(38, MSUplink::shareModeName(MSUplink::shareMode()));
   sv(39, "v" MS_FW_VERSION);
+  sv(40, beacon_value());
   for (int i = 0; i < 40; i++) fit_row(i);
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   char ab[220];

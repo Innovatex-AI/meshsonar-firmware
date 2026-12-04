@@ -624,8 +624,10 @@ static void st_tiles(lv_obj_t* body) {
     lv_obj_add_event_cb(t, st_cat_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* ic = label(t, &ms_icons_22, *CATS[i].color, CATS[i].icon);
     const char* name = CATS[i].title;
-    if (text_w(name, nf) > room) name = CATS[i].short_title;
-    lv_obj_t* nm = label(t, nf, C_TEXT, name);
+    const lv_font_t* tf = nf;   // per tile: 15 px, else 13 px, else the short name
+    if (text_w(name, tf) > room) tf = &ms_font_13;
+    if (text_w(name, tf) > room) name = CATS[i].short_title;
+    lv_obj_t* nm = label(t, tf, C_TEXT, name);
     lv_obj_set_size(nm, room, nl);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     if (stacked) {
@@ -643,7 +645,9 @@ static void st_tiles(lv_obj_t* body) {
   }
 }
 
+static lv_obj_t* st_back_btn = nullptr;
 static void st_fill() {
+  if (st_back_btn) { if (RAIL && st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
   for (int i = 0; i < 42; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
   for (int i = 0; i < NCATS; i++) st_tv[i] = nullptr;
   st_about = nullptr; st_grp = nullptr;
@@ -720,7 +724,8 @@ void build_settings() {
   st_rh1 = l13 + 16 < 44 ? 44 : l13 + 16;
   st_rh2 = 2 * l13 + 14 < 46 ? 46 : 2 * l13 + 14;
   lv_obj_t* p = pages[P_SETTINGS] = make_page(true);
-  header(p, "Settings", st_back, nullptr, &st_title, nullptr);
+  lv_obj_t* hd = header(p, "Settings", st_back, nullptr, &st_title, nullptr);
+  st_back_btn = lv_obj_get_child(hd, 0);
   st_body = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(st_body, 0, 34);
   lv_obj_set_style_pad_all(st_body, 6, 0);

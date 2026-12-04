@@ -180,7 +180,7 @@ void build_home() {
     { MSI_ACTIVITY, "MESH", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_RFMON },
     { MSI_ANTENNA, "RADIO", C_AREA_RADIO, launch_cb, (void*)(intptr_t)L_STATS },
     { MSI_CAR, "DRIVE", C_AREA_DRIVE, nav_cb, (void*)(intptr_t)P_MAP },
-    { MSI_WORLD_UP, "MESHSONAR", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_SONAR },
+    { MSI_WORLD_UP, cw < 100 ? "NETWORK" : "MESHSONAR", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_SONAR },
   };
   for (int i = 0; i < D_COUNT; i++) {
     int c = i % cols, r = i / cols;
@@ -193,7 +193,8 @@ void build_home() {
     Dash& d = dc[D_CHATS];
     int ph = lh(&ms_font_11) + 2;
     d.pill = box(d.k, 26, ph, C_AREA_CHATS, ph / 2);
-    lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, 4 + (14 - ph) / 2);
+    if (d.w >= 110) lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, 4 + (14 - ph) / 2);
+    else lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, dash_top() + 3);   // narrow card: beside the big line, off the title
     d.pill_l = label(d.pill, &ms_font_11, C_BG, "");
     lv_obj_center(d.pill_l);
     lv_obj_add_flag(d.pill, LV_OBJ_FLAG_HIDDEN);
@@ -274,15 +275,23 @@ static void card_chats() {
     if (lbl_set(d.pill_l, buf)) {
       int pw = lv_text_get_width(buf, strlen(buf), &ms_font_11, 0) + 12; if (pw < 18) pw = 18;
       lv_obj_set_width(d.pill, pw);
-      lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, 4 + (14 - lv_obj_get_height(d.pill)) / 2);
+      if (d.w >= 110) lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, 4 + (14 - lv_obj_get_height(d.pill)) / 2);
+      else lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, dash_top() + 3);
     }
     lv_obj_remove_flag(d.pill, LV_OBJ_FLAG_HIDDEN);
-  } else lv_obj_add_flag(d.pill, LV_OBJ_FLAG_HIDDEN);
+  } else { lv_obj_add_flag(d.pill, LV_OBJ_FLAG_HIDDEN); if (d.big) lv_obj_set_width(d.big, d.w - 2 * BORDER_W - 14); lbl_set(d.pill_l, ""); }
   if (fi >= 0) {
     const MSConv& c = conv_buf[fi];
-    big_set(d, c.name, C_TEXT);
     fmt_age(age, sizeof(age), c.ts);
-    if (c.ts) snprintf(buf, sizeof(buf), "%s · %s", age, c.last[0] ? c.last : "..."); else snprintf(buf, sizeof(buf), "%s", c.last[0] ? c.last : "...");
+    if (d.w < 110) {   // narrow card (landscape beside the rail): the unread count is the big number, the chat under it
+      char nb[8]; snprintf(nb, sizeof(nb), "%d", total > 99 ? 99 : total);
+      big_set(d, nb, C_AREA_CHATS);
+      lv_obj_add_flag(d.pill, LV_OBJ_FLAG_HIDDEN);
+      if (c.ts) snprintf(buf, sizeof(buf), "%s · %s", c.name, age); else snprintf(buf, sizeof(buf), "%s", c.name);
+    } else {
+      big_set(d, c.name, C_TEXT);
+      if (c.ts) snprintf(buf, sizeof(buf), "%s · %s", age, c.last[0] ? c.last : "..."); else snprintf(buf, sizeof(buf), "%s", c.last[0] ? c.last : "...");
+    }
     lbl_set(d.sub, buf);
     a_kind = c.kind; memcpy(a_key, c.key, 6); strlcpy(a_name, c.name, sizeof(a_name));
   } else {

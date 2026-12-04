@@ -20,6 +20,8 @@
 #include <esp_heap_caps.h>
 #include <target.h>
 #include <math.h>
+#include <SPIFFS.h>
+#include "MSFsWriter.h"
 
 extern RADIO_CLASS radio;   // the SX1262 itself (variants/heltec_v4*/target.cpp)
 
@@ -30,6 +32,19 @@ static int8_t* ring = nullptr;        // NOISE_MINUTES, PSRAM
 static uint32_t last_min = 0;         // minute index (millis / 60000) of the newest slot written
 static bool have_any = false;
 static uint32_t n_samples = 0, next_sample_ms = 60000;
+
+// Minutes are counted from a fixed base so a history restored after a restart can sit before this boot's minute 0.
+static const uint32_t MIN_BASE = 2000000;
+static uint32_t minute_now() { return MIN_BASE + millis() / 60000UL; }
+
+// The 24 h history survives restarts and updates: every 30 min (with the clock set) the minutes are saved with the
+// time of the save (background writer); the first sample after a start puts them back where they belong in time.
+static const char* NOISE_PATH = "/msnoise.bin";
+static const uint32_t CLOCK_OK = 1735689600UL;   // 2025-01-01
+static uint32_t last_save_ms = 0;
+static bool restored = false;
+static void noise_restore();
+static void noise_save();
 
 static bool ring_alloc() {
   if (ring) return true;
@@ -58,16 +73,56 @@ bool noiseSampleNow() {
   int nf = noiseNow();
   if (!nf) return false;
   if (nf < -127) nf = -127;
-  put(millis() / 60000UL, (int8_t)nf);
+  if (!restored) noise_restore();
+  put(minute_now(), (int8_t)nf);
+  if (millis() - last_save_ms > 30UL * 60000) noise_save();
   n_samples++;
   return true;
 }
 
 uint32_t noiseSamples() { return n_samples; }
 
+static void noise_save() {
+  uint32_t ep = rtc_clock.getCurrentTime();
+  if (ep < CLOCK_OK || !ring) return;
+  last_save_ms = millis();
+  static int8_t* b = nullptr;   // 4 + 1440 B, PSRAM
+  if (!b) b = (int8_t*) heap_caps_malloc(4 + NOISE_MINUTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!b) return;
+  uint32_t em = ep / 60; memcpy(b, &em, 4);
+  noiseMinutes(b + 4, NOISE_MINUTES);   // oldest first, the newest = this minute
+  MSFs::replace(NOISE_PATH, b, 4 + NOISE_MINUTES);
+}
+
+void noiseSaveNow() { noise_save(); }
+
+static void noise_restore() {
+  restored = true;
+  uint32_t ep = rtc_clock.getCurrentTime();
+  if (ep < CLOCK_OK || !ring_alloc()) return;
+  File f = SPIFFS.open(NOISE_PATH, FILE_READ);
+  if (!f) return;
+  uint32_t em = 0; int8_t* v = (int8_t*) heap_caps_malloc(NOISE_MINUTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  bool ok = v && f.read((uint8_t*)&em, 4) == 4 && f.read((uint8_t*)v, NOISE_MINUTES) == NOISE_MINUTES;
+  f.close();
+  uint32_t now_em = ep / 60;
+  if (ok && now_em >= em && now_em - em < (uint32_t)NOISE_MINUTES) {
+    uint32_t elapsed = now_em - em, last = minute_now() - elapsed;   // the saved newest minute in this boot's count
+    for (int j = 0; j < NOISE_MINUTES; j++) {
+      if (v[j] == NO_SAMPLE) continue;
+      uint32_t m = last - (uint32_t)(NOISE_MINUTES - 1 - j);
+      ring[m % NOISE_MINUTES] = v[j];
+      if (!have_any || m > last_min) last_min = m;
+      have_any = true;
+    }
+    Serial.printf("NOISE history restored (%lu min old)\n", (unsigned long)elapsed);
+  }
+  if (v) heap_caps_free(v);
+}
+
 void noiseMinutes(int8_t* out, int n) {
   if (n > NOISE_MINUTES) n = NOISE_MINUTES;
-  uint32_t now_m = millis() / 60000UL;
+  uint32_t now_m = minute_now();
   for (int i = 0; i < n; i++) {
     uint32_t m = now_m - (n - 1 - i);
     bool ok = ring && have_any && m <= last_min && last_min - m < (uint32_t)NOISE_MINUTES && m <= now_m;

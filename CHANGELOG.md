@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.4.0 (2026-12-04): flagship rebuild for the Heltec V4
+Licence: GPL-3.0 from this release (0.3.1 and earlier stay MIT). Built on MeshCore companion v1.19.0 (fixes a 1.18
+channel-message crash). Research behind it: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`.
+
+Look and layout
+- Settings is a short menu: Display, Sounds and alerts, Radio, Messages, Phone and Wi-Fi, MeshSonar, Privacy, Clock and
+  battery, Device. Radio settings (name, frequency, power) and MeshSonar sharing moved here from Tools.
+- Tools holds field tools only: Nodes, Discover, Trace, Packets, Advert, GPS, Radio stats, Channel scan, Link budget.
+- Themes: Dark, Amber night (no blue, for driving at night), High contrast (bright sun).
+- Keyboard types the key under your finger when you lift it, and a touch between keys picks the nearest key.
+- Hold to confirm (1 s) for anything that deletes or restarts; dialogs ignore taps for 0.3 s after opening.
+
+Phone links
+- Wi-Fi app link (TCP 5000) next to Bluetooth: the official MeshCore app and the MeshSonar app can be connected at once.
+  A new Wi-Fi app is allowed on the screen first; keys, PIN and factory reset are refused over Wi-Fi.
+- Replies go only to the app that asked (no more stray replies in your phone app when the radio sends something).
+- Hand-off v2 for a future app: nothing is lost while the app is in the background.
+
+Sharing and observer
+- Packets are filed under your real MeshSonar region (picked from your GPS position or set by hand), never Columbus by
+  default; packets heard elsewhere are held, not filed under the wrong region.
+- Uploaded packets carry the community observer fields (hash, path, route, type, length): readable by any
+  CoreScope-style analyzer. "Also share with" a community analyzer (LetsMesh, MeshMapper, CHIMesh and others).
+
+Wardrive
+- Drives keep running with a phone connected. Two-way check after each ping (how well a repeater hears you). Home
+  zone (no pings or uploads near home). A ping needs a fresh GPS fix; a repeater in the same car is ignored.
+  Skip covered spots (optional). Export drives as CSV (MeshMapper), GPX and KML from the radio's web page.
+
+Messages and radio
+- DM auto-retry: 3 tries on the stored route, then 2 floods, each try with the same message time and text so the receiver can drop repeats.
+- Flood scope: default and per channel, with Find regions nearby. Radio settings are checked against the US band and
+  must be kept within 60 s or they revert.
+
+Tools
+- Discover gives a two-way verdict per repeater. Channel scan (the mesh keeps running, settings restored), noise floor
+  chart (last hour, 24 h), visual trace bars, link budget with a realistic ground range.
+
+Reliability
+- Flash writes moved off the main loop (screen and mesh no longer freeze for up to 2 s while saving).
+- USB stays answering after a computer stops reading half way (Arduino USB driver flaw worked around).
+- 20 s main-loop watchdog; Device info shows the last restart reason and what the radio was doing before a crash.
+- Wi-Fi scans before joining (the network list is never empty by mistake). Backup and restore of settings, channels
+  and contacts from the radio's web page (never the private key or passwords).
+
 ## 0.3.1 (2026-11-29)
 - Keyboard: the bottom-right key is now a new line. Messages are sent only with Send at the top (the old send key sent
   half-typed messages by accident). A Wi-Fi password or name prompt stays one line.

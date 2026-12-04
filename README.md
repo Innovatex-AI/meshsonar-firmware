@@ -22,13 +22,18 @@ MeshCore phone apps still pair over Bluetooth whenever you want them.
 
 Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were MIT).
 
-### New in 0.3.1
+### New in 0.4.0 (Heltec V4)
 
-- **No more accidental sends**: the keyboard's bottom-right key starts a new line; only **Send** at the top sends.
-- **New-message banners show the whole message.**
-- **Settings > MeshSonar region**: one region for Home, the map and repeater names. **Refresh region data** pulls repeater
-  names and positions, coverage and the Home figures at once, and the radio refreshes them by itself every 6 hours on Wi-Fi.
-- **Write map** on the flasher page: put your area's offline map on the radio over USB without reinstalling.
+- **Cleaner layout**: Settings is a short menu of nine groups; Tools holds the nine field tools. Dark, **Amber night** and
+  **High contrast** themes. Keys type on lift and snap to the nearest key. Hold to confirm before anything is deleted.
+- **Both phone apps at once**: Bluetooth plus a Wi-Fi app link (port 5000), each reply to the app that asked.
+- **Your real region**: packets are filed under the MeshSonar region you are in, never a default. Uploads carry the
+  community observer fields, and the radio can also feed a community analyzer (LetsMesh, MeshMapper, CHIMesh, ...).
+- **Better wardriving**: drives run with a phone connected, a two-way check per ping, home zone, fresh-fix and in-car
+  repeater filters, optional skip of covered spots, CSV / GPX / KML export from the radio's web page.
+- **Messages and radio**: DM auto-retry, flood scope per channel, radio changes kept only when you confirm them.
+- **Tools**: Discover with a two-way verdict, channel scan, noise floor chart, trace bars, link budget.
+- **Steady**: saving no longer freezes the screen, USB recovers by itself, a main-loop watchdog. Built on MeshCore 1.19.
 
 Full list: [CHANGELOG.md](CHANGELOG.md).
 

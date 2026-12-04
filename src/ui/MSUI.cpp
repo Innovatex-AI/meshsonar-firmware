@@ -2045,13 +2045,13 @@ void loop() {
   if (T->changeSeq() != last_seq) { last_seq = T->changeSeq(); list_dirty = true; }
   if (quiet && list_dirty && is_list_page(cur_page) && now - last_list_refresh > 500) {
     list_dirty = false; last_list_refresh = now;
-    refresh_page(cur_page, true);
+    uint32_t t = millis(); refresh_page(cur_page, true); MSBoard::secAdd(MSBoard::SEC_UI_REFRESH, millis() - t);
   }
   if (quiet && now - last_label_refresh > 2000) {
     last_label_refresh = now;
-    if (!is_list_page(cur_page)) refresh_page(cur_page, false);
+    if (!is_list_page(cur_page)) { uint32_t t = millis(); refresh_page(cur_page, false); MSBoard::secAdd(MSBoard::SEC_UI_REFRESH, millis() - t); }
   }
-  lv_timer_handler();
+  { uint32_t t = millis(); lv_timer_handler(); MSBoard::secAdd(MSBoard::SEC_UI_DRAW, millis() - t); }
 }
 
 void injectTap(int x, int y, uint32_t hold_ms) { inj_x2 = -1; inj_x = x; inj_y = y; inj_until = millis() + hold_ms; }

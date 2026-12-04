@@ -3,6 +3,7 @@
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSCmd.h"
+#include "MSBrokers.h"
 #include "MSTcp.h"
 #include "MSBoard.h"
 #include "MSTouch.h"
@@ -911,6 +912,38 @@ void askYesNo(const char* title, const char* text, const char* yes, const char* 
   lv_obj_align(yb, LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
+// A full-screen list to pick one row (title, rows, current row highlighted). cb(index) or cb(-1) on Back.
+static lv_obj_t* pk_ov = nullptr; static void (*pk_cb)(int) = nullptr;
+static void pick_close(int idx) {
+  if (pk_ov) { lv_obj_delete(pk_ov); pk_ov = nullptr; }
+  void (*cb)(int) = pk_cb; pk_cb = nullptr;
+  if (cb) cb(idx);
+}
+void pickList(const char* title, const char* const* rows, int n, int current, void (*cb)(int)) {
+  if (pk_ov) pick_close(-1);
+  wake();
+  pk_cb = cb;
+  pk_ov = box(lv_layer_top(), SW, SH, C_BG);
+  lv_obj_add_flag(pk_ov, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* hb = button(pk_ov, 44, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { pick_close(-1); }, nullptr);
+  lv_obj_set_pos(hb, 4, 3);
+  lv_obj_t* t = label(pk_ov, &ms_font_15b, C_TEXT, title);
+  lv_obj_set_width(t, SW - 60); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(t, 54, 8);
+  lv_obj_t* list = scroll_list(pk_ov, SW, SH - 38);
+  lv_obj_set_pos(list, 0, 38);
+  lv_obj_set_style_pad_all(list, 6, 0);
+  lv_obj_set_style_pad_row(list, 4, 0);
+  for (int i = 0; i < n; i++) {
+    lv_obj_t* r = card(list, SW - 12, 38);
+    pressable(r);
+    lv_obj_add_event_cb(r, [](lv_event_t* e) { pick_close((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_t* l = label(r, &ms_font_13, i == current ? C_ACCENT : C_TEXT, i == current ? (String(LV_SYMBOL_OK "  ") + rows[i]).c_str() : rows[i]);
+    lv_obj_set_width(l, SW - 32); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
+  }
+}
+
 void compose_open_with(const char* to_name, const char* initial) {
   k_mode = 0;
   strncpy(k_toname, to_name ? to_name : "", sizeof(k_toname) - 1);
@@ -1364,6 +1397,7 @@ static void refresh_wifi() {
 
 // ------------------------------------------------------------------ MeshSonar page: sharing switches and the on-device analyzer
 static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap, *s_note;
+static lv_obj_t *s_brk_lbl[2], *s_brk_sub[2];   // "Also share with" (MSBrokers slots)
 
 static void sonar_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
 static void sonar_toggle(lv_event_t* e) {
@@ -1400,6 +1434,27 @@ static void build_sonar() {
     label(pill, &ms_font_11, C_TEXT, "");
     lv_obj_center(lv_obj_get_child(pill, 0));
   }
+  // extra observer brokers (MSBrokers): Off until picked; live packets + status, same region as MeshSonar
+  for (int i = 0; i < MSBrokers::slots(); i++) {
+    lv_obj_t* c = card(body, SW - 12, 42);
+    pressable(c);
+    lv_obj_add_event_cb(c, [](lv_event_t* e) {
+      static int slot; slot = (int)(intptr_t)lv_event_get_user_data(e);
+      static const char* rows[40]; int n = 0;
+      rows[n++] = "Off (MeshSonar only)";
+      for (int k = 0; k < MSBrokers::presetCount() && n < 40; k++) rows[n++] = MSBrokers::preset(k).label;
+      pickList("Also share with", rows, n, MSBrokers::slotPreset(slot) + 1, [](int idx) {
+        if (idx >= 0) MSBrokers::setSlotPreset(slot, idx - 1);
+        refresh_page(P_SONAR, false);
+      });
+    }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    s_brk_lbl[i] = label(c, &ms_font_13, C_TEXT, "");
+    lv_obj_set_width(s_brk_lbl[i], SW - 40); lv_label_set_long_mode(s_brk_lbl[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(s_brk_lbl[i], LV_ALIGN_TOP_LEFT, 10, 4);
+    s_brk_sub[i] = label(c, &ms_font_11, C_MUTED, "");
+    lv_obj_set_width(s_brk_sub[i], SW - 40); lv_label_set_long_mode(s_brk_sub[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(s_brk_sub[i], LV_ALIGN_BOTTOM_LEFT, 10, -4);
+  }
   s_state = label(body, &ms_font_11, C_ON_ACCENT_CT, "");
   lv_obj_set_width(s_state, SW - 12);
   lv_label_set_long_mode(s_state, LV_LABEL_LONG_WRAP);
@@ -1430,6 +1485,13 @@ static void build_sonar() {
 }
 
 static void refresh_sonar() {
+  for (int i = 0; i < MSBrokers::slots(); i++) {
+    int pi = MSBrokers::slotPreset(i);
+    lv_label_set_text_fmt(s_brk_lbl[i], "Also share with%s: %s", MSBrokers::slots() > 1 ? (i ? " (2)" : " (1)") : "",
+                          pi < 0 ? "Off" : MSBrokers::preset(pi).label);
+    lv_label_set_text(s_brk_sub[i], pi < 0 ? "Tap to pick a community analyzer (live packets only)" : MSBrokers::slotState(i));
+    lv_obj_set_style_text_color(s_brk_sub[i], C(MSBrokers::slotConnected(i) ? C_GOOD : C_MUTED), 0);
+  }
   bool on[3] = { MSUplink::captureOn(), MSUplink::shareOn(), MSUplink::wardriveOn() };
   const char* subs[3] = { "Kept on the radio, works with no network", MSUplink::stateText(), "Adds a position point every 15 s while GPS has a fix" };
   for (int i = 0; i < 3; i++) {

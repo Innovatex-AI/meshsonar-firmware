@@ -133,6 +133,7 @@ void build_notify(); void refresh_notify(bool lists);
 void build_update(); void refresh_update(bool lists);
 void build_link(); void refresh_link(bool lists);
 // modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
+void pickList(const char* title, const char* const* rows, int n, int current, void (*cb)(int));
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never

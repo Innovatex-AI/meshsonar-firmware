@@ -23,6 +23,9 @@ namespace MSToken {
 
   // JSON payload; owner may be null or "" (no claim). Returns length, or -1 if it does not fit.
   int  payload(char* out, size_t n, const char* key_hex, uint32_t iat, const char* fw_version, const char* owner_hex);
+  // the same for another broker (LetsMesh-style JWT): its own audience (the broker host) and token lifetime
+  int  payloadFor(char* out, size_t n, const char* key_hex, uint32_t iat, const char* fw_version, const char* owner_hex,
+                  const char* aud, uint32_t lifetime_s);
 
   // "HEADER_B64.base64url(payload)" into tok; returns its length (the bytes to sign), or -1 if it does not fit
   int  signingInput(char* tok, size_t n, const char* payload, int payload_len);

@@ -179,4 +179,9 @@ Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every r
 
 | Project | URL | Licence | What we took | Files |
 |---|---|---|---|---|
-| (none yet) | | | | |
+| agessaman/MeshCore observer firmware | https://github.com/agessaman/MeshCore | MIT | Broker presets (JWT + TLS) from `src/helpers/MQTTPresets.h`; labels are ours | `src/net/MSBrokers.cpp` |
+| Wadamesh | (research doc 04) | idea only, no code | Per-client reply routing on a multi-transport companion | `src/net/MSRoute.h` |
+| Saitama (868meshbot) | https://github.com/868meshbot/Saitama | GPL-3.0 | Ideas only, no code: spectrum view, CAD channel scan | `src/ui/MSRfTools.cpp`, `src/ui/MSUIRfTools.cpp` |
+| Faro | (research doc 04) | idea only, no code | Link budget calculator | `src/ui/MSRfMath.cpp`, `src/ui/MSUIRfTools.cpp` |
+| Meck (pelgraine) | https://github.com/pelgraine/Meck | MIT | Idea only, no code: visual trace bars | `src/ui/MSUIRfTools.cpp` |
+| CAIRN | (research doc 02) | no licence: ideas only, no code | Band scan with a loud paused state and auto-stop; passive noise-floor trend | `src/ui/MSRfTools.cpp` |

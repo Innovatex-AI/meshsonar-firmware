@@ -447,7 +447,7 @@ static void show_page(Page p, bool exact) {
   if (is_tab(p)) origin_tab = p;
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS);
   if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < 5; i++)
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == origin_tab ? C_ACCENT : C_MUTED), 0);
@@ -455,7 +455,7 @@ static void show_page(Page p, bool exact) {
   refresh_page(p, true);
 }
 
-static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "notify", "update", "link" };
+static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "notify", "update", "link", "rftools" };
 const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] : "?"; }
 
 bool pageByName(const char* n) {
@@ -1563,6 +1563,7 @@ void refresh_page(Page p, bool lists) {
     case P_NOTIFY: refresh_notify(lists); break;
     case P_UPDATE: refresh_update(lists); break;
     case P_LINK: refresh_link(lists); break;
+    case P_RFTOOLS: refresh_rftools(); break;
     default: break;
   }
 }
@@ -1584,6 +1585,7 @@ static void build_ui() {
   build_newchat(); build_contact(); build_tools(); build_rfmon(); build_radio(); build_discover();
   build_settings(); build_gps(); build_sensors();
   build_notify(); build_update(); build_link();
+  build_rftools();   // Phase 6 tools: noise floor, channel scan, Hear me, link budget (MSUIRfTools.cpp)
   build_compose();
   showPage(cur_page);
   update_status();
@@ -1695,7 +1697,7 @@ static Page parent_of(Page p) {
     case P_CONTACT: return P_NODES;
     case P_DISCOVER: return discover_back;
     case P_NODES: case P_RFMON: case P_GPS: case P_SENSORS:
-    case P_RADIO: case P_SONAR: return P_TOOLS;   // back to the tab it came from (show_page)
+    case P_RADIO: case P_SONAR: case P_RFTOOLS: return P_TOOLS;   // back to the tab it came from (show_page)
     case P_INFO: case P_WIFI: case P_SETTINGS: case P_UPDATE: return P_MORE;
     case P_NOTIFY: case P_LINK: return P_SETTINGS;
     default: return P_HOME;                                    // the five tabs
@@ -1819,6 +1821,7 @@ void loop() {
   home_loop();
   chat_loop();
   nodes_loop(now);                                 // contact page answers and countdowns, discovery history
+  rftools_loop(now);                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)
   map_loop(now);                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }
 

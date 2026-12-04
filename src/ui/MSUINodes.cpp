@@ -302,7 +302,7 @@ void refresh_nodes() {
 
 // ------------------------------------------------------------------ contact page
 static uint8_t cd_pub[32]; static bool cd_valid = false;
-static lv_obj_t *cd_title, *cd_sub, *cd_facts, *cd_actions, *cd_res, *cd_res_lbl, *cd_res_btns, *cd_admin, *cd_admin_grid, *cd_more;
+static lv_obj_t *cd_title, *cd_sub, *cd_facts, *cd_actions, *cd_res, *cd_res_lbl, *cd_res_btns, *cd_admin, *cd_admin_grid, *cd_more, *cd_trace_vis;
 enum View { V_NONE, V_LOGIN, V_STATUS, V_TELEMETRY, V_NEIGHBOURS, V_TRACE, V_CONSOLE, V_OWNER };
 static int cd_view = V_NONE;
 static uint32_t cd_seen_seq = 0, cd_seen_tseq = 0, cd_sig = 0, cd_res_sig = 0;
@@ -485,6 +485,7 @@ void build_contact() {
   cd_res_lbl = label(cd_res, &ms_font_11, C_TEXT, "");
   lv_obj_set_width(cd_res_lbl, SW - 28);
   lv_label_set_long_mode(cd_res_lbl, LV_LABEL_LONG_WRAP);
+  cd_trace_vis = trace_vis_create(cd_res, SW - 28);   // the trace as coloured bars per hop (MSUIRfTools.cpp)
   cd_res_btns = box(cd_res, SW - 28, LV_SIZE_CONTENT, NONE);
   flex(cd_res_btns, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   // admin commands (logged in as admin): sent as CLI, the answers land in the command log and the thread
@@ -832,6 +833,7 @@ void refresh_contact() {
   if (any) {
     set_text(cd_res_lbl, buf);
     lv_obj_remove_flag(cd_res, LV_OBJ_FLAG_HIDDEN);
+    trace_vis_update(cd_trace_vis, cd_view == V_TRACE ? cd_pub : nullptr);
   } else lv_obj_add_flag(cd_res, LV_OBJ_FLAG_HIDDEN);
   uint32_t rsig = (uint32_t)more << 1 | (uint32_t)req_ok;
   if (rsig != cd_res_sig) {

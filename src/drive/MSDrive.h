@@ -89,6 +89,8 @@ struct Stats {
   int8_t best_snr4, median_snr4;   // over every echo heard (SNR x4)
   int repeaters;             // distinct repeaters heard
   uint32_t skipped;          // due pings skipped by "Skip covered spots"
+  uint32_t tw_asked, tw_answered;   // two-way checks run / answered by a repeater
+  bool tw_asked_known;       // false for a drive read back from storage (the file keeps the answers only)
 };
 struct Repeater {
   char hex[7];               // first path hop: 1-3 bytes as lower-case hex
@@ -98,6 +100,10 @@ struct Repeater {
 void stats(Stats& out);
 int repeaterCount();                     // most pings first
 bool repeaterAt(int i, Repeater& out);
+// the ping on the air or the last one sent this session: its echoes so far (-1 = none sent yet); read-only
+struct LastEcho { char hex[7]; int8_t snr4; };
+int lastPing(LastEcho* out, int max, bool* listening_now = nullptr);
+uint8_t radioSf();                       // spreading factor of the radio now (0 = unknown), for "weak" SNR
 uint32_t driveId();                      // id of the current or last drive (0 = none)
 
 // ---- upload
@@ -123,6 +129,8 @@ struct DriveInfo {
   bool running;
   char label[24];
   uint32_t skipped;          // pings skipped by "Skip covered spots"
+  uint32_t dist_m;           // distance driven (index)
+  uint32_t waiting;          // pings not yet confirmed by MeshSonar
 };
 int driveCount();
 bool driveAt(int i, DriveInfo& out);

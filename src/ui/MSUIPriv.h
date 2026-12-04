@@ -253,4 +253,10 @@ void share_card_picker(int kind, const uint8_t* key);   // pick a contact; its c
 void share_picker_close();
 void ping_repeater(const uint8_t* pub32);               // status request; the answer becomes a line in the repeater's thread
 bool ping_active(const uint8_t* prefix6);
+// Drive page (0.4, MSUIDrive.cpp / MSUIMap.cpp): the map view sized into the Live tab, the place nearest its centre,
+// and the "weak" rule for a heard ping (within 5 dB of what LoRa can decode at the radio's spreading factor)
+lv_obj_t* map_host();
+void map_set_viewport(int x, int y, int w, int h);
+void map_center_place(char* out, size_t n);
+bool drive_snr_weak(int8_t snr4);
 }

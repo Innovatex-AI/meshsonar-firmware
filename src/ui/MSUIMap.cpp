@@ -51,6 +51,8 @@ static const int MAX_DRV = 3000;      // drive points kept for drawing (a long d
 #define C_CHAN C_M_CHAN
 
 // ------------------------------------------------------------------ state
+static int MW = 320, MH = 240;   // the map viewport (the Drive page sets it: left part of Live in landscape, top in portrait)
+static lv_obj_t* m_host = nullptr;   // holds the view and its chips and buttons
 static int mz = 12; static double mcx = 0, mcy = 0;   // zoom and centre in world pixels at zoom mz
 static bool m_init = false;
 static lv_obj_t* m_page; static lv_obj_t* m_view; static lv_obj_t* m_fb_img = nullptr;
@@ -85,7 +87,7 @@ struct Mark { int node; lv_obj_t* o; lv_obj_t* lbl; };   // node -1 = you
 struct Pulse { float nx, ny; uint32_t t0; uint32_t color; uint16_t dur; uint8_t size; bool on; };
 struct RawEv { uint8_t type; uint8_t hops; uint8_t hsz; uint8_t last[3]; bool adv; int32_t alat, alon; };
 struct XY { float nx, ny; };
-enum DrvKind : uint8_t { DK_TRAIL = 0, DK_HEARD, DK_MISSED, DK_PENDING };
+enum DrvKind : uint8_t { DK_TRAIL = 0, DK_HEARD, DK_MISSED, DK_PENDING, DK_WEAK };
 struct Mem {
   Node nodes[MAX_NODES]; int n_nodes;
   Mark marks[MAX_MARKS + 1]; int n_marks;
@@ -125,8 +127,8 @@ static void world_to_ll(double wx, double wy, int z, double& lat, double& lon) {
   lat = atan(sinh(M_PI * (1.0 - 2.0 * wy / n))) * 180.0 / M_PI;
 }
 static inline double world_n() { return 256.0 * (double)(1 << mz); }
-static inline double view_left() { return mcx - SW / 2.0; }
-static inline double view_top() { return mcy - CH() / 2.0; }
+static inline double view_left() { return mcx - MW / 2.0; }
+static inline double view_top() { return mcy - MH / 2.0; }
 // screen position (in the map view) of a normalised point
 static inline void norm_to_px(float nx, float ny, int& px, int& py) {
   double n = world_n();
@@ -175,6 +177,19 @@ static bool mem_ok() {
 // beside the buttons. It used to be sized to its content with dots for overflow, and on a device with nothing loaded
 // LVGL cut it to a bare "..." (the text was dotted while the label still had no width). Now its width is measured
 // from the text and set explicitly, and the text is only touched when it changes.
+static const int MB = 30, MB_GAP = 5;   // map buttons (zoom in, out, follow, options)
+static bool map_btn_column() { return 6 + 4 * (MB + MB_GAP) <= MH - drive_bar_height(); }
+static int map_btn_room() { return map_btn_column() ? MB + 10 : 0; }   // width the buttons take on the right (cards, legend)
+static int map_chip_room() { return map_btn_column() ? MB + 10 : 4 * (MB + MB_GAP) + 5; }   // the same along the top row
+static void map_place_buttons() {
+  bool col = map_btn_column();
+  for (int i = 0; i < 4; i++) {
+    if (!m_btn[i]) continue;
+    lv_obj_set_size(m_btn[i], MB, MB);
+    if (col) lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -5, 5 + i * (MB + MB_GAP));
+    else lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -5 - (3 - i) * (MB + MB_GAP), 5);   // a short map: a row along the top (the legend chip is bottom left)
+  }
+}
 static void map_update_chip() {
   if (!m_chip) return;
   char s[96], src[40];
@@ -188,7 +203,7 @@ static void map_update_chip() {
   if (strcmp(s, m_chip_txt) != 0) {
     strncpy(m_chip_txt, s, sizeof(m_chip_txt) - 1); m_chip_txt[sizeof(m_chip_txt) - 1] = 0;
     lv_point_t sz; lv_text_get_size(&sz, s, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    int maxw = SW - 64, w = sz.x + 17;   // 8 + 8 padding and a pixel of slack
+    int maxw = MW - 12 - map_chip_room(), w = sz.x + 17;   // 8 + 8 padding and a pixel of slack
     lv_obj_set_size(m_chip, w < maxw ? w : maxw, lv_font_get_line_height(&ms_font_11) + 6);
     lv_label_set_text(m_chip, s);
   }
@@ -237,7 +252,7 @@ static void place_labels_pick() {
     if (!m_pl_rank) return;
     MSPlaceLabels::compute_rank(MSPlaces::lats(), MSPlaces::lons(), MSPlaces::count(), 32, m_pl_rank);
   }
-  int W = SW, H = CH();
+  int W = MW, H = MH;
   double lat_top, lat_bot, lon_l, lon_r;
   world_to_ll(view_left(), view_top(), mz, lat_top, lon_l);
   world_to_ll(view_left() + W, view_top() + H, mz, lat_bot, lon_r);
@@ -296,7 +311,7 @@ static void draw_places(lv_layer_t* layer, const lv_area_t& clip, const lv_area_
 
 static void map_layout() {
   if (!m_view) return;
-  int W = SW, H = CH();
+  int W = MW, H = MH;
   double left = view_left(), top = view_top();
   int tx0 = (int)floor(left / 256.0), ty0 = (int)floor(top / 256.0);
   int n = 1 << mz;
@@ -390,11 +405,11 @@ static void map_zoom(int dz, int fx, int fy) {
   int nz = mz + dz;
   if (nz < map_min_zoom() || nz > map_max_zoom()) return;
   // keep the world point under (fx, fy) fixed
-  double wx = mcx - SW / 2.0 + fx, wy = mcy - CH() / 2.0 + fy;
+  double wx = mcx - MW / 2.0 + fx, wy = mcy - MH / 2.0 + fy;
   double f = ldexp(1.0, dz);
   wx *= f; wy *= f;
   mz = nz;
-  mcx = wx - fx + SW / 2.0; mcy = wy - fy + CH() / 2.0;
+  mcx = wx - fx + MW / 2.0; mcy = wy - fy + MH / 2.0;
   reset_tiles();
   refresh_map();   // markers: names only from zoom 11 in
 }
@@ -402,7 +417,7 @@ static void map_zoom(int dz, int fx, int fy) {
 static void map_set_zoom(int z) {
   if (z < map_min_zoom()) z = map_min_zoom();
   if (z > map_max_zoom()) z = map_max_zoom();
-  if (z != mz) map_zoom(z - mz, SW / 2, CH() / 2);
+  if (z != mz) map_zoom(z - mz, MW / 2, MH / 2);
 }
 
 // ------------------------------------------------------------------ overlays (one custom-drawn object)
@@ -437,19 +452,35 @@ static bool update_drive_xy() {
     if (!pt.ping) { bool keep = cnt <= MAX_DRV || (room > 0 && (ti % step == 0 || i == cnt - 1)); ti++; if (!keep) continue; }
     double a, b; ll_norm(pt.lat_e6 / 1e6, pt.lon_e6 / 1e6, a, b);
     M->drv_xy[n] = { (float)a, (float)b };
-    M->drv_kind[n] = !pt.ping ? DK_TRAIL : pt.heard == 1 ? DK_HEARD : pt.heard == 2 ? DK_PENDING : DK_MISSED;
+    M->drv_kind[n] = !pt.ping ? DK_TRAIL : pt.heard == 1 ? (drive_snr_weak(pt.best_snr4) ? DK_WEAK : DK_HEARD) : pt.heard == 2 ? DK_PENDING : DK_MISSED;
     n++;
   }
   M->n_drv = n;
   return true;
 }
 
-static uint32_t drv_color(uint8_t k) { return k == DK_HEARD ? C_HEARD : k == DK_PENDING ? C_BEACON : C_DANGER; }
+static uint32_t drv_color(uint8_t k) { return k == DK_HEARD ? C_GOOD : k == DK_WEAK ? C_BEACON : k == DK_PENDING ? C_MUTED : C_DANGER; }
+// dashed line from you to the repeater hearing you now (Drive Live); set once a second from map_loop
+static bool m_link_on = false; static float m_link_nx = 0, m_link_ny = 0;
+
+static void draw_link(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t& oa) {
+  double la, lo;
+  if (!m_link_on || !my_position(la, lo)) return;
+  double a, b; ll_norm(la, lo, a, b);
+  int x1, y1, x2, y2; norm_to_px((float)a, (float)b, x1, y1); norm_to_px(m_link_nx, m_link_ny, x2, y2);
+  lv_area_t ar = { (int32_t)(oa.x1 + (x1 < x2 ? x1 : x2) - 2), (int32_t)(oa.y1 + (y1 < y2 ? y1 : y2) - 2),
+                   (int32_t)(oa.x1 + (x1 > x2 ? x1 : x2) + 2), (int32_t)(oa.y1 + (y1 > y2 ? y1 : y2) + 2) };
+  if (!hits(ar, clip)) return;
+  lv_draw_line_dsc_t ld; lv_draw_line_dsc_init(&ld);
+  ld.color = C(C_BEACON); ld.width = 2; ld.opa = LV_OPA_90; ld.dash_width = 5; ld.dash_gap = 4;
+  ld.p1.x = oa.x1 + x1; ld.p1.y = oa.y1 + y1; ld.p2.x = oa.x1 + x2; ld.p2.y = oa.y1 + y2;
+  lv_draw_line(layer, &ld);
+}
 
 // trail line and ping dots in the overlay object: no LVGL objects, only what is inside the area being redrawn
 static void draw_drive(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t& oa) {
-  if (!opt.trail || M->n_drv == 0) return;
-  int W = SW, H = CH();
+  if (!opt.trail || M->n_drv == 0) { draw_link(layer, clip, oa); return; }
+  int W = MW, H = MH;
   double n = world_n(), left = view_left(), top = view_top();
   lv_draw_line_dsc_t ld; lv_draw_line_dsc_init(&ld);
   ld.color = C(C_ACCENT); ld.width = 2; ld.opa = LV_OPA_70; ld.round_start = 1; ld.round_end = 1;
@@ -470,6 +501,7 @@ static void draw_drive(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
   lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
   d.bg_opa = LV_OPA_COVER; d.radius = LV_RADIUS_CIRCLE; d.border_width = 1; d.border_color = C(C_BG); d.border_opa = LV_OPA_COVER;
   int r = mz >= 15 ? 5 : mz >= 13 ? 4 : 3;
+  draw_link(layer, clip, oa);
   for (int i = 0; i < M->n_drv; i++) {
     if (M->drv_kind[i] == DK_TRAIL) continue;
     int px = (int)lround(M->drv_xy[i].nx * n - left), py = (int)lround(M->drv_xy[i].ny * n - top);
@@ -487,7 +519,7 @@ static void ovl_draw_cb(lv_event_t* e) {
   const lv_area_t clip = layer->_clip_area;
   lv_area_t oa; lv_obj_get_coords(m_ovl, &oa);
   if (MSMapNet::overlayBusy()) { draw_drive(layer, clip, oa); draw_places(layer, clip, oa); return; }   // the overlay tables are being rewritten
-  int W = SW, H = CH();
+  int W = MW, H = MH;
   double n = world_n(), left = view_left(), top = view_top();
   if (opt.coverage && M->n_cell_xy > 0 && M->n_cell_xy == MSMapNet::cellCount()) {
     double lat, lon; world_to_ll(mcx, mcy, mz, lat, lon);
@@ -528,8 +560,8 @@ static void ovl_draw_cb(lv_event_t* e) {
 }
 
 // ------------------------------------------------------------------ pulses
-static void pulse_at(double lat, double lon, uint32_t color, uint8_t size = 44, uint16_t dur = 1400) {
-  if (!M || !opt.pulses || cur_page != P_MAP) return;
+static void pulse_at(double lat, double lon, uint32_t color, uint8_t size = 44, uint16_t dur = 1400, bool force = false) {
+  if (!M || (!opt.pulses && !force) || cur_page != P_MAP) return;
   int slot = 0; uint32_t oldest = 0xFFFFFFFF;
   for (int i = 0; i < MAX_PULSES; i++) {
     if (!M->pulses[i].on) { slot = i; oldest = 0; break; }
@@ -780,7 +812,7 @@ static void card_show(int kind, int idx) {
   lv_point_t ts; lv_text_get_size(&ts, sub, &ms_font_11, 0, 0, W - 20, LV_TEXT_FLAG_NONE);   // wrapped height (the card is still hidden)
   int h = 28 + ts.y + 6 + (nb ? 32 + 8 : 0);
   if (h < 64) h = 64;
-  if (h > CH() - 18 - drive_bar_height()) h = CH() - 18 - drive_bar_height();
+  if (h > MH - 12 - drive_bar_height()) h = MH - 12 - drive_bar_height();
   lv_obj_set_height(m_card, h);
   lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6 - drive_bar_height() - 6);   // above the drive strip
   lv_obj_remove_flag(m_card, LV_OBJ_FLAG_HIDDEN);
@@ -822,7 +854,7 @@ static void map_view_cb(lv_event_t* e) {
   } else if (code == LV_EVENT_RELEASED) {
     if (m_follow_dropped) { m_follow_dropped = false; opts_save(); }
     // panned far from where the markers were made: make them again for the new view
-    if (fabs(mcx - m_marks_cx) > SW / 2 || fabs(mcy - m_marks_cy) > CH() / 2) list_dirty = true;
+    if (fabs(mcx - m_marks_cx) > MW / 2 || fabs(mcy - m_marks_cy) > MH / 2) list_dirty = true;
   } else if (code == LV_EVENT_SHORT_CLICKED && in) {
     if (lv_event_get_target_obj(e) != m_view || m_drag > 10) return;   // marker taps bubble up here too
     if (m_legend) { legend_close(); m_last_click = 0; return; }
@@ -856,8 +888,8 @@ static void center_me(bool follow) {
 static void opts_show();
 static void map_btn_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
-  if (id == 0) map_zoom(+1, SW / 2, CH() / 2);
-  else if (id == 1) map_zoom(-1, SW / 2, CH() / 2);
+  if (id == 0) map_zoom(+1, MW / 2, MH / 2);
+  else if (id == 1) map_zoom(-1, MW / 2, MH / 2);
   else if (id == 2) center_me(true);
   else opts_show();
   map_update_chip();
@@ -969,8 +1001,8 @@ static void legend_item(lv_obj_t* parent, int x, int y, int w, Sw kind, uint32_t
 static void legend_show() {
   if (m_legend || !m_page) return;
   card_close();
-  int W = portrait() ? SW - 12 : SW - 60;
-  m_legend = card(m_page, W, 40);
+  int W = MW - 12 - map_btn_room();
+  m_legend = card(m_host, W, 40);
   lv_obj_set_style_bg_color(m_legend, C(C_SURF_HI), 0);
   lv_obj_set_pos(m_legend, 6, 6);
   lv_obj_add_flag(m_legend, LV_OBJ_FLAG_CLICKABLE);
@@ -990,7 +1022,7 @@ static void legend_show() {
   section("Contacts (tap one for details)", marks, 6);
   section("MeshSonar coverage and repeaters", sonar, 5);
   section("Drive pings", drive, 4);
-  int h = y + 6, maxh = CH() - 12;
+  int h = y + 6, maxh = MH - 12;
   lv_obj_set_height(m_legend, h < maxh ? h : maxh);
   if (h > maxh) lv_obj_add_flag(m_legend, LV_OBJ_FLAG_SCROLLABLE);   // large text: scroll rather than run off the map
   lv_obj_move_foreground(m_legend);
@@ -1004,7 +1036,10 @@ void build_map() {
   mem_ok();
   if (M) { M->n_marks = 0; for (int i = 0; i < MAX_PULSES; i++) M->pobj[i] = nullptr; }
   lv_obj_set_style_bg_color(p, C(MSTheme::map_bg(theme_id)), 0);
-  m_view = box(p, SW, CH(), MSTheme::map_bg(theme_id));
+  MW = SW; MH = CH();
+  m_host = box(p, MW, MH, MSTheme::map_bg(theme_id));
+  lv_obj_remove_flag(m_host, LV_OBJ_FLAG_SCROLLABLE);
+  m_view = box(m_host, MW, MH, MSTheme::map_bg(theme_id));
   m_fb_dirty = true;   // a theme change rebuilds the screens: redraw the tiles in the new colours
   lv_obj_add_flag(m_view, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(m_view, map_view_cb, LV_EVENT_ALL, nullptr);
@@ -1012,16 +1047,16 @@ void build_map() {
   lv_obj_remove_flag(m_fb_img, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_pos(m_fb_img, 0, 0);
   m_fb_dirty = true;
-  m_ovl = box(m_view, SW, CH(), NONE);
+  m_ovl = box(m_view, MW, MH, NONE);
   lv_obj_add_event_cb(m_ovl, ovl_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-  m_pulse_layer = box(m_view, SW, CH(), NONE);
+  m_pulse_layer = box(m_view, MW, MH, NONE);
   if (M) for (int i = 0; i < MAX_PULSES; i++) {
     lv_obj_t* o = box(m_pulse_layer, 10, 10, NONE, LV_RADIUS_CIRCLE);
     lv_obj_set_style_border_width(o, 2, 0);
     lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
     M->pobj[i] = o;
   }
-  m_marks = box(m_view, SW, CH(), NONE);
+  m_marks = box(m_view, MW, MH, NONE);
   // the pin for map_show_point(): one object, above the markers
   m_pin = box(m_view, 30, 30, NONE);
   lv_obj_add_flag(m_pin, LV_OBJ_FLAG_CLICKABLE);
@@ -1030,7 +1065,7 @@ void build_map() {
   { lv_obj_t* d = box(m_pin, 16, 16, C_DANGER, 8); lv_obj_set_style_border_color(d, C(C_TEXT), 0); lv_obj_set_style_border_width(d, 3, 0); lv_obj_center(d); }
   lv_obj_add_flag(m_pin, LV_OBJ_FLAG_HIDDEN);
   m_legend = nullptr; m_chip_txt[0] = 0; m_scale_px = -1;   // a rebuild (font size, rotation) made new objects
-  m_chip = label(p, &ms_font_11, C_TEXT, "Map");
+  m_chip = label(m_host, &ms_font_11, C_TEXT, "Map");
   lv_obj_set_style_bg_color(m_chip, C(C_SURF), 0);
   lv_obj_set_style_bg_opa(m_chip, LV_OPA_80, 0);
   lv_obj_set_style_pad_hor(m_chip, 8, 0);
@@ -1041,33 +1076,33 @@ void build_map() {
   lv_obj_add_flag(m_chip, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_ext_click_area(m_chip, 6);
   lv_obj_add_event_cb(m_chip, chip_cb, LV_EVENT_CLICKED, nullptr);
-  m_attr = label(p, &ms_font_11, C_MUTED, "© OpenStreetMap");
+  m_attr = label(m_host, &ms_font_11, C_MUTED, "© OpenStreetMap");
   lv_obj_set_style_bg_color(m_attr, C(C_BG), 0);
   lv_obj_set_style_bg_opa(m_attr, LV_OPA_60, 0);
   lv_obj_set_style_pad_hor(m_attr, 3, 0);
   lv_obj_align(m_attr, LV_ALIGN_BOTTOM_LEFT, 2, -1 - drive_bar_height() - 8);
   // scale bar above the attribution: an open bracket whose width is set in map_update_scale()
-  m_scale = box(p, 50, 6, NONE);
+  m_scale = box(m_host, 50, 6, NONE);
   lv_obj_set_style_border_color(m_scale, C(C_TEXT), 0);
   lv_obj_set_style_border_width(m_scale, 2, 0);
   lv_obj_set_style_border_side(m_scale, (lv_border_side_t)(LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM), 0);
   lv_obj_align(m_scale, LV_ALIGN_BOTTOM_LEFT, 6, -18 - drive_bar_height() - 8);
-  m_scale_lbl = label(p, &ms_font_11, C_TEXT, "");
+  m_scale_lbl = label(m_host, &ms_font_11, C_TEXT, "");
   lv_obj_set_style_bg_color(m_scale_lbl, C(C_BG), 0);
   lv_obj_set_style_bg_opa(m_scale_lbl, LV_OPA_60, 0);
   lv_obj_set_style_pad_hor(m_scale_lbl, 3, 0);
   lv_obj_align(m_scale_lbl, LV_ALIGN_BOTTOM_LEFT, 10, -25 - drive_bar_height() - 8);
   static const char* syms[4] = { LV_SYMBOL_PLUS, LV_SYMBOL_MINUS, LV_SYMBOL_GPS, LV_SYMBOL_SETTINGS };
   for (int i = 0; i < 4; i++) {
-    lv_obj_t* b = m_btn[i] = button(p, 40, 40, C_SURF, C_TEXT, syms[i], map_btn_cb, (void*)(intptr_t)i);
+    lv_obj_t* b = m_btn[i] = button(m_host, 40, 40, C_SURF, C_TEXT, syms[i], map_btn_cb, (void*)(intptr_t)i);
     lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0);
     lv_obj_set_style_border_width(b, 1, 0);
     lv_obj_set_style_radius(b, 10, 0);
-    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -6, 6 + i * 46);
   }
+  map_place_buttons();
   // card: above the nav bar, left of the buttons in landscape
-  int cw = portrait() ? SW - 12 : SW - 60;
-  m_card = card(p, cw, 104);
+  int cw = MW - 12 - map_btn_room();
+  m_card = card(m_host, cw, 104);
   lv_obj_set_style_bg_color(m_card, C(C_SURF_HI), 0);
   lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6 - drive_bar_height() - 6);   // above the drive strip
   lv_obj_add_flag(m_card, LV_OBJ_FLAG_CLICKABLE);   // taps on the card stay on the card
@@ -1169,10 +1204,10 @@ void refresh_map() {
   M->n_marks = 0;
   if (card_kind == 0) card_close();   // node indexes change
   if (opt.markers) {
-    double n = world_n(), left = view_left() - SW, top = view_top() - CH();
+    double n = world_n(), left = view_left() - MW, top = view_top() - MH;
     for (int i = 0; i < nn && M->n_marks < MAX_MARKS; i++) {
       double px = M->nodes[i].nx * n - left, py = M->nodes[i].ny * n - top;
-      if (px < 0 || py < 0 || px > 3 * SW || py > 3 * CH()) continue;
+      if (px < 0 || py < 0 || px > 3 * MW || py > 3 * MH) continue;
       make_marker(i, 0, 0);
     }
   }
@@ -1185,13 +1220,69 @@ void refresh_map() {
   map_update_chip();
 }
 
+// ------------------------------------------------------------------ Drive page hooks
+// the repeater hearing you now: the last two-way check's repeater (full key prefix) while it is under 3 minutes old,
+// else the strongest repeater of the last ping; drawn as a dashed line when its position is known. true = changed.
+static bool update_link() {
+  bool on = false; float nx = 0, ny = 0;
+  if (MSDrive::state() != MSDrive::IDLE && M) {
+    MSDrive::Live lv; MSDrive::live(lv);
+    uint8_t k[8]; int kn = 0;
+    if (lv.tw_state == 1 && lv.tw_age_s < 180)
+      for (const char* q = lv.tw_hex; q[0] && q[1] && kn < 8; q += 2) { char t[3] = { q[0], q[1], 0 }; k[kn++] = (uint8_t) strtoul(t, nullptr, 16); }
+    const Node* nd = kn >= 6 ? node_by_key(k, 6) : nullptr;
+    if (nd) { double a, b; ll_norm(nd->lat / 1e6, nd->lon / 1e6, a, b); nx = (float)a; ny = (float)b; on = true; }
+    else if (kn >= 4) {
+      const MSMapNet::Rpt* r = MSMapNet::rpts();
+      for (int i = 0; i < MSMapNet::rptCount(); i++)
+        if (memcmp(r[i].key, k, 4) == 0 && (r[i].lat_e6 || r[i].lon_e6)) { double a, b; ll_norm(r[i].lat_e6 / 1e6, r[i].lon_e6 / 1e6, a, b); nx = (float)a; ny = (float)b; on = true; break; }
+    }
+    if (!on) {
+      MSDrive::LastEcho e[8]; int n = MSDrive::lastPing(e, 8);
+      int best = -1;
+      for (int i = 0; i < n; i++) if (best < 0 || e[i].snr4 > e[best].snr4) best = i;
+      if (best >= 0) {
+        uint8_t h[3]; int hn = 0;
+        for (const char* q = e[best].hex; q[0] && q[1] && hn < 3; q += 2) { char t[3] = { q[0], q[1], 0 }; h[hn++] = (uint8_t) strtoul(t, nullptr, 16); }
+        const Node* rn = hn ? repeater_by_hash(h, hn) : nullptr;
+        if (rn) { double a, b; ll_norm(rn->lat / 1e6, rn->lon / 1e6, a, b); nx = (float)a; ny = (float)b; on = true; }
+      }
+    }
+  }
+  bool ch = on != m_link_on || (on && (nx != m_link_nx || ny != m_link_ny));
+  m_link_on = on; m_link_nx = nx; m_link_ny = ny;
+  return ch;
+}
+
+lv_obj_t* map_host() { return m_host; }
+void map_set_viewport(int x, int y, int w, int h) {
+  if (!m_host || w < 40 || h < 40) return;
+  bool same = w == MW && h == MH;
+  MW = w; MH = h;
+  lv_obj_set_pos(m_host, x, y); lv_obj_set_size(m_host, w, h);
+  lv_obj_set_size(m_view, w, h); lv_obj_set_size(m_ovl, w, h); lv_obj_set_size(m_pulse_layer, w, h); lv_obj_set_size(m_marks, w, h);
+  map_place_buttons();
+  if (m_card) lv_obj_set_width(m_card, MW - 12 - map_btn_room());
+  if (same) return;
+  m_chip_txt[0] = 0;
+  m_fb_dirty = true; list_dirty = true;
+  map_layout(); map_update_chip();
+}
+// the place nearest the map centre, for the Drive page's place chip ("" = none)
+void map_center_place(char* out, size_t n) {
+  out[0] = 0;
+  double la, lo; world_to_ll(mcx, mcy, mz, la, lo);
+  const char* nm; const char* stt; float km;
+  if (MSPlaces::nearest(la, lo, &nm, &stt, &km) && nm) snprintf(out, n, "%s%s%s", nm, stt && *stt ? ", " : "", stt ? stt : "");
+}
+
 // ------------------------------------------------------------------ loop
 void map_loop(uint32_t now) {
   if (MSWeb::busy() || MSHandoff::mapBusy()) PACK.close();   // never read tiles while the pack is being rewritten (Wi-Fi or Bluetooth)
   if (MSWeb::takePackChanged() | MSHandoff::takePackChanged()) { PACK.open(); reset_tiles(); list_dirty = true; }
-  bool visible = cur_page == P_MAP && m_view;
+  bool visible = cur_page == P_MAP && m_view && m_host && !lv_obj_has_flag(m_host, LV_OBJ_FLAG_HIDDEN);   // Drive: Live tab only
   drive_coverage_loop(now, cur_page == P_MAP);   // Drive sheet "Coverage now": listens while the Drive tab is open
-  if (visible) drive_ui_tick(false);
+  if (cur_page == P_MAP) drive_ui_tick(false);
 
   // finished online tile: into the cache, then lay the view out again
   int z, x, y, r; const uint8_t* i4;
@@ -1230,7 +1321,7 @@ void map_loop(uint32_t now) {
       ll_to_world(la, lo, mz, wx, wy);
       if (opt.follow) {
         if (fabs(wx - mcx) > 2 || fabs(wy - mcy) > 2) { mcx = wx; mcy = wy; map_layout(); }
-        if (fabs(mcx - m_marks_cx) > SW / 2 || fabs(mcy - m_marks_cy) > CH() / 2) list_dirty = true;
+        if (fabs(mcx - m_marks_cx) > MW / 2 || fabs(mcy - m_marks_cy) > MH / 2) list_dirty = true;
       } else if (me_z != mz || fabs(wx - me_wx) > 2 || fabs(wy - me_wy) > 2) map_layout();
       me_wx = wx; me_wy = wy; me_z = mz;
     }
@@ -1239,8 +1330,12 @@ void map_loop(uint32_t now) {
   static uint32_t last_drv = 0;
   if (now - last_drv > 1000) {
     last_drv = now;
-    if (update_drive_xy() && opt.trail && m_ovl) lv_obj_invalidate(m_ovl);
+    bool ch = update_drive_xy() && opt.trail;
+    if ((update_link() || ch) && m_ovl) lv_obj_invalidate(m_ovl);
   }
+  // you, pulsing teal while a drive runs
+  static uint32_t last_me = 0;
+  if (driving && now - last_me > 1600) { last_me = now; double la, lo; if (my_position(la, lo)) pulse_at(la, lo, C_ACCENT, 26, 1400, true); }
   if (MSMapNet::overlayVersion() != last_ovv) {
     last_ovv = MSMapNet::overlayVersion();
     update_overlay_xy();

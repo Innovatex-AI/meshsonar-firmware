@@ -52,7 +52,7 @@ static void adv_pick(lv_event_t* e) {
 }
 static void adv_open() {
   adv_close();
-  adv_pop = box(lv_layer_top(), SW, SH, NONE);
+  adv_pop = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(adv_pop, lv_color_black(), 0); lv_obj_set_style_bg_opa(adv_pop, LV_OPA_50, 0);
   lv_obj_add_flag(adv_pop, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(adv_pop, [](lv_event_t* ev) { if (lv_event_get_target_obj(ev) == adv_pop) adv_close(); }, LV_EVENT_CLICKED, nullptr);
@@ -284,7 +284,7 @@ static void pa_show() {
   int len = p.len < (int)sizeof(p.raw) ? p.len : (int)sizeof(p.raw);
   mesh::Packet pk;
   bool ok = len >= 2 && pk.readFrom(p.raw, (uint8_t)len);
-  pa_sheet = box(lv_layer_top(), SW, SH, NONE);
+  pa_sheet = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(pa_sheet, lv_color_black(), 0); lv_obj_set_style_bg_opa(pa_sheet, LV_OPA_60, 0);
   lv_obj_add_flag(pa_sheet, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* pnl = box(pa_sheet, SW - 12, SH - 12, C_SURF_HI, 12);
@@ -542,7 +542,7 @@ static void rt_btn(lv_event_t* e) { rt_end(lv_event_get_user_data(e) != nullptr,
 static void rt_dialog() {
   rt_close();
   ui_wake();
-  rt_ov = box(lv_layer_top(), SW, SH, NONE);
+  rt_ov = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(rt_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(rt_ov, LV_OPA_70, 0);
   lv_obj_add_flag(rt_ov, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* c = box(rt_ov, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);

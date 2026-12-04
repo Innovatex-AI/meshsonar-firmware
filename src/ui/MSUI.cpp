@@ -44,6 +44,7 @@ static uint8_t* rot_buf = nullptr;
 
 // current UI frame size (changes with rotation)
 int SW = 320, SH = 240;
+int DW = 320, RAIL = 0;
 
 // rotation state
 static int rot = 0;               // 0..3 quarter turns
@@ -70,7 +71,7 @@ static bool screen_off = false;
 // ---- UI objects (rebuilt on rotation) ----
 lv_obj_t* scr;
 static lv_obj_t *status_time, *status_icons, *status_ble, *status_unread, *status_newrpt, *status_drive;
-static lv_obj_t* nav; static lv_obj_t* nav_btn[5]; static lv_obj_t* nav_badge;
+static lv_obj_t* nav; static lv_obj_t* nav_btn[7]; static lv_obj_t* nav_badge;
 lv_obj_t* pages[P_COUNT];
 Page cur_page = P_HOME;
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
@@ -328,7 +329,7 @@ static void saver_update() {
 }
 static void saver_show() {
   if (ss_ov) lv_obj_delete(ss_ov);
-  ss_ov = box(lv_layer_top(), SW, SH, 0x000000);
+  ss_ov = box(lv_layer_top(), DW, SH, 0x000000);
   ss_time = label(ss_ov, &ms_font_52c, C_MUTED, "--:--");
   lv_obj_align(ss_time, LV_ALIGN_CENTER, 0, -14);
   ss_info = label(ss_ov, &ms_font_13, C_MUTED, "");
@@ -453,13 +454,18 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
 static uint32_t tick_cb() { return millis(); }
 
 // ------------------------------------------------------------------ navigation
-// Bottom bar: Home | Chats | Map | Tools | More. Every other page belongs to the tab it was opened from (origin_tab):
+// Portrait: bottom bar Home | Chats | Nodes | Drive | More. Landscape (0.4 redesign): a rail down the left side with
+// Home | Chats | Nodes | Drive | Tools | Settings | More (the screen is only 240 px tall, so the rail gives pages the
+// full height). Every other page belongs to the tab it was opened from (origin_tab):
 // that tab stays lit, and a back arrow that leads to the Tools or More hub returns to that tab instead (a screen opened
 // from a Home tile goes back to Home). Taps on the bar and the console "page" command go exactly where they say.
 void nav_cb(lv_event_t* e) { showPage((Page)(intptr_t)lv_event_get_user_data(e)); }
-static const Page NAV_PAGES[5] = { P_HOME, P_CHATS, P_MAP, P_TOOLS, P_MORE };
+static const Page NAV_P[5] = { P_HOME, P_CHATS, P_NODES, P_MAP, P_MORE };
+static const Page NAV_L[7] = { P_HOME, P_CHATS, P_NODES, P_MAP, P_TOOLS, P_SETTINGS, P_MORE };
+static const Page* NAV_PAGES = NAV_P;
+static int NAV_N = 5;
 static Page origin_tab = P_HOME;
-static bool is_tab(Page p) { for (int i = 0; i < 5; i++) if (NAV_PAGES[i] == p) return true; return false; }
+static bool is_tab(Page p) { for (int i = 0; i < NAV_N; i++) if (NAV_PAGES[i] == p) return true; return false; }
 void refresh_page(Page p, bool lists);
 static void show_page(Page p, bool exact);
 const char* page_name(Page p);
@@ -475,9 +481,13 @@ static void show_page(Page p, bool exact) {
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
   bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS);
-  if (full) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
-  for (int i = 0; i < 5; i++)
-    lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(NAV_PAGES[i] == origin_tab ? C_ACCENT : C_MUTED), 0);
+  if (full && !RAIL) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
+  for (int i = 0; i < NAV_N; i++) {
+    bool on = NAV_PAGES[i] == origin_tab;
+    lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(on ? C_ACCENT : C_MUTED), 0);
+    if (lv_obj_get_child_count(nav_btn[i]) > 1) lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 1), C(on ? C_ACCENT : C_MUTED), 0);
+    lv_obj_set_style_bg_opa(nav_btn[i], on && RAIL ? LV_OPA_20 : LV_OPA_TRANSP, 0);
+  }
   cur_page = p;
   refresh_page(p, true);
 }
@@ -492,7 +502,7 @@ bool pageByName(const char* n) {
 
 lv_obj_t* make_page(bool full) {
   lv_obj_t* p = box(scr, SW, full ? FH() : CH(), C_BG);
-  lv_obj_set_pos(p, 0, 18);
+  lv_obj_set_pos(p, RAIL, 18);
   lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
   return p;
 }
@@ -617,6 +627,7 @@ void onIncoming(const MSMessage* m) {
 // ------------------------------------------------------------------ status bar and nav
 static void build_chrome() {
   lv_obj_t* sb = box(scr, SW, 18, C_BG);
+  lv_obj_set_pos(sb, RAIL, 0);
   status_time = label(sb, &ms_font_11, C_TEXT, "--:--");
   lv_obj_align(status_time, LV_ALIGN_LEFT_MID, 6, 0);
   // what changed while you were not looking: unread messages, newly heard repeaters, a drive in progress
@@ -630,26 +641,51 @@ static void build_chrome() {
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   status_ble = label(sb, &ms_font_11, C_MUTED, "");
 
-  nav = box(scr, SW, 36, C_SURF);
-  lv_obj_set_pos(nav, 0, SH - 36);
-  lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_TOP, 0);
-  lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
-  lv_obj_set_style_border_width(nav, 1, 0);
-  static const char* names[5] = { LV_SYMBOL_HOME "\nHome", LV_SYMBOL_ENVELOPE "\nChats", LV_SYMBOL_GPS "\nDrive", LV_SYMBOL_LIST "\nTools", LV_SYMBOL_SETTINGS "\nMore" };
-  int bw = SW / 5;
-  for (int i = 0; i < 5; i++) {
-    lv_obj_t* b = box(nav, bw, 36, NONE);
-    lv_obj_set_pos(b, i * bw, 0);
-    pressable(b);
-    lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
-    lv_obj_t* l = label(b, &ms_font_11, C_MUTED, names[i]);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_line_space(l, -1, 0);
-    lv_obj_center(l);
-    nav_btn[i] = b;
+  static const char* const ICON_L[7] = { MSI_HOME, MSI_CHATS, MSI_NODES, MSI_CAR, MSI_TOOLS, MSI_SETTINGS, MSI_DOTS };
+  static const char* const NAME_P[5] = { "Home", "Chats", "Nodes", "Drive", "More" };
+  static const char* const ICON_P[5] = { MSI_HOME, MSI_CHATS, MSI_NODES, MSI_CAR, MSI_DOTS };
+  if (RAIL) {
+    NAV_PAGES = NAV_L; NAV_N = 7;
+    nav = box(scr, RAIL, SH, C_SURF);
+    lv_obj_set_pos(nav, 0, 0);
+    lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_RIGHT, 0);
+    lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
+    lv_obj_set_style_border_width(nav, 1, 0);
+    int bh = SH / NAV_N;
+    for (int i = 0; i < NAV_N; i++) {
+      lv_obj_t* b = box(nav, RAIL - 8, bh - 4, C_ACCENT, 10);
+      lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+      lv_obj_set_pos(b, 4, i * bh + 2);
+      pressable(b);
+      lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
+      lv_obj_t* l = label(b, &ms_icons_22, C_MUTED, ICON_L[i]);
+      lv_obj_center(l);
+      nav_btn[i] = b;
+    }
+    nav_badge = box(nav, 20, 14, C_ACCENT, 7);
+    lv_obj_set_pos(nav_badge, RAIL - 22, bh + 2);
+  } else {
+    NAV_PAGES = NAV_P; NAV_N = 5;
+    nav = box(scr, SW, NAV_H, C_SURF);
+    lv_obj_set_pos(nav, 0, SH - NAV_H);
+    lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
+    lv_obj_set_style_border_width(nav, 1, 0);
+    int bw = SW / NAV_N;
+    for (int i = 0; i < NAV_N; i++) {
+      lv_obj_t* b = box(nav, bw, NAV_H, NONE);
+      lv_obj_set_pos(b, i * bw, 0);
+      pressable(b);
+      lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
+      lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICON_P[i]);
+      lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
+      lv_obj_t* l = label(b, &ms_font_11, C_MUTED, NAME_P[i]);
+      lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -1);
+      nav_btn[i] = b;
+    }
+    nav_badge = box(nav, 20, 14, C_ACCENT, 7);
+    lv_obj_set_pos(nav_badge, bw + bw / 2 + 4, 1);
   }
-  nav_badge = box(nav, 16, 14, C_ACCENT, 7);
-  lv_obj_set_pos(nav_badge, bw + bw / 2 + 6, 2);
   lv_obj_t* bl = label(nav_badge, &ms_font_11, C_ON_ACCENT, "0");
   lv_obj_center(bl);
   lv_obj_add_flag(nav_badge, LV_OBJ_FLAG_HIDDEN);
@@ -936,7 +972,7 @@ void askYesNo(const char* title, const char* text, const char* yes, const char* 
   wake();
   yn_cb = cb; yn_ud = ud; yn_until = timeout_ms ? millis() + timeout_ms : 0;
   dialog_opened();
-  yn_ov = box(lv_layer_top(), SW, SH, NONE);
+  yn_ov = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(yn_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(yn_ov, LV_OPA_70, 0);
   lv_obj_add_flag(yn_ov, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* c = box(yn_ov, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
@@ -966,7 +1002,7 @@ void pickList(const char* title, const char* const* rows, int n, int current, vo
   wake();
   pk_cb = cb;
   dialog_opened();
-  pk_ov = box(lv_layer_top(), SW, SH, C_BG);
+  pk_ov = box(lv_layer_top(), DW, SH, C_BG);
   lv_obj_add_flag(pk_ov, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* hb = button(pk_ov, 44, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { if (!dialog_locked()) pick_close(-1); }, nullptr);
   lv_obj_set_pos(hb, 4, 3);
@@ -1029,7 +1065,7 @@ void askHold(const char* title, const char* text, const char* action, void (*cb)
   wake();
   hd_cb = cb; hd_ud = ud; hd_firing = false;
   dialog_opened();
-  hd_ov = box(lv_layer_top(), SW, SH, NONE);
+  hd_ov = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(hd_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(hd_ov, LV_OPA_70, 0);
   lv_obj_add_flag(hd_ov, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* c = box(hd_ov, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
@@ -1805,8 +1841,10 @@ void onDelivery(bool delivered) { notify_event(delivered ? NE_DELIVERED : NE_FAI
 static void build_ui() {
   scr = lv_screen_active();
   lv_obj_clean(scr);
-  SW = lv_display_get_horizontal_resolution(disp);
+  DW = lv_display_get_horizontal_resolution(disp);
   SH = lv_display_get_vertical_resolution(disp);
+  RAIL = DW > SH ? 46 : 0;   // landscape: nav rail on the left
+  SW = DW - RAIL;
   lv_obj_set_style_bg_color(scr, C(C_BG), 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < P_COUNT; i++) pages[i] = nullptr;
@@ -1824,7 +1862,7 @@ static void build_ui() {
 
 static void apply_rotation(int r) {
   r &= 3;
-  if (r == rot && SW == lv_display_get_horizontal_resolution(disp)) return;
+  if (r == rot && DW == lv_display_get_horizontal_resolution(disp)) return;
   rot = r;
   static const lv_display_rotation_t R[4] = { LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270 };
   bool kb_open = k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);

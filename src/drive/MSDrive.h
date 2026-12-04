@@ -40,6 +40,8 @@ void console(const char* arg);   // serial console "drive ..." (MSConsole)
 // ---- control
 bool start(const char* label = nullptr);   // false: refused, statusText() says why (phone app connected, no slot, ...)
 void stop();                               // a ping on the air finishes its listen window first
+bool paused();                             // paused by the user (0.4): no pings, distance or trail; time left out of the duration
+bool setPaused(bool on);                   // false when not driving
 bool pingNow();                            // manual ping while driving; false: skipped or not possible (statusText says why)
 
 // ---- settings (NVS "msdrive"), clamped to the ranges below; changes apply at once, also mid-drive

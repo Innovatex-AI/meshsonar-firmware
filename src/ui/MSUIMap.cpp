@@ -1300,7 +1300,8 @@ void map_loop(uint32_t now) {
   bool on = online_on();
   if (on != m_was_online) {
     m_was_online = on;
-    if (visible) { reset_tiles(); map_set_zoom(mz); map_layout(); map_update_chip(); }
+    reset_tiles();   // also when the map is not on screen: it redraws and asks for online tiles when it next shows
+    if (visible) { map_set_zoom(mz); map_layout(); map_update_chip(); }
   }
 
   pulses_poll(visible);

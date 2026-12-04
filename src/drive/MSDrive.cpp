@@ -410,12 +410,35 @@ void live(Live& o) {
   o.tw_age_s = tw_state ? (millis() - tw_ms) / 1000 : 0;
 }
 
+// ---- pause (0.4): no pings, no distance and no trail while paused; the paused time is left out of the duration
+static bool user_pause = false;
+static uint32_t pause_since = 0, paused_total_s = 0;   // RTC seconds
+bool paused() { return st != IDLE && user_pause; }
+bool setPaused(bool on) {
+  if (st == IDLE) { set_status("Not driving"); return false; }
+  if (on == user_pause) return true;
+  user_pause = on;
+  uint32_t now = rtc_now();
+  if (on) { pause_since = now; set_status("Paused: no pings until you resume"); }
+  else {
+    if (pause_since && now > pause_since) paused_total_s += now - pause_since;
+    pause_since = 0;
+    have_track = false; have_trail = false;   // no distance or trail line across the paused stretch
+    set_status("Driving");
+  }
+  return true;
+}
+
 void stats(Stats& o) {
   memset(&o, 0, sizeof(o));
   o.pings = s_pings; o.heard = s_heard; o.heard_pct = s_pings ? (uint8_t)((s_heard * 100 + s_pings / 2) / s_pings) : 0;
   o.distance_m = s_dist;
   uint32_t start = startedAt();
-  if (start) { uint32_t end = st != IDLE ? rtc_now() : s_end; o.duration_s = end > start ? end - start : 0; }
+  if (start) {
+    uint32_t end = st != IDLE ? rtc_now() : s_end; o.duration_s = end > start ? end - start : 0;
+    uint32_t p = paused_total_s + (user_pause && pause_since && end > pause_since ? end - pause_since : 0);
+    o.duration_s = o.duration_s > p ? o.duration_s - p : 0;
+  }
   o.repeaters = nreps; o.skipped = s_skipped;
   o.tw_asked = s_tw_asked; o.tw_answered = s_tw_ok; o.tw_asked_known = s_tw_known;
   if (nsnr > 0) {
@@ -486,6 +509,7 @@ static void finish_stop();
 bool start(const char* label) {
   if (!inited || !alloc_ws()) { set_status("Drive: out of memory"); return false; }
   if (st != IDLE) { set_status("Already driving"); return false; }
+  user_pause = false; pause_since = 0; paused_total_s = 0;
   // 0.4: a phone app may stay connected (MSRoute keeps the drive's command replies away from it); don't also drive from the app
   if (SPIFFS.totalBytes() - SPIFFS.usedBytes() < SPIFFS_SPARE + 16 * 1024) { set_status("Storage full: upload or remove drives"); return false; }
   int named = -1;
@@ -545,6 +569,8 @@ void stop() {
 }
 
 static void finish_stop() {
+  if (user_pause && pause_since) { uint32_t n = rtc_now(); if (n > pause_since) paused_total_s += n - pause_since; }
+  user_pause = false; pause_since = 0;
   flush_trail();
   uint32_t end = rtc_now();
   if (end < startedAt()) end = startedAt();
@@ -828,6 +854,7 @@ static void listen_step(uint32_t now) {
 bool pingNow() {
   if (st == IDLE) { set_status("Not driving"); return false; }
   if (st == PAUSED) { set_status("Phone app connected: paused"); return false; }
+  if (user_pause) { set_status("Paused: resume to ping"); return false; }
   if (listening) { set_status("Still listening to the last ping"); return false; }
   return do_ping(true, millis());
 }
@@ -868,6 +895,7 @@ static void drive_loop(uint32_t now) {
   if (listening) { listen_step(now); if (!listening && stopping) finish_stop(); return; }
   if (stopping) { finish_stop(); return; }
   if (st == PAUSED) { st = RUNNING; set_status("Driving"); }   // (before 0.4 a connected phone app paused the drive)
+  if (user_pause) return;   // paused by the user: the ping on the air finished above; nothing else until resume
   if (now - last_track_ms >= 1000) { last_track_ms = now; track(now); }
   if (!gps_fix) {
     if (!nofix_since) nofix_since = now;
@@ -1480,6 +1508,9 @@ void console(const char* arg) {
   } else if (strcmp(a, "start") == 0) {
     bool ok = start(rest && *rest ? rest : nullptr);
     Serial.printf("%s drive start: %s\n", ok ? "OK" : "ERR", status_txt);
+  } else if (strcmp(a, "pause") == 0 || strcmp(a, "resume") == 0) {
+    bool ok = setPaused(a[0] == 'p');
+    Serial.printf("%s %s: %s\n", ok ? "OK" : "ERR", a, status_txt);
   } else if (strcmp(a, "stop") == 0) {
     stop(); Serial.printf("OK drive stop: %s\n", status_txt);
   } else if (strcmp(a, "now") == 0) {

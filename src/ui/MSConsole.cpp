@@ -1,3 +1,4 @@
+#include "MSBrokers.h"
 #include "MSBoard.h"
 #include "MSConsole.h"
 #include "MSCmd.h"
@@ -224,6 +225,16 @@ static void run(char* cmd) {
       the_mesh.getNumContacts(), ms_channel_count(), T->messageCount(), T->unread(), (unsigned)MSBoard::caps().psram_bytes,
       MSBoard::resetReason(), MSBoard::lastCrashNote(), (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount(),
       (unsigned long)(millis() / 1000));
+  } else if (strcmp(cmd, "broker") == 0) {   // broker: slots and presets; broker <slot 1|2> <preset id|off>
+    if (arg) {
+      int slot = atoi(arg) - 1; const char* id = strchr(arg, ' ');
+      if (id) { id++; MSBrokers::setSlotPreset(slot, strcmp(id, "off") == 0 ? -1 : MSBrokers::findPreset(id)); }
+    }
+    for (int i = 0; i < MSBrokers::slots(); i++) {
+      int p = MSBrokers::slotPreset(i);
+      Serial.printf("BROKER slot %d: %s (%s)\n", i + 1, p < 0 ? "off" : MSBrokers::preset(p).id, MSBrokers::slotState(i));
+    }
+    if (!arg) { Serial.print("BROKER presets:"); for (int i = 0; i < MSBrokers::presetCount(); i++) Serial.printf(" %s", MSBrokers::preset(i).id); Serial.println(); }
   } else if (strcmp(cmd, "screen") == 0 && arg) {   // screen off|on: the idle-sleep path (screen off, CPU speed)
     if (strcmp(arg, "off") == 0) MSUI::ui_sleep(); else MSUI::ui_wake();
     Serial.printf("OK screen %s cpu=%u MHz\n", arg, (unsigned)getCpuFrequencyMhz());

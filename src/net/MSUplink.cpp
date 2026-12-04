@@ -2,6 +2,7 @@
 #include "MSWifi.h"
 #include "MSCmd.h"
 #include "MSToken.h"
+#include "MSBrokers.h"
 #include "MSPayload.h"
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/BaseSerialInterface.h>
@@ -215,6 +216,7 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
   if (millis() - heard_hour_start > 3600000UL) { heard_hour_start = millis(); heard_hour_count = 0; }
   heard_hour_count++;
 
+  if (share_on && iata_code[0] && rec_in_region(r)) MSBrokers::onPacket(r.ts, r.ms, r.snr4, r.rssi, r.raw, r.len);   // extra brokers: live only
   portENTER_CRITICAL(&q_mux);
   if (pend_n < PEND_MAX) pend[pend_n++] = r;
   if (recent && r.shared && share_mode == SHARE_HANDOFF) {
@@ -433,7 +435,7 @@ static void mqtt_start() {
   cfg.client_id = client_id;
   cfg.keepalive = 60;
   cfg.crt_bundle_attach = esp_crt_bundle_attach;
-  cfg.buffer_size = 1024;
+  cfg.buffer_size = 1536;   // a packet body with the observer fields is up to about 1060 bytes + topic
   cfg.task_stack = 4608;
   cfg.reconnect_timeout_ms = 15000;
   cfg.network_timeout_ms = 15000;
@@ -487,23 +489,31 @@ static int publish_packet(const Rec& r, bool backlog) {
   return esp_mqtt_client_publish(client, topic, body, o, backlog ? 1 : 0, 0);   // backlog: QoS 1, cleared only on the broker's ack
 }
 
-static void publish_status() {
-  char topic[96], ts[40], name[70];
-  MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "status");
+// status JSON for MeshSonar and the extra brokers (MSBrokers); PSRAM extra buffer allocated once (UI loop only)
+static int build_status(char* body, size_t body_n) {
+  char ts[40], name[70];
   MSPayload::isoTime(rtc_clock.getCurrentTime(), 0, ts, sizeof(ts));
   MSPayload::jsonName(the_mesh.getNodePrefs()->node_name, name, sizeof(name));
   NodePrefs* p = the_mesh.getNodePrefs();
   MSPayload::Status st = { name, key_hex, ts, MS_FW_VERSION, MS_MODEL_NAME, p->freq, p->bw, p->sf, p->cr,
                            (uint32_t)(millis() / 1000), (unsigned)board.getBattMilliVolts(), heard_total };
   // MeshSonar identity and flags for the app and the server ("meshsonar" object, ignored by the ingest's status row).
-  // Both buffers in PSRAM, allocated once (UI loop only).
-  static char* extra = nullptr; static char* body = nullptr;
-  const size_t EXTRA_N = 200, BODY_N = 800;
-  if (!body) { extra = (char*) heap_caps_malloc(EXTRA_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); body = (char*) heap_caps_malloc(BODY_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
-  if (!body || !extra) return;
-  if (MSPayload::statusExtra(extra, EXTRA_N, MS_FW_VERSION, MS_CORE_VERSION, MS_FW_BOARD, cap_on, share_on, wd_on, linked(), MS_APP_API_VERSION) > 0)
+  static char* extra = nullptr;
+  const size_t EXTRA_N = 200;
+  if (!extra) extra = (char*) heap_caps_malloc(EXTRA_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (extra && MSPayload::statusExtra(extra, EXTRA_N, MS_FW_VERSION, MS_CORE_VERSION, MS_FW_BOARD, cap_on, share_on, wd_on, linked(), MS_APP_API_VERSION) > 0)
     st.meshsonar_json = extra;
-  int o = MSPayload::statusBody(body, BODY_N, st);
+  return MSPayload::statusBody(body, body_n, st);
+}
+
+static void publish_status() {
+  char topic[96];
+  MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "status");
+  static char* body = nullptr;
+  const size_t BODY_N = 800;
+  if (!body) body = (char*) heap_caps_malloc(BODY_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!body) return;
+  int o = build_status(body, BODY_N);
   if (o > 0) esp_mqtt_client_publish(client, topic, body, o, 0, 0);
 }
 
@@ -611,6 +621,8 @@ void begin(MultiSerialInterface* mux) {
   MSToken::hexUpper(the_mesh.self_id.pub_key, 32, key_hex);
   snprintf(username, sizeof(username), "v1_%s", key_hex);
   snprintf(client_id, sizeof(client_id), "meshsonar_%.13s", key_hex);
+  MSBrokers::begin(key_hex);
+  MSBrokers::setStatusBuilder(build_status);
   mbedtls_platform_set_calloc_free(tls_calloc, free);
   if (mux) mux->addInterface(InterfaceType::NONE, &tap);
   strcpy(state, share_mode == SHARE_LIVE ? "Waiting for Wi-Fi" : share_on ? "Hand off: waiting for the phone or Wi-Fi" : "Sharing off");
@@ -618,6 +630,7 @@ void begin(MultiSerialInterface* mux) {
 
 void loop() {
   uint32_t now = millis();
+  MSBrokers::loop();
   { Rec pr; fill_position(pr); if (pr.lat || pr.lon) { last_lat = pr.lat; last_lon = pr.lon; last_pos = true; } }
   if (now - last_flush > 30000 || pend_n > PEND_MAX / 2) { last_flush = now; flush_log(); }
 

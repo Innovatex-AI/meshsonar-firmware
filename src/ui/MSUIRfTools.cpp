@@ -454,7 +454,7 @@ void refresh_rftools() {
   }
 }
 
-static void rftools_open(int mode) {
+void rftools_open(int mode) {
   if (mode < 0 || mode >= RT_COUNT) return;
   if (MSRfTools::scanning() && mode != RT_SCAN) MSRfTools::scanStop(MSRfTools::ST_LEFT_PAGE);
   rt_mode = mode;
@@ -498,7 +498,9 @@ void rftools_loop(uint32_t now) {
 // ------------------------------------------------------------------ Tools tiles
 static lv_obj_t* rt_tile_st[RT_COUNT];
 void rftools_tiles(lv_obj_t* grid, int w) {
-  for (int i = 0; i < RT_COUNT; i++)
+  // tiles for the tools that are not elsewhere: Noise floor opens from Radio stats; Hear me is the Discover page's
+  // two-way verdict (console "hearme" keeps the test)
+  for (int i : { (int)RT_SCAN, (int)RT_BUDGET })
     tile(grid, w, RT_ICON[i], RT_TILE[i], rt_tile_cb, (void*)(intptr_t)i, &rt_tile_st[i], &ms_icons_22, i == RT_SCAN ? C_BEACON : C_ACCENT);
 }
 void rftools_tiles_refresh() {

@@ -37,8 +37,9 @@ static lv_obj_t *tl_body, *tl_stats;
 enum { TS_NOISE, TS_LAST, TS_TX, TS_RX, TS_RECV, TS_ERR, TS_SENT, TS_BUDGET, TS_COUNT };
 static lv_obj_t* ts_v[TS_COUNT];
 static lv_obj_t* tl_st[L_COUNT];
-static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_RFMON, L_TRACE, L_RADIO, L_STATS, L_GPS,
-                                 L_SONAR, L_ADVERT };   // Sensors moved to Device info; Advert asks nearby or whole mesh
+// Field tools only (0.4): radio and MeshSonar settings moved to Settings. Then Channel scan and Link budget
+// (MSUIRfTools.cpp) make a 3 x 3 grid; the noise-floor chart opens from Radio stats.
+static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_TRACE, L_RFMON, L_ADVERT, L_GPS, L_STATS };
 
 // Advert: one tile, two choices (nearby = zero hop, whole mesh = flood)
 static lv_obj_t* adv_pop = nullptr;
@@ -185,6 +186,7 @@ void build_tools() {
   ts_v[TS_TX] = fact(g, F_HALF, "TX airtime");       ts_v[TS_RX] = fact(g, F_HALF, "RX airtime");
   ts_v[TS_RECV] = fact(g, F_WIDE, "Received (flood · direct)"); ts_v[TS_ERR] = fact(g, F_WIDE, "Receive errors");
   ts_v[TS_SENT] = fact(g, F_WIDE, "Sent (flood · direct)");     ts_v[TS_BUDGET] = fact(g, F_WIDE, "TX budget");
+  button(tl_stats, SW - 12, 34, C_SURF_HST, C_TEXT, "Noise floor: last hour and 24 h", [](lv_event_t*) { rftools_open(0); }, nullptr);
 }
 
 void refresh_tools() {
@@ -481,7 +483,7 @@ static void rd_load() {
   e_freq = p->freq; e_bw = p->bw; e_sf = p->sf; e_cr = p->cr; e_tx = p->tx_power_dbm;
   rd_loaded = true;
 }
-static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; showPage(P_TOOLS); }
+static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; settings_return = -1; showPage(P_SETTINGS); }   // Settings > Radio (0.4)
 static void name_done(const char* n) { if (*n) { MSCmd::setName(n); toast("Name", "Saved. Send an advert so others see it.", -1); } }
 static void freq_done(const char* t) { float f = atof(t); if (f >= 150 && f <= 2500) { e_freq = f; refresh_radio(); } else toast("Frequency", "Enter MHz, e.g. 910.525", -1); }
 

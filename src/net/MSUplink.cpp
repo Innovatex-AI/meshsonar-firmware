@@ -2,6 +2,7 @@
 #include "MSWifi.h"
 #include "MSCmd.h"
 #include "MSToken.h"
+#include "MSFsWriter.h"
 #include "MSRoute.h"
 #include "MSBrokers.h"
 #include "MSPayload.h"
@@ -302,19 +303,20 @@ static void bk_remove(uint32_t seq) {
 
 // marks live in a small SPIFFS file (wear-levelled across the whole data area), not in NVS: they change every 30 s
 static const char* BK_PATH = "/msbk.bin";
-static void bk_save() {
+static void bk_save() {   // through the background writer (whole file, tmp + rename)
   if (!bk_dirty) return;
-  File f = SPIFFS.open(BK_PATH, FILE_WRITE);
-  if (!f) return;
+  size_t n = 12 + nbk * sizeof(Range);
+  uint8_t* b = (uint8_t*) heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!b) return;
   uint8_t hdr[8] = { 'M', 'B', 'K', 1, (uint8_t)bk_file, (uint8_t)nbk, 0, 0 };
-  f.write(hdr, 8);
-  f.write((const uint8_t*)&bk_off, 4);
-  f.write((const uint8_t*)bk, nbk * sizeof(Range));
-  f.close();
-  bk_dirty = false;
+  memcpy(b, hdr, 8); memcpy(b + 8, &bk_off, 4); memcpy(b + 12, bk, nbk * sizeof(Range));
+  if (MSFs::replace(BK_PATH, b, n)) bk_dirty = false;
+  heap_caps_free(b);
 }
 
 static void bk_load() {
+  { char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", BK_PATH);   // a replace cut short by a power loss
+    if (!SPIFFS.exists(BK_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, BK_PATH); }
   File f = SPIFFS.open(BK_PATH, FILE_READ);
   if (!f) return;
   uint8_t hdr[8];
@@ -335,27 +337,36 @@ static void flush_log() {
   n = pend_n; memcpy(local, pend, n * sizeof(Rec)); pend_n = 0;
   portEXIT_CRITICAL(&q_mux);
   if (n == 0) return;
-  File f = SPIFFS.open(LOG_PATH, FILE_APPEND);
-  if (!f) return;
-  if (f.size() > LOG_MAX) {
-    f.close();
-    SPIFFS.remove(LOG_OLD);
-    SPIFFS.rename(LOG_PATH, LOG_OLD);
+  // The file work goes to the background writer (MSFsWriter, in order); here only bytes are built. The log size is
+  // tracked so rotation is decided without opening the file.
+  static int32_t log_size = -1;
+  if (log_size < 0) { File f = SPIFFS.open(LOG_PATH, FILE_READ); log_size = f ? (int32_t)f.size() : 0; if (f) f.close(); }
+  if ((size_t)log_size > LOG_MAX) {
+    MSFs::rotate(LOG_PATH, LOG_OLD);
+    log_size = 0;
     log_gen++;
     if (bk_file == 1) { bk_file = 0; } else { bk_off = 0; }   // the cursor's file moved (or the old file it read is gone)
     bk_dirty = true;
-    f = SPIFFS.open(LOG_PATH, FILE_APPEND);
-    if (!f) return;
   }
+  size_t cap = 0; for (int i = 0; i < n; i++) cap += 24 + local[i].len;
+  uint8_t* out = (uint8_t*) heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!out) {   // no memory: put them back for the next flush
+    portENTER_CRITICAL(&q_mux);
+    int room = PEND_MAX - pend_n, k = n < room ? n : room;
+    memmove(pend + k, pend, pend_n * sizeof(Rec)); memcpy(pend, local, k * sizeof(Rec)); pend_n += k;
+    portEXIT_CRITICAL(&q_mux);
+    return;
+  }
+  size_t o = 0;
   for (int i = 0; i < n; i++) {
     const Rec& r = local[i];
-    uint8_t hdr[24];
+    uint8_t* hdr = out + o;
     hdr[0] = 0xA5; hdr[1] = r.kind; hdr[2] = r.len; hdr[3] = (uint8_t)r.snr4;
     memcpy(hdr + 4, &r.seq, 4); memcpy(hdr + 8, &r.ts, 4); memcpy(hdr + 12, &r.ms, 2);
     hdr[14] = (uint8_t)r.rssi; hdr[15] = (uint8_t)(0x80 | (r.shared ? 1 : 0));   // bit 7: flags valid, bit 0: shared
     memcpy(hdr + 16, &r.lat, 4); memcpy(hdr + 20, &r.lon, 4);
-    f.write(hdr, sizeof(hdr));
-    if (r.len) f.write(r.raw, r.len);
+    o += 24;
+    if (r.len) { memcpy(out + o, r.raw, r.len); o += r.len; }
     logged++;
     if (r.shared && r.kind == 0) {
       bool sent = false;
@@ -363,7 +374,9 @@ static void flush_log() {
       if (!sent) bk_add(r.seq);
     }
   }
-  f.close();
+  MSFs::append(LOG_PATH, out, o);
+  log_size += o;
+  heap_caps_free(out);
   Preferences p;
   if (p.begin("msup", false)) { p.putUInt("seq", next_seq); p.end(); }
   bk_dirty = true;

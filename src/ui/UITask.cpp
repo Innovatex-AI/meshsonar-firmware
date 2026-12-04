@@ -1,4 +1,5 @@
 #include <esp_task_wdt.h>
+#include "MSFsWriter.h"
 #include "MSBoard.h"
 #include "UITask.h"
 #include "MSUI.h"
@@ -77,6 +78,8 @@ MSMsgX* UITask::xFor(uint32_t id) {
 }
 void UITask::xLoad() {
   if (!_x) return;
+  { char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", MSX_PATH);   // a background replace cut short by a power loss
+    if (!SPIFFS.exists(MSX_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, MSX_PATH); }
   File f = SPIFFS.open(MSX_PATH, "r");
   if (!f) return;
   if (f.size() == (size_t)(4 + MSX_N * sizeof(MSMsgX))) {
@@ -88,11 +91,13 @@ void UITask::xLoad() {
 void UITask::xSaveIfDue() {
   if (!_x || !_x_dirty_ms || millis() - _x_dirty_ms < 5000) return;
   _x_dirty_ms = 0;
-  File f = SPIFFS.open(MSX_PATH, "w");
-  if (!f) return;
-  uint32_t head = _x_head; f.write((const uint8_t*)&head, 4);
-  f.write((const uint8_t*)_x, MSX_N * sizeof(MSMsgX));
-  f.close();
+  // written by the background writer (MSFsWriter): a 1-2 s SPIFFS stall here froze the screen and the mesh
+  size_t n = 4 + MSX_N * sizeof(MSMsgX);
+  uint8_t* b = (uint8_t*) heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!b) { _x_dirty_ms = millis(); return; }
+  uint32_t head = _x_head; memcpy(b, &head, 4); memcpy(b + 4, _x, MSX_N * sizeof(MSMsgX));
+  if (!MSFs::replace(MSX_PATH, b, n)) _x_dirty_ms = millis();   // queue full: try again in 5 s
+  heap_caps_free(b);
 }
 static void x_from_packet(MSMsgX* x, mesh::Packet* pkt) {
   if (!x || !pkt) return;
@@ -109,6 +114,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
                    const char* /*fw_build_date*/) {
   _interfaceManager = serial;
   MSBoard::begin();   // board facts, FEM type, restart record (before anything that can crash)
+  MSFs::begin();      // flash writes off the main loop
   // Main-loop watchdog: if the loop (UI, mesh, drive) ever stops for 20 s the radio restarts by itself and Device info
   // shows "task watchdog" with the page it was on, instead of hanging until someone presses reset. 20 s, not the 5 s
   // default: the heaviest normal work in the loop (message store compaction, Bluetooth file writes) takes a few seconds.
@@ -175,43 +181,41 @@ MSMessage* UITask::findById(uint32_t id) {
   return nullptr;
 }
 
+// Message store writes go through the background writer (MSFsWriter, in order): appends, update records and the
+// compaction (the whole ring as one fresh file) never stall the main loop. The file size is tracked here.
+static int32_t s_msg_file = -1;
 void UITask::persistAdd(const MSMessage& m) {
-  File f = SPIFFS.open(MSG_PATH, FILE_APPEND);
-  if (!f) return;
-  if (f.size() > MSG_FILE_MAX) {   // compact: rewrite the ring (newest MS_MAX_MESSAGES) as one fresh file
-    f.close();
-    File g = SPIFFS.open("/msgs.tmp", FILE_WRITE);
-    if (g) {
-      for (int i = 0; i < _msg_count; i++) { const MSMessage* x = message(i); if (x->id == m.id) continue; g.write('M'); g.write((const uint8_t*)x, sizeof(MSMessage)); }
-      g.close();
-      SPIFFS.remove(MSG_PATH);
-      SPIFFS.rename("/msgs.tmp", MSG_PATH);
+  if (s_msg_file < 0) { File f = SPIFFS.open(MSG_PATH, FILE_READ); s_msg_file = f ? (int32_t)f.size() : 0; if (f) f.close(); }
+  if ((size_t)s_msg_file > MSG_FILE_MAX) {   // compact: the ring (newest MS_MAX_MESSAGES) as one fresh file
+    size_t n = (size_t)_msg_count * (1 + sizeof(MSMessage));
+    uint8_t* b = (uint8_t*) heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (b) {
+      size_t o = 0;
+      for (int i = 0; i < _msg_count; i++) { const MSMessage* x = message(i); if (x->id == m.id) continue; b[o++] = 'M'; memcpy(b + o, x, sizeof(MSMessage)); o += sizeof(MSMessage); }
+      if (MSFs::replace(MSG_PATH, b, o)) s_msg_file = (int32_t)o;
+      heap_caps_free(b);
     }
-    f = SPIFFS.open(MSG_PATH, FILE_APPEND);
-    if (!f) return;
   }
-  f.write('M');
-  f.write((const uint8_t*)&m, sizeof(MSMessage));
-  f.close();
+  uint8_t rec[1 + sizeof(MSMessage)];
+  rec[0] = 'M'; memcpy(rec + 1, &m, sizeof(MSMessage));
+  if (MSFs::append(MSG_PATH, rec, sizeof(rec))) s_msg_file += sizeof(rec);
 }
 
 void UITask::persistUpdate(const MSMessage& m) {
-  File f = SPIFFS.open(MSG_PATH, FILE_APPEND);
-  if (!f) return;
   uint8_t u[16];
   u[0] = 'U';
   memcpy(u + 1, &m.id, 4);
   u[5] = m.status; u[6] = m.attempt; u[7] = m.flags;
   memcpy(u + 8, &m.timeout_ms, 4);
   memcpy(u + 12, &m.ack, 4);
-  f.write(u, 16);
-  f.close();
+  if (MSFs::append(MSG_PATH, u, 16)) s_msg_file += 16;
 }
 
 void UITask::loadStore() {
   // A compaction writes /msgs.tmp, removes the store, then renames: a power cut between the last two steps leaves only
   // the complete .tmp. Finish the rename so the history is not lost.
   if (!SPIFFS.exists(MSG_PATH) && SPIFFS.exists("/msgs.tmp")) SPIFFS.rename("/msgs.tmp", MSG_PATH);
+  { char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", MSG_PATH); if (!SPIFFS.exists(MSG_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, MSG_PATH); }
   File f = SPIFFS.open(MSG_PATH, FILE_READ);
   if (!f) return;
   MSMessage tmp;

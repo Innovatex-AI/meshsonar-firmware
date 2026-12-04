@@ -597,7 +597,7 @@ static int text_w(const char* t, const lv_font_t* f) { return lv_text_get_width(
 // colour and the group name on the first line, the group's current values in grey on the second. In landscape the
 // three rows share the page height when they fit, so the whole menu is in view without scrolling.
 static void st_tiles(lv_obj_t* body) {
-  int iw = SW - 12, gap = 6, cols = portrait() ? 2 : 3;
+  int iw = SW - 12, gap = 6, cols = 2;   // 2 across in both orientations: 3 across beside the rail cut every name
   int w = (iw - (cols - 1) * gap) / cols;
   int l11 = lv_font_get_line_height(&ms_font_11);
   int ih = lv_font_get_line_height(&ms_icons_22);
@@ -605,14 +605,8 @@ static void st_tiles(lv_obj_t* body) {
   // rail: about 83 px) cannot hold a name beside a 22 px icon, so there the icon sits on its own line and the name
   // (its short form when the full one does not fit) goes under it at 13 px, full width.
   int room = w - 10 - 22 - 6 - 8;
-  const lv_font_t* nf = nullptr;
-  const lv_font_t* fonts[2] = { &ms_font_15b, &ms_font_13 };
-  for (int k = 0; k < 2 && !nf; k++) {
-    bool ok = true;
-    for (int i = 0; i < NCATS; i++) if (text_w(CATS[i].title, fonts[k]) > room) ok = false;
-    if (ok) nf = fonts[k];
-  }
-  bool stacked = nf == nullptr;
+  const lv_font_t* nf = &ms_font_15b;   // a name that does not fit at 15 px uses its short form (per tile)
+  bool stacked = w < 110;
   if (stacked) { nf = &ms_font_13; room = w - 16; }
   int nl = lv_font_get_line_height(nf);
   int top = stacked ? ih + nl : (ih > nl ? ih : nl);
@@ -630,7 +624,7 @@ static void st_tiles(lv_obj_t* body) {
     lv_obj_add_event_cb(t, st_cat_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* ic = label(t, &ms_icons_22, *CATS[i].color, CATS[i].icon);
     const char* name = CATS[i].title;
-    if (stacked && text_w(name, nf) > room) name = CATS[i].short_title;
+    if (text_w(name, nf) > room) name = CATS[i].short_title;
     lv_obj_t* nm = label(t, nf, C_TEXT, name);
     lv_obj_set_size(nm, room, nl);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);

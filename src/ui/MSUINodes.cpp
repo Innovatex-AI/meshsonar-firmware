@@ -271,15 +271,15 @@ void build_nodes() {
   // header: back, "Nodes · 82", "● 9 live", search, discover
   lv_obj_t* h = box(p, SW, 32, C_BG);
   (void)nodes_back;   // Nodes has its own nav button (0.4 redesign): no back arrow
-  lv_obj_t* db = button(h, 32, 26, C_ACCENT, C_ON_ACCENT, nullptr, disc_cb, nullptr);
+  lv_obj_t* db = button(h, 30, 26, C_ACCENT, C_ON_ACCENT, nullptr, disc_cb, nullptr);
   lv_obj_center(label(db, &ms_icons_14, C_ON_ACCENT, MSI_DISCOVER));
   lv_obj_align(db, LV_ALIGN_RIGHT_MID, -4, 0);
-  lv_obj_t* sb = button(h, 32, 26, C_SURF_HI, C_MUTED, LV_SYMBOL_EYE_OPEN, search_cb, nullptr);
-  lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -40, 0);
+  lv_obj_t* sb = button(h, 30, 26, C_SURF_HI, C_MUTED, LV_SYMBOL_EYE_OPEN, search_cb, nullptr);
+  lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -38, 0);
   n_live = label(h, &ms_font_11, C_GOOD, "");
-  lv_obj_align(n_live, LV_ALIGN_RIGHT_MID, -80, 0);
+  lv_obj_align(n_live, LV_ALIGN_RIGHT_MID, -72, 0);
   n_title = label(h, &ms_font_15b, C_TEXT, "Nodes");
-  lv_obj_set_size(n_title, SW - 8 - 84 - 40, lv_font_get_line_height(&ms_font_15b)); lv_label_set_long_mode(n_title, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(n_title, SW - 8 - 72 - 40, lv_font_get_line_height(&ms_font_15b)); lv_label_set_long_mode(n_title, LV_LABEL_LONG_DOT);
   lv_obj_align(n_title, LV_ALIGN_LEFT_MID, 8, 0);
   // filter pills (scroll sideways), then the sort pill
   lv_obj_t* row = box(p, SW, 28, NONE);

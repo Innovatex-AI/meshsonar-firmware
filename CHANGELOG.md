@@ -5,6 +5,18 @@ Licence: GPL-3.0 from this release (0.3.1 and earlier stay MIT). Built on MeshCo
 channel-message crash). Research behind it: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`.
 
 Look and layout
+- Redesigned screens (Andy approved the mockups 2026-12-04): landscape has a navigation rail on the left (Home, Chats,
+  Nodes, Drive, Tools, Settings, More), portrait an icon bar (Home, Chats, Nodes, Drive, More). One colour per area:
+  blue chats, purple people, amber radio and repeaters, green drive, teal MeshSonar and your own messages.
+- Home: big clock and six live cards (Chats, Nodes, Mesh packets per hour, Radio, Drive, MeshSonar), each opens its screen.
+- Chats: type badges, unread pills, your last message's delivery state; conversations show delivered / retrying 2 of 3 /
+  heard by N / not delivered under each of your messages.
+- Nodes: rows (portrait) or cards (landscape) with type, hops, distance and direction, signal bars and age; signal from
+  every advert heard.
+- Settings: the nine groups as tiles with their current values.
+- Drive: Live (map with each ping coloured heard / weak / none, two-way, next ping), Stats (8 figures and SNR per ping),
+  Repeaters (who carried you, trace / node / map), History (past drives, upload state, CSV / KML / GPX).
+- SOS (Tools) and "Share position when moving" (Privacy), both off until set up.
 - Map: town names (GeoNames) where the tiles have none: online tiles, outside the pack, enlarged tiles. A few per screen,
   no overlaps, all three themes. Map options > Town names.
 - Privacy > Share position when moving (Off by default): a nearby advert after moving 500 m / 1 km / 5 km, at most every

@@ -682,7 +682,8 @@ static void chart_draw_cb(lv_event_t* e) {
   if (!ch_n || !ch_snr) return;
   lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d); d.bg_opa = LV_OPA_COVER;
   for (int i = 0; i < ch_n; i++) {
-    int x1 = oa.x1 + 2 + i * w / ch_n, x2 = oa.x1 + 2 + (i + 1) * w / ch_n - 1;
+    int slot = w / ch_n > 8 ? 8 : w / ch_n;   // bars never wider than 8 px: one ping is a bar, not a line across the chart
+    int x1 = oa.x1 + 2 + (slot == 8 ? i * 8 : i * w / ch_n), x2 = slot == 8 ? x1 + 6 : oa.x1 + 2 + (i + 1) * w / ch_n - 1;
     if (x2 - x1 >= 2) x2--;   // a gap between bars when there is room
     if (x2 < x1) x2 = x1;
     int k = ch_kind[i];
@@ -774,7 +775,7 @@ static void stats_build(lv_obj_t* pn) {
   lv_obj_set_style_pad_all(g, 4, 0);
   flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(g, LV_OBJ_FLAG_EVENT_BUBBLE);
-  int cols = por ? 2 : 4;
+  int cols = por ? 2 : 3;   // 3 across beside the rail: 4 cut every title (the page scrolls)
   int cw = (SW - 8 - (cols - 1) * 4) / cols;
   static const char* T8[8] = { "HEARD", "DISTANCE", "BEST SNR", "REPEATERS", "TWO-WAY", "NEW CELLS", "SKIPPED", "UPLOADED" };
   static const uint32_t* C8[8] = { &C_GOOD, &C_ACCENT, &C_GOOD, &C_BEACON, &C_BEACON, &C_ACCENT, &C_MUTED, &C_ACCENT };
@@ -930,19 +931,19 @@ static void hist_fill() {
     lv_obj_set_style_pad_all(row, 0, 0); lv_obj_set_style_margin_left(row, 4, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
     char when[32] = "time not set";
-    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), "%a %b %d · %H:%M", &lt); }
+    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), "%b %d · %H:%M", &lt); }
     char a[48]; snprintf(a, sizeof(a), "%s%s", di.label[0] ? di.label : when, di.running ? " (now)" : "");
     char pc[8]; snprintf(pc, sizeof(pc), "%u%%", di.heard_pct);
     lv_obj_t* p = label(row, &ms_font_15b, di.pings == 0 ? C_MUTED : di.heard_pct >= 50 ? C_GOOD : di.heard_pct > 0 ? C_BEACON : C_DANGER, di.pings ? pc : "—");
     lv_obj_set_pos(p, 8, (rh - lh(&ms_font_15b)) / 2);
     lv_obj_t* t = label(row, &ms_font_13, C_TEXT, a);
-    lv_obj_set_width(t, w - 54 - 90); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, 54, 4);
+    lv_obj_set_size(t, w - 54 - 90, lh(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, 54, 4);   // one line
     char mi[16]; fmt_mi(mi, sizeof(mi), di.dist_m);
     char b[80];
     if (di.id == MSDrive::driveId()) snprintf(b, sizeof(b), "%s · %u pings · %d rptrs", mi, (unsigned)di.pings, MSDrive::repeaterCount());
     else snprintf(b, sizeof(b), "%s · %u pings", mi, (unsigned)di.pings);
     lv_obj_t* s = label(row, &ms_font_11, C_MUTED, b);
-    lv_obj_set_width(s, w - 62); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT); lv_obj_set_pos(s, 54, 4 + lh(&ms_font_13));
+    lv_obj_set_size(s, w - 62, lh(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT); lv_obj_set_pos(s, 54, 4 + lh(&ms_font_13));
     char u[40]; uint32_t uc;
     if (di.synced) { snprintf(u, sizeof(u), "uploaded"); uc = C_GOOD; }
     else if (di.pings == 0) { snprintf(u, sizeof(u), "nothing to send"); uc = C_MUTED; }

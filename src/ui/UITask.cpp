@@ -107,12 +107,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
                    const char* /*fw_build_date*/) {
   _interfaceManager = serial;
   MSBoard::begin();   // board facts, FEM type, restart record (before anything that can crash)
-#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
-  // USB serial (HWCDC): wait at most 10 ms for a computer to take log output, not the framework's 100 ms per write, so a
-  // terminal that stops reading cannot slow the radio. Not 0: HWCDC::write counts its retries down from this value and
-  // 0 wraps around (Arduino-ESP32 2.0.17).
-  Serial.setTxTimeoutMs(10);
-#endif
+  // USB serial (HWCDC) keeps the framework's 100 ms write timeout: it is bounded (a write never waits longer for a
+  // computer that stops reading). 10 ms was tried and makes HWCDC drop data whenever the computer pauses for >10 ms.
+  // Large output (screenshots) goes through MSUI shot_write, which gives up after 2 s without progress.
   _recent = (AdvertPath*) calloc(RECENT_N, sizeof(AdvertPath));
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
   heap_caps_malloc_extmem_enable(128);

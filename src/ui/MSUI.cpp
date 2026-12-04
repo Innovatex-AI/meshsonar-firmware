@@ -1752,24 +1752,11 @@ MSImu* imu() { return &IMU; }
 void setTouchLog(bool on) { touch_log = on; }
 void setImuLog(bool on) { imu_log = on; }
 
-// Writes a screenshot strip over USB in pieces the USB buffer can take, giving up after 2 s without progress (the reader
-// went away). The whole radio runs in this loop: a reader that stops half way must never stall it.
-static bool shot_write(const uint8_t* p, size_t n) {
-  uint32_t last_progress = millis();
-  while (n) {
-    int room = Serial.availableForWrite();
-    if (room <= 0) {
-      if (millis() - last_progress > 2000) return false;
-      delay(1);
-      continue;
-    }
-    size_t k = (size_t)room < n ? (size_t)room : n;
-    size_t w = Serial.write(p, k);
-    if (w) { p += w; n -= w; last_progress = millis(); }
-    else if (millis() - last_progress > 2000) return false;
-  }
-  return true;
-}
+// Writes a screenshot strip over USB. HWCDC::write blocks while the computer reads and returns short once it has made no
+// progress for its timeout (100 ms): then the reader went away and the rest of the frame is dropped, so a reader that
+// stops half way never holds the radio for more than one strip. (A loop on availableForWrite() was tried and stalls:
+// the buffer only drains while write() keeps the USB interrupt armed.)
+static bool shot_write(const uint8_t* p, size_t n) { return Serial.write(p, n) == n; }
 
 // Renders the active screen in 24-line strips into a small buffer (same method as lv_snapshot, without a full-frame
 // allocation, so it works while TLS and the map cache hold most of the PSRAM).

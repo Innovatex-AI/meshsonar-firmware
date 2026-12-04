@@ -548,7 +548,7 @@ static void live_build(lv_obj_t* pn) {
   lv_obj_t* host = map_host();
   lv_obj_t* par = host ? host : pn;
   dk = box(par, W, dk_hc, C_BG, 8);
-  lv_obj_set_style_bg_opa(dk, 237, 0);   // ~93 %
+  lv_obj_set_style_bg_opa(dk, LV_OPA_COVER, 0);   // solid: map labels must not show through the figures
   lv_obj_set_style_radius(dk, 0, 0);
   lv_obj_set_style_border_side(dk, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_color(dk, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(dk, 1, 0);
@@ -918,7 +918,7 @@ static void stats_build(lv_obj_t* pn) {
   lv_obj_set_style_pad_all(g, 4, 0);
   flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(g, LV_OBJ_FLAG_EVENT_BUBBLE);
-  int cols = por ? 2 : 4;
+  int cols = 2;   // 2 across in both orientations: 4 beside the rail cut the titles
   int cw = (SW - 8 - (cols - 1) * 4) / cols;
   static const char* T4[4] = { "HEARD", "DISTANCE", "REPEATERS", "NEW CELLS" };
   static const uint32_t* C4[4] = { &C_AREA_DRIVE, &C_AREA_SONAR, &C_AREA_RADIO, &C_AREA_SONAR };
@@ -1151,13 +1151,13 @@ static void rpt_fill() {
   lv_obj_set_style_pad_hor(g, 4, 0);
   flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(g, LV_OBJ_FLAG_EVENT_BUBBLE);
-  int cols = por ? 2 : 4, cw = (SW - 8 - (cols - 1) * 4) / cols;
+  int cols = 2, cw = (SW - 8 - (cols - 1) * 4) / cols;
   lv_obj_t *v, *sb; char a[48], b[48];
   auto nm_of = [](const MSDrive::Repeater& r, char* o, size_t n2) { const char* nm = rpt_name(r.hex); snprintf(o, n2, "%s", nm ? nm : r.hex); };
   fig_card(g, cw, fig_h(&ms_font_13), "STRONGEST", C_AREA_DRIVE, &v, &sb, &ms_font_13);
   nm_of(rr[s_i], a, sizeof(a)); snprintf(b, sizeof(b), "best %+.1f dB", rr[s_i].best_snr4 / 4.0f); lbl_set(v, a); lbl_set(sb, b);
   fig_card(g, cw, fig_h(&ms_font_13), "MOST USED", C_AREA_RADIO, &v, &sb, &ms_font_13);
-  nm_of(rr[0], a, sizeof(a)); snprintf(b, sizeof(b), "%u pings · %u%%", rr[0].count, st.pings ? (unsigned)((rr[0].count * 100 + st.pings / 2) / st.pings) : 0u); lbl_set(v, a); lbl_set(sb, b);
+  nm_of(rr[0], a, sizeof(a)); snprintf(b, sizeof(b), "%u ping%s · %u%%", rr[0].count, rr[0].count == 1 ? "" : "s", st.pings ? (unsigned)((rr[0].count * 100 + st.pings / 2) / st.pings) : 0u); lbl_set(v, a); lbl_set(sb, b);
   fig_card(g, cw, fig_h(&ms_font_13), "FARTHEST", C_AREA_SONAR, &v, &sb, &ms_font_13);
   if (f_i >= 0) { nm_of(rr[f_i], a, sizeof(a)); fmt_mi(b, sizeof(b), (uint32_t)an.reach_m[rr[f_i].id]); lbl_set(v, a); lbl_set(sb, b); }
   else { lbl_set(v, "—"); lbl_color(v, C_MUTED); lbl_set(sb, "no positions known"); }

@@ -7,6 +7,7 @@
 #include "MSHandoff.h"
 #include "MSRetry.h"
 #include "MSCmd.h"
+#include "MSScopes.h"
 #include "MSTcp.h"
 #include "MSSd.h"
 #include "MSDrive.h"
@@ -510,6 +511,7 @@ void UITask::onACKRecv(uint32_t ack_crc) {
 }
 
 void UITask::onControlDataRecv(const mesh::Packet* pkt) {
+  MSScopes::onControl(pkt);   // region discovery (its own tag)
   if (pkt->payload_len < 14 || (pkt->payload[0] & 0xF0) != CTL_TYPE_NODE_DISCOVER_RESP) return;
   if (memcmp(&pkt->payload[2], &_disc_tag, 4) != 0) return;
   for (int i = 0; i < _ndisc; i++) if (memcmp(_disc[i].prefix, &pkt->payload[6], 8) == 0) return;
@@ -540,17 +542,30 @@ void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, ui
 }
 
 // ------------------------------------------------------------------ outgoing
+static_assert(MAX_TEXT_LEN == MSRetry::MESHCORE_MAX_TEXT, "MSRetry::attemptFits assumes MeshCore's MAX_TEXT_LEN");
+
+// One try of an outgoing DM (MSRetry: the cycle counts in m->flags, the wire attempt number in m->attempt).
 bool UITask::sendAttempt(MSMessage* m) {
   ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
   if (c == nullptr) { m->status = MS_FAILED; return false; }
-  if (MSRetry::floodThisAttempt(m->attempt)) the_mesh.resetPathTo(*c);   // last try: forget the stored route and flood, like the official app
+  MSRetry::Cycle cy = MSRetry::unpack(m->flags);
+  MSRetry::Plan plan = MSRetry::next(cy, c->out_path_len != OUT_PATH_UNKNOWN);
+  if (plan == MSRetry::P_FAIL || !MSRetry::attemptFits(m->attempt, strlen(m->text))) { m->status = MS_FAILED; return false; }
+  if (plan == MSRetry::P_RESET_FLOOD) the_mesh.resetPathTo(*c);   // the stored route failed 3 times: forget it and flood
   uint32_t expected_ack = 0, est_timeout = 0;
   int rc = the_mesh.sendMessage(*c, m->ts, m->attempt, m->text, expected_ack, est_timeout);
   m->ack = expected_ack;
   m->sent_ms = millis();
-  m->timeout_ms = MSRetry::timeoutFor(est_timeout);   // firmware estimate plus 20 %
-  if (rc == MSG_SEND_FAILED) m->status = MS_FAILED;
-  else m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+  if (rc == MSG_SEND_FAILED) { m->status = MS_FAILED; m->timeout_ms = 0; }
+  else {
+    m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+    MSRetry::count(cy, rc == MSG_SEND_SENT_FLOOD);
+    m->flags = MSRetry::pack(m->flags, cy);
+    uint32_t rnd = 0; the_mesh.getRNG()->random((uint8_t*)&rnd, sizeof(rnd));
+    m->timeout_ms = MSRetry::waitFor(est_timeout, MSRetry::tries(cy) - 1, rnd);   // estimate +20 %, growing, jittered
+  }
+  Serial.printf("DM %s try %d (%s, attempt %u): %s, wait %lu ms\n", m->peer, MSRetry::tries(cy), plan == MSRetry::P_RESET_FLOOD ? "route reset" : "send",
+                m->attempt, rc == MSG_SEND_FAILED ? "failed" : rc == MSG_SEND_SENT_FLOOD ? "flood" : "direct", (unsigned long)m->timeout_ms);
   if (MSMsgX* x = xFor(m->id)) {
     x->route = rc == MSG_SEND_SENT_FLOOD ? 1 : rc == MSG_SEND_FAILED ? 0 : 2;
     x->path_len = 0xFF;
@@ -572,6 +587,8 @@ bool UITask::sendDM(const uint8_t* key_prefix, const char* text) {
   strncpy(m->peer, c->name, sizeof(m->peer) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
   m->ts = rtc_clock.getCurrentTimeUnique();
+  MSRetry::Cycle cy = {}; cy.no_auto = !_auto_retry;
+  m->flags = MSRetry::pack(0, cy);
   bool ok = sendAttempt(m);
   persistAdd(*m);
   markRead(0, key_prefix);   // writing in a conversation reads it
@@ -579,11 +596,18 @@ bool UITask::sendDM(const uint8_t* key_prefix, const char* text) {
   return ok;
 }
 
+// "Send again" on a failed DM: a new cycle with the same timestamp and text, so a receiver that did get an earlier try
+// (only the ACK was lost) drops it as a repeat. The attempt number goes on counting so the packet is new on the air.
+// A text too long for MeshCore's extra attempt byte (over 158 bytes) after 4 tries gets a new timestamp instead.
 bool UITask::resend(uint32_t id) {
   MSMessage* m = findById(id);
   if (!m || m->kind != MK_DM_OUT) return false;
-  m->attempt = 0;
-  m->ts = rtc_clock.getCurrentTimeUnique();
+  if (m->status != MS_FAILED && m->status != MS_DELIVERED) return false;   // still trying
+  uint32_t nx = (uint32_t)m->attempt + 1;
+  if (MSRetry::attemptFits(nx, strlen(m->text))) m->attempt = (uint8_t)nx;
+  else { m->attempt = 0; m->ts = rtc_clock.getCurrentTimeUnique(); }
+  MSRetry::Cycle cy = {}; cy.no_auto = !_auto_retry;
+  m->flags = MSRetry::pack(m->flags, cy);
   bool ok = sendAttempt(m);
   persistUpdate(*m);
   _seq++;
@@ -600,7 +624,10 @@ bool UITask::sendChannel(int channel_idx, const char* text) {
   strncpy(m->sender, _prefs->node_name, sizeof(m->sender) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
   m->ts = rtc_clock.getCurrentTimeUnique();
-  bool ok = the_mesh.sendGroupMessage(m->ts, d.channel, _prefs->node_name, m->text, strlen(m->text));
+  // a channel scope set on this radio (MSScopes) is applied here; otherwise MeshCore uses the radio's default scope
+  char scope[34]; MSScopes::Mode sm = MSScopes::channelScope(d.channel.secret, scope, sizeof(scope));
+  bool ok = sm == MSScopes::CH_DEFAULT ? the_mesh.sendGroupMessage(m->ts, d.channel, _prefs->node_name, m->text, strlen(m->text))
+                                       : MSScopes::sendGroup(sm, scope, m->ts, d.channel, _prefs->node_name, m->text);
   m->status = ok ? MS_SENT_FLOOD : MS_FAILED;
   m->sent_ms = millis();
   if (MSMsgX* x = xFor(m->id)) { x->route = 1; _x_dirty_ms = millis() | 1; }
@@ -657,9 +684,12 @@ void UITask::checkTimeouts() {
     }
     if (m->kind != MK_DM_OUT) continue;
     bool waiting = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
-    MSRetry::Action a = MSRetry::decide(waiting, m->attempt, now, m->sent_ms, m->timeout_ms);
+    MSRetry::Action a = MSRetry::decide(waiting, now, m->sent_ms, m->timeout_ms);
     if (a == MSRetry::WAIT) continue;
-    if (a == MSRetry::RETRY) { m->attempt++; sendAttempt(m); }   // retry: same text and timestamp, next attempt number
+    // the wait is over: another try when the policy has one (same text and timestamp, next attempt number)
+    ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
+    MSRetry::Plan plan = c ? MSRetry::next(MSRetry::unpack(m->flags), c->out_path_len != OUT_PATH_UNKNOWN) : MSRetry::P_FAIL;
+    if (plan != MSRetry::P_FAIL && m->attempt < 255) { m->attempt++; sendAttempt(m); }
     else m->status = MS_FAILED;
     persistUpdate(*m);
     _seq++;
@@ -788,6 +818,7 @@ void UITask::loop() {
   static uint32_t next_check = 0;
   if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
   MSCmd::loop();   // one companion request at a time, with timeouts
+  MSScopes::loop();   // region discovery steps
   MSConsole::loop();
   MSUplink::loop();
   MSTcp::loop();

@@ -32,6 +32,22 @@ float fsplKm(float loss_db, float mhz) {
   return powf(10.0f, (loss_db - 32.44f - 20.0f * log10f(mhz)) / 20.0f);
 }
 
+float hataDb(float km, float mhz, float hb, float hm) {
+  if (km <= 0 || mhz <= 0 || hb <= 0) return 0;
+  float lf = log10f(mhz);
+  float a = (1.1f * lf - 0.7f) * hm - (1.56f * lf - 0.8f);
+  float urban = 69.55f + 26.16f * lf - 13.82f * log10f(hb) - a + (44.9f - 6.55f * log10f(hb)) * log10f(km);
+  float l28 = log10f(mhz / 28.0f);
+  return urban - 2.0f * l28 * l28 - 5.4f;
+}
+float hataKm(float loss_db, float mhz, float hb, float hm) {
+  if (mhz <= 0 || hb <= 0) return 0;
+  float at1 = hataDb(1.0f, mhz, hb, hm), slope = 44.9f - 6.55f * log10f(hb);
+  float km = powf(10.0f, (loss_db - at1) / slope);
+  return km < 0.05f ? 0.05f : km > 200.0f ? 200.0f : km;
+}
+float horizonKm(float h1, float h2) { return 4.12f * (sqrtf(h1 > 0 ? h1 : 0) + sqrtf(h2 > 0 ? h2 : 0)); }
+
 BudgetOut linkBudget(const Budget& b) {
   BudgetOut o;
   o.sens_dbm = sensitivityDbm(b.sf, b.bw_khz);
@@ -40,6 +56,9 @@ BudgetOut linkBudget(const Budget& b) {
   o.usable_loss_db = o.max_loss_db - (b.margin_db > 0 ? b.margin_db : 0);
   o.fs_km = fsplKm(o.max_loss_db, b.freq_mhz);
   o.fs_margin_km = fsplKm(o.usable_loss_db, b.freq_mhz);
+  o.ground_km = hataKm(o.max_loss_db, b.freq_mhz, RANGE_HB_M, RANGE_HM_M);
+  o.ground_margin_km = hataKm(o.usable_loss_db, b.freq_mhz, RANGE_HB_M, RANGE_HM_M);
+  o.horizon_km = horizonKm(RANGE_HB_M, RANGE_HM_M);
   return o;
 }
 

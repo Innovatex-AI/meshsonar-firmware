@@ -121,6 +121,17 @@ void test_band_plan() {
   for (int i = 0; i < 4; i++) { Band x = scanBand(i == 0 ? 910.0f : i == 1 ? 868.0f : i == 2 ? 434.0f : 800.0f); TEST_ASSERT_TRUE(x.n <= SCAN_MAX); }
 }
 
+void test_hata_ground_range() {
+  // reference values from a Python implementation of the same formula (910.525 MHz, 15 m / 1.5 m)
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 120.72f, MSRf::hataDb(1.0f, 910.525f, 15.0f, 1.5f));
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 157.92f, MSRf::hataDb(10.0f, 910.525f, 15.0f, 1.5f));
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 11.73f, MSRf::hataKm(160.5f, 910.525f, 15.0f, 1.5f));
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 6.32f, MSRf::hataKm(150.5f, 910.525f, 15.0f, 1.5f));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, MSRf::hataKm(MSRf::hataDb(5.0f, 910.525f, 15.0f, 1.5f), 910.525f, 15.0f, 1.5f));
+  TEST_ASSERT_FLOAT_WITHIN(0.1f, 21.0f, MSRf::horizonKm(15.0f, 1.5f));
+  TEST_ASSERT_EQUAL_FLOAT(200.0f, MSRf::hataKm(400.0f, 910.525f, 15.0f, 1.5f));   // clamped
+}
+
 int main(int argc, char** argv) {
   (void)argc; (void)argv;
   UNITY_BEGIN();
@@ -133,5 +144,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_sort_by_weaker_direction);
   RUN_TEST(test_trace_quality);
   RUN_TEST(test_band_plan);
+  RUN_TEST(test_hata_ground_range);
   return UNITY_END();
 }

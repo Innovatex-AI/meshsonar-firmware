@@ -564,7 +564,7 @@ static void live_build(lv_obj_t* pn) {
     l_place = label(host, &ms_font_11, C_TEXT, "");
     lv_obj_set_style_bg_color(l_place, C(C_SURF), 0); lv_obj_set_style_bg_opa(l_place, LV_OPA_80, 0);
     lv_obj_set_style_pad_hor(l_place, 6, 0); lv_obj_set_style_pad_ver(l_place, 2, 0); lv_obj_set_style_radius(l_place, 9, 0);
-    lv_obj_set_style_max_width(l_place, por ? SW - 150 : SW * 57 / 100 - 50, 0);
+    lv_obj_set_style_max_width(l_place, por ? SW - 12 - 145 : SW * 57 / 100 - 52, 0);   // clear of the map buttons
     lv_label_set_long_mode(l_place, LV_LABEL_LONG_DOT);
     lv_obj_set_pos(l_place, 6, 6 + lh(&ms_font_11) + 6 + 4);
     lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);

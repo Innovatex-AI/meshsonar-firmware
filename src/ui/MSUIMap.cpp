@@ -179,14 +179,15 @@ static bool mem_ok() {
 // from the text and set explicitly, and the text is only touched when it changes.
 static const int MB = 30, MB_GAP = 5;   // map buttons (zoom in, out, follow, options)
 static bool map_btn_column() { return 6 + 4 * (MB + MB_GAP) <= MH - drive_bar_height(); }
-static int map_btn_room() { return map_btn_column() ? MB + 10 : 0; }   // width the buttons take on the right
+static int map_btn_room() { return map_btn_column() ? MB + 10 : 0; }   // width the buttons take on the right (cards, legend)
+static int map_chip_room() { return map_btn_column() ? MB + 10 : 4 * (MB + MB_GAP) + 5; }   // the same along the top row
 static void map_place_buttons() {
   bool col = map_btn_column();
   for (int i = 0; i < 4; i++) {
     if (!m_btn[i]) continue;
     lv_obj_set_size(m_btn[i], MB, MB);
     if (col) lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -5, 5 + i * (MB + MB_GAP));
-    else lv_obj_align(m_btn[i], LV_ALIGN_BOTTOM_RIGHT, -5 - (3 - i) * (MB + MB_GAP), -5);   // a row along the bottom
+    else lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -5 - (3 - i) * (MB + MB_GAP), 5);   // a short map: a row along the top (the legend chip is bottom left)
   }
 }
 static void map_update_chip() {
@@ -202,7 +203,7 @@ static void map_update_chip() {
   if (strcmp(s, m_chip_txt) != 0) {
     strncpy(m_chip_txt, s, sizeof(m_chip_txt) - 1); m_chip_txt[sizeof(m_chip_txt) - 1] = 0;
     lv_point_t sz; lv_text_get_size(&sz, s, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    int maxw = MW - 12 - map_btn_room(), w = sz.x + 17;   // 8 + 8 padding and a pixel of slack
+    int maxw = MW - 12 - map_chip_room(), w = sz.x + 17;   // 8 + 8 padding and a pixel of slack
     lv_obj_set_size(m_chip, w < maxw ? w : maxw, lv_font_get_line_height(&ms_font_11) + 6);
     lv_label_set_text(m_chip, s);
   }

@@ -19,6 +19,8 @@
 #include <esp_heap_caps.h>
 #include <Preferences.h>
 #include "MSThemePal.h"
+#include "MSHomeData.h"
+#include "MSPlaceLabels.h"
 #include <math.h>
 #include <new>
 #include <helpers/AdvertDataHelpers.h>
@@ -66,11 +68,17 @@ static int m_drag = 0;                      // pixels dragged since the finger w
 static bool m_follow_dropped = false;       // this drag turned follow mode off
 static double m_marks_cx = 0, m_marks_cy = 0; static int m_marks_z = -1;
 static bool m_was_online = false;
+// place names (GeoNames) where the tiles carry none: online tiles, no tile, or a coarser tile enlarged
+static const int MAX_PL = 10, MAX_PL_CAND = 64;
+struct PlLabel { int16_t x, y, w, h; uint16_t idx; };
+static PlLabel m_pl[MAX_PL]; static int m_pl_n = 0;
+static uint8_t* m_pl_rank = nullptr;   // PSRAM, once: neighbours within ~35 km per place
+static MSPlaceLabels::Box m_unl[9]; static int m_unl_n = 0;   // screen tiles without names
 
 // Saved one key per option in NVS namespace "msmap", so an option added later (trail) simply reads its default on a
 // radio that saved options before it existed. Never reuse or rename a key.
-struct Opts { bool online, markers, pulses, coverage, rpts, follow, trail; };
-static Opts opt = { true, true, true, true, true, false, true };
+struct Opts { bool online, markers, pulses, coverage, rpts, follow, trail, places; };
+static Opts opt = { true, true, true, true, true, false, true, true };
 
 struct Node { uint8_t key[6]; uint8_t type; uint8_t hops; int32_t lat, lon; uint32_t lastmod; float nx, ny; char name[20]; };
 struct Mark { int node; lv_obj_t* o; lv_obj_t* lbl; };   // node -1 = you
@@ -143,6 +151,7 @@ static void opts_load() {
   if (!p.begin("msmap", true)) return;
   opt.online = p.getBool("online", true); opt.markers = p.getBool("marks", true); opt.pulses = p.getBool("pulses", true);
   opt.coverage = p.getBool("cov", true); opt.rpts = p.getBool("rpts", true); opt.follow = p.getBool("follow", false);
+  opt.places = p.getBool("places", true);
   opt.trail = p.getBool("trail", true);   // added after the first release: older radios have no key and get On
   p.end();
 }
@@ -151,7 +160,7 @@ static void opts_save() {
   if (!p.begin("msmap", false)) return;
   p.putBool("online", opt.online); p.putBool("marks", opt.markers); p.putBool("pulses", opt.pulses);
   p.putBool("cov", opt.coverage); p.putBool("rpts", opt.rpts); p.putBool("follow", opt.follow);
-  p.putBool("trail", opt.trail);
+  p.putBool("trail", opt.trail); p.putBool("places", opt.places);
   p.end();
 }
 
@@ -213,6 +222,77 @@ static void style_follow_btn() {
 
 // ------------------------------------------------------------------ layout: tiles, markers, pulses
 static void place_pulses();
+static inline bool hits(const lv_area_t& a, const lv_area_t& clip) {
+  return a.x2 >= clip.x1 && a.x1 <= clip.x2 && a.y2 >= clip.y1 && a.y1 <= clip.y2;
+}
+
+// Picks the town names to draw for the current view: rows in the view's latitude band only (the table is sorted by
+// latitude), inside a screen tile that has no names of its own, at most 64 candidates, then the best-ranked that do
+// not overlap, MAX_PL at most (fewer in portrait). Runs when the tile buffer is redrawn, not every frame.
+static void place_labels_pick() {
+  m_pl_n = 0;
+  if (!opt.places || m_unl_n == 0 || mz < 6) return;
+  if (!m_pl_rank) {
+    m_pl_rank = (uint8_t*) heap_caps_malloc(MSPlaces::count(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!m_pl_rank) return;
+    MSPlaceLabels::compute_rank(MSPlaces::lats(), MSPlaces::lons(), MSPlaces::count(), 32, m_pl_rank);
+  }
+  int W = SW, H = CH();
+  double lat_top, lat_bot, lon_l, lon_r;
+  world_to_ll(view_left(), view_top(), mz, lat_top, lon_l);
+  world_to_ll(view_left() + W, view_top() + H, mz, lat_bot, lon_r);
+  int lo = MSPlaceLabels::lower_bound(MSPlaces::lats(), MSPlaces::count(), (int)floor(lat_bot * 100));
+  static MSPlaceLabels::Box box[MAX_PL_CAND]; static uint8_t rk[MAX_PL_CAND]; static uint16_t idx[MAX_PL_CAND]; static int order[MAX_PL_CAND];
+  int n = 0, lh = lv_font_get_line_height(&ms_font_11) + 2;
+  double wn = world_n();
+  // smaller places only when zoomed in: rank floor drops with zoom so a zoomed-out view is not a wall of suburbs
+  int min_rank = mz <= 7 ? 12 : mz <= 8 ? 6 : mz <= 9 ? 2 : 0;
+  for (int i = lo; i < MSPlaces::count() && MSPlaces::lats()[i] <= (int)ceil(lat_top * 100); i++) {
+    double lon = MSPlaces::lons()[i] / 100.0;
+    if (lon < lon_l || lon > lon_r || m_pl_rank[i] < min_rank) continue;
+    double nx, ny; ll_norm(MSPlaces::lats()[i] / 100.0, lon, nx, ny);
+    int px = (int)lround(nx * wn - view_left()), py = (int)lround(ny * wn - view_top());
+    bool in_unl = false;
+    for (int u = 0; u < m_unl_n && !in_unl; u++) in_unl = px >= m_unl[u].x1 && px <= m_unl[u].x2 && py >= m_unl[u].y1 && py <= m_unl[u].y2;
+    if (!in_unl) continue;
+    int slot = n;
+    if (n == MAX_PL_CAND) {   // full: replace the lowest-ranked candidate if this one is better
+      int lowi = 0; for (int k = 1; k < n; k++) if (rk[k] < rk[lowi]) lowi = k;
+      if (rk[lowi] >= m_pl_rank[i]) continue;
+      slot = lowi;
+    } else n++;
+    lv_point_t sz; lv_text_get_size(&sz, MSPlaces::name(i), &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int w = sz.x + 6;
+    box[slot] = { px - w / 2, py - lh / 2, px - w / 2 + w, py - lh / 2 + lh };
+    rk[slot] = m_pl_rank[i]; idx[slot] = (uint16_t)i;
+  }
+  // keep labels clear of the chip (top left) and the buttons (right edge)
+  for (int i = 0; i < n; i++) order[i] = i;
+  int out[MAX_PL], mx = portrait() ? 6 : MAX_PL;
+  int k = MSPlaceLabels::pick(box, rk, order, n, mx, out);
+  for (int j = 0; j < k; j++) {
+    const MSPlaceLabels::Box& b = box[out[j]];
+    if (b.x2 > W - 50 || b.x1 < 0 || b.y1 < 30 || b.y2 > H - 4) continue;
+    m_pl[m_pl_n++] = { (int16_t)b.x1, (int16_t)b.y1, (int16_t)(b.x2 - b.x1), (int16_t)(b.y2 - b.y1), idx[out[j]] };
+  }
+}
+
+static void draw_places(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t& oa) {
+  if (m_pl_n == 0) return;
+  lv_draw_rect_dsc_t r; lv_draw_rect_dsc_init(&r);
+  r.bg_color = C(C_BG); r.bg_opa = LV_OPA_60; r.radius = 3;
+  lv_draw_label_dsc_t t; lv_draw_label_dsc_init(&t);
+  t.font = &ms_font_11; t.color = C(C_TEXT); t.align = LV_TEXT_ALIGN_CENTER;
+  for (int i = 0; i < m_pl_n; i++) {
+    const PlLabel& p = m_pl[i];
+    lv_area_t a = { (int32_t)(oa.x1 + p.x), (int32_t)(oa.y1 + p.y), (int32_t)(oa.x1 + p.x + p.w - 1), (int32_t)(oa.y1 + p.y + p.h - 1) };
+    if (!hits(a, clip)) continue;
+    lv_draw_rect(layer, &r, &a);
+    lv_area_t ta = a; ta.y1 += 1;
+    t.text = MSPlaces::name(p.idx);
+    lv_draw_label(layer, &t, &ta);
+  }
+}
 
 static void map_layout() {
   if (!m_view) return;
@@ -232,12 +312,14 @@ static void map_layout() {
     const uint16_t BG = theme_map_bg565();   // the view background (0x0D1B26 in Dark)
     for (int i = 0; i < W * H; i++) m_fb[i] = BG;
     const uint16_t* pal = theme_map_pal(PACK.pal565());   // Amber night recolours the map
+    m_unl_n = 0;
     for (int j = 0; j < 3; j++) {
       for (int i = 0; i < 3; i++) {
         int tx = tx0 + i, ty = ty0 + j;
         int sx = (int)lround(tx * 256.0 - left), sy = (int)lround(ty * 256.0 - top);
         bool visible = sx < W && sy < H && sx + 256 > 0 && sy + 256 > 0 && tx >= 0 && ty >= 0 && tx < n && ty < n;
         if (!visible) continue;
+        if (!(mz <= 14 && PACK.packHas(mz, tx, ty)) && m_unl_n < 9) m_unl[m_unl_n++] = { sx, sy, sx + 255, sy + 255 };
         const uint8_t* t = nullptr;
         int r = -1, k = 0, z = mz, x = tx, y = ty;
         for (k = 0; k <= 4 && z >= 0; k++) {
@@ -277,6 +359,7 @@ static void map_layout() {
     lv_image_cache_drop(&m_fb_dsc);
     lv_image_set_src(m_fb_img, &m_fb_dsc);
     lv_obj_invalidate(m_fb_img);
+    place_labels_pick();
   }
   // markers
   if (M) {
@@ -335,9 +418,6 @@ static void update_overlay_xy() {
   M->n_cell_xy = nc; M->n_rpt_xy = nr;
 }
 
-static inline bool hits(const lv_area_t& a, const lv_area_t& clip) {
-  return a.x2 >= clip.x1 && a.x1 <= clip.x2 && a.y2 >= clip.y1 && a.y1 <= clip.y2;
-}
 
 // Drive trail: the points are read from MSDrive and normalised once each time its version changes (not on every
 // frame), into the PSRAM table. A drive longer than MAX_DRV points keeps every ping and thins the plain trail points.
@@ -406,7 +486,7 @@ static void ovl_draw_cb(lv_event_t* e) {
   lv_layer_t* layer = lv_event_get_layer(e);
   const lv_area_t clip = layer->_clip_area;
   lv_area_t oa; lv_obj_get_coords(m_ovl, &oa);
-  if (MSMapNet::overlayBusy()) { draw_drive(layer, clip, oa); return; }   // the overlay tables are being rewritten
+  if (MSMapNet::overlayBusy()) { draw_drive(layer, clip, oa); draw_places(layer, clip, oa); return; }   // the overlay tables are being rewritten
   int W = SW, H = CH();
   double n = world_n(), left = view_left(), top = view_top();
   if (opt.coverage && M->n_cell_xy > 0 && M->n_cell_xy == MSMapNet::cellCount()) {
@@ -444,6 +524,7 @@ static void ovl_draw_cb(lv_event_t* e) {
     }
   }
   draw_drive(layer, clip, oa);
+  draw_places(layer, clip, oa);
 }
 
 // ------------------------------------------------------------------ pulses
@@ -805,6 +886,7 @@ static void opt_cb(lv_event_t* e) {
     case 6: promptText("MeshSonar region (e.g. cmh)", MSMapNet::region(), region_done); return;
     case 7: { double la, lo; world_to_ll(mcx, mcy, mz, la, lo); MSMapNet::fetchOverlays(la, lo); break; }
     case 8: opt.trail = !opt.trail; break;
+    case 9: opt.places = !opt.places; reset_tiles(); break;
     default: return;
   }
   opts_save();
@@ -832,6 +914,7 @@ static void opts_fill() {
   row(2, LV_SYMBOL_WIFI, opt.pulses, "Traffic pulses", "Rings where packets are sent, heard, delivered and repeated");
   row(3, "Cov", opt.coverage, "MeshSonar coverage", "Green heard, amber partly, red not heard (from drives)");
   row(4, "Rpt", opt.rpts, "MeshSonar repeaters", "Repeater locations known to MeshSonar for the region");
+  row(9, "Aa", opt.places, "Town names", "Where the map has no names of its own (online tiles, outside the pack). GeoNames");
   row(5, LV_SYMBOL_LOOP, opt.follow, "Follow my position", "Keeps you in the centre until you drag the map");
   {
     int np = MSDrive::pointCount();

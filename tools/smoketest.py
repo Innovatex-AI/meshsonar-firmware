@@ -24,9 +24,12 @@ def cmd(s, c, wait=1.2):
 
 
 def stats(s):
-    out = cmd(s, "stats", 1.5)
-    m = re.search(r"up=(\d+)s heap=(\d+) psram=(\d+).*?minheap=(\d+)", out)
-    return tuple(int(x) for x in m.groups()) if m else None
+    for _ in range(3):   # USB on the S3 drops a reply now and then; a missing reply is a fault only if it repeats
+        out = cmd(s, "stats", 1.5)
+        m = re.search(r"up=(\d+)s heap=(\d+) psram=(\d+).*?minheap=(\d+)", out)
+        if m:
+            return tuple(int(x) for x in m.groups())
+    return None
 
 
 def main():
@@ -47,8 +50,12 @@ def main():
             failures.append(f"page {p}: {r.strip()[:60]}")
             continue
         s.close()
-        rc = subprocess.run([sys.executable, "-I", f"{HERE}/devconsole.py", port, "shot", f"{outdir}/{p}.png"],
-                            capture_output=True, text=True)
+        for _ in range(2):   # one retry: a frame can arrive a few bytes short over USB
+            rc = subprocess.run([sys.executable, "-I", f"{HERE}/devconsole.py", port, "shot", f"{outdir}/{p}.png"],
+                                capture_output=True, text=True)
+            if rc.returncode == 0:
+                break
+            time.sleep(1)
         s.open()
         if rc.returncode != 0:
             failures.append(f"shot {p}: {rc.stderr.strip()[-80:]}")

@@ -612,7 +612,7 @@ void refresh_settings() {
   for (int i = 0; i < 40; i++) fit_row(i);
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   char ab[220];
-  snprintf(ab, sizeof(ab), "MeshSonar firmware %s · built on MeshCore %s (MIT licence)\nNode key %s...\n%s",
+  snprintf(ab, sizeof(ab), "MeshSonar firmware %s · built on MeshCore %s (MIT), MeshSonar GPL-3.0\nNode key %s...\n%s",
            MS_FW_VERSION, FIRMWARE_VERSION, key, MS_MODEL_NAME);
   lbl_set(st_about, ab);
 }

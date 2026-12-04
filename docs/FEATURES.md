@@ -475,3 +475,56 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
 - A ping needs a GPS fix from the last 5 s. Echoes louder than -30 dBm (a repeater in the same car) are ignored.
 - USB serial keep-alive (src/board/MSBoard.cpp): re-arms the HWCDC TX interrupt every second (Arduino-ESP32 2.0.17 leaves
   it off after a computer stops reading mid-transfer, which silenced USB until a reset). `info` shows `usbstuck`.
+
+### Drive exports from the radio's web page (src/net/MSWebDrives.cpp, src/drive/MSDriveExport.*)
+- Open the web page (Wi-Fi screen > Phone/computer transfer, or Drive sheet > MeshSonar > "Export drives"), then go to
+  `http://<radio ip>/drives` (also linked from `/`). The page asks for the 6-digit code shown on the Wi-Fi screen (and
+  in the Drive sheet's "Exports" row); five wrong codes lock the code out for 60 s. A paired app's token
+  (`Authorization: Bearer ...`) works instead: `GET /drives` lists the drives, `GET /drives/get?id=<8 hex>&fmt=csv|gpx|kml`
+  downloads one. With the code the list posts `code`, `id`, `fmt` to `POST /drives/get` (no code in the URL).
+- Every drive in the index (newest first, the running one too: what is on SPIFFS so far) gets CSV, GPX and KML buttons.
+  The file is named `drive-YYYYMMDD-HHMM-<id>.<ext>` (UTC start time). It is streamed with chunked HTTP from the SPIFFS
+  drive file one ping at a time (8 KB PSRAM out buffer + 6 KB row buffer + the cursor, ~18 KB PSRAM while a download runs,
+  freed after); the web task yields after every 8 KB. The web task reads only a copy of the drive list and home zone that
+  the UI loop refreshes every second under a lock, so the drive engine's working set is never touched from the web task.
+- Pings inside the Drive home zone (the rule the engine uses for pings and uploads, `MSDriveExport::inHomeZone`) are never
+  exported, also from drives recorded before the zone was set. Trail points (position only) are not exported.
+- Repeater names and positions come from contacts (repeaters whose key starts with the path hash).
+- **CSV** (MeshMapper import layout, as meshcore_cardputer writes it), header
+  `Time,Latitude,Longitude,Status,Repeater,Name,SNR,RSSI,RemoteSNR,Packet,Accuracy,RptLat,RptLon`, CRLF line ends:
+  - `Time` ISO 8601 UTC of the ping; `Latitude`/`Longitude` where the ping was sent (6 decimals);
+  - `Status` 5 = a repeater repeated the ping and we heard the repeat (one row per repeater; `SNR`/`RSSI` of the repeat
+    we heard, `Repeater` = first path hop as hex, 1-3 bytes); 0 = nothing repeated the ping (one row, `Repeater` empty);
+    6 = the two-way check answered (`Repeater` = 8-byte key prefix, `SNR` = our SNR of it, `RemoteSNR` = its SNR of us);
+  - `Name` the contact name (quoted when it holds a comma or quote); `Packet` the ping's packet hash (8 bytes hex);
+    `Accuracy` empty (the GPS gives no accuracy figure); `RptLat`/`RptLon` the repeater's advertised position or empty.
+- **GPX** 1.1: one track, one `trkpt` per ping with `<time>` and extensions in namespace
+  `https://meshsonar.com/xmlns/drive/1`: `ms:heard` (repeaters that repeated it), `ms:snr` (best SNR, dB, when heard),
+  `ms:repeaters` (their hex ids), `ms:twoway repeater= in= out=` (two-way check), `ms:manual` (a "Ping now" ping).
+- **KML** 2.2: one placemark per ping (name = UTC time, `TimeStamp`, description lists each repeater with its SNR and the
+  two-way result), coloured by the best SNR heard: green >= +5 dB, yellow -5 to +5 dB, red below -5 dB, grey = heard
+  nothing (the same grades as "Coverage now").
+- Console: `drive export <id|last> csv|gpx|kml [max pings, default 20]` prints the same output to the serial console
+  (and how many pings the home zone left out).
+
+### Skip covered spots (Smart pinging; Drive settings, default Off; console `drive set smart 0|1`)
+- When On, a due (automatic) ping is skipped when BOTH hold: the radio is inside a MeshSonar coverage cell that is shown
+  as covered (the coverage overlay MSMapNet fetched for the Map: the cell's heard share is 50 % or more, the Map's
+  covered colour), AND this drive already sent a ping within 300 m of here. Without overlay cells on the radio nothing
+  is skipped. Manual "Ping now" pings are never skipped.
+- "Inside a cell": the nearest cell centre, if it is no farther than one H3 edge length at the overlay's resolution
+  (res 8: 531 m). This is the hexagon's circumradius, so near a corner a point may count for the neighbouring cell.
+- A skipped ping counts for the schedule (the next ping is due one interval later, and the distance rule restarts
+  here), sends nothing, and shows "Covered spot: ping skipped". Skips are counted per drive (stored in the drive index,
+  shown in the Drive strip "N skipped", the Drive sheet, `drive status` and `drive list`).
+
+### Drive strip and sheet states
+- The strip has three lines (portrait 240x320 and landscape 320x240): the live state, the drive so far
+  ("12 pings · 75% heard · 3 skipped · 2.1 km · 12:03"), and a third line: "Home zone: no pings or uploads here" or
+  "GPS fix is old: waiting for a fresh one" (amber; line 1 turns amber too), else the last two-way check
+  "two-way: <repeater name, or its key hex> in X / out Y dB" (green) or "two-way: no repeater answered", else a hint.
+  The map's scale, card and attribution sit above the taller strip (`drive_bar_height()`).
+- The sheet shows the same states as rows under the drive numbers (Home zone, GPS fix is old, Two-way check with the
+  repeater name, both SNRs, its key hex and when), the skipped count, the "Skip covered spots" setting, and in the
+  MeshSonar section "Exports: open http://<ip>/drives on Wi-Fi" with the code while the web page is open, or an
+  "Export drives" row that opens it for 10 minutes when Wi-Fi is up.

@@ -3,6 +3,7 @@
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSCmd.h"
+#include "MSBoard.h"
 #include "MSTouch.h"
 #include "MSImu.h"
 #include "MSWifi.h"
@@ -432,11 +433,13 @@ static Page origin_tab = P_HOME;
 static bool is_tab(Page p) { for (int i = 0; i < 5; i++) if (NAV_PAGES[i] == p) return true; return false; }
 void refresh_page(Page p, bool lists);
 static void show_page(Page p, bool exact);
+const char* page_name(Page p);
 static void tab_cb(lv_event_t* e) { show_page((Page)(intptr_t)lv_event_get_user_data(e), true); }
 
 void showPage(Page p) { show_page(p, false); }
 
 static void show_page(Page p, bool exact) {
+  if (p >= 0 && p < P_COUNT) { static char bc[24]; snprintf(bc, sizeof(bc), "page %s", page_name(p)); MSBoard::breadcrumb(bc); }
   if (p < 0 || p >= P_COUNT || !pages[p]) return;
   if (!exact && !is_tab(cur_page) && (p == P_TOOLS || p == P_MORE) && origin_tab != p) p = origin_tab;
   if (is_tab(p)) origin_tab = p;
@@ -1070,7 +1073,7 @@ static void refresh_more() {
 // SD card, touch, motion sensor, rotation), Contacts and messages. Cells are made once; refresh changes their text.
 enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
        I_BLE, I_APP, I_WIFI, I_IP, I_WEB, I_UPLINK, I_OWNER, I_DRIVEKEY,
-       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP,
+       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP, I_RESTART, I_LOOP,
        I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
 static lv_obj_t* i_v[I_COUNT];
 
@@ -1109,6 +1112,7 @@ static void build_info() {
   i_v[I_FLASH] = fact(g, F_WIDE, "Flash storage (SPIFFS)"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
   i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temperature");
+  i_v[I_RESTART] = fact(g, F_WIDE, "Last restart");    i_v[I_LOOP] = fact(g, F_WIDE, "Slowest screen update");
   button(body, iw, 34, C_SURF_HST, C_TEXT, "Sensor readings and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
   fact_caption(body, "CONTACTS AND MESSAGES");
   g = fact_grid(body, iw);
@@ -1134,7 +1138,10 @@ static void refresh_info() {
   lbl_set(i_v[I_KEY], b);
   snprintf(b, sizeof(b), "%.3f MHz", pr->freq); lbl_set(i_v[I_FREQ], b);
   snprintf(b, sizeof(b), "%g kHz · SF%d · CR%d", pr->bw, pr->sf, pr->cr); lbl_set(i_v[I_MOD], b);
-  snprintf(b, sizeof(b), "%d dBm", pr->tx_power_dbm); lbl_set(i_v[I_TX], b);
+  { int16_t a = MSBoard::antennaDbm10(pr->tx_power_dbm);
+    if (a != INT16_MIN) snprintf(b, sizeof(b), "%d dBm · ~%.0f at antenna", pr->tx_power_dbm, a / 10.0f);
+    else snprintf(b, sizeof(b), "%d dBm", pr->tx_power_dbm);
+    lbl_set(i_v[I_TX], b); }
   const MSCmd::Reply* rr = MSCmd::lastRadio();
   if (rr) {
     uint32_t up = now / 1000; if (!up) up = 1;
@@ -1167,7 +1174,12 @@ static void refresh_info() {
   lbl_set(i_v[I_DRIVEKEY], b);
   lbl_color(i_v[I_DRIVEKEY], us.key == MSDrive::KEY_BAD ? C_DANGER : C_TEXT);
   // device
-  lbl_set(i_v[I_BOARD], MS_MODEL_NAME);
+  snprintf(b, sizeof(b), "%s · front end %s", MSBoard::caps().model, MSBoard::femName()); lbl_set(i_v[I_BOARD], b);
+  if (MSBoard::lastWasCrash() && MSBoard::lastCrashNote()[0]) snprintf(b, sizeof(b), "%s · was on %s", MSBoard::resetReason(), MSBoard::lastCrashNote());
+  else snprintf(b, sizeof(b), "%s", MSBoard::resetReason());
+  lbl_set(i_v[I_RESTART], b); lbl_color(i_v[I_RESTART], MSBoard::lastWasCrash() ? C_DANGER : C_TEXT);
+  snprintf(b, sizeof(b), "%lu ms · %lu over 100 ms", (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount());
+  lbl_set(i_v[I_LOOP], b);
   lbl_set(i_v[I_FW], MS_FW_VERSION);
   lbl_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
   { int mv = T->board()->getBattMilliVolts(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }

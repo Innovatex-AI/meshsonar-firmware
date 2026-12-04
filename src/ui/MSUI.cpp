@@ -1205,7 +1205,7 @@ static void refresh_info() {
   lbl_color(i_v[I_UNREAD], T->unread() ? C_ACCENT : C_TEXT);
   { static AdvertPath* hb = nullptr;   // PSRAM
     if (!hb) hb = (AdvertPath*) heap_caps_calloc(16, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    int n = hb ? the_mesh.getRecentlyHeard(hb, 16) : 0, h1 = 0;
+    int n = hb ? T->getRecentlyHeard(hb, 16) : 0, h1 = 0;
     uint32_t t = rtc_clock.getCurrentTime();
     for (int i = 0; i < n; i++) if (hb[i].recv_timestamp && t - hb[i].recv_timestamp < 3600) h1++;
     snprintf(b, sizeof(b), "%d in the last hour", h1); lbl_set(i_v[I_HEARD1H], b); }
@@ -1603,7 +1603,7 @@ static void button_back() {
 static uint32_t btn_tap_pending = 0;
 static void button_double() {
   if (btn_double_action == 1) sleep_screen(true);
-  else if (btn_double_action == 2) { the_mesh.advert(); toast("Advert", "Sent", -1); }
+  else if (btn_double_action == 2) { T->sendAdvert(); toast("Advert", "Sent", -1); }
 }
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;

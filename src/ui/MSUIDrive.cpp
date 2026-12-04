@@ -275,6 +275,13 @@ static void set_cb(lv_event_t* e) {
     case 4: s.upload_every_min = next8(UE, 7, s.upload_every_min); break;
     case 5: MSDrive::uploadNow(); toast("Drive", "Uploading when Wi-Fi allows", -1); drive_sheet_fill(); return;
     case 6: MSDrive::pingNow(); drive_sheet_fill(); return;
+    case 7: s.two_way = !s.two_way; break;
+    case 8: {   // home zone: Off -> 200 m -> 500 m -> 1 km -> Off, centred on where the radio is now
+      static const uint16_t HR[] = { 200, 500, 1000 };
+      uint16_t r = s.home_radius_m == 0 ? HR[0] : s.home_radius_m < 500 ? HR[1] : s.home_radius_m < 1000 ? HR[2] : 0;
+      if (!MSDrive::setHomeHere(r)) toast("Home zone", "Needs a GPS fix to set where home is", -1);
+      drive_sheet_fill(); return;
+    }
     default: return;
   }
   MSDrive::setSettings(s);
@@ -353,6 +360,9 @@ static void drive_sheet_fill() {
   snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping, longer while repeats arrive", a);
   row(3, LV_SYMBOL_WIFI, "Upload while driving", "To MeshSonar over Wi-Fi", s.upload_live ? "On" : "Off");
   snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving and on Wi-Fi", a);
+  row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "After each ping: how well a repeater hears you", s.two_way ? "On" : "Off");
+  if (s.home_radius_m) snprintf(a, sizeof(a), "%u m", s.home_radius_m); else snprintf(a, sizeof(a), "Off");
+  row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads near home (set where you are now)", a);
 
   // upload and the radio's own MeshSonar driver key
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);

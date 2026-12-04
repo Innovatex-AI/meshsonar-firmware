@@ -55,6 +55,7 @@ struct Settings {
 };
 Settings settings();
 void setSettings(const Settings& s);
+  bool setHomeHere(uint16_t radius_m);   // home zone centred on the GPS position now; 0 = off; false without a fix
 
 // ---- live status
 struct Live {

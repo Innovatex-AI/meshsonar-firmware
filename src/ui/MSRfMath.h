@@ -38,10 +38,18 @@ struct BudgetOut {
   float usable_loss_db;  // max_loss minus the fade margin
   float fs_km;           // free-space (line of sight, nothing in the way) range at max_loss
   float fs_margin_km;    // free-space range at usable_loss
+  float ground_km;       // on the ground: Okumura-Hata suburban, repeater RANGE_HB_M up, handheld RANGE_HM_M, at max_loss
+  float ground_margin_km;// the same at usable_loss (the figure to plan with)
+  float horizon_km;      // radio horizon for those two heights: line of sight can never reach further
 };
+static const float RANGE_HB_M = 15.0f, RANGE_HM_M = 1.5f;
 BudgetOut linkBudget(const Budget& b);
 float fsplDb(float km, float mhz);      // free-space path loss: 20 log10(km) + 20 log10(MHz) + 32.44
 float fsplKm(float loss_db, float mhz);  // the inverse
+// Okumura-Hata, suburban, small/medium city mobile correction (valid 150-1500 MHz). hb: repeater, hm: handheld height.
+float hataDb(float km, float mhz, float hb_m, float hm_m);
+float hataKm(float loss_db, float mhz, float hb_m, float hm_m);   // inverse, clamped to 0.05..200 km
+float horizonKm(float h1_m, float h2_m);                           // 4.12 (sqrt h1 + sqrt h2), 4/3 earth
 
 // --- Hear me --------------------------------------------------------------------------------------------------------
 // out = SNR the repeater measured on our request (how well they hear you); in = SNR we measured on its answer.

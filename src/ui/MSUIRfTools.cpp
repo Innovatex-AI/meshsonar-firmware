@@ -373,8 +373,8 @@ static void lb_build() {
   lv_obj_t* g = fact_grid(rt_body, SW - 12);
   lb_sens = fact(g, F_HALF, "Receiver sensitivity"); lb_eirp = fact(g, F_HALF, "Sent power (EIRP)");
   lb_loss_out = fact(g, F_WIDE, "Largest path loss it can bridge");
-  lb_fs = fact(g, F_WIDE, "Line-of-sight range (free space)");
-  lb_fsm = fact(g, F_WIDE, "Keeping 10 dB in reserve (fading, weather)");
+  lb_fsm = fact(g, F_WIDE, "Range to plan with (10 dB reserve)");
+  lb_fs = fact(g, F_WIDE, "Best case, line of sight");
   fact_caption(rt_body, "YOUR SETUP (what-if: nothing is saved)");
   lb_v_tx = lb_stepper("TX power (radio)", 0);
   lb_v_gtx = lb_stepper("Your antenna gain", 2);
@@ -383,9 +383,10 @@ static void lb_build() {
   lb_v_sf = lb_stepper("Spreading factor", 10);
   lb_v_bw = lb_stepper("Bandwidth", 12);
   button(rt_body, SW - 12, 34, C_SURF_HI, C_ACCENT, LV_SYMBOL_REFRESH "  Back to this radio's settings", lb_step, (void*)14);
-  note(rt_body, "Sensitivity is the SX1262's: -174 dBm/Hz + bandwidth + 6 dB noise figure + what the spreading factor can "
-                "still decode. The range is for clear line of sight with nothing in the way; on the ground, behind hills, "
-                "trees or buildings, real range is often a tenth of it or less. Each 6 dB more roughly doubles the range.");
+  note(rt_body, "Range: a repeater 15 m up and you at 1.5 m in a suburban area (Okumura-Hata), keeping 10 dB in reserve "
+                "for fading. Line of sight cannot pass the radio horizon for those heights. Hills, buildings and trees cut "
+                "range; height adds it. Sensitivity is the SX1262's (-174 dBm/Hz + bandwidth + 6 dB noise figure + the SF's "
+                "decode limit). Each 6 dB more roughly doubles the range.");
 }
 
 static void fmt_km(char* b, size_t n, float km) {
@@ -409,8 +410,10 @@ static void lb_refresh() {
   snprintf(b, sizeof(b), "%.1f dBm", o.sens_dbm); lbl_set(lb_sens, b);
   snprintf(b, sizeof(b), "%.1f dBm", o.eirp_dbm); lbl_set(lb_eirp, b);
   snprintf(b, sizeof(b), "%.1f dB (%.1f with margin)", o.max_loss_db, o.usable_loss_db); lbl_set(lb_loss_out, b);
-  fmt_km(b, sizeof(b), o.fs_km); lbl_set(lb_fs, b);
-  fmt_km(b, sizeof(b), o.fs_margin_km); lbl_set(lb_fsm, b);
+  { char k1[32], k2[32]; fmt_km(k1, sizeof(k1), o.ground_margin_km); fmt_km(k2, sizeof(k2), o.ground_km);
+    snprintf(b, sizeof(b), "%s (%s at the limit)", k1, k2); lbl_set(lb_fsm, b); }
+  { float los = o.fs_km < o.horizon_km ? o.fs_km : o.horizon_km; char k[32]; fmt_km(k, sizeof(k), los);
+    snprintf(b, sizeof(b), o.fs_km > o.horizon_km ? "%s (radio horizon)" : "%s", k); lbl_set(lb_fs, b); }
   snprintf(b, sizeof(b), "%.3f MHz · SF%d · %g kHz", T->prefs()->freq, lb_sf, lb_bw); lbl_set(rt_sub, b);
 }
 
@@ -623,8 +626,8 @@ bool rftools_console(const char* cmd, const char* arg) {
     MSRf::BudgetOut o = MSRf::linkBudget(in);
     Serial.printf("BUDGET in: %.1f dBm at antenna, gains %.1f/%.1f dBi, loss %.1f dB, margin %.1f dB, SF%d BW %g kHz, %.3f MHz\n",
                   in.tx_dbm, in.gain_tx_dbi, in.gain_rx_dbi, in.loss_db, in.margin_db, in.sf, in.bw_khz, in.freq_mhz);
-    Serial.printf("BUDGET out: sensitivity %.1f dBm, EIRP %.1f dBm, max path loss %.1f dB (%.1f with margin), free space %.1f km (%.1f km with margin)\n",
-                  o.sens_dbm, o.eirp_dbm, o.max_loss_db, o.usable_loss_db, o.fs_km, o.fs_margin_km);
+    Serial.printf("BUDGET out: sensitivity %.1f dBm, EIRP %.1f dBm, max path loss %.1f dB (%.1f with margin), ground %.1f km (%.1f km with margin), horizon %.1f km\n",
+                  o.sens_dbm, o.eirp_dbm, o.max_loss_db, o.usable_loss_db, o.ground_km, o.ground_margin_km, o.horizon_km);
     return true;
   }
   if (strcmp(cmd, "tracevis") == 0) {   // the last trace's hop chain with the colour each bar gets

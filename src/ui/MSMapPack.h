@@ -30,6 +30,8 @@ public:
   // Works without a pack: cache slots are then allocated on first use while PSRAM allows (false if none).
   bool putI4(int z, int x, int y, const uint8_t* i4);
   bool cached(int z, int x, int y) const;   // in the cache right now
+  // the pack itself holds a drawn tile here (pack tiles carry place names; online tiles do not)
+  bool packHas(int z, int x, int y) const { return _ok && z >= 0 && z <= 14 && find(keyOf(z, x, y)) >= 0; }
   int  slotCount() const;                   // cache slots allocated
   const uint16_t* pal565() const { return _pal565; }   // RGB565 colour of each 4-bit index
 

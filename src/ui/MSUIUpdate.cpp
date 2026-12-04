@@ -3,6 +3,7 @@
 // Offline map card: the map pack on the radio and a one-tap download of the pack for the radio's MeshSonar region or the
 // region it is in (MSMapDl, docs/map-packs.md); "Other areas" lists the rest, nearest first when the position is known. The work is in
 // src/net/MSOta.cpp; a 300 ms timer here keeps the page live and raises the banner / restart question / upload page.
+#include "MSBoard.h"
 #include "MSUIPriv.h"
 #include "MSOta.h"
 #include "MSWifi.h"
@@ -186,12 +187,9 @@ static void build_maps_card(lv_obj_t* l, int W) {
   lv_obj_align(m_page, LV_ALIGN_CENTER, 0, 0);
   m_next = button(m_pager, 60, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_RIGHT, map_page_cb, (void*)1);
   lv_obj_align(m_next, LV_ALIGN_RIGHT_MID, 0, 0);
-  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED,
-#ifdef MS_HAS_SD
-    "Also: install a map from meshsonar.com/firmware over USB, or copy a pack to the microSD card as /maps/map.msmp.");
-#else
-    "Also: pick your area on meshsonar.com/firmware when you Install or Update over USB.");
-#endif
+  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED, MSBoard::caps().has_sd
+    ? "Also: install a map from meshsonar.com/firmware over USB, or copy a pack to the microSD card as /maps/map.msmp."
+    : "Also: pick your area on meshsonar.com/firmware when you Install or Update over USB.");
   lv_obj_set_width(sd, W - 18);
   lv_label_set_long_mode(sd, LV_LABEL_LONG_WRAP);
   m_last_state = -1; m_last_prog = -1;

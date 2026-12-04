@@ -1752,6 +1752,25 @@ MSImu* imu() { return &IMU; }
 void setTouchLog(bool on) { touch_log = on; }
 void setImuLog(bool on) { imu_log = on; }
 
+// Writes a screenshot strip over USB in pieces the USB buffer can take, giving up after 2 s without progress (the reader
+// went away). The whole radio runs in this loop: a reader that stops half way must never stall it.
+static bool shot_write(const uint8_t* p, size_t n) {
+  uint32_t last_progress = millis();
+  while (n) {
+    int room = Serial.availableForWrite();
+    if (room <= 0) {
+      if (millis() - last_progress > 2000) return false;
+      delay(1);
+      continue;
+    }
+    size_t k = (size_t)room < n ? (size_t)room : n;
+    size_t w = Serial.write(p, k);
+    if (w) { p += w; n -= w; last_progress = millis(); }
+    else if (millis() - last_progress > 2000) return false;
+  }
+  return true;
+}
+
 // Renders the active screen in 24-line strips into a small buffer (same method as lv_snapshot, without a full-frame
 // allocation, so it works while TLS and the map cache hold most of the PSRAM).
 void screenshot() {
@@ -1764,6 +1783,7 @@ void screenshot() {
   if (!buf) { Serial.println("SHOT ERR"); return; }
   uint32_t stride = buf->header.stride;
   Serial.printf("SHOT %u %u %u\n", (unsigned)w, (unsigned)h, (unsigned)stride);
+  bool aborted = false;
   lv_display_t* disp_old = lv_refr_get_disp_refreshing();
   lv_display_t* d = lv_obj_get_display(target);
   for (int32_t y = full.y1; y <= full.y2; y += SH_) {
@@ -1785,11 +1805,10 @@ void screenshot() {
     lv_obj_redraw(&layer, lv_layer_top());   // lock pad, banners and the keyboard draw on the top layer
     while (layer.draw_task_head) { lv_draw_dispatch_wait_for_request(); lv_draw_dispatch(); }
     d->layer_head = layer_old;
-    Serial.write(buf->data, (size_t)stride * rows);
+    if (!shot_write(buf->data, (size_t)stride * rows)) { aborted = true; break; }
   }
   lv_refr_set_disp_refreshing(disp_old);
-  Serial.flush();
-  Serial.println("\nEND");
+  if (!aborted) Serial.println("\nEND");
   lv_draw_buf_destroy(buf);
 }
 

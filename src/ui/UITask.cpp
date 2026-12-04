@@ -107,6 +107,12 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
                    const char* /*fw_build_date*/) {
   _interfaceManager = serial;
   MSBoard::begin();   // board facts, FEM type, restart record (before anything that can crash)
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  // USB serial (HWCDC): wait at most 10 ms for a computer to take log output, not the framework's 100 ms per write, so a
+  // terminal that stops reading cannot slow the radio. Not 0: HWCDC::write counts its retries down from this value and
+  // 0 wraps around (Arduino-ESP32 2.0.17).
+  Serial.setTxTimeoutMs(10);
+#endif
   _recent = (AdvertPath*) calloc(RECENT_N, sizeof(AdvertPath));
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
   heap_caps_malloc_extmem_enable(128);
@@ -199,6 +205,9 @@ void UITask::persistUpdate(const MSMessage& m) {
 }
 
 void UITask::loadStore() {
+  // A compaction writes /msgs.tmp, removes the store, then renames: a power cut between the last two steps leaves only
+  // the complete .tmp. Finish the rename so the history is not lost.
+  if (!SPIFFS.exists(MSG_PATH) && SPIFFS.exists("/msgs.tmp")) SPIFFS.rename("/msgs.tmp", MSG_PATH);
   File f = SPIFFS.open(MSG_PATH, FILE_READ);
   if (!f) return;
   MSMessage tmp;

@@ -1,6 +1,7 @@
 // Settings (screen and text, notifications, Bluetooth, radio, position and privacy, clock, battery, device), GPS, own sensors,
 // the lock screen and per-chat mute. Mesh settings go through MeshCore's companion commands (MSCmd), so
 // MeshCore saves them itself; display, lock and notification settings are ours and live in NVS "msui".
+#include "MSBoard.h"
 #include "MSUIPriv.h"
 void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE builds)
 #include "MSCmd.h"
@@ -326,16 +327,12 @@ static void batt_cal_full(bool yes, void* ud) {
   toast("Battery calibrated", b, -1);
   refresh_page(P_SETTINGS, false);
 }
-static bool fem_adjustable() {
-#ifdef HELTEC_LORA_V4
-  return board.loRaFEMControl.isLnaCanControl();
-#else
-  return false;
-#endif
-}
+// Front-end LNA: switchable on the V4.3 (KCT8103L) and the V4-R8, fixed on the V4.2 (GC1109). MSBoard reads it at boot.
+// (Before 0.4 this checked HELTEC_LORA_V4 only, so the V4-R8 wrongly showed "Fixed".)
+static bool fem_adjustable() { return MSBoard::caps().has_fem_lna_ctl; }
 static bool fem_on() {
-#ifdef HELTEC_LORA_V4
-  return board.loRaFEMControl.isLNAEnabled();
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+  return fem_adjustable() && board.loRaFEMControl.isLNAEnabled();
 #else
   return false;
 #endif

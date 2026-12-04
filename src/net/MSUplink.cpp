@@ -481,7 +481,7 @@ static int publish_packet(const Rec& r, bool backlog) {
   MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "packets");
   MSPayload::isoTime(r.ts, r.ms, ts, sizeof(ts));
   MSPayload::jsonName(the_mesh.getNodePrefs()->node_name, name, sizeof(name));
-  static char body[700];
+  static char body[1280];   // worst case with the observer fields (184-byte raw, 64-hop path) is about 1060
   int o = MSPayload::packetBody(body, sizeof(body), name, key_hex, ts, r.snr4, r.rssi, r.raw, r.len, backlog);
   if (o < 0) return -1;
   return esp_mqtt_client_publish(client, topic, body, o, backlog ? 1 : 0, 0);   // backlog: QoS 1, cleared only on the broker's ack
@@ -989,13 +989,13 @@ static int hb_loop() {
     if (k == 0) return 1;
     if (k < 0) { hb_end = true; break; }
     MSPayload::isoTime(r.ts, r.ms, ts, sizeof(ts));
-    if (HB_BODY - hb_len < 800) { hb_end = false; break; }
+    if (HB_BODY - hb_len < 1300) { hb_end = false; break; }
     if (hb_n) hb_body[hb_len++] = ',';
     int o = MSPayload::packetBody(hb_body + hb_len, HB_BODY - hb_len - 4, name, key_hex, ts, r.snr4, r.rssi, r.raw, r.len, true);
     if (o < 0) { if (hb_n) hb_len--; continue; }
     hb_len += o; hb_seqs[hb_n++] = r.seq;
   }
-  if (!hb_end && hb_n < HB_MAX && HB_BODY - hb_len >= 800) return 1;   // keep collecting next loop
+  if (!hb_end && hb_n < HB_MAX && HB_BODY - hb_len >= 1300) return 1;   // keep collecting next loop
   if (hb_n == 0) { hb_state = 3; return 2; }
   hb_body[hb_len++] = ']'; hb_body[hb_len++] = '}'; hb_body[hb_len] = 0;
   make_token();

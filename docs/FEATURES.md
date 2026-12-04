@@ -462,3 +462,16 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
 - MeshSonar page > "Also share with": pick a community analyzer (22 presets: LetsMesh US/EU, MeshMapper, CHIMesh,
   regional CoreScope-style brokers; TLS + Ed25519 JWT only). 1 slot on the V4, 2 on the V4-R8. Off by default. Live
   packets of the current region + status every 5 min; the backlog stays MeshSonar's. Console `broker [slot id|off]`.
+
+## 0.4 Phase 4 (2026-12-03): wardrive and links
+
+- Reply routing (src/net/MSRoute.h): replies go only to the link that asked; pushes to all; contact sync stays with its
+  link. Drives no longer pause or refuse while a phone app is connected (don't also drive from the app).
+- Two-way check (Drive settings, default On): after each ping's listen window, if >= 4 s remain before the next ping and
+  the 2 % airtime budget has room, a zero-hop discover; the best repeater (by its weaker direction) is uploaded as Drive
+  Format `neighbor` (local and remote SNR).
+- Home zone (Drive settings: Off / 200 m / 500 m / 1 km around where the radio is when set): no pings there, and stored
+  pings there are never uploaded (also older drives).
+- A ping needs a GPS fix from the last 5 s. Echoes louder than -30 dBm (a repeater in the same car) are ignored.
+- USB serial keep-alive (src/board/MSBoard.cpp): re-arms the HWCDC TX interrupt every second (Arduino-ESP32 2.0.17 leaves
+  it off after a computer stops reading mid-transfer, which silenced USB until a reset). `info` shows `usbstuck`.

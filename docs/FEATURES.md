@@ -450,3 +450,15 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
 ### Robustness
 - 20 s task watchdog on the main loop (restart + Device info "Last restart: task watchdog" instead of a hang).
 - Console `screen off|on` runs the idle-sleep path for tests.
+
+## 0.4 Phase 3 (2026-12-03): observer standard
+
+### Packet JSON (src/net/MSPayload.cpp)
+- `len`, `packet_type`, `route` (F/D), `payload_len`, `hash` (16 hex), `path` (direct routes, lowercase hex per hop), all
+  strings, as agessaman/MeshCore's observer firmware; decoded from the raw bytes. The MeshSonar ingest checks `hash` and
+  `packet_type` against its own decode (vectors in test/test_payload, cross-checked with the ingest's decoder).
+
+### Also share with (src/net/MSBrokers.*)
+- MeshSonar page > "Also share with": pick a community analyzer (22 presets: LetsMesh US/EU, MeshMapper, CHIMesh,
+  regional CoreScope-style brokers; TLS + Ed25519 JWT only). 1 slot on the V4, 2 on the V4-R8. Off by default. Live
+  packets of the current region + status every 5 min; the backlog stays MeshSonar's. Console `broker [slot id|off]`.

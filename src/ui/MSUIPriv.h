@@ -218,6 +218,11 @@ void drive_ui_build(lv_obj_t* page);
 void drive_ui_tick(bool force);
 void drive_coverage_loop(uint32_t now, bool drive_tab);   // "Coverage now" samples (every UI loop, from map_loop)
 int drive_bar_height();
+// "Share position when moving" (MSUIBeacon.cpp, Settings > Privacy)
+const char* beacon_value();          // "Off", "Every 500 m"...
+void beacon_cycle();                 // Settings row tap: Off -> 500 m -> 1 km -> 5 km
+void beacon_tick(uint32_t now);      // every UI loop; checks every 5 s
+bool beacon_console(const char* cmd, const char* arg);   // serial "beacon"
 // Home (MSUIHome.cpp)
 void build_home(); void refresh_home();
 void home_loop();                 // sensor samples, network stats, nearest place

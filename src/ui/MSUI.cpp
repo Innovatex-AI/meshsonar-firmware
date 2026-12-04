@@ -2033,6 +2033,7 @@ void loop() {
   }
   MSWeb::serviceUI();                              // phone app API calls that need UI/mesh data run here
   home_loop();
+  beacon_tick(now);                                // Share position when moving (MSUIBeacon.cpp)
   chat_loop();
   nodes_loop(now);                                 // contact page answers and countdowns, discovery history
   rftools_loop(now);                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)

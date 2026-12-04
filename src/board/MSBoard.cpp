@@ -169,7 +169,7 @@ static uint32_t sec_max[SEC_N], sec_slow[SEC_N];
 void secAdd(Sec s, uint32_t ms) { if (ms > sec_max[s]) sec_max[s] = ms; if (ms > 100) sec_slow[s]++; }
 void secReset() { memset(sec_max, 0, sizeof(sec_max)); memset(sec_slow, 0, sizeof(sec_slow)); }
 void secPrint() {
-  static const char* N[SEC_N] = { "mesh", "cmd", "uplink", "tcp", "drive", "save", "ui", "ui.refresh", "ui.draw" };
+  static const char* N[SEC_N] = { "mesh", "cmd", "uplink", "tcp", "drive", "save", "ui", "ui.refresh", "ui.draw", "ui.map" };
   Serial.print("PROF");
   for (int i = 0; i < SEC_N; i++) Serial.printf(" %s=%lu/%lu", N[i], (unsigned long)sec_max[i], (unsigned long)sec_slow[i]);
   Serial.println("   (slowest ms / passes over 100 ms)");

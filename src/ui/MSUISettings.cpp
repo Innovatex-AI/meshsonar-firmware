@@ -383,7 +383,7 @@ static void st_cb(lv_event_t* e) {
       break;
     }
     case 31: scope_pick_default(); return;   // MSUIScope.cpp: None, known regions, type one, find regions nearby
-    case 34: T->setAutoRetry(!T->autoRetry()); save_settings();
+    case 35: T->setAutoRetry(!T->autoRetry()); save_settings();
       toast("Auto-retry DMs", T->autoRetry() ? "On: 3 tries on the stored route, then 2 floods" : "Off: one try, then Not delivered (hold it to send again)", -1);
       break;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
@@ -517,7 +517,7 @@ void build_settings() {
   section(body, "BLUETOOTH");
   row(body, 5, "Bluetooth"); row(body, 6, "Pairing PIN");
   section(body, "DIRECT MESSAGES");
-  row(body, 34, "Auto-retry DMs"); row(body, 12, "Extra ACKs for DMs");
+  row(body, 35, "Auto-retry DMs"); row(body, 12, "Extra ACKs for DMs");
   section(body, "RADIO");
   row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier");
   row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)");
@@ -569,7 +569,7 @@ void refresh_settings() {
                                            case 0x0A: sv(8, "Companions and rooms"); break; case 0: sv(8, "Ask me"); break; default: sv(8, "Custom"); }
   sv(30, p->isRepeatEn() ? "On" : "Off");
   { char ds[34]; MSScopes::defaultScope(ds, sizeof(ds)); sv(31, ds[0] ? ds : "None"); }
-  sv(34, T->autoRetry() ? "On" : "Off");
+  sv(35, T->autoRetry() ? "On" : "Off");
   {
     const MSNetStats::Data& d = MSNetStats::data();
     const char* how = MSNetStats::manualRegion()[0] ? "set by you" : "auto";

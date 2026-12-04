@@ -51,7 +51,7 @@ void update_tile() {
 void update_bar() {
   if (!s_active) { if (s_bar) { lv_obj_delete(s_bar); s_bar = nullptr; s_bar_lbl = nullptr; } update_tile(); return; }
   if (!s_bar) {
-    s_bar = box(lv_layer_top(), SW, 30, C_DANGER);
+    s_bar = box(lv_layer_top(), DW, 30, C_DANGER);
     lv_obj_align(s_bar, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_add_flag(s_bar, LV_OBJ_FLAG_CLICKABLE);
     s_bar_lbl = label(s_bar, &ms_font_15b, 0xFFFFFF, "");

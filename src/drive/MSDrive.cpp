@@ -4,6 +4,8 @@
 // server's validator (meshcore-insights src/lib/drive/validate.ts, handlers.ts, docs/MESHSONAR_DRIVE_FORMAT.md).
 // Notes, limits and the file format: docs/FEATURES.md "Drive".
 #include "MSDrive.h"
+#include "MSDriveExport.h"
+#include "MSMapNet.h"
 #include "MSTlsWdt.h"
 #include "UITask.h"
 #include "MSUplink.h"
@@ -17,12 +19,16 @@
 #include <SHA256.h>
 #include <SPIFFS.h>
 #include <Preferences.h>
+#include <helpers/AdvertDataHelpers.h>
 #include <esp_heap_caps.h>
 #include <esp_http_client.h>
 #include <esp_random.h>
 #include <math.h>
 #include <time.h>
 #include <stdarg.h>
+#include <stddef.h>
+#include <new>
+#include <freertos/FreeRTOS.h>
 
 extern MyMesh the_mesh;
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Arduino's WiFiClientSecure shadows the header)
@@ -79,13 +85,14 @@ static const int8_t RSSI_NONE = 127;
 enum : uint8_t { F_RUNNING = 1, F_ENDED = 2, F_ENDSENT = 4, F_UPFAIL = 8 };
 struct Idx {
   uint32_t id, start, end, pings, heard, synced, synced_off, bytes, dist_m;
-  uint8_t flags, pad[3]; char label[24];
+  uint8_t flags, pad; uint16_t skipped; char label[24];   // skipped (0.4) sits in what was padding: old index files read as 0
 };
+static_assert(sizeof(Idx) == 64, "Idx is stored on SPIFFS: its size must not change");
 
 // ------------------------------------------------------------------ state
 static UITask* T = nullptr;
 static bool inited = false, loaded = false;
-static Settings S = { 30, 15, 10, true, 5, true, 0, 0, 0 };   // two-way check on, home zone off
+static Settings S = { 30, 15, 10, true, 5, true, 0, 0, 0, false };   // two-way check on, home zone off, smart pinging off
 
 static Idx* idx = nullptr; static int nidx = 0;
 static volatile State st = IDLE;
@@ -97,7 +104,7 @@ static Point* pts = nullptr; static int npts = 0;
 static int8_t* snrs = nullptr; static int nsnr = 0;
 struct Rep { uint8_t rep[3]; uint8_t hs; uint16_t count; int8_t best; };
 static Rep* reps = nullptr; static int nreps = 0;
-static uint32_t s_pings = 0, s_heard = 0, s_dist = 0, s_end = 0;
+static uint32_t s_pings = 0, s_heard = 0, s_dist = 0, s_end = 0, s_skipped = 0;
 static uint32_t ver = 1;
 
 // channel
@@ -112,7 +119,9 @@ static bool have_track = false; static int32_t track_lat = 0, track_lon = 0;
 static bool have_trail = false; static int32_t trail_lat = 0, trail_lon = 0;
 static bool stopping = false;
 static char status_txt[96] = "Not driving";
-static int metres_to_go = -1; static bool gps_fix = false;
+static int metres_to_go = -1; static bool gps_fix = false, fix_old = false, at_home = false;
+// two-way check of the last ping (Drive strip and sheet)
+static uint8_t tw_state = 0; static uint8_t tw_prefix[8]; static int8_t tw_in4 = 0, tw_out4 = 0; static uint32_t tw_ms = 0;
 
 // airtime ledger of our pings
 struct Air { uint32_t at, ms; };
@@ -125,7 +134,7 @@ struct Cur {
   int8_t tx_dbm; int16_t noise; bool noise_ok, manual, has_hash, cut; uint8_t hash[8];
   uint32_t sent_ms, win_ms, ceil_ms; int32_t last_echo; float freq, bw; uint8_t sf;
   int n; Echo e[MAX_ECHO];
-  bool disc, neigh; uint32_t disc_ms; NeighRec nb;   // two-way check
+  bool disc, disc_sent, neigh; uint32_t disc_ms; NeighRec nb;   // two-way check
 };
 static Cur* P = nullptr;
 static bool listening = false;
@@ -180,6 +189,9 @@ static bool get_fix(int32_t& lat, int32_t& lon) {
   return !(lat == 0 && lon == 0) && lat >= -90000000 && lat <= 90000000 && lon >= -180000000 && lon <= 180000000;
 }
 
+// the home zone rule (MSDriveExport::inHomeZone, also used by the web export): no pings, uploads or exports from there
+static bool in_home_zone(int32_t lat, int32_t lon) { return MSDriveExport::inHomeZone(S.home_radius_m, S.home_lat_e6, S.home_lon_e6, lat, lon); }
+
 // ------------------------------------------------------------------ settings and key (NVS "msdrive")
 static void clamp_settings(Settings& s) {
   s.interval_s = clampi(s.interval_s, 10, 120); s.min_distance_m = clampi(s.min_distance_m, 15, 500);
@@ -193,6 +205,7 @@ static void load_prefs() {
   S.upload_live = p.getBool("uplive", true); S.upload_every_min = p.getUChar("upmin", 5);
   S.two_way = p.getBool("tw", true); S.home_radius_m = p.getUShort("homer", 0);
   S.home_lat_e6 = p.getInt("homela", 0); S.home_lon_e6 = p.getInt("homelo", 0);
+  S.smart = p.getBool("smart", false);
   String k = p.getString("key", ""), d = p.getString("drvid", "");
   strncpy(drv_key, k.c_str(), sizeof(drv_key) - 1); strncpy(drv_id, d.c_str(), sizeof(drv_id) - 1);
   key_state = !drv_key[0] ? KEY_NONE : p.getBool("keybad", false) ? KEY_BAD : KEY_OK;
@@ -205,6 +218,7 @@ static void save_settings() {
   p.putUShort("int", S.interval_s); p.putUShort("dist", S.min_distance_m); p.putUChar("listen", S.listen_s);
   p.putBool("uplive", S.upload_live); p.putUChar("upmin", S.upload_every_min);
   p.putBool("tw", S.two_way); p.putUShort("homer", S.home_radius_m); p.putInt("homela", S.home_lat_e6); p.putInt("homelo", S.home_lon_e6);
+  p.putBool("smart", S.smart);
   p.end();
 }
 static void save_key() {
@@ -282,7 +296,7 @@ static bool alloc_ws() {
   if (!idx) idx = (Idx*) ps_alloc(sizeof(Idx) * MAX_DRIVES);
   return pts && snrs && reps && P && cur_hdr && idx;
 }
-static void ws_clear() { npts = nsnr = nreps = 0; s_pings = s_heard = s_dist = s_end = 0; ver++; }
+static void ws_clear() { npts = nsnr = nreps = 0; s_pings = s_heard = s_dist = s_end = s_skipped = 0; ver++; }
 static void add_point(int32_t lat, int32_t lon, uint32_t ts, uint8_t ping, uint8_t heard, uint8_t nrep, int8_t best) {
   if (npts >= MAX_POINTS) return;
   pts[npts++] = { lat, lon, ts, ping, heard, nrep, best };
@@ -349,6 +363,7 @@ static uint32_t load_drive(uint32_t id, uint32_t* pings, uint32_t* heard) {
   }
   f.close();
   s_pings = np; s_heard = nh; s_dist = (uint32_t)dist;
+  { int i = idx_find(id); s_skipped = i >= 0 ? idx[i].skipped : 0; }
   if (pings) *pings = np;
   if (heard) *heard = nh;
   return last_ts;
@@ -386,6 +401,11 @@ void live(Live& o) {
   o.metres_to_go = st == IDLE ? -1 : metres_to_go;
   o.next_in_s = -1;
   if (st != IDLE && due_set && !listening) { int32_t d = (int32_t)(due_ms - millis()); o.next_in_s = d > 0 ? (d + 999) / 1000 : 0; }
+  if (st == IDLE) { int32_t la, lo; o.in_home = get_fix(la, lo) && in_home_zone(la, lo); o.fix_old = false; }
+  else { o.in_home = at_home; o.fix_old = gps_fix && fix_old; }
+  o.tw_state = tw_state; o.tw_in4 = tw_in4; o.tw_out4 = tw_out4;
+  hex(o.tw_hex, tw_prefix, 8);
+  o.tw_age_s = tw_state ? (millis() - tw_ms) / 1000 : 0;
 }
 
 void stats(Stats& o) {
@@ -394,7 +414,7 @@ void stats(Stats& o) {
   o.distance_m = s_dist;
   uint32_t start = startedAt();
   if (start) { uint32_t end = st != IDLE ? rtc_now() : s_end; o.duration_s = end > start ? end - start : 0; }
-  o.repeaters = nreps;
+  o.repeaters = nreps; o.skipped = s_skipped;
   if (nsnr > 0) {
     o.has_snr = true;
     uint16_t cnt[256] = {};   // SNR x4 is an int8: count each value, then walk to the middle
@@ -421,7 +441,7 @@ bool driveAt(int i, DriveInfo& o) {
   memset(&o, 0, sizeof(o));
   o.id = e.id; o.start = e.start; o.end = (e.flags & F_RUNNING) ? 0 : e.end; o.pings = e.pings;
   o.heard_pct = e.pings ? (uint8_t)((e.heard * 100 + e.pings / 2) / e.pings) : 0;
-  o.synced = idx_synced(e); o.running = (e.flags & F_RUNNING) != 0;
+  o.synced = idx_synced(e); o.running = (e.flags & F_RUNNING) != 0; o.skipped = e.skipped;
   memcpy(o.label, e.label, sizeof(o.label)); o.label[sizeof(o.label) - 1] = 0;
   return true;
 }
@@ -496,6 +516,7 @@ bool start(const char* label) {
   ws_clear();
   due_set = false; retry_ms = 0; nofix_since = millis(); have_last_ping_pos = have_track = have_trail = false;
   trail_n = 0; stopping = false; listening = false; metres_to_go = -1; air_i = 0; memset(air, 0, sizeof(air));
+  tw_state = 0; fix_old = false; at_home = false;
   MSUplink::setTapForced(true);   // echoes reach us even with "Log what this radio hears" off
   st = RUNNING;
   last_live_up = millis();
@@ -578,9 +599,6 @@ static void rebuild_hash(uint8_t out[8]) {
   mesh::Utils::sha256(out, 8, &t, 1, pl, len);
 }
 
-static bool in_home_zone(int32_t lat, int32_t lon) {
-  return S.home_radius_m && (S.home_lat_e6 || S.home_lon_e6) && hav_m(S.home_lat_e6, S.home_lon_e6, lat, lon) < S.home_radius_m;
-}
 // the GPS position is from a fix taken in the last 5 s (a drive must not pin a ping on where the car was minutes ago)
 static bool fix_fresh() {
   SensorManager* s = T ? T->sensors() : nullptr;
@@ -590,6 +608,25 @@ static bool fix_fresh() {
   return f.valid && (uint32_t)(millis() - f.acquiredAt) < 5000;
 }
 
+// Smart pinging ("Skip covered spots", idea from MeshMapper's Smart Pinging; no code taken): the radio is inside a
+// MeshSonar coverage cell shown as covered (MSMapNet overlay, the Map's covered colour) AND this drive already pinged
+// within 300 m. Without overlay cells nothing is skipped.
+static_assert(sizeof(MSMapNet::Cell) == sizeof(MSDriveExport::CovCell) && offsetof(MSMapNet::Cell, lat) == offsetof(MSDriveExport::CovCell, lat) &&
+              offsetof(MSMapNet::Cell, lon) == offsetof(MSDriveExport::CovCell, lon) && offsetof(MSMapNet::Cell, pings) == offsetof(MSDriveExport::CovCell, pings) &&
+              offsetof(MSMapNet::Cell, heard_pct) == offsetof(MSDriveExport::CovCell, heard_pct), "CovCell must match MSMapNet::Cell");
+static const double SMART_NEAR_M = 300;
+static bool smart_covered(int32_t lat, int32_t lon) {
+  int n = MSMapNet::cellCount();
+  const MSMapNet::Cell* c = MSMapNet::cells();
+  if (n <= 0 || !c) return false;
+  const MSDriveExport::CovCell* cc = reinterpret_cast<const MSDriveExport::CovCell*>(c);
+  int k = MSDriveExport::cellAt(cc, n, MSMapNet::cellRes(), lat / 1e6, lon / 1e6);
+  if (k < 0 || !MSDriveExport::cellCovered(cc[k])) return false;
+  for (int i = npts - 1; i >= 0; i--)
+    if (pts[i].ping && pts[i].heard != 2 && hav_m(pts[i].lat_e6, pts[i].lon_e6, lat, lon) <= SMART_NEAR_M) return true;
+  return false;
+}
+
 static bool do_ping(bool manual, uint32_t now) {
   int32_t lat, lon;
   if (ch_idx < 0) { set_status("Joining #wardriving"); return false; }
@@ -597,6 +634,20 @@ static bool do_ping(bool manual, uint32_t now) {
   if (!get_fix(lat, lon)) { set_status(manual ? "No GPS fix: can't ping" : "Waiting for GPS"); return false; }
   if (!fix_fresh()) { set_status("GPS fix is old: waiting for a new one"); retry_ms = now + SKIP_RETRY_MS; return false; }
   if (in_home_zone(lat, lon)) { set_status("In your home zone: not pinging here"); retry_ms = now + 10000; return false; }
+  if (!manual && S.smart && smart_covered(lat, lon)) {
+    // counted as a ping for the schedule (time grid and distance), but nothing goes on the air
+    s_skipped++;
+    int i = idx_find(cur_id);
+    if (i >= 0 && idx[i].skipped < 65535) idx[i].skipped++;   // saved with the index (every 10 pings and at stop)
+    uint32_t gap = min_gap_ms();
+    if (!due_set || (int32_t)(now - due_ms) > (int32_t)(gap / 2)) due_ms = now + gap; else due_ms += gap;
+    due_set = true; retry_ms = 0;
+    have_last_ping_pos = true; last_ping_lat = lat; last_ping_lon = lon;
+    result_ms = now; ver++;
+    set_status("Covered spot: ping skipped");
+    Serial.printf("DRIVE smart skip #%lu (covered cell, pinged within %d m)\n", (unsigned long)s_skipped, (int)SMART_NEAR_M);
+    return false;
+  }
   if (!radio_driver.isInRecvMode() || radio_driver.isReceiving()) {
     set_status("Ping skipped: radio busy"); retry_ms = now + SKIP_RETRY_MS; return false;
   }
@@ -710,6 +761,10 @@ static void finish_ping() {
   if (i >= 0 && idx[i].start < CLOCK_MIN) idx[i].start = cur_hdr->start;
   if (i >= 0) { idx[i].pings = s_pings; idx[i].heard = s_heard; idx[i].dist_m = s_dist; if (s_pings % 10 == 0) idx_save(); }
   result_ms = millis();
+  if (P->disc_sent) {   // the two-way check ran for this ping: keep its result for the Drive strip and sheet
+    tw_state = P->neigh ? 1 : 2; tw_ms = result_ms;
+    if (P->neigh) { memcpy(tw_prefix, P->nb.prefix, 8); tw_in4 = P->nb.snr_in4; tw_out4 = P->nb.snr_out4; }
+  }
   if (P->n) set_status("Heard by %d", P->n); else set_status("Heard nothing");
   Serial.printf("DRIVE ping %s heard=%d window=%lu ms\n", P->text, P->n, (unsigned long)P->win_ms);
   if (SPIFFS.totalBytes() - SPIFFS.usedBytes() < SPIFFS_SPARE || (i >= 0 && idx[i].bytes > FILES_MAX)) {
@@ -738,7 +793,7 @@ static void listen_step(uint32_t now) {
     P->disc = true;
     if ((int32_t)(due_ms - now) >= 4000 && airtime_used(now) + 60 <= BUDGET_MS && T->startDiscovery()) {
       air[air_i] = { now, 60 }; air_i = (air_i + 1) % 64;
-      P->disc_ms = now; set_status("Two-way check");
+      P->disc_ms = now; P->disc_sent = true; set_status("Two-way check");
       return;
     }
   }
@@ -768,7 +823,9 @@ bool pingNow() {
 static void track(uint32_t now) {
   int32_t lat, lon;
   gps_fix = get_fix(lat, lon);
-  if (!gps_fix) return;
+  if (!gps_fix) { at_home = false; fix_old = false; return; }
+  fix_old = !fix_fresh();
+  at_home = in_home_zone(lat, lon);
   if (!have_track) { have_track = true; track_lat = lat; track_lon = lon; }
   double d = hav_m(track_lat, track_lon, lat, lon);
   if (d >= 8) { s_dist += (uint32_t)d; track_lat = lat; track_lon = lon; }   // 8 m: GPS jitter standing still is not distance
@@ -1198,6 +1255,9 @@ void uploadStatus(UploadStatus& o) {
 }
 
 // ------------------------------------------------------------------ begin / loop
+static void snap_refresh();            // export copy of the drive list (below)
+static uint32_t snap_ms = 0;
+static bool snap_ready = false;
 static void load_last() {
   if (!alloc_ws()) return;
   idx_load();
@@ -1241,6 +1301,147 @@ void loop(uint32_t now_ms) {
   if (!loaded) { loaded = true; load_last(); }
   drive_loop(now_ms);
   up_loop(now_ms);
+  if (now_ms - snap_ms >= 1000 || !snap_ready) { snap_ms = now_ms; snap_refresh(); }   // the web export's copy of the drive list
+}
+
+// ------------------------------------------------------------------ export (MSWeb /drives, runs in the web task)
+// The web task never touches the working set or the index: it reads a copy of the drive list and the home zone that
+// loop() refreshes every second under snap_mux, and the drive file itself (SPIFFS serialises file access).
+static portMUX_TYPE snap_mux = portMUX_INITIALIZER_UNLOCKED;
+static ExportDrive* snap = nullptr; static ExportDrive* snap_tmp = nullptr; static int snap_n = 0;
+static uint16_t snap_home_r = 0; static int32_t snap_home_la = 0, snap_home_lo = 0;
+
+static void snap_refresh() {
+  if (!snap) snap = (ExportDrive*) ps_alloc(sizeof(ExportDrive) * MAX_DRIVES);
+  if (!snap_tmp) snap_tmp = (ExportDrive*) ps_alloc(sizeof(ExportDrive) * MAX_DRIVES);
+  if (!snap || !snap_tmp || !idx) return;
+  int n = 0;
+  for (int i = nidx - 1; i >= 0 && n < MAX_DRIVES; i--) {   // newest first
+    const Idx& e = idx[i];
+    ExportDrive& d = snap_tmp[n++];
+    memset(&d, 0, sizeof(d));
+    d.id = e.id; d.start = e.start; d.end = (e.flags & F_RUNNING) ? 0 : e.end; d.pings = e.pings; d.bytes = e.bytes;
+    d.heard_pct = e.pings ? (uint8_t)((e.heard * 100 + e.pings / 2) / e.pings) : 0;
+    d.running = (e.flags & F_RUNNING) != 0;
+    memcpy(d.label, e.label, sizeof(d.label)); d.label[sizeof(d.label) - 1] = 0;
+  }
+  portENTER_CRITICAL(&snap_mux);
+  memcpy(snap, snap_tmp, sizeof(ExportDrive) * n); snap_n = n;
+  snap_home_r = S.home_radius_m; snap_home_la = S.home_lat_e6; snap_home_lo = S.home_lon_e6;
+  portEXIT_CRITICAL(&snap_mux);
+  snap_ready = true;
+}
+
+int exportList(ExportDrive* out, int max) {
+  if (!snap || !out || max <= 0) return 0;
+  portENTER_CRITICAL(&snap_mux);
+  int n = snap_n < max ? snap_n : max;
+  memcpy(out, snap, sizeof(ExportDrive) * n);
+  portEXIT_CRITICAL(&snap_mux);
+  return n;
+}
+
+struct NameC { uint8_t key[8]; uint8_t n; char name[32]; int32_t la, lo; };
+struct ExpCur {
+  File f; uint32_t off, end_off;
+  uint16_t home_r; int32_t hla, hlo; uint32_t skipped_home;
+  NameC names[48]; int nn;
+  EchoRec er[MAX_ECHO];
+};
+
+// a repeater's contact name and advertised position by its key prefix (cached per export; contacts are read-only here)
+static void exp_name(ExpCur* c, const uint8_t* key, int n, char* name, size_t nsz, int32_t& la, int32_t& lo) {
+  name[0] = 0; la = lo = 0;
+  if (n <= 0) return;
+  if (n > 8) n = 8;
+  for (int i = 0; i < c->nn; i++)
+    if (c->names[i].n == n && memcmp(c->names[i].key, key, n) == 0) { strncpy(name, c->names[i].name, nsz - 1); name[nsz - 1] = 0; la = c->names[i].la; lo = c->names[i].lo; return; }
+  ContactsIterator it = the_mesh.startContactsIterator();
+  ContactInfo ci;
+  while (it.hasNext(&the_mesh, ci)) {
+    if (ci.type != ADV_TYPE_REPEATER || memcmp(ci.id.pub_key, key, n) != 0) continue;
+    strncpy(name, ci.name, nsz - 1); name[nsz - 1] = 0;
+    la = ci.gps_lat; lo = ci.gps_lon;
+    break;
+  }
+  if (c->nn < 48) {
+    NameC& e = c->names[c->nn++];
+    memset(&e, 0, sizeof(e)); memcpy(e.key, key, n); e.n = n; strncpy(e.name, name, sizeof(e.name) - 1); e.la = la; e.lo = lo;
+  }
+}
+
+void* exportOpen(uint32_t id, MSDriveExport::DriveMeta* meta) {
+  ExportDrive d = {}; bool found = false;
+  uint16_t hr; int32_t hla, hlo;
+  portENTER_CRITICAL(&snap_mux);
+  for (int i = 0; snap && i < snap_n; i++) if (snap[i].id == id) { d = snap[i]; found = true; break; }
+  hr = snap_home_r; hla = snap_home_la; hlo = snap_home_lo;
+  portEXIT_CRITICAL(&snap_mux);
+  if (!found) return nullptr;
+  void* mem = heap_caps_calloc(1, sizeof(ExpCur), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!mem) return nullptr;
+  ExpCur* c = new (mem) ExpCur();
+  char p[24]; file_path(p, id);
+  c->f = SPIFFS.open(p, FILE_READ);
+  HdrRec h;
+  if (!c->f || c->f.read((uint8_t*)&h, sizeof(h)) != sizeof(h) || h.magic != HDR_MAGIC) { exportClose(c); return nullptr; }
+  c->off = sizeof(HdrRec); c->end_off = c->f.size();   // a running drive: what is on SPIFFS now
+  c->home_r = hr; c->hla = hla; c->hlo = hlo;
+  if (meta) {
+    memset(meta, 0, sizeof(*meta));
+    meta->id = id; meta->start = h.start >= CLOCK_MIN ? h.start : d.start; meta->end = d.end;
+    memcpy(meta->label, h.label, sizeof(meta->label)); meta->label[sizeof(meta->label) - 1] = 0;
+    memcpy(meta->node, h.node, sizeof(meta->node)); meta->node[sizeof(meta->node) - 1] = 0;
+  }
+  return c;
+}
+
+bool exportNext(void* cur, MSDriveExport::Ping& o) {
+  ExpCur* c = (ExpCur*) cur;
+  if (!c) return false;
+  for (;;) {
+    if (c->off >= c->end_off) return false;
+    int t = c->f.peek();
+    if (t < 0) return false;
+    if (t == R_PING) {
+      PingRec r;
+      if (c->off + sizeof(r) > c->end_off || c->f.read((uint8_t*)&r, sizeof(r)) != sizeof(r) || r.n_echo > MAX_ECHO) return false;
+      size_t en = sizeof(EchoRec) * r.n_echo;
+      if (c->f.read((uint8_t*)c->er, en) != en) return false;
+      NeighRec nb; bool has_nb = r.flags & PF_NEIGH;
+      if (has_nb && c->f.read((uint8_t*)&nb, sizeof(nb)) != sizeof(nb)) return false;
+      c->off += sizeof(r) + en + (has_nb ? sizeof(NeighRec) : 0);
+      if (MSDriveExport::inHomeZone(c->home_r, c->hla, c->hlo, r.lat_e6, r.lon_e6)) { c->skipped_home++; continue; }   // never exported
+      memset(&o, 0, sizeof(o));
+      o.ts = r.ts; o.lat_e6 = r.lat_e6; o.lon_e6 = r.lon_e6; o.n = r.n_echo; o.manual = (r.flags & PF_MANUAL) != 0;
+      for (int k = 0; k < r.n_echo; k++) {
+        const EchoRec& e = c->er[k];
+        int hs = (e.meta & 3) + 1;
+        MSDriveExport::Echo& x = o.e[k];
+        hex(x.rep, e.rep, hs);
+        exp_name(c, e.rep, hs, x.name, sizeof(x.name), x.rlat_e6, x.rlon_e6);
+        x.snr4 = e.snr4; x.rssi = (e.rssi != RSSI_NONE && e.rssi <= 0) ? e.rssi : MSDriveExport::RSSI_NONE; x.hops = e.meta >> 2;
+      }
+      if (has_nb) {
+        o.has_nb = true; hex(o.nb_rep, nb.prefix, 8); o.nb_in4 = nb.snr_in4; o.nb_out4 = nb.snr_out4;
+        exp_name(c, nb.prefix, 8, o.nb_name, sizeof(o.nb_name), o.nb_lat_e6, o.nb_lon_e6);
+      }
+      if (r.flags & PF_HASH) hex(o.hash, r.hash, 8);
+      return true;
+    } else if (t == R_TRAIL) { c->off += sizeof(TrailRec); c->f.seek(c->off); }
+    else if (t == R_END) { c->off += sizeof(EndRec); c->f.seek(c->off); }
+    else return false;   // a record cut off by a restart, or damage: what came before is exported
+  }
+}
+
+uint32_t exportSkippedHome(void* cur) { return cur ? ((ExpCur*)cur)->skipped_home : 0; }
+
+void exportClose(void* cur) {
+  ExpCur* c = (ExpCur*) cur;
+  if (!c) return;
+  if (c->f) c->f.close();
+  c->~ExpCur();
+  heap_caps_free(c);
 }
 
 // ------------------------------------------------------------------ console
@@ -1250,11 +1451,15 @@ void console(const char* arg) {
   if (!a[0] || strcmp(a, "status") == 0) {
     Stats s; stats(s); UploadStatus u; uploadStatus(u);
     Serial.printf("DRIVE state=%s id=%08lx status=\"%s\"\n", st == IDLE ? "idle" : st == RUNNING ? "running" : "paused", (unsigned long)cur_id, status_txt);
-    Serial.printf("DRIVE settings interval=%us dist=%um listen=%us upload_live=%d every=%umin\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min);
-    Serial.printf("DRIVE stats pings=%lu heard=%lu (%u%%) dist=%lum dur=%lus points=%d repeaters=%d", (unsigned long)s.pings, (unsigned long)s.heard,
-                  s.heard_pct, (unsigned long)s.distance_m, (unsigned long)s.duration_s, npts, s.repeaters);
+    Serial.printf("DRIVE settings interval=%us dist=%um listen=%us upload_live=%d every=%umin twoway=%d home=%um smart=%d\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min, S.two_way, S.home_radius_m, S.smart);
+    Serial.printf("DRIVE stats pings=%lu heard=%lu (%u%%) skipped=%lu dist=%lum dur=%lus points=%d repeaters=%d", (unsigned long)s.pings, (unsigned long)s.heard,
+                  s.heard_pct, (unsigned long)s.skipped, (unsigned long)s.distance_m, (unsigned long)s.duration_s, npts, s.repeaters);
     if (s.has_snr) Serial.printf(" best_snr=%.2f median_snr=%.2f", s.best_snr4 / 4.0, s.median_snr4 / 4.0);
     Serial.println();
+    { Live l; live(l); char m[20] = "";
+      if (l.tw_state == 1) snprintf(m, sizeof(m), "%.6s", l.tw_hex);
+      Serial.printf("DRIVE live fix=%d fix_old=%d home_zone=%d smart_cells=%d twoway=%s %s in=%.2f out=%.2f age=%lus\n", l.gps_fix, l.fix_old, l.in_home, MSMapNet::cellCount(),
+                    l.tw_state == 1 ? "answered" : l.tw_state == 2 ? "no-answer" : "none", m, l.tw_in4 / 4.0, l.tw_out4 / 4.0, (unsigned long)l.tw_age_s); }
     for (int i = 0; i < nreps && i < 10; i++) { Repeater r; repeaterAt(i, r); Serial.printf("DRIVE  repeater %s x%u best %.2f dB\n", r.hex, r.count, r.best_snr4 / 4.0); }
     static const char* KS[] = { "none", "requesting", "ok", "refused" };
     Serial.printf("DRIVE upload pending=%lu synced=%lu key=%s %s last=\"%s\" busy=%d ch=%d\n", (unsigned long)u.pending, (unsigned long)u.synced,
@@ -1271,10 +1476,33 @@ void console(const char* arg) {
     for (int i = 0; i < driveCount(); i++) {
       DriveInfo d; driveAt(i, d); char t[24]; iso(t, d.start);
       const Idx& e = idx[nidx - 1 - i];
-      Serial.printf("DRIVE %08lx %s pings=%lu heard=%u%% synced=%lu/%lu%s%s%s %s\n", (unsigned long)d.id, t, (unsigned long)d.pings, d.heard_pct,
+      Serial.printf("DRIVE %08lx %s pings=%lu heard=%u%% skipped=%lu synced=%lu/%lu%s%s%s %s\n", (unsigned long)d.id, t, (unsigned long)d.pings, d.heard_pct, (unsigned long)d.skipped,
                     (unsigned long)e.synced, (unsigned long)e.pings, d.synced ? " uploaded" : "", d.running ? " running" : "",
                     (e.flags & F_UPFAIL) ? " refused" : "", d.label);
     }
+  } else if (strcmp(a, "export") == 0) {   // drive export <id|last> csv|gpx|kml [max pings]: what /drives would send (default 20 pings)
+    char ids[16] = "", fmt[8] = "csv"; int maxp = 20;
+    if (!rest || sscanf(rest, "%15s %7s %d", ids, fmt, &maxp) < 1) { Serial.println("ERR drive export <id|last> csv|gpx|kml [max]"); return; }
+    snap_refresh();
+    uint32_t id = strcmp(ids, "last") == 0 ? (nidx ? idx[nidx - 1].id : 0) : (uint32_t)strtoul(ids, nullptr, 16);
+    MSDriveExport::DriveMeta m; void* c = exportOpen(id, &m);
+    if (!c) { Serial.printf("ERR drive export: no drive %08lx\n", (unsigned long)id); return; }
+    char* b = (char*) ps_alloc(6144);
+    if (!b) { exportClose(c); Serial.println("ERR drive export: no memory"); return; }
+    int f = !strcmp(fmt, "gpx") ? 1 : !strcmp(fmt, "kml") ? 2 : 0;
+    int n = f == 1 ? MSDriveExport::gpxHeader(b, 6144, m) : f == 2 ? MSDriveExport::kmlHeader(b, 6144, m) : MSDriveExport::csvHeader(b, 6144);
+    if (n > 0) Serial.print(b);
+    MSDriveExport::Ping* pg = (MSDriveExport::Ping*) ps_alloc(sizeof(MSDriveExport::Ping));
+    int np = 0;
+    while (pg && np < maxp && exportNext(c, *pg)) {
+      n = f == 1 ? MSDriveExport::gpxPoint(b, 6144, *pg) : f == 2 ? MSDriveExport::kmlPlacemark(b, 6144, *pg) : MSDriveExport::csvRows(b, 6144, *pg);
+      if (n > 0) Serial.print(b);
+      np++;
+    }
+    if (f && (n = f == 1 ? MSDriveExport::gpxFooter(b, 6144) : MSDriveExport::kmlFooter(b, 6144)) > 0) Serial.print(b);
+    Serial.printf("OK drive export %08lx %s pings=%d home_zone_left_out=%lu\n", (unsigned long)id, fmt, np, (unsigned long)exportSkippedHome(c));
+    if (pg) heap_caps_free(pg);
+    heap_caps_free(b); exportClose(c);
   } else if (strcmp(a, "upload") == 0) {
     uploadNow(); Serial.printf("OK drive upload: %s\n", up_last);
   } else if (strcmp(a, "key") == 0) {
@@ -1290,6 +1518,7 @@ void console(const char* arg) {
       if (!strcmp(k, "interval")) s.interval_s = v; else if (!strcmp(k, "dist")) s.min_distance_m = v; else if (!strcmp(k, "listen")) s.listen_s = v;
       else if (!strcmp(k, "live")) s.upload_live = v != 0; else if (!strcmp(k, "every")) s.upload_every_min = v;
       else if (!strcmp(k, "twoway")) s.two_way = v != 0;
+      else if (!strcmp(k, "smart")) s.smart = v != 0;
       else if (!strcmp(k, "home")) {   // drive set home <radius m>: home point = the GPS position now (0 = off)
         int32_t la, lo;
         if (v > 0 && get_fix(la, lo)) { s.home_radius_m = v; s.home_lat_e6 = la; s.home_lon_e6 = lo; }
@@ -1297,9 +1526,9 @@ void console(const char* arg) {
       }
       setSettings(s);
     }
-    Serial.printf("OK drive settings interval=%us dist=%um listen=%us upload_live=%d every=%umin twoway=%d home=%um\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min, S.two_way, S.home_radius_m);
+    Serial.printf("OK drive settings interval=%us dist=%um listen=%us upload_live=%d every=%umin twoway=%d home=%um smart=%d\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min, S.two_way, S.home_radius_m, S.smart);
   } else {
-    Serial.println("ERR drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every|twoway|home N");
+    Serial.println("ERR drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every|twoway|home|smart N|export <id|last> csv|gpx|kml [max]");
   }
 }
 

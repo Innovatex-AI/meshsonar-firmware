@@ -44,7 +44,7 @@ void update_tile() {
   char nm[34], st[48];
   if (s_active) snprintf(st, sizeof(st), "Sending %d/%d", s_sent, SOS_SENDS);
   else if (ch_name(s_ch, nm, sizeof(nm))) snprintf(st, sizeof(st), "to %s", nm);
-  else snprintf(st, sizeof(st), "Tap to set up");
+  else snprintf(st, sizeof(st), "Not set up");
   tile_set_status(s_tile_st, st, s_active);
 }
 
@@ -135,7 +135,7 @@ void tile_cb(lv_event_t* e) {
 
 void sos_tile(lv_obj_t* grid, int w) {
   load();
-  lv_obj_t* t = tile(grid, w, LV_SYMBOL_WARNING, "SOS", tile_cb, nullptr, &s_tile_st, nullptr, C_DANGER);
+  lv_obj_t* t = tile(grid, w, LV_SYMBOL_WARNING, "SOS", tile_cb, nullptr, &s_tile_st, nullptr, C_MUTED);
   if (t) lv_obj_add_event_cb(t, tile_cb, LV_EVENT_LONG_PRESSED, nullptr);
   update_tile();
 }

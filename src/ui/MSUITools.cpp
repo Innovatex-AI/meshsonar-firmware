@@ -177,6 +177,7 @@ void build_tools() {
     tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, id == L_FLOOD ? C_BEACON : C_ACCENT);
   }
   rftools_tiles(grid, w);   // Noise floor, Channel scan, Hear me, Link budget (MSUIRfTools.cpp)
+  sos_tile(grid, w);        // last: rarely used (moved from Home)
   // radio statistics: a dense fact grid (the Radio stats tile scrolls it into view)
   tl_stats = box(tl_body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(tl_stats, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);

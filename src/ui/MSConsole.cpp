@@ -224,6 +224,9 @@ static void run(char* cmd) {
       the_mesh.getNumContacts(), ms_channel_count(), T->messageCount(), T->unread(), (unsigned)MSBoard::caps().psram_bytes,
       MSBoard::resetReason(), MSBoard::lastCrashNote(), (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount(),
       (unsigned long)(millis() / 1000));
+  } else if (strcmp(cmd, "screen") == 0 && arg) {   // screen off|on: the idle-sleep path (screen off, CPU speed)
+    if (strcmp(arg, "off") == 0) MSUI::ui_sleep(); else MSUI::ui_wake();
+    Serial.printf("OK screen %s cpu=%u MHz\n", arg, (unsigned)getCpuFrequencyMhz());
   } else if (strcmp(cmd, "loopreset") == 0) {
     MSBoard::loopResetStats(); Serial.println("OK");
   } else if (strcmp(cmd, "stats") == 0) {

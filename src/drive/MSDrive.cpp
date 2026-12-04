@@ -216,6 +216,13 @@ static void save_key() {
 
 Settings settings() { return S; }
 void setSettings(const Settings& s) { S = s; clamp_settings(S); save_settings(); }
+bool setHomeHere(uint16_t r) {
+  if (r == 0) { S.home_radius_m = 0; save_settings(); return true; }
+  int32_t la, lo;
+  if (!get_fix(la, lo)) return false;
+  S.home_radius_m = r; S.home_lat_e6 = la; S.home_lon_e6 = lo; clamp_settings(S); save_settings();
+  return true;
+}
 
 // ------------------------------------------------------------------ index
 static void idx_save() {

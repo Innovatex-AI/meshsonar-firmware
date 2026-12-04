@@ -129,8 +129,8 @@ static void act_cb(lv_event_t* e) {
   switch (id) {
     case 0: lk_mode = 1; link_rebuild(); break;
     case 1: promptText("Your radio's key (or its first 8+ characters)", "", typed_done); break;
-    case 2: askYesNo("Unlink this radio?", "It stops naming an owner when it logs in to MeshSonar. An owner you already accepted stays until you release it on the website.",
-                     "Unlink", "Keep", unlink_answer, nullptr); break;
+    case 2: askHold("Unlink this radio?", "It stops naming an owner when it logs in to MeshSonar. An owner you already accepted stays until you release it on the website.",
+                    "unlink", [](void*) { unlink_answer(true, nullptr); }, nullptr); break;
     case 3: MSUplink::setShare(true); link_rebuild(); break;
   }
 }

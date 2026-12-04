@@ -3,6 +3,7 @@
 //   /maps      map pack upload (POST): the 6-digit code shown on the radio's Wi-Fi screen, or a paired app's token
 //   /update    firmware upload and status (MSOta::registerRoutes)
 //   /drives    drive exports: CSV, GPX, KML (MSWebDrives.cpp; the same code or app token)
+//   /backup, /restore/...  settings backup and restore (MSBackup.cpp)
 //   /api/app/v1/...  the phone app's local API with pairing and tokens (MSAppApi::registerRoutes), mDNS
 //
 // Threads: this file runs in the web task. Calls that need the UI loop's data go through MSAppApi's own handoff, which
@@ -20,6 +21,7 @@
 #include <freertos/FreeRTOS.h>
 #include "MSAppApi.h"   // local app API (/api/app/v1), MSAppApi.cpp
 #include "MSMapDl.h"    // map packs downloaded over Wi-Fi write the same partition
+#include "MSBackup.h"   // settings backup / restore (/backup, /restore/...)
 
 namespace MSWebDrives { void registerRoutes(WebServer& s); }   // /drives: drive exports (MSWebDrives.cpp)
 
@@ -62,7 +64,7 @@ bool takePackChanged() {
 }
 const char* lastResult() { return result; }
 
-void serviceUI() { MSAppApi::serviceUI(); }   // app API calls (own handoff, MSAppApi.cpp)
+void serviceUI() { MSAppApi::serviceUI(); MSBackup::serviceUI(); }   // app API calls and backup steps (own handoffs)
 
 static void send_err(int status, const char* msg) {
   char b[160]; JOut o; o.init(b, sizeof(b)); o.raw("{"); o.kstr("error", msg); o.raw("}");
@@ -184,6 +186,7 @@ void begin() {
   MSOta::registerRoutes(*server);
   MSAppApi::registerRoutes(*server);
   MSWebDrives::registerRoutes(*server);
+  MSBackup::registerRoutes(*server);
   server->onNotFound([]() { send_err(404, "Not found"); });
   Serial.printf("WEB routes ready (port 80 while open), code %s\n", session_code);
 }

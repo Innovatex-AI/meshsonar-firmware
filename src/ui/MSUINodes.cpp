@@ -345,14 +345,13 @@ static void cli_send(const char* cmd) {
   cd_view = V_CONSOLE; refresh_contact();
 }
 static void cli_done(const char* cmd) { if (*cmd) cli_send(cmd); }
-static void remove_done(const char* typed) {
-  if (strcmp(typed, "remove") != 0) return;
+static void remove_done(void*) {
   MSCmd::removeContact(cd_pub);
   wait_ack(MSCmd::C_REMOVE_CONTACT, "Remove", "Contact removed");
   cd_valid = false;
   showPage(P_NODES);
 }
-static void reboot_yes(bool yes, void* ud) { (void)ud; if (yes) cli_send("reboot"); }
+static void reboot_yes(void*) { cli_send("reboot"); }
 static void pos_yes(bool yes, void* ud) {
   (void)ud;
   double la, lo;
@@ -422,7 +421,7 @@ static void action_cb(lv_event_t* e) {
     case A_RESET: MSCmd::resetPath(cd_pub); wait_ack(MSCmd::C_RESET_PATH, "Path", "Path reset: the next message goes by flood"); break;
     case A_SHARE: MSCmd::shareContact(cd_pub); wait_ack(MSCmd::C_SHARE_CONTACT, "Shared", "Contact sent to nodes in direct range"); break;
     case A_FAV: MSCmd::setFavourite(*c, !c->isFav()); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Favourite", c->isFav() ? "Removed from favourites" : "Added to favourites"); break;
-    case A_REMOVE: promptText("Type remove to delete this contact", "", remove_done); return;
+    case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its route and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
     case A_PING: ping_repeater(c->id.pub_key); open_thread(0, c->id.pub_key, c->name); return;   // result is a line in its thread
     case AD_CLOCK: cli_send("clock"); return;
     case AD_SYNC: cli_send("clock sync"); return;
@@ -454,10 +453,14 @@ static void action_cb(lv_event_t* e) {
       else { cli_send("get owner.info"); return; }
       break;
     }
-    case AD_CLEAR: cli_send("clear stats"); return;
+    case AD_CLEAR: {
+      static char t[100]; snprintf(t, sizeof(t), "%s's packet and airtime counters go back to zero.", c->name);
+      askHold("Clear stats?", t, "clear", [](void*) { cli_send("clear stats"); }, nullptr);
+      return;
+    }
     case AD_REBOOT: {
-      char t[100]; snprintf(t, sizeof(t), "%s restarts and is off the air for a few seconds. It sends no reply.", c->name);
-      askYesNo("Reboot?", t, "Reboot", "Cancel", reboot_yes, nullptr);
+      static char t[100]; snprintf(t, sizeof(t), "%s restarts and is off the air for a few seconds. It sends no reply.", c->name);
+      askHold("Reboot the repeater?", t, "reboot", reboot_yes, nullptr);
       return;
     }
   }

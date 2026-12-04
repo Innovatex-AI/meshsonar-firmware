@@ -150,6 +150,7 @@ void set_screen_timeout(uint32_t ms) { screen_timeout_ms = ms; save_settings(); 
 void apply_time_zone() { setenv("TZ", TZ_RULES[tz_idx], 1); tzset(); }
 
 void settings_load() {
+  theme_load();   // colours first: everything built after this uses them
   Preferences p;
   if (p.begin("msui", true)) {
     screen_timeout_ms = p.getUInt("scrto", 120000);
@@ -305,7 +306,7 @@ static void ble_pin_done(const char* t) {
   toast("Bluetooth PIN", m, -1);
   refresh_page(P_SETTINGS, false);
 }
-static void reboot_done(const char* t) { if (strcmp(t, "reboot") == 0) MSCmd::reboot(); }
+static void reboot_done(void*) { MSCmd::reboot(); }
 static void batt_empty_done(const char* t) {
   int mv = atoi(t);
   if (mv < 2900 || mv > 3700 || mv > batt_full_mv - 300) { toast("Battery", "Empty must be 2900 to 3700 mV, and 300 below full", -1); return; }
@@ -388,7 +389,7 @@ static void st_cb(lv_event_t* e) {
     case 12: n.multi_acks = p->multi_acks ? 0 : 1; send_other(&n); break;
     case 13: channel_banners = !channel_banners; save_settings(); break;
     case 28: touch()->setSensitivity((touch()->sensitivity() + 1) % 3); break;   // Low -> Medium -> High
-    case 15: promptText("Type reboot to restart the radio", "", reboot_done); return;
+    case 15: askHold("Restart the radio?", "It is off the mesh for about ten seconds. Messages and settings are kept.", "restart", reboot_done, nullptr); return;
     case 16: showPage(P_NOTIFY); return;
     case 32: promptText("Region code like cmh, empty = automatic", MSNetStats::manualRegion(), [](const char* t) {
                MSNetStats::setManualRegion(t);
@@ -403,6 +404,11 @@ static void st_cb(lv_event_t* e) {
       return;
     case 17: showPage(P_LINK); return;
     case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
+    case 34: {   // colour theme: a list, since the names say what each is for
+      static const char* const TH[3] = { "Dark", "Amber night (red and amber, no blue)", "High contrast (white on black)" };
+      pickList("Theme", TH, 3, theme_id, [](int i) { if (i >= 0 && i != theme_id) theme_set(i); });
+      return;
+    }
     case 19: screensaver_on = !screensaver_on; save_settings(); break;
     case 20: {
       char b[24] = "";
@@ -499,7 +505,7 @@ void build_settings() {
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 4, 0);
   section(body, "SCREEN AND TEXT");
-  row(body, 0, "Brightness"); row(body, 1, "Screen turns off after"); row(body, 18, "Text size"); row(body, 2, "Rotation");
+  row(body, 0, "Brightness"); row(body, 1, "Screen turns off after"); row(body, 18, "Text size"); row(body, 34, "Theme"); row(body, 2, "Rotation");
   row(body, 19, "Idle screen"); row(body, 28, "Touch sensitivity"); row(body, 4, "Lock screen PIN");
   section(body, "NOTIFICATIONS");
   row(body, 13, "Channel message banners");
@@ -527,6 +533,7 @@ void build_settings() {
   row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
   note(body, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
   row(body, 17, "MeshSonar account");
+  note(body, "Back up or restore settings, channels and contacts from a computer: More > Wi-Fi > Phone/computer transfer, then open the page it shows.");
   row(body, 15, "Restart the radio");
   st_about = label(body, &ms_font_11, C_MUTED, "");
   lv_obj_set_width(st_about, SW - 12); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP);
@@ -587,6 +594,7 @@ void refresh_settings() {
   sv(16, LV_SYMBOL_RIGHT);
   sv(17, LV_SYMBOL_RIGHT);
   sv(18, font_large ? "Large" : "Normal");
+  sv(34, theme_name(theme_id));
   sv(19, screensaver_on ? "Dim clock" : "Turns off");
   if (clock_set()) {
     char c[8]; fmt_clock(c, sizeof(c), rtc_clock.getCurrentTime());

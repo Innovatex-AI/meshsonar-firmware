@@ -100,6 +100,9 @@ void loop() {
 namespace MSPlaces {
 
 int count() { return MS_PLACES_COUNT; }
+const int16_t* lats() { return MS_PLACE_LAT; }
+const int16_t* lons() { return MS_PLACE_LON; }
+const char* name(int i) { return MS_PLACE_NAMES + MS_PLACE_NAME[i]; }
 
 bool nearest(double lat, double lon, const char** name, const char** state, float* km) {
   if (MS_PLACES_COUNT == 0) return false;

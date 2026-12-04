@@ -1,0 +1,76 @@
+// Native tests: map place label selection (MSPlaceLabels.h) and the moving-beacon / SOS gates (MSBeacon.h).
+#include <unity.h>
+#include "MSPlaceLabels.h"
+#include "MSBeacon.h"
+
+using namespace MSPlaceLabels;
+
+void setUp() {}
+void tearDown() {}
+
+void test_lower_bound() {
+  const int16_t lat[] = { 10, 20, 20, 30, 40 };
+  TEST_ASSERT_EQUAL(0, lower_bound(lat, 5, 5));
+  TEST_ASSERT_EQUAL(1, lower_bound(lat, 5, 20));
+  TEST_ASSERT_EQUAL(3, lower_bound(lat, 5, 21));
+  TEST_ASSERT_EQUAL(5, lower_bound(lat, 5, 99));
+}
+
+void test_rank_counts_neighbours() {
+  // three close places and one far one (1/100 degree units)
+  const int16_t lat[] = { 4000, 4001, 4002, 4500 };
+  const int16_t lon[] = { -8300, -8301, -8299, -8300 };
+  uint8_t r[4];
+  compute_rank(lat, lon, 4, 30, r);
+  TEST_ASSERT_EQUAL(2, r[0]); TEST_ASSERT_EQUAL(2, r[1]); TEST_ASSERT_EQUAL(2, r[2]); TEST_ASSERT_EQUAL(0, r[3]);
+}
+
+void test_pick_no_overlap_best_first() {
+  Box b[4] = { { 0, 0, 50, 12 }, { 10, 5, 60, 17 }, { 100, 0, 150, 12 }, { 200, 0, 250, 12 } };
+  uint8_t rk[4] = { 1, 9, 5, 0 };
+  int order[4] = { 0, 1, 2, 3 }, out[4];
+  int k = pick(b, rk, order, 4, 4, out);
+  TEST_ASSERT_EQUAL(3, k);
+  TEST_ASSERT_EQUAL(1, out[0]);   // highest rank first; box 0 overlaps it and is dropped
+  TEST_ASSERT_EQUAL(2, out[1]);
+  TEST_ASSERT_EQUAL(3, out[2]);
+  int order2[4] = { 0, 1, 2, 3 };
+  TEST_ASSERT_EQUAL(2, pick(b, rk, order2, 4, 2, out));   // per-screen cap
+}
+
+void test_beacon_gate() {
+  using namespace MSBeacon;
+  double la = 40.0, lo = -83.0;
+  TEST_ASSERT_EQUAL(NO_FIX, should_send(false, la, lo, true, la, lo, 1000000, 0, 500, false, 0, 0, 0));
+  TEST_ASSERT_EQUAL(NOT_FAR, should_send(true, la, lo, false, 0, 0, 1000000, 0, 500, false, 0, 0, 0));
+  // 1.1 km north, 10 minutes later: sends at 500 m and 1 km, not at 5 km
+  double la2 = la + 0.01;
+  TEST_ASSERT_EQUAL(SEND, should_send(true, la2, lo, true, la, lo, 700000, 100000, 500, false, 0, 0, 0));
+  TEST_ASSERT_EQUAL(SEND, should_send(true, la2, lo, true, la, lo, 700000, 100000, 1000, false, 0, 0, 0));
+  TEST_ASSERT_EQUAL(NOT_FAR, should_send(true, la2, lo, true, la, lo, 700000, 100000, 5000, false, 0, 0, 0));
+  // under 5 minutes since the last one: never
+  TEST_ASSERT_EQUAL(TOO_SOON, should_send(true, la2, lo, true, la, lo, 200000, 100000, 500, false, 0, 0, 0));
+  // inside the home zone: never
+  TEST_ASSERT_EQUAL(IN_HOME, should_send(true, la2, lo, true, la, lo, 700000, 100000, 500, true, la2, lo + 0.001, 500));
+  // millis wrap
+  TEST_ASSERT_EQUAL(SEND, should_send(true, la2, lo, true, la, lo, 400000, 0xFFFFFFFFu - 1000, 500, false, 0, 0, 0));
+  TEST_ASSERT_FLOAT_WITHIN(5.0, 1112.0, dist_m(la, lo, la2, lo));
+}
+
+void test_sos_repeats() {
+  using namespace MSBeacon;
+  TEST_ASSERT_TRUE(sos_due(0, 5, 0));
+  TEST_ASSERT_FALSE(sos_due(1, 100000, 0));
+  TEST_ASSERT_TRUE(sos_due(1, 120000, 0));
+  TEST_ASSERT_FALSE(sos_due(5, 999999, 0));
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_lower_bound);
+  RUN_TEST(test_rank_counts_neighbours);
+  RUN_TEST(test_pick_no_overlap_best_first);
+  RUN_TEST(test_beacon_gate);
+  RUN_TEST(test_sos_repeats);
+  return UNITY_END();
+}

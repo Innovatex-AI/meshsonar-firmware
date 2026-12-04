@@ -418,3 +418,35 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
   display builds). A PIN the user set, including 123456, is kept. Settings shows the PIN; the More tab's Bluetooth tile
   shows it while no phone is connected; a new PIN is used by the next pairing without a restart.
 - **TX power**: the default is the maximum, 22 dBm (`LORA_TX_POWER`); a saved setting is kept.
+
+## 0.4 Phase 2 (2026-12-03): phone links, hand-off v2, upload region, Wi-Fi
+
+### Wi-Fi app link next to Bluetooth (src/net/MSTcp.*)
+- Every build: TCP port 5000 with MeshCore's framed companion protocol while Bluetooth stays on. MeshCore's
+  MultiSerialInterface sends every reply to every connected link, so the official MeshCore app and the MeshSonar app can
+  be connected at the same time (one over Bluetooth, one over Wi-Fi). The old Wi-Fi-only env is gone.
+- Trust: a new client address gets a screen prompt (Allow / Not now, 60 s, no answer = Not now). Allowed addresses are
+  remembered (NVS `mstcp/trust`, 8 max); hold the "App on Wi-Fi" card on the Wi-Fi page to forget them. Until allowed,
+  nothing the client sends reaches the mesh and nothing is sent to it.
+- Refused over Wi-Fi (answered RESP_CODE_ERR / bad state): private key export (23) and import (24), device PIN (37),
+  factory reset (51).
+- Compared with MeshCore's SerialWifiInterface (MIT) it is adapted from: 16-frame PSRAM send queue drained every pass
+  (stock: 4, one per pass: drops during a contact sync), a foreign or oversized frame is skipped without spinning,
+  the server restarts when Wi-Fi comes back. Console `tcp`.
+
+### Hand-off v2 (docs/handoff-protocol.md)
+- A v2 app (BK_INFO version 2) gets journal + live records: every packet stays in the backlog until acked and is pushed
+  at once as LIVE_REC (0xEE). Fixes packets lost while the app is in the background on Bluetooth. v1 apps unchanged.
+
+### Upload region (src/net/MSUplink.cpp, MSNetStats.cpp)
+- Packets are filed under the MeshSonar region picked from the position (confirmed by a GPS fix this boot), the region
+  set by hand (once it has loaded), or the code the app set. Nothing is uploaded until one is known; a packet logged
+  outside the region box (+0.5 degree) is held. Before 0.4 the default was CMH everywhere.
+
+### Wi-Fi joining (src/net/MSWifi.cpp)
+- Reconnect = scan, then join the strongest saved network in range (every 60 s while nothing is in range). The Wi-Fi
+  page shows the last scan. Before: blind tries every 30 s wiped the scan list ("No networks found" with 35 in range).
+
+### Robustness
+- 20 s task watchdog on the main loop (restart + Device info "Last restart: task watchdog" instead of a hang).
+- Console `screen off|on` runs the idle-sleep path for tests.

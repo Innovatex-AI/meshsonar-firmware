@@ -2,6 +2,8 @@
 // (message a contact, join a #hashtag channel, add a private channel).
 #include "MSUIPriv.h"
 #include "MSCmd.h"
+#include "MSRetry.h"
+#include "MSScopes.h"
 #include "MSMapNet.h"
 #include <esp_heap_caps.h>
 #include <SHA256.h>
@@ -189,9 +191,20 @@ static void clear_done(void*) {
   T->deleteConversation(t_kind, t_key);
   showPage(P_CHATS);
 }
+static void chan_menu_pick(int i) {
+  if (i == 0) scope_pick_channel(t_key[0]);
+  else if (i == 1) askHold("Leave this channel?", "Its messages are deleted from this radio and the channel slot is freed. To come back you need its name and key again.", "leave", leave_done, nullptr);
+}
 static void thread_menu_cb(lv_event_t* e) {
   (void)e;
-  if (t_kind == 1) askHold("Leave this channel?", "Its messages are deleted from this radio and the channel slot is freed. To come back you need its name and key again.", "leave", leave_done, nullptr);
+  if (t_kind == 1) {   // channel: its flood scope, or leave it
+    static char r0[64]; static const char* rows[2] = { r0, "Leave this channel" };
+    ChannelDetails d; char nm[34], b[56];
+    if (!the_mesh.getChannel(t_key[0], d)) return;
+    MSScopes::Mode m = MSScopes::channelScope(d.channel.secret, nm, sizeof(nm));
+    snprintf(r0, sizeof(r0), "Flood scope: %s", MSScopes::describe(m, nm, b, sizeof(b)));
+    pickList(t_name, rows, 2, -1, chan_menu_pick);
+  }
   else askHold("Delete this chat?", "Every message in it is deleted from this radio. The contact stays.", "delete", clear_done, nullptr);
 }
 
@@ -291,10 +304,13 @@ static void show_details(const MSMessage* m) {
       else if (m->status == MS_HEARD) {
         int best = m->snr4;
         if (x && x->nrep) { best = -128; for (int i = 0; i < x->nrep && i < MSX_REPS; i++) if (x->rep[i].snr4 > best) best = x->rep[i].snr4; }
-        snprintf(v, sizeof(v), "Heard repeated %d time%s · best SNR %+.1f dB", m->hops, m->hops == 1 ? "" : "s", best / 4.0f); d_row(c, "Status", v, C_GOOD);
+        snprintf(v, sizeof(v), "Heard %d repeat%s · best SNR %+.1f dB", m->hops, m->hops == 1 ? "" : "s", best / 4.0f); d_row(c, "Status", v, C_GOOD);
       }
       else d_row(c, "Status", "Sent by flood · no repeat heard yet");
       d_row(c, "Route", "Flood (every repeater that hears it passes it on)");
+      { ChannelDetails cd; char nm[34], sb[64];
+        if (the_mesh.getChannel(m->key[0], cd) && cd.name[0]) { MSScopes::Mode sm = MSScopes::channelScope(cd.channel.secret, nm, sizeof(nm));
+          d_row(c, "Scope (now)", MSScopes::describe(sm, nm, sb, sizeof(sb))); } }
       if (x && x->nrep) {
         int k = 0, nr = x->nrep < MSX_REPS ? x->nrep : MSX_REPS;
         for (int i = 0; i < nr && k < (int)sizeof(v) - 80; i++) {
@@ -311,7 +327,16 @@ static void show_details(const MSMessage* m) {
                        m->status == MS_SENT_DIRECT ? "Sent direct, waiting for the reply" : m->status == MS_SENT_FLOOD ? "Sent by flood, waiting for the reply" : "Sending";
       if (m->status == MS_DELIVERED) { snprintf(v, sizeof(v), "%s · round trip %.1f s", st, m->timeout_ms / 1000.0f); d_row(c, "Status", v, C_GOOD); }
       else d_row(c, "Status", st, m->status == MS_FAILED ? C_DANGER : C_TEXT);
-      snprintf(v, sizeof(v), "%d of 3", m->attempt + 1); d_row(c, "Tries", v);
+      { MSRetry::Cycle cy = MSRetry::unpack(m->flags);
+        if (MSRetry::tries(cy) == 0) snprintf(v, sizeof(v), "%d", m->attempt + 1);   // sent before 0.4
+        else if (cy.no_auto) snprintf(v, sizeof(v), "%d direct, %d flood · auto-retry off (1 try)", cy.direct, cy.flood);
+        else snprintf(v, sizeof(v), "%d direct, %d flood · auto-retry: up to %d direct, then %d flood", cy.direct, cy.flood, MSRetry::MAX_DIRECT, MSRetry::MAX_FLOOD);
+        d_row(c, "Tries", v);
+        if (m->status == MS_SENT_DIRECT || m->status == MS_SENT_FLOOD) {
+          int32_t left = (int32_t)(m->sent_ms + m->timeout_ms - millis());
+          if (left > 0) { snprintf(v, sizeof(v), "%.0f s (then %s)", left / 1000.0f,
+                                   MSRetry::next(cy, the_mesh.lookupContactByPubKey(m->key, 6) && the_mesh.lookupContactByPubKey(m->key, 6)->out_path_len != OUT_PATH_UNKNOWN) == MSRetry::P_FAIL ? "Not delivered" : "the next try"); d_row(c, "Waiting for the ACK", v); }
+        } }
       if (x && x->route == 2) {
         if (x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, false); d_row(c, "Route: direct, by these repeaters", v); }
         else d_row(c, "Route", "Direct (no repeaters: the contact is in range)");
@@ -404,12 +429,24 @@ void build_thread() {
   lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
 }
 
+// a DM still being tried: "direct 2/3" (tries on the stored route), "flood 1/2" (after the route was forgotten, or no
+// route), "sent direct" / "sent by flood" with Auto-retry DMs off (one try)
+static void dm_try_text(const MSMessage* m, char* out, size_t n) {
+  MSRetry::Cycle cy = MSRetry::unpack(m->flags);
+  bool flood = m->status == MS_SENT_FLOOD;
+  if (cy.no_auto || MSRetry::tries(cy) == 0) snprintf(out, n, "sent %s", flood ? "by flood" : "direct");
+  else if (flood) snprintf(out, n, "flood %d/%d", cy.flood, MSRetry::MAX_FLOOD);
+  else snprintf(out, n, "direct %d/%d", cy.direct, MSRetry::MAX_DIRECT);
+}
+
 static const char* status_text(const MSMessage* m, char* buf, size_t n) {
   char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
   switch (m->status) {
     case MS_SENDING: snprintf(buf, n, "%s · sending", clk); break;
-    case MS_SENT_FLOOD: snprintf(buf, n, m->kind == MK_CH_OUT ? "%s · sent" : "%s · sent by flood%s", clk, m->attempt ? " (retry)" : ""); break;
-    case MS_SENT_DIRECT: snprintf(buf, n, "%s · sent direct%s", clk, m->attempt ? " (retry)" : ""); break;
+    case MS_SENT_FLOOD: case MS_SENT_DIRECT:
+      if (m->kind == MK_CH_OUT) { snprintf(buf, n, "%s · sent · no repeat heard yet", clk); break; }
+      if (m->kind == MK_DM_OUT) { char tr[24]; dm_try_text(m, tr, sizeof(tr)); snprintf(buf, n, "%s · %s", clk, tr); break; }
+      snprintf(buf, n, "%s · sent %s", clk, m->status == MS_SENT_FLOOD ? "by flood" : "direct"); break;
     case MS_HEARD: snprintf(buf, n, "%s · heard %d repeat%s", clk, m->hops, m->hops == 1 ? "" : "s"); break;
     case MS_DELIVERED: snprintf(buf, n, "%s · delivered %.1f s", clk, m->timeout_ms / 1000.0f); break;
     default: snprintf(buf, n, "%s · not delivered · tap to resend", clk); break;
@@ -431,7 +468,13 @@ void refresh_thread() {
     else if (c->out_path_len != 0xFF) snprintf(sub, sizeof(sub), "%s · direct path, %d hops", room ? "Room" : "Direct", c->out_path_len & 63);
     else snprintf(sub, sizeof(sub), "%s · no path yet, sends by flood", room ? "Room" : "Direct");
     lv_label_set_text(t_sub, sub);
-  } else lv_label_set_text(t_sub, "Channel");
+  } else {
+    ChannelDetails d; char nm[34];
+    MSScopes::Mode m = the_mesh.getChannel(t_key[0], d) ? MSScopes::channelScope(d.channel.secret, nm, sizeof(nm)) : MSScopes::CH_DEFAULT;
+    if (m == MSScopes::CH_NAMED) lv_label_set_text_fmt(t_sub, "Channel · scope %s", nm);
+    else if (m == MSScopes::CH_NONE) lv_label_set_text(t_sub, "Channel · no scope");
+    else lv_label_set_text(t_sub, "Channel");
+  }
   bool muted = chat_muted(t_kind, t_key);
   lv_label_set_text(lv_obj_get_child(t_bell, 0), muted ? LV_SYMBOL_MUTE : LV_SYMBOL_BELL);
   lv_obj_set_style_text_color(lv_obj_get_child(t_bell, 0), C(muted ? C_BEACON : C_MUTED), 0);

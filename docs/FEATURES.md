@@ -633,3 +633,57 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 - Memory: the file is never held whole on the radio. The backup streams in 6 KB PSRAM pieces (about 12 contacts per UI
   loop step); the page sends a restore in small requests (contacts 8 at a time), paced on MeshCore's command queue.
 - Console `backup` (what a backup holds now) and `backup settings` (prints the settings part).
+## 0.4 Phase 5 (2026-12-03): messaging and radio
+
+### DM auto-retry (src/ui/MSRetry.h, UITask::sendAttempt / checkTimeouts)
+- Settings > Direct messages > **Auto-retry DMs** (with Extra ACKs for DMs, moved there from Device and advanced) (default On, NVS `msui/dmretry`).
+- On: up to 3 tries on the contact's stored route (direct), then the route is forgotten (`resetPathTo`) and up to 2 floods.
+  A contact with no stored route gets the 2 floods only. If a route comes back after a flood, the next try goes direct
+  again (still at most 3 direct and 2 flood). Wait before each next try: MeshCore's own timeout estimate +20 %, times
+  1, 1.5, 2, 2.5, 3 for tries 1-5, plus 0-25 % random jitter. No ACK after the last try: "Not delivered".
+- Off: one try (direct if a route is stored, else flood), then "Not delivered" after the wait.
+- Before 0.4: always 3 tries, the third forgetting the route and flooding, each waiting the estimate +20 %.
+- Every try and "Send again" keep the message's timestamp and text, so a receiver that already has it drops the repeat
+  (MeshSonar and the phone apps dedupe on sender timestamp + text). MeshCore's attempt number goes up on every try (on
+  Send again too), so each packet is new on the air and has its own ACK; attempt numbers above 3 travel in an extra byte
+  that needs 2 bytes of room, so a text over 158 bytes stops at 4 tries and its Send again gets a new timestamp.
+- Bubble while trying: "direct 2/3", "flood 1/2" ("sent direct" / "sent by flood" with auto-retry off). Details: Tries
+  ("3 direct, 1 flood · auto-retry: up to 3 direct, then 2 flood"), seconds left until the next try or Not delivered,
+  the route used. Serial prints one `DM <name> try N ...` line per try.
+
+### Channel "Heard N" (UITask::onRawRx), checked
+- Counts every repeat of our post heard in the 2 minutes after sending (decrypted, timestamp and text match), like the
+  phone app. Bubble "heard N repeats" and Details "Heard N repeats · best SNR" now use the same words and number; Details
+  lists each repeater (hops, SNR, RSSI, seconds after sending). No repeat yet: "sent · no repeat heard yet".
+
+### Flood scopes / regions (src/ui/MSScopes.*, MSScope.h, MSUIScope.cpp)
+- MeshCore 1.19 gives the companion: a saved default scope (CMD_SET/GET_DEFAULT_FLOOD_SCOPE 63/64, NodePrefs
+  default_scope_name/key), a session-wide override for the phone app (CMD_SET_FLOOD_SCOPE_KEY 54, not saved), and
+  anonymous REGIONS requests to repeaters (CMD_SEND_ANON_REQ 57, type 1). It has **no per-channel scope** (MyMesh says
+  "TODO: have per-channel send_scope").
+- **Default scope**: Settings > Radio > Flood scope opens a list: None, the current scope, regions found nearby, Type a
+  region name..., Find regions nearby. Names are kept as `#name` (letters, digits, - _ ., up to 29; case kept); key =
+  first 16 bytes of SHA-256 of `#name`, as MeshCore's repeaters work it out. Fix: before 0.4 "ohio" typed without the
+  `#` was hashed without it, a key no repeater knew. Private `$` regions and `*` are refused (no key from the name).
+- **Per-channel scope** (our addition, since 1.19 has none): in a channel, the menu (top right) > Flood scope: Radio
+  default / None / a region. Posts written on this screen are then flooded with that region's transport code (or none)
+  through MeshCore's public `sendFlood`, the same packet `sendGroupMessage` makes. Posts sent from a phone app use the
+  app's own scope. The session override is not touched (it is the phone app's). Saved in NVS `msscope` by channel key;
+  the thread header shows "Channel · scope #x" / "Channel · no scope"; Details of a post shows the channel's scope.
+- **Find regions nearby**: a zero-hop discover (repeaters, full keys, 6 s), then a REGIONS request to each repeater
+  that answered (up to 8, one at a time, 2 min cap). A repeater in the contacts with no stored route first gets the
+  0-hop route (it answered from direct range; repeaters answer REGIONS only when sent direct). One not in the contacts
+  is a temporary MeshCore entry until restart (hidden from Nodes). The list opens again with the results.
+- Console: `scope`, `scope default <#name|none>`, `scope channel <slot> <default|none|#name>`, `scope scan`.
+
+### Radio settings safety (src/ui/MSBand.h, MSUITools.cpp)
+- Save (Tools > Radio) first checks: the whole channel (centre +/- half the bandwidth) inside **902-928 MHz**, TX power
+  from -9 to MAX_LORA_TX_POWER (22 dBm), a LoRa bandwidth, SF 5-12, CR 5-8. Refused with the reason, e.g.
+  "927.950 MHz with 125 kHz bandwidth uses 927.8875-928.0125 MHz: outside the US band (902-928 MHz). Not saved."
+  Only the US band is known: radios set to another band (EU 868) cannot save here.
+- **Try, then keep**: the new settings apply at once and "Keep these radio settings?" counts down 60 s. Keep: done.
+  Revert or no answer: the previous frequency, bandwidth, SF, CR and TX power go back. A restart before Keep also goes
+  back (previous settings in NVS `msradio/prev`). If MeshCore refused them (repeat on outside its allowed bands) the try
+  ends at once with a message.
+- Console: `radio`, `radio check <MHz> <kHz> [dBm]`, `radio try <MHz> <kHz> <SF> <CR> [dBm]`, `radio keep`,
+  `radio revert`.

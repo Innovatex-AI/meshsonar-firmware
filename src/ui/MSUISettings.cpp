@@ -5,6 +5,7 @@
 #include "MSUIPriv.h"
 void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE builds)
 #include "MSCmd.h"
+#include "MSScopes.h"
 #include "MSKeyboard.h"
 #include "MSTouch.h"
 #include "MSImu.h"
@@ -48,6 +49,7 @@ static void save_settings() {
   p.putBool("lset", lock_set); p.putBytes("lhash", lock_hash, 8);
   p.putUShort("bempty", batt_empty_mv); p.putUShort("bfull", batt_full_mv);
   p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("fontl", font_large);
+  p.putBool("dmretry", T->autoRetry());
   p.end();
 }
 
@@ -162,6 +164,7 @@ void settings_load() {
     screensaver_on = p.getBool("saver", false);
     btn_double_action = p.getUChar("btn2", 0) % 3;
     font_large = p.getBool("fontl", false);
+    T->setAutoRetry(p.getBool("dmretry", true));   // Auto-retry DMs (MSRetry), default On
     p.end();
   }
   apply_time_zone();
@@ -379,10 +382,10 @@ static void st_cb(lv_event_t* e) {
       toast("Repeat packets", on ? "Asked the radio to repeat. It refuses outside the bands where companion repeating is allowed." : "Off: this radio no longer repeats", -1);
       break;
     }
-    case 31: promptText("Flood scope: a region name like #ohio, empty for none", p->default_scope_name, [](const char* t) {
-      MSCmd::setFloodScope(t ? t : "");
-      toast("Flood scope", t && *t ? "Floods now carry this region's scope" : "No scope: floods go everywhere", -1);
-    }); return;
+    case 31: scope_pick_default(); return;   // MSUIScope.cpp: None, known regions, type one, find regions nearby
+    case 34: T->setAutoRetry(!T->autoRetry()); save_settings();
+      toast("Auto-retry DMs", T->autoRetry() ? "On: 3 tries on the stored route, then 2 floods" : "Off: one try, then Not delivered (hold it to send again)", -1);
+      break;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
     case 10: n.telemetry_mode_loc = next_mode(p->telemetry_mode_loc); send_other(&n); break;
     case 11: n.telemetry_mode_env = next_mode(p->telemetry_mode_env); send_other(&n); break;
@@ -513,6 +516,8 @@ void build_settings() {
   note(body, "To silence one chat, open it and tap the bell.");
   section(body, "BLUETOOTH");
   row(body, 5, "Bluetooth"); row(body, 6, "Pairing PIN");
+  section(body, "DIRECT MESSAGES");
+  row(body, 34, "Auto-retry DMs"); row(body, 12, "Extra ACKs for DMs");
   section(body, "RADIO");
   row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier");
   row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)");
@@ -529,7 +534,6 @@ void build_settings() {
   section(body, "BATTERY");
   row(body, 21, "Empty at"); row(body, 22, "Full at"); row(body, 23, "Calibrate full");
   section(body, "DEVICE AND ADVANCED");
-  row(body, 12, "Extra ACKs for DMs");
   row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
   note(body, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
   row(body, 17, "MeshSonar account");
@@ -564,7 +568,8 @@ void refresh_settings() {
   else switch (p->autoadd_config & 0x1E) { case 0x02: sv(8, "Companions only"); break; case 0x04: sv(8, "Repeaters only"); break;
                                            case 0x0A: sv(8, "Companions and rooms"); break; case 0: sv(8, "Ask me"); break; default: sv(8, "Custom"); }
   sv(30, p->isRepeatEn() ? "On" : "Off");
-  sv(31, p->default_scope_name[0] ? p->default_scope_name : "None");
+  { char ds[34]; MSScopes::defaultScope(ds, sizeof(ds)); sv(31, ds[0] ? ds : "None"); }
+  sv(34, T->autoRetry() ? "On" : "Off");
   {
     const MSNetStats::Data& d = MSNetStats::data();
     const char* how = MSNetStats::manualRegion()[0] ? "set by you" : "auto";

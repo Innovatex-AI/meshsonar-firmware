@@ -162,6 +162,12 @@ bool dialog_locked();
 bool hold_open();
 bool hold_console(const char* arg);   // serial: "hold" (test dialog), "hold confirm", "hold cancel"
 bool kb_console(const char* arg);     // serial: "kbsnap" (keyboard rows, snap counters), "kbsnap X Y" (key at a point)
+// flood scope pickers (MSUIScope.cpp): the radio's default scope, a channel's own scope (slot)
+void scope_pick_default();
+void scope_pick_channel(int slot);
+// Radio page try-then-keep (MSUITools.cpp): the 60 s "Keep these radio settings?" countdown, reverting when unanswered
+void radio_try_loop(uint32_t now);
+bool radio_console(const char* cmd, const char* arg);   // "radio ..." serial commands
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
 void set_screen_timeout(uint32_t ms);   // sets and saves (phone app API)

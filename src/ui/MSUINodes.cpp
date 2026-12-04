@@ -5,6 +5,7 @@
 //
 // Every request to another node goes through MSCmd's queue (MeshCore keeps one pending request), so the request buttons
 // are disabled while one is queued or on the air, and the answer card shows a countdown until MSCmd's deadline.
+#include "MSRfMath.h"
 #include "MSUIPriv.h"
 #include "MSCmd.h"
 #include "MSUplink.h"
@@ -1049,7 +1050,10 @@ void refresh_discover() {
     lv_obj_t* t = label(r, &ms_font_13, nw ? C_GOOD : C_TEXT, title);
     lv_obj_set_size(t, tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_pos(t, 46, 2);
-    snprintf(line2, sizeof(line2), "%s · %s link", type_name(d[i].type), snr_word(weak));
+    // the verdict weighs both directions against what this SF can still decode (MSRfMath, the old "Hear me" test)
+    snprintf(line2, sizeof(line2), "%s · %s", type_name(d[i].type),
+             MSRf::verdictText(MSRf::hearVerdict(d[i].snr_out4 / 4.0f, d[i].snr_in4 / 4.0f, T->prefs()->sf)));
+    (void)weak;
     lv_obj_t* s2 = label(r, &ms_font_11, C_MUTED, line2);
     lv_obj_set_size(s2, tw, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s2, LV_LABEL_LONG_DOT);
     lv_obj_set_pos(s2, 46, 20);

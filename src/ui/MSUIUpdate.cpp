@@ -41,7 +41,7 @@ static void set_btn_colors(lv_obj_t* b, bool on) {
 }
 static void show(lv_obj_t* o, bool on) { if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
-static void update_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
+static void update_back(lv_event_t* e) { (void)e; if (settings_return == P_UPDATE) { settings_return = -1; showPage(P_SETTINGS); } else showPage(P_MORE); }
 static void chan_cb(lv_event_t* e) {
   bool b = lv_event_get_user_data(e) != nullptr;
   if (MSOta::busy() || b == MSOta::beta()) return;

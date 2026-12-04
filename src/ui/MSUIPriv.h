@@ -152,6 +152,8 @@ bool rftools_console(const char* cmd, const char* arg);  // noise, scan, hearme,
 lv_obj_t* trace_vis_create(lv_obj_t* parent, int w);     // contact page: the hop chain as coloured bars
 void trace_vis_update(lv_obj_t* host, const uint8_t* key6);   // key6 nullptr = hide
 // modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
+extern int settings_return;   // a page Settings opened (Radio, MeshSonar, Wi-Fi, Updates) goes back to Settings
+void rftools_open(int mode);   // MSUIRfTools.cpp: 0 noise floor, 1 channel scan, 2 hear me, 3 link budget
 void pickList(const char* title, const char* const* rows, int n, int current, void (*cb)(int));
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
 // hold to confirm (destructive actions): Cancel on the left, "Hold to <action>" on the right must be held HOLD_MS while a

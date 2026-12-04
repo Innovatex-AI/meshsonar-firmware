@@ -1470,7 +1470,7 @@ static uint32_t w_sig = 0;
 static MSWifi::Net w_nets[16]; static int w_n = 0;
 static uint32_t w_forget_armed = 0; static int w_forget_idx = -1;
 
-static void wifi_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
+static void wifi_back(lv_event_t* e) { (void)e; if (settings_return == P_WIFI) { settings_return = -1; showPage(P_SETTINGS); } else showPage(P_MORE); }
 static void wifi_toggle(lv_event_t* e) { (void)e; MSWifi::setEnabled(!MSWifi::enabled()); if (MSWifi::enabled()) MSWifi::startScan(); w_sig = 0; refresh_page(P_WIFI, true); }
 static void wifi_scan(lv_event_t* e) { (void)e; MSWifi::startScan(); w_sig = 0; refresh_page(P_WIFI, true); }
 
@@ -1609,7 +1609,7 @@ static void refresh_wifi() {
 static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap, *s_note;
 static lv_obj_t *s_brk_lbl[2], *s_brk_sub[2];   // "Also share with" (MSBrokers slots)
 
-static void sonar_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
+static void sonar_back(lv_event_t* e) { (void)e; if (settings_return == P_SONAR) settings_return = -1; showPage(P_SETTINGS); }   // MeshSonar settings live in Settings (0.4)
 static void sonar_toggle(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i == 0) MSUplink::setCapture(!MSUplink::captureOn());

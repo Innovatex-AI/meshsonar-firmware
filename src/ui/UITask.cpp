@@ -779,6 +779,9 @@ static void wardriving_read_once() {
 }
 
 void UITask::loop() {
+  static uint32_t prev_end = 0;
+  uint32_t t0 = millis(), t;
+  if (prev_end) MSBoard::secAdd(MSBoard::SEC_MESH, t0 - prev_end);   // MeshCore's loop and the links, since our last pass
   MSBoard::tick();
   cleanup_removed_once();
   wardriving_read_once();
@@ -787,14 +790,14 @@ void UITask::loop() {
 #endif
   static uint32_t next_check = 0;
   if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
-  MSCmd::loop();   // one companion request at a time, with timeouts
-  MSConsole::loop();
-  MSUplink::loop();
-  MSTcp::loop();
-  MSDrive::loop(millis());
+  t = millis(); MSCmd::loop(); MSConsole::loop(); MSBoard::secAdd(MSBoard::SEC_CMD, millis() - t);   // one companion request at a time
+  t = millis(); MSUplink::loop(); MSBoard::secAdd(MSBoard::SEC_UPLINK, millis() - t);
+  t = millis(); MSTcp::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
+  t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);
   if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
-  xSaveIfDue();
-  MSUI::loop();
+  t = millis(); xSaveIfDue(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
+  t = millis(); MSUI::loop(); MSBoard::secAdd(MSBoard::SEC_UI, millis() - t);
+  prev_end = millis();
 }
 
 // A repeater re-sending one of our channel messages: same encrypted payload, so decrypt it with the channel key and match

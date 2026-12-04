@@ -37,5 +37,10 @@ namespace MSBoard {
   uint32_t loopMaxMs();                 // slowest pass since boot
   uint32_t loopSlowCount();             // passes over 100 ms
   void loopResetStats();
-  uint32_t usbStuckSeconds();          // seconds the USB TX ring sat full with no progress (keep-alive re-arms it)
+  uint32_t usbStuckSeconds();
+  // per-section timing of the main loop (console "prof"): slowest pass of each section and how many took > 100 ms
+  enum Sec : uint8_t { SEC_MESH, SEC_CMD, SEC_UPLINK, SEC_TCP, SEC_DRIVE, SEC_SAVE, SEC_UI, SEC_N };
+  void secAdd(Sec s, uint32_t ms);
+  void secPrint();
+  void secReset();          // seconds the USB TX ring sat full with no progress (keep-alive re-arms it)
 }

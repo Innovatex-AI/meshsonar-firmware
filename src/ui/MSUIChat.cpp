@@ -3,6 +3,7 @@
 #include "MSUIPriv.h"
 #include "MSCmd.h"
 #include "MSRetry.h"
+#include "MSIcons.h"
 #include "MSScopes.h"
 #include "MSMapNet.h"
 #include <esp_heap_caps.h>
@@ -83,10 +84,84 @@ static void filter_cb(lv_event_t* e) { c_filter = (int)(intptr_t) lv_event_get_u
 static void readall_cb(lv_event_t* e) { (void)e; T->markAllRead(); refresh_chats(); }
 static void new_cb(lv_event_t* e) { (void)e; showPage(P_NEWCHAT); }
 
+static const MSMessage* msg_by_id(uint32_t id);
+
+// width of one line of text in a font (used to give one-line labels a fixed width, so LONG_DOT cuts them)
+static int text_w(const lv_font_t* f, const char* t) {
+  lv_point_t p; lv_text_get_size(&p, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  return p.x;
+}
+// a one-line label cut with dots at max_w (never wraps, never overflows)
+static lv_obj_t* line_label(lv_obj_t* parent, const lv_font_t* f, uint32_t col, const char* t, int max_w) {
+  lv_obj_t* l = label(parent, f, col, t);
+  int w = text_w(f, t) + 2;
+  lv_obj_set_size(l, w < max_w ? w : (max_w > 8 ? max_w : 8), lv_font_get_line_height(f));
+  lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  return l;
+}
+
+// The delivery state of one of your own messages, from the real state UITask keeps: MSMessage::status (sent, delivered
+// by ACK, heard repeated, failed), the MSRetry cycle packed in MSMessage::flags (tries on the stored route and floods)
+// and, for channel posts, MSMessage::hops (repeats heard). icon/col: the list preview and the thread's state line.
+static void out_state(const MSMessage* m, const char*& icon, uint32_t& col, char* txt, size_t n) {
+  char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
+  icon = MSI_CHECK; col = C_MUTED;
+  if (m->kind == MK_CLI_OUT) {
+    char st[40]; cli_state(m, st, sizeof(st));
+    if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; }
+    else if (m->status == MS_DELIVERED) { icon = MSI_CHECKS; col = C_GOOD; }
+    else { icon = MSI_REFRESH; col = C_AREA_RADIO; }
+    snprintf(txt, n, "command · %s · %s", st, clk);
+    return;
+  }
+  if (m->kind == MK_CH_OUT) {
+    if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "not sent · %s", clk); }
+    else if (m->status == MS_HEARD) { icon = MSI_CHECKS; col = C_GOOD; snprintf(txt, n, "heard by %d · %s", m->hops, clk); }
+    else if (m->status == MS_SENDING) { icon = MSI_REFRESH; snprintf(txt, n, "sending · %s", clk); }
+    else snprintf(txt, n, "sent · no repeat heard yet · %s", clk);
+    return;
+  }
+  switch (m->status) {
+    case MS_DELIVERED:
+      icon = MSI_CHECKS; col = C_GOOD;
+      if (m->timeout_ms) snprintf(txt, n, "delivered · %s · %.1f s", clk, m->timeout_ms / 1000.0f);
+      else snprintf(txt, n, "delivered · %s", clk);
+      break;
+    case MS_FAILED: icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "not delivered · tap to resend"); break;
+    case MS_SENDING: icon = MSI_REFRESH; snprintf(txt, n, "sending · %s", clk); break;
+    default: {   // out, waiting for the ACK: the first try, or MSRetry working through its tries
+      MSRetry::Cycle cy = MSRetry::unpack(m->flags);
+      bool flood = m->status == MS_SENT_FLOOD;
+      if (cy.no_auto || MSRetry::tries(cy) <= 1) snprintf(txt, n, "sent %s · waiting · %s", flood ? "by flood" : "direct", clk);
+      else {
+        icon = MSI_REFRESH; col = C_AREA_RADIO;
+        if (!flood) snprintf(txt, n, "retrying %d of %d, then flood", cy.direct, MSRetry::MAX_DIRECT);
+        else if (cy.flood < MSRetry::MAX_FLOOD) snprintf(txt, n, "retrying by flood %d of %d", cy.flood, MSRetry::MAX_FLOOD);
+        else snprintf(txt, n, "last try by flood (%d of %d)", cy.flood, MSRetry::MAX_FLOOD);
+      }
+    }
+  }
+}
+
+// round badge: channel "#" blue, person purple, room purple (people), repeater amber
+static lv_obj_t* conv_badge(lv_obj_t* parent, int kind, const ContactInfo* ci, int size) {
+  if (kind == 1) {
+    lv_obj_t* b = icon_badge(parent, "", C_AREA_CHATS, size);
+    lv_obj_t* l = lv_obj_get_child(b, 0);
+    lv_obj_set_style_text_font(l, &ms_font_15b, 0);
+    lv_label_set_text(l, "#");
+    lv_obj_center(l);
+    return b;
+  }
+  if (ci && ci->type == ADV_TYPE_REPEATER) return icon_badge(parent, MSI_TOWER, C_AREA_RADIO, size);
+  if (ci && ci->type == ADV_TYPE_ROOM) return icon_badge(parent, MSI_NODES, C_AREA_NODES, size);
+  return icon_badge(parent, MSI_USER, C_AREA_NODES, size);
+}
+
 void build_chats() {
   lv_obj_t* p = pages[P_CHATS] = make_page(false);
   lv_obj_t* h = box(p, SW, 34, C_BG);
-  lv_obj_t* row = box(h, SW - 86, 34, NONE);
+  lv_obj_t* row = box(h, SW - 46, 34, NONE);
   lv_obj_set_pos(row, 4, 0);
   flex(row, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -94,16 +169,34 @@ void build_chats() {
   lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
   static const char* names[5] = { "All", "Unread", "Not replied", "Direct", "Channels" };
   for (int i = 0; i < 5; i++) {
-    c_chip[i] = button(row, LV_SIZE_CONTENT, 26, C_SURF_HI, C_MUTED, names[i], filter_cb, (void*)(intptr_t)i);
+    c_chip[i] = button(row, LV_SIZE_CONTENT, 24, C_SURF_HI, C_MUTED, names[i], filter_cb, (void*)(intptr_t)i);
     lv_obj_set_style_pad_hor(c_chip[i], 9, 0);
-    lv_obj_set_style_radius(c_chip[i], 13, 0);
+    lv_obj_set_style_radius(c_chip[i], 12, 0);
   }
-  lv_obj_t* ra = button(h, 36, 28, C_SURF_HI, C_MUTED, LV_SYMBOL_OK, readall_cb, nullptr);
-  lv_obj_align(ra, LV_ALIGN_RIGHT_MID, -44, 0);
-  lv_obj_t* nb = button(h, 36, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_PLUS, new_cb, nullptr);
-  lv_obj_align(nb, LV_ALIGN_RIGHT_MID, -4, 0);
-  c_list = scroll_list(p, SW, CH() - 34);
+  // mark everything read
+  lv_obj_t* ra = button(h, 36, 28, C_SURF_HI, C_MUTED, MSI_CHECKS, readall_cb, nullptr);
+  lv_obj_set_style_text_font(lv_obj_get_child(ra, 0), &ms_icons_14, 0);
+  lv_obj_set_style_radius(ra, 14, 0);
+  lv_obj_align(ra, LV_ALIGN_RIGHT_MID, -4, 0);
+  const int bar = 40;
+  c_list = scroll_list(p, SW, CH() - 34 - bar);
   lv_obj_set_pos(c_list, 0, 34);
+  // "New message": teal-tinted, always reachable under the list
+  lv_obj_t* nb = box(p, SW - 16, 32, C_AREA_SONAR, 16);
+  lv_obj_set_style_bg_opa(nb, LV_OPA_20, 0);
+  lv_obj_set_style_border_color(nb, C(C_AREA_SONAR), 0);
+  lv_obj_set_style_border_opa(nb, LV_OPA_60, 0);
+  lv_obj_set_style_border_width(nb, 1, 0);
+  lv_obj_set_pos(nb, 8, CH() - bar + 4);
+  pressable(nb);
+  lv_obj_set_style_bg_color(nb, C(C_AREA_SONAR), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(nb, LV_OPA_40, LV_STATE_PRESSED);
+  lv_obj_add_event_cb(nb, new_cb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* in = box(nb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, NONE);
+  flex(in, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_center(in);
+  label(in, &ms_icons_14, C_AREA_SONAR, MSI_CHATS);
+  label(in, &ms_font_13, C_AREA_SONAR, "New message");
 }
 
 void refresh_chats() {
@@ -113,6 +206,8 @@ void refresh_chats() {
   }
   conv_n = T->conversations(convs, 40, true);
   lv_obj_clean(c_list);
+  const int RH = 46, X0 = 46;
+  const int lh13 = lv_font_get_line_height(&ms_font_13), lh11 = lv_font_get_line_height(&ms_font_11);
   int shown = 0;
   for (int i = 0; i < conv_n; i++) {
     MSConv& c = convs[i];
@@ -120,34 +215,58 @@ void refresh_chats() {
     if (c_filter == 2 && !c.awaiting_reply) continue;
     if (c_filter == 3 && c.kind != 0) continue;
     if (c_filter == 4 && c.kind != 1) continue;
-    char tag[4], age[12] = "";
     ContactInfo* ci = c.kind == 0 ? the_mesh.lookupContactByPubKey(c.key, 6) : nullptr;
-    bool room = ci && ci->type == ADV_TYPE_ROOM;
-    if (c.kind == 1) snprintf(tag, sizeof(tag), "#");
-    else if (room) snprintf(tag, sizeof(tag), "RM");
-    else if (ci && ci->type == ADV_TYPE_REPEATER) snprintf(tag, sizeof(tag), "RPT");
-    else snprintf(tag, sizeof(tag), "%c%c", c.name[0] ? c.name[0] : '?', c.name[1] && c.name[1] != ' ' ? c.name[1] : ' ');
-    if (c.ts) fmt_age(age, sizeof(age), c.ts);
-    char sub[96];
-    const char* tick = "";
-    if (c.last_mine && c.kind == 0) tick = c.last_status == MS_DELIVERED ? LV_SYMBOL_OK " " : c.last_status == MS_FAILED ? "Not delivered: " : "";
-    snprintf(sub, sizeof(sub), "%s%s", tick, c.last);
-    lv_obj_t* r = list_row(c_list, tag, c.kind == 1 ? C_ACCENT_CT : (room ? C_SURF_HI : C_SURF_HST),
-                           c.kind == 1 ? C_ON_ACCENT_CT : (room ? C_ACCENT : C_TEXT), c.name, sub, c.ts ? age : nullptr);
+    lv_obj_t* r = box(c_list, SW, RH, NONE);
+    pressable(r);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);   // hairline between rows
+    lv_obj_set_style_border_color(r, C(C_OUTLINE_V), 0);
+    lv_obj_set_style_border_opa(r, LV_OPA_50, 0);
+    lv_obj_set_style_border_width(r, 1, 0);
     lv_obj_add_event_cb(r, conv_cb, LV_EVENT_CLICKED, &convs[i]);
     lv_obj_add_event_cb(r, conv_cb, LV_EVENT_LONG_PRESSED, &convs[i]);
+    lv_obj_t* bd = conv_badge(r, c.kind, ci, 30);
+    lv_obj_align(bd, LV_ALIGN_LEFT_MID, 8, 0);
+    // top line: name, age on the right (teal when there is something unread)
+    char age[12] = "";
+    if (c.ts) fmt_age(age, sizeof(age), c.ts);
+    int aw = 0;
+    if (age[0]) {
+      lv_obj_t* al = label(r, &ms_font_11, c.unread ? C_ACCENT : C_MUTED, age);
+      lv_obj_align(al, LV_ALIGN_TOP_RIGHT, -8, 6 + (lh13 - lh11) / 2);
+      aw = text_w(&ms_font_11, age) + 6;
+    }
+    lv_obj_t* nm = line_label(r, &ms_font_13, C_TEXT, c.name, SW - X0 - 8 - aw);
+    lv_obj_set_pos(nm, X0, 5);
+    // bottom line: delivery icon (your own last message), preview, unread pill
+    int pill_w = 0;
     if (c.unread > 0) {
-      lv_obj_t* b = box(r, LV_SIZE_CONTENT, 18, C_ACCENT, 9);
-      lv_obj_set_style_pad_hor(b, 6, 0);
-      lv_obj_t* bl = label(b, &ms_font_11, C_ON_ACCENT, "");
-      lv_label_set_text_fmt(bl, "%d", c.unread > 99 ? 99 : c.unread);
+      char nb[6]; snprintf(nb, sizeof(nb), "%d", c.unread > 99 ? 99 : c.unread);
+      pill_w = text_w(&ms_font_11, nb) + 12; if (pill_w < 18) pill_w = 18;
+      lv_obj_t* b = box(r, pill_w, 17, C_ACCENT, 9);
+      lv_obj_t* bl = label(b, &ms_font_11, C_ON_ACCENT, nb);
       lv_obj_center(bl);
       lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -8, -5);
+      pill_w += 6;
     }
+    int x = X0;
+    const char* prev = c.last;
+    const MSMessage* lm = c.last_mine && c.last_id ? msg_by_id(c.last_id) : nullptr;
+    if (lm && lm->kind != MK_CLI_OUT) {
+      const char* ic; uint32_t col; char st[64];
+      out_state(lm, ic, col, st, sizeof(st));
+      lv_obj_t* il = label(r, &ms_icons_14, col, ic);
+      lv_obj_set_pos(il, x, RH - 5 - 15);
+      x += 17;
+      if (!strncmp(prev, "You: ", 5)) prev += 5;   // the icon says it is yours
+    }
+    lv_obj_t* pv = label(r, &ms_font_11, C_MUTED, prev);
+    lv_obj_set_size(pv, SW - x - 8 - pill_w, lh11);
+    lv_label_set_long_mode(pv, LV_LABEL_LONG_DOT);
+    lv_obj_set_pos(pv, x, RH - 5 - lh11 - (15 - lh11) / 2);
     shown++;
   }
   if (shown == 0) {
-    lv_obj_t* l = label(c_list, &ms_font_13, C_MUTED, c_filter == 1 ? "No unread messages." : c_filter == 2 ? "Nothing waiting for your reply." : "No chats yet. Tap + to message a contact or join a channel.");
+    lv_obj_t* l = label(c_list, &ms_font_13, C_MUTED, c_filter == 1 ? "No unread messages." : c_filter == 2 ? "Nothing waiting for your reply." : "No chats yet. Tap New message to write to a contact or join a channel.");
     lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
   }
 }
@@ -392,92 +511,100 @@ static void msg_hold_cb(lv_event_t* e) {
   button(c, bw, 34, C_SURF_HST, C_TEXT, LV_SYMBOL_LIST " Details", menu_btn, (void*)3);
 }
 
+// header icon button (14 px Tabler icon)
+static lv_obj_t* hdr_btn(lv_obj_t* h, const char* icon, lv_event_cb_t cb, int right) {
+  lv_obj_t* b = button(h, 32, 30, C_SURF, C_MUTED, icon, cb, nullptr);
+  lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &ms_icons_14, 0);
+  lv_obj_set_style_radius(b, 15, 0);
+  lv_obj_align(b, LV_ALIGN_RIGHT_MID, -right, 0);
+  return b;
+}
+
 void build_thread() {
   share_picker_close();   // an open picker was sized for the old orientation
   d_close();
   lv_obj_t* p = pages[P_THREAD] = make_page(true);
   lv_obj_t* h = header(p, "", thread_back, nullptr, &t_title, &t_sub);
-  lv_obj_t* mb = button(h, 36, 30, C_SURF, C_MUTED, LV_SYMBOL_TRASH, thread_menu_cb, nullptr);
-  lv_obj_align(mb, LV_ALIGN_RIGHT_MID, -2, 0);
-  lv_obj_t* ib = button(h, 36, 30, C_SURF, C_MUTED, LV_SYMBOL_LIST, thread_info, nullptr);
-  lv_obj_align(ib, LV_ALIGN_RIGHT_MID, -40, 0);
-  t_bell = button(h, 36, 30, C_SURF, C_MUTED, LV_SYMBOL_BELL, bell_cb, nullptr);
-  lv_obj_align(t_bell, LV_ALIGN_RIGHT_MID, -78, 0);
-  lv_obj_set_width(lv_obj_get_child(h, 1), SW - 168);
+  hdr_btn(h, MSI_DOTS, thread_menu_cb, 2);
+  hdr_btn(h, MSI_USER, thread_info, 36);
+  t_bell = hdr_btn(h, MSI_BELL, bell_cb, 70);
+  lv_obj_set_width(lv_obj_get_child(h, 1), SW - 46 - 106);
 
-  t_list = scroll_list(p, SW, FH() - 34 - 42);
+  t_list = scroll_list(p, SW, FH() - 34 - 44);
   lv_obj_set_pos(t_list, 0, 34);
   lv_obj_set_style_pad_all(t_list, 6, 0);
-  lv_obj_set_style_pad_row(t_list, 5, 0);
+  lv_obj_set_style_pad_row(t_list, 6, 0);
 
-  t_bar = box(p, SW, 42, C_SURF);
-  lv_obj_set_pos(t_bar, 0, FH() - 42);
+  t_bar = box(p, SW, 44, C_SURF);
+  lv_obj_set_style_border_side(t_bar, LV_BORDER_SIDE_TOP, 0);
+  lv_obj_set_style_border_color(t_bar, C(C_OUTLINE_V), 0);
+  lv_obj_set_style_border_width(t_bar, 1, 0);
+  lv_obj_set_pos(t_bar, 0, FH() - 44);
   // left of the field: share a contact card (chats) or ping (a repeater's thread)
-  t_extra = button(t_bar, 40, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, extra_cb, nullptr);
+  t_extra = button(t_bar, 34, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, extra_cb, nullptr);
   lv_obj_set_style_radius(t_extra, 17, 0);
   lv_obj_align(t_extra, LV_ALIGN_LEFT_MID, 6, 0);
-  lv_obj_t* field = button(t_bar, SW - 106, 34, C_SURF_HI, C_MUTED, nullptr, compose_cb, nullptr);
+  // the message box opens the compose keyboard (compose_open_for_thread)
+  lv_obj_t* field = button(t_bar, SW - 6 - 34 - 6 - 6 - 40 - 6, 34, C_SURF_HI, C_MUTED, nullptr, compose_cb, nullptr);
   lv_obj_set_style_radius(field, 17, 0);
-  lv_obj_align(field, LV_ALIGN_LEFT_MID, 50, 0);
+  lv_obj_set_style_border_color(field, C(C_OUTLINE_V), 0);
+  lv_obj_set_style_border_width(field, 1, 0);
+  lv_obj_align(field, LV_ALIGN_LEFT_MID, 46, 0);
   lv_obj_t* fl = t_field_lbl = label(field, &ms_font_13, C_MUTED, "Message");
+  lv_obj_set_width(fl, SW - 98 - 24); lv_label_set_long_mode(fl, LV_LABEL_LONG_DOT);
   lv_obj_align(fl, LV_ALIGN_LEFT_MID, 12, 0);
-  lv_obj_t* send = button(t_bar, 46, 34, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_EDIT, compose_cb, nullptr);
+  lv_obj_t* send = button(t_bar, 40, 34, C_ACCENT, C_ON_ACCENT, MSI_SEND, compose_cb, nullptr);
+  lv_obj_set_style_text_font(lv_obj_get_child(send, 0), &ms_icons_22, 0);
   lv_obj_set_style_radius(send, 17, 0);
   lv_obj_align(send, LV_ALIGN_RIGHT_MID, -6, 0);
   t_login = button(t_bar, SW - 12, 34, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_KEYBOARD "  Log in to this room", login_cb, nullptr);
+  lv_obj_set_style_radius(t_login, 17, 0);
   lv_obj_align(t_login, LV_ALIGN_CENTER, 0, 0);
   lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
 }
 
-// a DM still being tried: "direct 2/3" (tries on the stored route), "flood 1/2" (after the route was forgotten, or no
-// route), "sent direct" / "sent by flood" with Auto-retry DMs off (one try)
-static void dm_try_text(const MSMessage* m, char* out, size_t n) {
-  MSRetry::Cycle cy = MSRetry::unpack(m->flags);
-  bool flood = m->status == MS_SENT_FLOOD;
-  if (cy.no_auto || MSRetry::tries(cy) == 0) snprintf(out, n, "sent %s", flood ? "by flood" : "direct");
-  else if (flood) snprintf(out, n, "flood %d/%d", cy.flood, MSRetry::MAX_FLOOD);
-  else snprintf(out, n, "direct %d/%d", cy.direct, MSRetry::MAX_DIRECT);
-}
-
-static const char* status_text(const MSMessage* m, char* buf, size_t n) {
-  char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
-  switch (m->status) {
-    case MS_SENDING: snprintf(buf, n, "%s · sending", clk); break;
-    case MS_SENT_FLOOD: case MS_SENT_DIRECT:
-      if (m->kind == MK_CH_OUT) { snprintf(buf, n, "%s · sent · no repeat heard yet", clk); break; }
-      if (m->kind == MK_DM_OUT) { char tr[24]; dm_try_text(m, tr, sizeof(tr)); snprintf(buf, n, "%s · %s", clk, tr); break; }
-      snprintf(buf, n, "%s · sent %s", clk, m->status == MS_SENT_FLOOD ? "by flood" : "direct"); break;
-    case MS_HEARD: snprintf(buf, n, "%s · heard %d repeat%s", clk, m->hops, m->hops == 1 ? "" : "s"); break;
-    case MS_DELIVERED: snprintf(buf, n, "%s · delivered %.1f s", clk, m->timeout_ms / 1000.0f); break;
-    default: snprintf(buf, n, "%s · not delivered · tap to resend", clk); break;
+// "direct · 2 hops · SNR 5.0": the stored route and the newest message heard here; unknown parts are left out
+static void thread_subline(char* sub, size_t n, bool& room) {
+  room = false;
+  int8_t snr4; uint8_t hops;
+  bool rx = thread_last_rx(snr4, hops);
+  int k = 0;
+  if (t_kind == 0) {
+    ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);
+    if (!c) { k += snprintf(sub + k, n - k, "not in contacts"); }
+    else {
+      room = c->type == ADV_TYPE_ROOM;
+      if (c->type == ADV_TYPE_REPEATER) {
+        bool admin = false;
+        k += snprintf(sub + k, n - k, "repeater · %s", MSCmd::loggedIn(t_key, &admin) && admin ? "admin" : "log in as admin for commands");
+      } else if (room) k += snprintf(sub + k, n - k, "room · %s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
+      if (c->out_path_len != OUT_PATH_UNKNOWN) {
+        int hp = c->out_path_len & 63;
+        if (hp == 0) k += snprintf(sub + k, n - k, "%sdirect · in range", k ? " · " : "");
+        else k += snprintf(sub + k, n - k, "%sdirect · %d hop%s", k ? " · " : "", hp, hp == 1 ? "" : "s");
+      } else k += snprintf(sub + k, n - k, "%sflood · no route yet", k ? " · " : "");
+    }
+  } else {
+    ChannelDetails d; char nm[34];
+    MSScopes::Mode m = the_mesh.getChannel(t_key[0], d) ? MSScopes::channelScope(d.channel.secret, nm, sizeof(nm)) : MSScopes::CH_DEFAULT;
+    if (m == MSScopes::CH_NAMED) k += snprintf(sub + k, n - k, "channel · scope %s", nm);
+    else if (m == MSScopes::CH_NONE) k += snprintf(sub + k, n - k, "channel · no scope");
+    else k += snprintf(sub + k, n - k, "channel");
   }
-  return buf;
+  if (rx && k < (int)n) snprintf(sub + k, n - k, " · SNR %.1f", snr4 / 4.0f);
 }
 
 void refresh_thread() {
   lv_label_set_text(t_title, t_name);
   bool room = false;
-  if (t_kind == 0) {
-    ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);
-    room = c && c->type == ADV_TYPE_ROOM;
-    char sub[64];
-    bool admin = false;
-    if (!c) snprintf(sub, sizeof(sub), "Not in contacts");
-    else if (c->type == ADV_TYPE_REPEATER)
-      snprintf(sub, sizeof(sub), "Repeater · %s", MSCmd::loggedIn(t_key, &admin) && admin ? "commands go to its admin console" : "log in as admin for commands");
-    else if (c->out_path_len != 0xFF) snprintf(sub, sizeof(sub), "%s · direct path, %d hops", room ? "Room" : "Direct", c->out_path_len & 63);
-    else snprintf(sub, sizeof(sub), "%s · no path yet, sends by flood", room ? "Room" : "Direct");
-    lv_label_set_text(t_sub, sub);
-  } else {
-    ChannelDetails d; char nm[34];
-    MSScopes::Mode m = the_mesh.getChannel(t_key[0], d) ? MSScopes::channelScope(d.channel.secret, nm, sizeof(nm)) : MSScopes::CH_DEFAULT;
-    if (m == MSScopes::CH_NAMED) lv_label_set_text_fmt(t_sub, "Channel · scope %s", nm);
-    else if (m == MSScopes::CH_NONE) lv_label_set_text(t_sub, "Channel · no scope");
-    else lv_label_set_text(t_sub, "Channel");
-  }
+  char sub[96]; thread_subline(sub, sizeof(sub), room);
+  lv_label_set_text(t_sub, sub);
   bool muted = chat_muted(t_kind, t_key);
-  lv_label_set_text(lv_obj_get_child(t_bell, 0), muted ? LV_SYMBOL_MUTE : LV_SYMBOL_BELL);
-  lv_obj_set_style_text_color(lv_obj_get_child(t_bell, 0), C(muted ? C_BEACON : C_MUTED), 0);
+  lv_obj_t* bl = lv_obj_get_child(t_bell, 0);
+  lv_obj_set_style_text_font(bl, muted ? &ms_font_13 : &ms_icons_14, 0);
+  lv_label_set_text(bl, muted ? LV_SYMBOL_MUTE : MSI_BELL);
+  lv_obj_set_style_text_color(bl, C(muted ? C_AREA_RADIO : C_MUTED), 0);
+  lv_obj_center(bl);
   bool rpt = thread_is_repeater();
   bool pinging = rpt && ping_active(t_key);
   lv_label_set_text(lv_obj_get_child(t_extra, 0), rpt ? (pinging ? "..." : LV_SYMBOL_LOOP) : LV_SYMBOL_PLUS);
@@ -488,7 +615,8 @@ void refresh_thread() {
 
   T->markRead(t_kind, t_key);
   lv_obj_clean(t_list);
-  int shown = 0, bw = SW * 78 / 100;
+  const int RW = SW - 12;               // row width inside the list padding
+  int shown = 0, bw = SW * 78 / 100;    // bubble max width
   uint32_t last_day = 0;
   // where the "N new" line goes: before the first of the last t_unread_open incoming messages
   int in_total = 0, in_seen = 0;
@@ -518,51 +646,72 @@ void refresh_thread() {
         last_day = day;
         char d[32]; strftime(d, sizeof(d), "%a %b %d", &lt);
         lv_obj_t* sep = label(t_list, &ms_font_11, C_MUTED, d);
-        lv_obj_set_width(sep, SW - 12); lv_obj_set_style_text_align(sep, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(sep, RW); lv_obj_set_style_text_align(sep, LV_TEXT_ALIGN_CENTER, 0);
       }
     }
     if (m->kind == MK_NOTE) {   // a line from this radio (ping result), centred
-      lv_obj_t* nb = box(t_list, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
+      lv_obj_t* nb = box(t_list, RW, LV_SIZE_CONTENT, C_SURF, 8);
       lv_obj_set_style_pad_all(nb, 6, 0);
-      lv_obj_set_style_border_color(nb, C(C_ACCENT_CT), 0); lv_obj_set_style_border_width(nb, 1, 0);
+      lv_obj_set_style_border_color(nb, C(C_AREA_RADIO), 0); lv_obj_set_style_border_width(nb, 1, 0);
+      lv_obj_set_style_border_opa(nb, LV_OPA_60, 0);
       char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
       char line[200]; snprintf(line, sizeof(line), "%s  %s", clk, m->text);
       lv_obj_t* nl = label(nb, &ms_font_11, C_TEXT, line);
-      lv_obj_set_width(nl, SW - 24); lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
+      lv_obj_set_width(nl, RW - 12); lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
       shown++;
       continue;
     }
     if (!mine && (m->kind == MK_DM_IN || m->kind == MK_ROOM_IN || m->kind == MK_CH_IN) && t_unread_open > 0 && ++in_seen == in_total - t_unread_open + 1) {
-      new_line = box(t_list, SW - 12, 16, NONE);
-      lv_obj_t* ln = box(new_line, SW - 12, 1, C_ACCENT); lv_obj_center(ln);
-      lv_obj_t* nl = label(new_line, &ms_font_11, C_ACCENT, "");
-      lv_label_set_text_fmt(nl, " %d new ", t_unread_open);
-      lv_obj_set_style_bg_color(nl, C(C_BG), 0); lv_obj_set_style_bg_opa(nl, LV_OPA_COVER, 0);
+      new_line = box(t_list, RW, 18, NONE);
+      lv_obj_t* ln = box(new_line, RW, 1, C_ACCENT); lv_obj_center(ln);
+      char nt[16]; snprintf(nt, sizeof(nt), "%d new", t_unread_open);
+      lv_obj_t* pill = box(new_line, text_w(&ms_font_11, nt) + 14, 16, C_ACCENT, 8);
+      lv_obj_center(pill);
+      lv_obj_t* nl = label(pill, &ms_font_11, C_ON_ACCENT, nt);
       lv_obj_center(nl);
     }
-    lv_obj_t* rowb = box(t_list, SW - 12, LV_SIZE_CONTENT, NONE);
-    flex(rowb, LV_FLEX_FLOW_ROW, 0, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_t* b = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, mine ? C_ACCENT_CT : C_SURF_HI, 10);
+    lv_obj_t* rowb = box(t_list, RW, LV_SIZE_CONTENT, NONE);
+    flex(rowb, LV_FLEX_FLOW_COLUMN, 2, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
+    lv_obj_t* b = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, mine ? C_ACCENT_CT : C_SURF_HI, 12);
     lv_obj_set_style_max_width(b, bw, 0);
-    lv_obj_set_style_pad_hor(b, 8, 0);
-    lv_obj_set_style_pad_ver(b, 5, 0);
-    flex(b, LV_FLEX_FLOW_COLUMN, 1, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
-    if (!mine && (t_kind == 1 || m->kind == MK_ROOM_IN) && m->sender[0]) label(b, &ms_font_11, C_BEACON, m->sender);   // channel or room author
+    lv_obj_set_style_pad_hor(b, 9, 0);
+    lv_obj_set_style_pad_ver(b, 6, 0);
+    if (BORDER_W > 1) { lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(b, 1, 0); }
+    flex(b, LV_FLEX_FLOW_COLUMN, 2, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
+    char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
+    // theirs: the sender in the area colour and the time on top (channels and rooms name every sender)
+    bool named = !mine && (t_kind == 1 || m->kind == MK_ROOM_IN) && m->sender[0];
+    if (named) {
+      lv_obj_t* hr = box(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT, NONE);
+      flex(hr, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END);
+      int tw = text_w(&ms_font_11, clk);
+      line_label(hr, &ms_font_11, t_kind == 1 ? C_AREA_CHATS : C_AREA_NODES, m->sender, bw - 18 - tw - 6);
+      label(hr, &ms_font_11, C_MUTED, clk);
+    }
     bool is_card = (m->kind == MK_DM_IN || m->kind == MK_DM_OUT || m->kind == MK_CH_IN || m->kind == MK_CH_OUT || m->kind == MK_ROOM_IN) && card_render(b, m, mine, bw);
     if (!is_card) {
       char cli[172];
       if (m->kind == MK_CLI_OUT) snprintf(cli, sizeof(cli), "> %s", m->text);
       lv_obj_t* tx = label(b, &ms_font_13, C_TEXT, m->kind == MK_CLI_OUT ? cli : m->text);
-      lv_obj_set_style_max_width(tx, bw - 16, 0);
+      lv_obj_set_style_max_width(tx, bw - 18, 0);
       lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
     }
-    char meta[64];
-    if (m->kind == MK_CLI_OUT) { char clk[8], st[40]; fmt_clock(clk, sizeof(clk), m->ts); cli_state(m, st, sizeof(st)); snprintf(meta, sizeof(meta), "%s · command · %s", clk, st); }
-    else if (m->kind == MK_CLI_IN) { char clk[8]; fmt_clock(clk, sizeof(clk), m->ts); snprintf(meta, sizeof(meta), "%s · reply · %.1f dB", clk, m->snr4 / 4.0f); }
-    else if (mine) status_text(m, meta, sizeof(meta));
-    else { char clk[8]; fmt_clock(clk, sizeof(clk), m->ts); snprintf(meta, sizeof(meta), "%s · %.1f dB · %d hop%s", clk, m->snr4 / 4.0f, m->hops, m->hops == 1 ? "" : "s"); }
-    uint32_t mc = m->kind == MK_CLI_OUT ? (m->status == MS_FAILED ? C_DANGER : C_ON_ACCENT_CT) : mine ? (m->status == MS_FAILED ? C_DANGER : (m->status == MS_DELIVERED ? C_ON_ACCENT_CT : C_BEACON)) : C_MUTED;
-    label(b, &ms_font_11, mc, meta);
+    if (!mine) {   // what is known about how it arrived, small and grey
+      char meta[64];
+      if (m->kind == MK_CLI_IN) snprintf(meta, sizeof(meta), "reply · %s · SNR %.1f", clk, m->snr4 / 4.0f);
+      else if (named) snprintf(meta, sizeof(meta), "%d hop%s · SNR %.1f", m->hops, m->hops == 1 ? "" : "s", m->snr4 / 4.0f);
+      else snprintf(meta, sizeof(meta), "%s · %d hop%s · SNR %.1f", clk, m->hops, m->hops == 1 ? "" : "s", m->snr4 / 4.0f);
+      line_label(b, &ms_font_11, C_MUTED, meta, bw - 18);
+    } else {        // yours: the delivery state under the bubble (icon + words, coloured by state)
+      const char* ic; uint32_t col; char st[72];
+      out_state(m, ic, col, st, sizeof(st));
+      lv_obj_t* sr = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, NONE);
+      flex(sr, LV_FLEX_FLOW_ROW, 3, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
+      lv_obj_set_style_pad_right(sr, 4, 0);
+      label(sr, &ms_icons_14, col, ic);
+      line_label(sr, &ms_font_11, col, st, RW - 24);
+      if (m->status == MS_FAILED) { lv_obj_set_style_border_color(b, C(C_DANGER), 0); lv_obj_set_style_border_width(b, 1, 0); }
+    }
     if (!mine && notify_is_mention(m->text)) {   // you were mentioned: make it stand out
       lv_obj_set_style_border_color(b, C(C_ACCENT), 0); lv_obj_set_style_border_width(b, 2, 0);
     }
@@ -573,13 +722,14 @@ void refresh_thread() {
     }
     if (mine && m->status == MS_FAILED && m->kind == MK_DM_OUT) {
       pressable(b);
+      lv_obj_set_style_bg_color(b, C(C_ACCENT_CT), 0);   // pressable() set the pressed colour only
       lv_obj_add_event_cb(b, resend_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)m->id);
     }
     shown++;
   }
   if (shown == 0) {
     lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." : rpt ? "Tap the round arrows to ping this repeater, or type a command (log in as admin first)." : "No messages yet. Tap Message to write one. Hold a message later for reply, copy and details.");
-    lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, RW); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   }
   lv_obj_update_layout(t_list);
   if (t_scroll_unread && new_line) { lv_obj_scroll_to_view(new_line, LV_ANIM_OFF); t_scroll_unread = false; }

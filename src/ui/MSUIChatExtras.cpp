@@ -153,9 +153,9 @@ static void card_btn_cb(lv_event_t* e) {
 bool card_render(lv_obj_t* b, const MSMessage* m, bool mine, int bw) {
   Card c;
   if (!parse_card(m->text, c)) return false;
-  label(b, &ms_font_11, mine ? C_ON_ACCENT_CT : C_BEACON, mine ? LV_SYMBOL_UPLOAD " You shared a contact" : LV_SYMBOL_DOWNLOAD " Contact card");
+  label(b, &ms_font_11, mine ? C_ON_ACCENT_CT : C_AREA_NODES, mine ? LV_SYMBOL_UPLOAD " You shared a contact" : LV_SYMBOL_DOWNLOAD " Contact card");
   lv_obj_t* nm = label(b, &ms_font_15b, C_TEXT, c.name);
-  lv_obj_set_style_max_width(nm, bw - 16, 0); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(nm, bw - 18, lv_font_get_line_height(&ms_font_15b)); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
   char sub[48], k[13]; hex6(c.pub, k);
   snprintf(sub, sizeof(sub), "%s · %s", type_name(c.type), k);
   label(b, &ms_font_11, C_MUTED, sub);

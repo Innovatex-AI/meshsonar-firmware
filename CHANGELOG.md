@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.4.0 (2026-12-04): flagship rebuild for the Heltec V4
+Licence: GPL-3.0 from this release (0.3.1 and earlier stay MIT). Built on MeshCore companion v1.19.0 (fixes a 1.18
+channel-message crash). Research behind it: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`.
+
+Look and layout
+- Redesigned screens (Andy approved the mockups 2026-12-04): landscape has a navigation rail on the left (Home, Chats,
+  Nodes, Drive, Tools, Settings, More), portrait an icon bar (Home, Chats, Nodes, Drive, More). One colour per area:
+  blue chats, purple people, amber radio and repeaters, green drive, teal MeshSonar and your own messages.
+- Home: big clock and six live cards (Chats, Nodes, Mesh packets per hour, Radio, Drive, MeshSonar), each opens its screen.
+- Chats: type badges, unread pills, your last message's delivery state; conversations show delivered / retrying 2 of 3 /
+  heard by N / not delivered under each of your messages.
+- Nodes: rows (portrait) or cards (landscape) with type, hops, distance and direction, signal bars and age; signal from
+  every advert heard.
+- Settings: the nine groups as tiles with their current values.
+- Drive: Live (map with each ping coloured heard / weak / none, two-way, next ping), Stats (8 figures and SNR per ping),
+  Repeaters (who carried you, trace / node / map), History (past drives, upload state, CSV / KML / GPX).
+- SOS (Tools) and "Share position when moving" (Privacy), both off until set up.
+- Map: town names (GeoNames) where the tiles have none: online tiles, outside the pack, enlarged tiles. A few per screen,
+  no overlaps, all three themes. Map options > Town names.
+- Privacy > Share position when moving (Off by default): a nearby advert after moving 500 m / 1 km / 5 km, at most every
+  5 minutes, never inside the Drive home zone, only while your position is shared.
+- Settings is a short menu: Display, Sounds and alerts, Radio, Messages, Phone and Wi-Fi, MeshSonar, Privacy, Clock and
+  battery, Device. Radio settings (name, frequency, power) and MeshSonar sharing moved here from Tools.
+- Tools holds field tools only: Nodes, Discover, Trace, Packets, Advert, GPS, Radio stats, Channel scan, Link budget.
+- Themes: Dark, Amber night (no blue, for driving at night), High contrast (bright sun).
+- Keyboard types the key under your finger when you lift it, and a touch between keys picks the nearest key.
+- Hold to confirm (1 s) for anything that deletes or restarts; dialogs ignore taps for 0.3 s after opening.
+
+Phone links
+- Wi-Fi app link (TCP 5000) next to Bluetooth: the official MeshCore app and the MeshSonar app can be connected at once.
+  A new Wi-Fi app is allowed on the screen first; keys, PIN and factory reset are refused over Wi-Fi.
+- Replies go only to the app that asked (no more stray replies in your phone app when the radio sends something).
+- Hand-off v2 for a future app: nothing is lost while the app is in the background.
+
+Sharing and observer
+- Packets are filed under your real MeshSonar region (picked from your GPS position or set by hand), never Columbus by
+  default; packets heard elsewhere are held, not filed under the wrong region.
+- Uploaded packets carry the community observer fields (hash, path, route, type, length): readable by any
+  CoreScope-style analyzer. "Also share with" a community analyzer (LetsMesh, MeshMapper, CHIMesh and others).
+
+Wardrive
+- Drives keep running with a phone connected. Two-way check after each ping (how well a repeater hears you). Home
+  zone (no pings or uploads near home). A ping needs a fresh GPS fix; a repeater in the same car is ignored.
+  Skip covered spots (optional). Export drives as CSV (MeshMapper), GPX and KML from the radio's web page.
+
+Messages and radio
+- DM auto-retry: 3 tries on the stored route, then 2 floods, each try with the same message time and text so the receiver can drop repeats.
+- Flood scope: default and per channel, with Find regions nearby. Radio settings are checked against the US band and
+  must be kept within 60 s or they revert.
+
+Tools
+- Discover gives a two-way verdict per repeater. Channel scan (the mesh keeps running, settings restored), noise floor
+  chart (last hour, 24 h; the history survives restarts and updates), visual trace bars, link budget with a realistic
+  ground range.
+
+Reliability
+- Flash writes moved off the main loop (screen and mesh no longer freeze for up to 2 s while saving).
+- MeshCore's own contact, channel and advert saves also go through the background writer (an 80-contact list stalled
+  the mesh up to 1.26 s); restarts finish queued writes first.
+- USB stays answering after a computer stops reading half way (Arduino USB driver flaw worked around).
+- 20 s main-loop watchdog; Device info shows the last restart reason and what the radio was doing before a crash.
+- Wi-Fi scans before joining (the network list is never empty by mistake). Backup and restore of settings, channels
+  and contacts from the radio's web page (never the private key or passwords).
+
 ## 0.3.1 (2026-11-29)
 - Keyboard: the bottom-right key is now a new line. Messages are sent only with Send at the top (the old send key sent
   half-typed messages by accident). A Wi-Fi password or name prompt stays one line.

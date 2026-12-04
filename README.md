@@ -5,7 +5,7 @@
 **A full MeshCore radio in your hand. No phone, no internet, no app required.**
 
 Touch firmware for the **Heltec WiFi LoRa 32 V4 + Expansion Kit (Touch)** and the **V4-R8 + Expansion Kit V2**,
-built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1.18.0, MIT).
+built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1.19.0, MIT).
 
 [**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com)
 
@@ -20,15 +20,20 @@ same time. Read and send messages, administer repeaters, watch the packets aroun
 touch screen. The mesh side is stock MeshCore, so it talks to every other MeshCore node exactly as normal, and the
 MeshCore phone apps still pair over Bluetooth whenever you want them.
 
-Made for the community, free and open source (MIT).
+Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were MIT).
 
-### New in 0.3.1
+### New in 0.4.0 (Heltec V4)
 
-- **No more accidental sends**: the keyboard's bottom-right key starts a new line; only **Send** at the top sends.
-- **New-message banners show the whole message.**
-- **Settings > MeshSonar region**: one region for Home, the map and repeater names. **Refresh region data** pulls repeater
-  names and positions, coverage and the Home figures at once, and the radio refreshes them by itself every 6 hours on Wi-Fi.
-- **Write map** on the flasher page: put your area's offline map on the radio over USB without reinstalling.
+- **Cleaner layout**: Settings is a short menu of nine groups; Tools holds the nine field tools. Dark, **Amber night** and
+  **High contrast** themes. Keys type on lift and snap to the nearest key. Hold to confirm before anything is deleted.
+- **Both phone apps at once**: Bluetooth plus a Wi-Fi app link (port 5000), each reply to the app that asked.
+- **Your real region**: packets are filed under the MeshSonar region you are in, never a default. Uploads carry the
+  community observer fields, and the radio can also feed a community analyzer (LetsMesh, MeshMapper, CHIMesh, ...).
+- **Better wardriving**: drives run with a phone connected, a two-way check per ping, home zone, fresh-fix and in-car
+  repeater filters, optional skip of covered spots, CSV / GPX / KML export from the radio's web page.
+- **Messages and radio**: DM auto-retry, flood scope per channel, radio changes kept only when you confirm them.
+- **Tools**: Discover with a two-way verdict, channel scan, noise floor chart, trace bars, link budget.
+- **Steady**: saving no longer freezes the screen, USB recovers by itself, a main-loop watchdog. Built on MeshCore 1.19.
 
 Full list: [CHANGELOG.md](CHANGELOG.md).
 
@@ -99,7 +104,7 @@ itself (More > Updates). See [docs/map-packs.md](docs/map-packs.md).
 
 ## How it is put together
 
-- `core/MeshCore` is the official repo as a git submodule, pinned at tag `companion-v1.18.0`. **It is never edited.**
+- `core/MeshCore` is the official repo as a git submodule, pinned at tag `companion-v1.19.0`. **It is never edited.**
   MeshCore's own `build_as_lib.py` hook compiles its `companion_radio` example and the `heltec_v4` variant
   (`-D BUILD_EXAMPLE=companion_radio`, `-D MC_VARIANT=heltec_v4`), so the mesh code, BLE companion protocol and
   storage are stock. Phones see a normal MeshCore companion radio.
@@ -159,9 +164,12 @@ pio run -t upload --upload-port /dev/cu.usbmodemXXXX
 
 | Env | Hardware | Phone link |
 |---|---|---|
-| `meshsonar_heltec_v4_touch` (default) | Heltec V4 (2 MB PSRAM) + Expansion Kit (Touch) | Bluetooth |
-| `meshsonar_heltec_v4_r8_touch` | Heltec V4-R8 (8 MB octal PSRAM) + Expansion Kit V2 (touch, microSD, GNSS) | Bluetooth |
-| `meshsonar_heltec_v4_touch_wifi` | Heltec V4 + Expansion Kit (Touch) | Wi-Fi TCP, port 5000 (no Bluetooth) |
+| `meshsonar_heltec_v4_touch` (default) | Heltec V4 (2 MB PSRAM) + Expansion Kit (Touch) | Bluetooth and Wi-Fi TCP 5000 together |
+| `meshsonar_heltec_v4_r8_touch` | Heltec V4-R8 (8 MB octal PSRAM) + Expansion Kit V2 (touch, microSD, GNSS) | Bluetooth and Wi-Fi TCP 5000 together |
+
+Wi-Fi app link (0.4): with the radio on Wi-Fi, point the MeshCore or MeshSonar app at `<radio IP>:5000`. The first time,
+the radio asks on its screen whether to allow that app (remembered; Wi-Fi page, hold the app card to forget). Private
+key export/import, the device PIN and factory reset are refused over Wi-Fi.
 
 V4-R8 + Kit V2: pins from MeshCore's `variants/heltec_v4_r8` and Heltec's backboard schematic (Expansion_board_V2.03.pdf).
 The microSD card shares the display's SPI bus (CS GPIO 3) and is optional storage: a map pack copied to
@@ -176,7 +184,7 @@ Wi-Fi TCP build: join a network in More > Wi-Fi on the screen, then point the Me
 pio test -e native                        # unit tests on the Mac/PC: token, uplink payloads, DM retries, map pack index
 scripts/check-core-pin.sh                 # core/MeshCore must be an unmodified official tag
 scripts/diff-companion.sh                 # MeshCore files we depend on vs the pinned tag (OLD NEW to compare releases)
-scripts/check-licences.sh                 # no GPL/LGPL text, no wadamesh strings in our code
+scripts/check-licences.sh                 # GPL-3.0 compatible licences only, credits recorded, fonts licensed
 python test/fixtures/make_msmp_fixture.py # rebuild the map-pack test fixture with tools/mappack.py (--check to verify)
 ```
 
@@ -198,8 +206,10 @@ python tools/devconsole.py PORT cmd stats
 
 Every component in the binary, with versions: `THIRD_PARTY_NOTICES.md` (including the LGPL-2.1 notes for the
 Arduino-ESP32 core, MicroNMEA and Arduino_LPS22HB, which come with the platform and MeshCore).
-MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. Barlow: SIL OFL 1.1.
-No GPL code. No wadamesh code: wadamesh was used only as a feature checklist.
+MeshSonar Firmware: GPL-3.0 (`LICENSE`) from 0.4.0 (Andy Lamb, 2026-12-03); 0.3.1 and earlier were released under MIT.
+MeshCore: MIT (`core/MeshCore/license.txt`). LVGL: MIT. LovyanGFX: FreeBSD. NimBLE-Arduino: Apache-2.0. Barlow: SIL OFL 1.1.
+Code or ideas taken from other community firmwares (GPL-3.0, MIT or Apache-2.0) are credited in `THIRD_PARTY_NOTICES.md`.
+Projects without a licence (for example CAIRN) are used for ideas only, never code.
 
 ## MeshSonar account link
 

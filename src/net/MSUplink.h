@@ -64,7 +64,11 @@ namespace MSUplink {
   bool wardriveOn();            // also log a GPS point every 15 s while moving
   void setWardrive(bool on);
   const char* iata();
-  void setIata(const char* code);
+  void setIata(const char* code);          // app API: file packets under this code (overrides the region pick)
+  // MSNetStats: the MeshSonar region picked by position or by hand (trusted), with its box. Until one is known (or set),
+  // nothing is uploaded; packets logged outside the box are held.
+  void setRegion(const char* code, const float bbox[4], bool trusted, bool manual);
+  bool regionKnown();
 
   const char* stateText();
   void setLiveWindow(uint32_t seconds);   // test: shorter live window to exercise the backlog path
@@ -94,6 +98,10 @@ namespace MSUplink {
   // logged with shared = 0 (not backlog). Cleared on disconnect.
   void setPhoneLive(bool on);
   bool phoneLive();
+  // Hand off v2: a record heard in Hand off mode with a seq above `seq`, from a 16-record RAM ring (it is also in the
+  // backlog until acked). newestSeq: the last seq given out.
+  bool liveAfter(uint32_t seq, HandRec& out);
+  uint32_t newestSeq();
   uint32_t pendingFirst();                 // 0 when none
   uint32_t pendingLast();
   uint32_t pendingAfter(uint32_t seq);     // pending with a seq above this

@@ -8,14 +8,15 @@ Toolchain: PlatformIO platform `espressif32@6.11.0`, framework-arduinoespressif3
 on ESP-IDF **v4.4.7** (38eeba213a), toolchain xtensa-esp32s3 8.4.0.
 
 Keep this file current: every new library, font or data set gets a row (name, version, licence, URL) in the same commit.
-`scripts/check-licences.sh` checks that no GPL/LGPL text and no wadamesh strings are in our own source.
+`scripts/check-licences.sh` checks that every licence named in our own source is GPL-3.0 compatible and that code
+taken from other projects is credited in the table "Code and ideas from other firmwares" below.
 
 ## Our code and the mesh core
 
 | Component | Version | Licence | URL | Notes |
 |---|---|---|---|---|
-| MeshSonar Firmware UI and drivers (`src/`, `include/`, `tools/`) | 0.1.0 | Proprietary (Innovatex / MeshSonar) | — | Clean room: no wadamesh code or assets |
-| MeshCore | tag `companion-v1.18.0` (81dbae592ffad40b4212bc0b37e82b38da08f4bc) | MIT | https://github.com/meshcore-dev/MeshCore | Git submodule `core/MeshCore`, never patched (`scripts/check-core-pin.sh`). Its companion_radio example, variants `heltec_v4` / `heltec_v4_r8` and helpers are compiled in |
+| MeshSonar Firmware UI and drivers (`src/`, `include/`, `tools/`) | 0.4.0 | GPL-3.0 (0.3.1 and earlier: MIT) | https://github.com/Innovatex-AI/meshsonar-firmware | `LICENSE` |
+| MeshCore | tag `companion-v1.19.0` (a2921870ce519bc05db29e1a8aa6d717ba19624c) | MIT | https://github.com/meshcore-dev/MeshCore | Git submodule `core/MeshCore`, never patched (`scripts/check-core-pin.sh`). Its companion_radio example, variants `heltec_v4` / `heltec_v4_r8` and helpers are compiled in |
 | ed25519 (orlp, "Nightcracker's Ed25519") | as shipped in MeshCore `lib/ed25519` | zlib | https://github.com/orlp/ed25519 | Radio identity, broker token signature |
 
 ## Libraries (PlatformIO `lib_deps`)
@@ -171,3 +172,25 @@ section. MeshCore (MIT), LVGL (MIT), LovyanGFX (FreeBSD) and the Barlow fonts (S
 ## Noto Emoji (assets/fonts/NotoEmoji-wght.ttf, src/fonts/ms_emoji_*.c)
 Copyright 2021 Google Inc. SIL Open Font License 1.1 (assets/fonts/NotoEmoji-OFL.txt). About 55 monochrome emoji are
 converted with lv_font_conv 1.5.3 at 13, 16 and 18 px (2 bpp) as fallbacks of the text fonts.
+
+## Code and ideas from other firmwares
+
+Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every reuse gets a row here in the same commit.
+
+| Project | URL | Licence | What we took | Files |
+|---|---|---|---|---|
+| Saitama (868meshbot) | https://github.com/868meshbot/Saitama | GPL-3.0 | Ideas only, no code: spectrum view, CAD channel scan | `src/ui/MSRfTools.cpp`, `src/ui/MSUIRfTools.cpp` |
+| Faro | (research doc 04) | idea only, no code | Link budget calculator | `src/ui/MSRfMath.cpp`, `src/ui/MSUIRfTools.cpp` |
+| Meck (pelgraine) | https://github.com/pelgraine/Meck | MIT | Idea only, no code: visual trace bars | `src/ui/MSUIRfTools.cpp` |
+| CAIRN | (research doc 02) | no licence: ideas only, no code | Band scan with a loud paused state and auto-stop; passive noise-floor trend | `src/ui/MSRfTools.cpp` |
+| MeshMapper (Flutter app, wiki) | https://github.com/MeshMapper/MeshMapper_Flutter_App | MIT | Idea only, no code: Smart Pinging (skip a ping where coverage is already known), here as Drive "Skip covered spots" | `src/drive/MSDrive.cpp`, `src/drive/MSDriveExport.cpp` |
+| agessaman/MeshCore (MQTT observer firmware) | https://github.com/agessaman/MeshCore | MIT | MQTT broker presets (JWT + TLS settings) from `src/helpers/MQTTPresets.h`; labels are ours | `src/net/MSBrokers.cpp` |
+| Wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0-or-later | Idea only, no code: per-client reply routing between companion links | `src/net/MSRoute.h` |
+| meshcore_cardputer (Bruce's MeshCore) | https://github.com/zbruceli/meshcore_cardputer | MIT | Idea only, no code: the MeshMapper-importable CSV column layout (`Time,Latitude,Longitude,Status,Repeater,Name,SNR,RSSI,RemoteSNR,Packet,Accuracy,RptLat,RptLon`, status 5/6/0) and KML dots coloured by SNR band | `src/drive/MSDriveExport.cpp` |
+| MeshMesh | https://github.com/IKrasnodymov/meshmesh | MIT | Idea only, no code: selective JSON settings backup and restore by group | `src/net/MSBackupFmt.*`, `src/net/MSBackup.*` |
+| MCLite | https://github.com/laserir/MCLite | MIT | Idea only, no code: night-vision (amber) and high-contrast themes | `src/ui/MSThemePal.h` |
+| CAIRN | https://github.com/cvhviz/CAIRN | none published (ideas only) | Idea only, no code: key decided on lift, snap to the nearest key, hold-to-confirm, dialog input lockout | `src/ui/MSKeySnap.h`, `src/ui/MSUI.cpp` |
+| CAIRN | (no public licence) | none: idea only, no code | DM auto-retry schedule (3 tries on the stored route, reset, 2 floods, growing jittered waits) | `src/ui/MSRetry.h` (our code) |
+| Faro (sixi-tdeck-plus) | https://github.com/radeksixi/sixi-tdeck-plus (`app/core/RadioRegions.h`) | Apache-2.0 | idea only: check the whole channel (centre +/- half the bandwidth) against the region band | `src/ui/MSBand.h` (our code) |
+| MeshMesh | https://github.com/IKrasnodymov/meshmesh | MIT | idea only: radio try / keep / revert | `src/ui/MSUITools.cpp` (our code) |
+| wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0 | idea only: region discovery (zero-hop discover, then ANON_REQ_TYPE_REGIONS to each repeater) and per-channel scope | `src/ui/MSScopes.cpp`, `src/ui/MSScope.h` (our code) |

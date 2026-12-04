@@ -2,6 +2,9 @@
 #include "MSWifi.h"
 #include "MSCmd.h"
 #include "MSToken.h"
+#include "MSFsWriter.h"
+#include "MSRoute.h"
+#include "MSBrokers.h"
 #include "MSPayload.h"
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/BaseSerialInterface.h>
@@ -27,7 +30,14 @@ static bool cap_on = true, share_on = false, wd_on = false;
 // share_on = mode != SHARE_OFF (records heard are marked shared).
 static uint8_t share_mode = SHARE_HANDOFF;
 static volatile bool phone_live = false;   // MSHandoff: the connected app did BK_INFO in Hand off mode and uploads live packets
-static char iata_code[8] = "CMH";
+static char iata_code[8] = "";        // the region code packets are filed under ("" = not known yet: nothing is sent)
+static bool iata_explicit = false;     // set through the app API (setIata): used as given
+// Region the uplink files packets under (0.4). Before 0.4 this defaulted to CMH, so radios outside Columbus published
+// into Columbus. Now it is the MeshSonar region picked from the radio's position (or set by hand in Settings or by the
+// app), and nothing is sent until one is known. A packet logged with a position outside that region's box (heard
+// before a trip) is held, not filed under the wrong region; it expires with the 7-day backlog.
+static float region_bb[4] = {0, 0, 0, 0};
+static bool region_bb_ok = false, region_manual = false;
 static char owner_hex[65] = "";      // MeshSonar account link: the owner radio key named in the login token ("" = not linked)
 static char owner_name[33] = "";     // what the person called it when linking (display only)
 static char state[80] = "Off";
@@ -43,8 +53,9 @@ static void load_prefs() {
   if (share_mode > SHARE_LIVE) share_mode = SHARE_HANDOFF;
   share_on = share_mode != SHARE_OFF;
   wd_on = p.getBool("wd", false);
-  String s = p.getString("iata", "CMH");
-  strncpy(iata_code, s.c_str(), sizeof(iata_code) - 1);
+  // Only an IATA set through the app (key "iatax") is kept: before 0.4 "iata" also held the CMH default.
+  iata_explicit = p.isKey("iatax") && p.getBool("iatax", false);
+  if (iata_explicit) { String s = p.getString("iata", ""); strncpy(iata_code, s.c_str(), sizeof(iata_code) - 1); }
   if (p.isKey("owner")) {   // (getString on a missing key logs an NVS error)
     String o = p.getString("owner", "");
     if (!MSToken::normalizeKey(o.c_str(), owner_hex)) owner_hex[0] = 0;
@@ -57,7 +68,7 @@ static void load_prefs() {
 static void save_prefs() {
   Preferences p;
   if (!p.begin("msup", false)) return;
-  p.putBool("cap", cap_on); p.putBool("share", share_on); p.putUChar("smode", share_mode); p.putBool("wd", wd_on); p.putString("iata", iata_code);
+  p.putBool("cap", cap_on); p.putBool("share", share_on); p.putUChar("smode", share_mode); p.putBool("wd", wd_on); p.putString("iata", iata_code); p.putBool("iatax", iata_explicit);
   p.end();
 }
 
@@ -79,6 +90,11 @@ static portMUX_TYPE q_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t next_seq = 1;
 static uint32_t sent_ring[64]; static int sent_ring_i = 0;   // recently sent live (so a later log write does not mark them)
 static uint32_t backlog_sent = 0;
+// Hand off v2 (docs/handoff-protocol.md): the newest records heard in Hand off mode, so MSHandoff can push each one to the
+// app at once (PUSH_LIVE_REC) while it also stays in the backlog until the app acks it. PSRAM, 16 records.
+static const int RECENT_N = 16;
+static Rec* recent = nullptr;
+static int recent_w = 0, recent_n = 0;
 struct Flight { int msg_id; uint32_t seq; uint32_t at; };
 static Flight flight[16]; static int nflight = 0;
 static volatile int ack_ring[32]; static volatile uint32_t ack_w = 0; static uint32_t ack_r = 0;
@@ -143,6 +159,15 @@ static void fill_position(Rec& r) {
   if (lp && lp->isValid()) { r.lat = lp->getLatitude(); r.lon = lp->getLongitude(); }
 }
 
+static int32_t last_lat = 0, last_lon = 0; static bool last_pos = false;   // last GPS fix this boot
+// a record may be filed under the current region: no position, or a position inside the region box (+0.5 deg margin)
+static bool rec_in_region(const Rec& r) {
+  if (!iata_code[0]) return false;
+  if (iata_explicit || region_manual || !region_bb_ok || (r.lat == 0 && r.lon == 0)) return true;
+  const float m = 0.5f; double la = r.lat / 1e6, lo = r.lon / 1e6;
+  return !(lo < region_bb[0] - m || lo > region_bb[2] + m || la < region_bb[1] - m || la > region_bb[3] + m);
+}
+
 static RfPkt* rf_ring = nullptr; static volatile uint32_t rf_n = 0;   // PSRAM
 
 // called from MeshCore's loop through the tap interface
@@ -193,8 +218,12 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
   if (millis() - heard_hour_start > 3600000UL) { heard_hour_start = millis(); heard_hour_count = 0; }
   heard_hour_count++;
 
+  if (share_on && iata_code[0] && rec_in_region(r)) MSBrokers::onPacket(r.ts, r.ms, r.snr4, r.rssi, r.raw, r.len);   // extra brokers: live only
   portENTER_CRITICAL(&q_mux);
   if (pend_n < PEND_MAX) pend[pend_n++] = r;
+  if (recent && r.shared && share_mode == SHARE_HANDOFF) {
+    recent[recent_w] = r; recent_w = (recent_w + 1) % RECENT_N; if (recent_n < RECENT_N) recent_n++;
+  }
   if (share_mode == SHARE_LIVE) {   // Hand off: no live queue, everything goes through the flash backlog
     if (q_count == QMAX) { q_head = (q_head + 1) % QMAX; q_count--; dropped++; }   // oldest leaves the live queue; the backlog still has it
     int slot = (q_head + q_count) % QMAX;
@@ -216,10 +245,14 @@ public:
   size_t writeFrame(const uint8_t src[], size_t len) override {
     if (tap_debug) Serial.printf("TAP frame 0x%02X len %u\n", src[0], (unsigned)len);
     if (len > 3 && src[0] == 0x88) on_rx_frame(src, len);   // PUSH_CODE_LOG_RX_DATA: snr*4, rssi, raw packet
-    else MSCmd::onFrame(src, len);
+    else if (len && MSRoute::deliver(this, src)) MSCmd::onFrame(src, len);   // replies to a phone app's commands are not ours
     return len;
   }
-  size_t checkRecvFrame(uint8_t dest[]) override { return MSCmd::takeFrame(dest); }
+  size_t checkRecvFrame(uint8_t dest[]) override {
+    size_t n = MSCmd::takeFrame(dest);
+    if (n > 0) MSRoute::onCommand(this, dest[0]);
+    return n;
+  }
 };
 static MSTap tap;
 
@@ -270,19 +303,20 @@ static void bk_remove(uint32_t seq) {
 
 // marks live in a small SPIFFS file (wear-levelled across the whole data area), not in NVS: they change every 30 s
 static const char* BK_PATH = "/msbk.bin";
-static void bk_save() {
+static void bk_save() {   // through the background writer (whole file, tmp + rename)
   if (!bk_dirty) return;
-  File f = SPIFFS.open(BK_PATH, FILE_WRITE);
-  if (!f) return;
+  size_t n = 12 + nbk * sizeof(Range);
+  uint8_t* b = (uint8_t*) heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!b) return;
   uint8_t hdr[8] = { 'M', 'B', 'K', 1, (uint8_t)bk_file, (uint8_t)nbk, 0, 0 };
-  f.write(hdr, 8);
-  f.write((const uint8_t*)&bk_off, 4);
-  f.write((const uint8_t*)bk, nbk * sizeof(Range));
-  f.close();
-  bk_dirty = false;
+  memcpy(b, hdr, 8); memcpy(b + 8, &bk_off, 4); memcpy(b + 12, bk, nbk * sizeof(Range));
+  if (MSFs::replace(BK_PATH, b, n)) bk_dirty = false;
+  heap_caps_free(b);
 }
 
 static void bk_load() {
+  { char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", BK_PATH);   // a replace cut short by a power loss
+    if (!SPIFFS.exists(BK_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, BK_PATH); }
   File f = SPIFFS.open(BK_PATH, FILE_READ);
   if (!f) return;
   uint8_t hdr[8];
@@ -303,27 +337,36 @@ static void flush_log() {
   n = pend_n; memcpy(local, pend, n * sizeof(Rec)); pend_n = 0;
   portEXIT_CRITICAL(&q_mux);
   if (n == 0) return;
-  File f = SPIFFS.open(LOG_PATH, FILE_APPEND);
-  if (!f) return;
-  if (f.size() > LOG_MAX) {
-    f.close();
-    SPIFFS.remove(LOG_OLD);
-    SPIFFS.rename(LOG_PATH, LOG_OLD);
+  // The file work goes to the background writer (MSFsWriter, in order); here only bytes are built. The log size is
+  // tracked so rotation is decided without opening the file.
+  static int32_t log_size = -1;
+  if (log_size < 0) { File f = SPIFFS.open(LOG_PATH, FILE_READ); log_size = f ? (int32_t)f.size() : 0; if (f) f.close(); }
+  if ((size_t)log_size > LOG_MAX) {
+    MSFs::rotate(LOG_PATH, LOG_OLD);
+    log_size = 0;
     log_gen++;
     if (bk_file == 1) { bk_file = 0; } else { bk_off = 0; }   // the cursor's file moved (or the old file it read is gone)
     bk_dirty = true;
-    f = SPIFFS.open(LOG_PATH, FILE_APPEND);
-    if (!f) return;
   }
+  size_t cap = 0; for (int i = 0; i < n; i++) cap += 24 + local[i].len;
+  uint8_t* out = (uint8_t*) heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!out) {   // no memory: put them back for the next flush
+    portENTER_CRITICAL(&q_mux);
+    int room = PEND_MAX - pend_n, k = n < room ? n : room;
+    memmove(pend + k, pend, pend_n * sizeof(Rec)); memcpy(pend, local, k * sizeof(Rec)); pend_n += k;
+    portEXIT_CRITICAL(&q_mux);
+    return;
+  }
+  size_t o = 0;
   for (int i = 0; i < n; i++) {
     const Rec& r = local[i];
-    uint8_t hdr[24];
+    uint8_t* hdr = out + o;
     hdr[0] = 0xA5; hdr[1] = r.kind; hdr[2] = r.len; hdr[3] = (uint8_t)r.snr4;
     memcpy(hdr + 4, &r.seq, 4); memcpy(hdr + 8, &r.ts, 4); memcpy(hdr + 12, &r.ms, 2);
     hdr[14] = (uint8_t)r.rssi; hdr[15] = (uint8_t)(0x80 | (r.shared ? 1 : 0));   // bit 7: flags valid, bit 0: shared
     memcpy(hdr + 16, &r.lat, 4); memcpy(hdr + 20, &r.lon, 4);
-    f.write(hdr, sizeof(hdr));
-    if (r.len) f.write(r.raw, r.len);
+    o += 24;
+    if (r.len) { memcpy(out + o, r.raw, r.len); o += r.len; }
     logged++;
     if (r.shared && r.kind == 0) {
       bool sent = false;
@@ -331,7 +374,9 @@ static void flush_log() {
       if (!sent) bk_add(r.seq);
     }
   }
-  f.close();
+  MSFs::append(LOG_PATH, out, o);
+  log_size += o;
+  heap_caps_free(out);
   Preferences p;
   if (p.begin("msup", false)) { p.putUInt("seq", next_seq); p.end(); }
   bk_dirty = true;
@@ -408,7 +453,7 @@ static void mqtt_start() {
   cfg.client_id = client_id;
   cfg.keepalive = 60;
   cfg.crt_bundle_attach = esp_crt_bundle_attach;
-  cfg.buffer_size = 1024;
+  cfg.buffer_size = 1536;   // a packet body with the observer fields is up to about 1060 bytes + topic
   cfg.task_stack = 4608;
   cfg.reconnect_timeout_ms = 15000;
   cfg.network_timeout_ms = 15000;
@@ -456,29 +501,37 @@ static int publish_packet(const Rec& r, bool backlog) {
   MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "packets");
   MSPayload::isoTime(r.ts, r.ms, ts, sizeof(ts));
   MSPayload::jsonName(the_mesh.getNodePrefs()->node_name, name, sizeof(name));
-  static char body[700];
+  static char body[1280];   // worst case with the observer fields (184-byte raw, 64-hop path) is about 1060
   int o = MSPayload::packetBody(body, sizeof(body), name, key_hex, ts, r.snr4, r.rssi, r.raw, r.len, backlog);
   if (o < 0) return -1;
   return esp_mqtt_client_publish(client, topic, body, o, backlog ? 1 : 0, 0);   // backlog: QoS 1, cleared only on the broker's ack
 }
 
-static void publish_status() {
-  char topic[96], ts[40], name[70];
-  MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "status");
+// status JSON for MeshSonar and the extra brokers (MSBrokers); PSRAM extra buffer allocated once (UI loop only)
+static int build_status(char* body, size_t body_n) {
+  char ts[40], name[70];
   MSPayload::isoTime(rtc_clock.getCurrentTime(), 0, ts, sizeof(ts));
   MSPayload::jsonName(the_mesh.getNodePrefs()->node_name, name, sizeof(name));
   NodePrefs* p = the_mesh.getNodePrefs();
   MSPayload::Status st = { name, key_hex, ts, MS_FW_VERSION, MS_MODEL_NAME, p->freq, p->bw, p->sf, p->cr,
                            (uint32_t)(millis() / 1000), (unsigned)board.getBattMilliVolts(), heard_total };
   // MeshSonar identity and flags for the app and the server ("meshsonar" object, ignored by the ingest's status row).
-  // Both buffers in PSRAM, allocated once (UI loop only).
-  static char* extra = nullptr; static char* body = nullptr;
-  const size_t EXTRA_N = 200, BODY_N = 800;
-  if (!body) { extra = (char*) heap_caps_malloc(EXTRA_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); body = (char*) heap_caps_malloc(BODY_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
-  if (!body || !extra) return;
-  if (MSPayload::statusExtra(extra, EXTRA_N, MS_FW_VERSION, MS_CORE_VERSION, MS_FW_BOARD, cap_on, share_on, wd_on, linked(), MS_APP_API_VERSION) > 0)
+  static char* extra = nullptr;
+  const size_t EXTRA_N = 200;
+  if (!extra) extra = (char*) heap_caps_malloc(EXTRA_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (extra && MSPayload::statusExtra(extra, EXTRA_N, MS_FW_VERSION, MS_CORE_VERSION, MS_FW_BOARD, cap_on, share_on, wd_on, linked(), MS_APP_API_VERSION) > 0)
     st.meshsonar_json = extra;
-  int o = MSPayload::statusBody(body, BODY_N, st);
+  return MSPayload::statusBody(body, body_n, st);
+}
+
+static void publish_status() {
+  char topic[96];
+  MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "status");
+  static char* body = nullptr;
+  const size_t BODY_N = 800;
+  if (!body) body = (char*) heap_caps_malloc(BODY_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!body) return;
+  int o = build_status(body, BODY_N);
   if (o > 0) esp_mqtt_client_publish(client, topic, body, o, 0, 0);
 }
 
@@ -495,6 +548,7 @@ static void drain_queue() {
     r = queue[q_head]; q_head = (q_head + 1) % QMAX; q_count--;
     portEXIT_CRITICAL(&q_mux);
     if (now - r.ts > live_window_s) continue;           // older than 55 min: the backlog reader sends it from the log
+    if (!rec_in_region(r)) continue;                    // heard outside this region: held in the backlog
     if (publish_packet(r, false) < 0) continue;        // stays marked; the backlog reader retries it
     bk_remove(r.seq);
     sent_ring[sent_ring_i++ % 64] = r.seq;
@@ -548,6 +602,7 @@ static void bk_step() {
     if (share_mode == SHARE_LIVE && r.seq >= boot_seq && now - r.ts < live_window_s) continue;   // still the live queue's job (this boot only)
     if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }   // the ingest takes up to 7 days
     if (now - r.ts > backlog_max_s) continue;            // held until the server takes older backlog (stays marked)
+    if (!rec_in_region(r)) continue;                     // heard outside the current region: held (expires at 7 days)
     bool flying = false;
     for (int k = 0; k < nflight; k++) if (flight[k].seq == r.seq) flying = true;
     if (flying) continue;
@@ -574,6 +629,7 @@ void begin(MultiSerialInterface* mux) {
   pend = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   flushbuf = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   rf_ring = (RfPkt*) heap_caps_calloc(48, sizeof(RfPkt), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  recent = (Rec*) heap_caps_calloc(RECENT_N, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Preferences p;
   if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; uint32_t m = p.getUInt("bkmax", BACKLOG_MAX_DEFAULT); backlog_max_s = m == 3300 ? BACKLOG_MAX_DEFAULT : m; p.end(); }   // +100: skip any unsaved tail
   boot_seq = next_seq;
@@ -583,6 +639,8 @@ void begin(MultiSerialInterface* mux) {
   MSToken::hexUpper(the_mesh.self_id.pub_key, 32, key_hex);
   snprintf(username, sizeof(username), "v1_%s", key_hex);
   snprintf(client_id, sizeof(client_id), "meshsonar_%.13s", key_hex);
+  MSBrokers::begin(key_hex);
+  MSBrokers::setStatusBuilder(build_status);
   mbedtls_platform_set_calloc_free(tls_calloc, free);
   if (mux) mux->addInterface(InterfaceType::NONE, &tap);
   strcpy(state, share_mode == SHARE_LIVE ? "Waiting for Wi-Fi" : share_on ? "Hand off: waiting for the phone or Wi-Fi" : "Sharing off");
@@ -590,6 +648,8 @@ void begin(MultiSerialInterface* mux) {
 
 void loop() {
   uint32_t now = millis();
+  MSBrokers::loop();
+  { Rec pr; fill_position(pr); if (pr.lat || pr.lon) { last_lat = pr.lat; last_lon = pr.lon; last_pos = true; } }
   if (now - last_flush > 30000 || pend_n > PEND_MAX / 2) { last_flush = now; flush_log(); }
 
   // wardrive: a GPS point every 15 s while the fix is valid
@@ -633,6 +693,7 @@ void loop() {
   } else {
     want = share_mode == SHARE_LIVE && wifi_ok && !paused_for_job();
   }
+  if (want && !iata_code[0]) { want = false; if (!client) strcpy(state, "Waiting for the MeshSonar region (GPS + Wi-Fi, or Settings > MeshSonar region)"); }
   if (want && !client) mqtt_start();
   if (!want && client) { mqtt_stop(); if (share_mode != SHARE_HANDOFF) strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
   if (client && rtc_clock.getCurrentTime() + 600 > token_exp) { mqtt_stop(); }   // new token before the old one expires
@@ -678,7 +739,27 @@ bool connecting() { return client != nullptr && !mq_up; }
 bool wardriveOn() { return wd_on; }
 void setWardrive(bool on) { wd_on = on; save_prefs(); }
 const char* iata() { return iata_code; }
-void setIata(const char* c) { strncpy(iata_code, c, sizeof(iata_code) - 1); save_prefs(); }
+void setIata(const char* c) { strncpy(iata_code, c, sizeof(iata_code) - 1); iata_explicit = c && c[0]; region_bb_ok = false; save_prefs(); }
+
+// Called from MSNetStats each loop: the region picked by position (or by hand). By code (from our own IATA) does not count.
+void setRegion(const char* code, const float bbox[4], bool trusted, bool manual) {
+  if (iata_explicit) return;
+  bool ok = trusted && code && strlen(code) == 3;
+  if (ok && !manual && !last_pos) ok = false;   // picked by position: needs a GPS fix this boot to confirm it
+  if (ok && !manual && last_pos) {   // the radio has moved away from the saved region: wait for MeshSonar to pick the new one
+    const float m = 0.2f; double la = last_lat / 1e6, lo = last_lon / 1e6;
+    if (lo < bbox[0] - m || lo > bbox[2] + m || la < bbox[1] - m || la > bbox[3] + m) ok = false;
+  }
+  if (!ok) { if (iata_code[0]) { iata_code[0] = 0; region_bb_ok = false; Serial.println("UPLINK region unknown: holding packets"); } return; }
+  if (strcasecmp(iata_code, code) != 0 || !region_bb_ok) {
+    strncpy(iata_code, code, sizeof(iata_code) - 1); iata_code[sizeof(iata_code) - 1] = 0;
+    for (char* x = iata_code; *x; x++) *x = toupper(*x);
+    memcpy(region_bb, bbox, sizeof(region_bb)); region_bb_ok = true; region_manual = manual;
+    Serial.printf("UPLINK region %s\n", iata_code);
+  }
+}
+bool regionKnown() { return iata_code[0] != 0; }
+
 const char* stateText() { return state; }
 
 bool mqttConnected() { return mq_up; }
@@ -755,6 +836,22 @@ static Cursor hb;   // HTTPS batch (MS_HTTPS_BATCH)
 uint32_t pendingCount() { return bk_count(); }
 void setPhoneLive(bool on) { if (on != phone_live) Serial.printf("HANDOFF phone live %s\n", on ? "on" : "off"); phone_live = on; }
 bool phoneLive() { return phone_live; }
+
+bool liveAfter(uint32_t seq, HandRec& o) {   // the oldest recent record with a seq above `seq`
+  bool found = false;
+  portENTER_CRITICAL(&q_mux);
+  for (int i = 0; i < recent_n && recent; i++) {
+    const Rec& x = recent[(recent_w - recent_n + i + RECENT_N) % RECENT_N];
+    if (x.seq > seq) {
+      o.seq = x.seq; o.ts = x.ts; o.ms = x.ms; o.lat = x.lat; o.lon = x.lon; o.snr4 = x.snr4; o.rssi = x.rssi;
+      o.kind = x.kind; o.len = x.len; memcpy(o.raw, x.raw, x.len);
+      found = true; break;
+    }
+  }
+  portEXIT_CRITICAL(&q_mux);
+  return found;
+}
+uint32_t newestSeq() { return next_seq - 1; }
 uint32_t pendingFirst() { return nbk ? bk[0].from : 0; }
 uint32_t pendingLast() { return nbk ? bk[nbk - 1].to : 0; }
 uint32_t pendingAfter(uint32_t seq) {
@@ -923,13 +1020,13 @@ static int hb_loop() {
     if (k == 0) return 1;
     if (k < 0) { hb_end = true; break; }
     MSPayload::isoTime(r.ts, r.ms, ts, sizeof(ts));
-    if (HB_BODY - hb_len < 800) { hb_end = false; break; }
+    if (HB_BODY - hb_len < 1300) { hb_end = false; break; }
     if (hb_n) hb_body[hb_len++] = ',';
     int o = MSPayload::packetBody(hb_body + hb_len, HB_BODY - hb_len - 4, name, key_hex, ts, r.snr4, r.rssi, r.raw, r.len, true);
     if (o < 0) { if (hb_n) hb_len--; continue; }
     hb_len += o; hb_seqs[hb_n++] = r.seq;
   }
-  if (!hb_end && hb_n < HB_MAX && HB_BODY - hb_len >= 800) return 1;   // keep collecting next loop
+  if (!hb_end && hb_n < HB_MAX && HB_BODY - hb_len >= 1300) return 1;   // keep collecting next loop
   if (hb_n == 0) { hb_state = 3; return 2; }
   hb_body[hb_len++] = ']'; hb_body[hb_len++] = '}'; hb_body[hb_len] = 0;
   make_token();

@@ -1,3 +1,5 @@
+#include "MSBrokers.h"
+#include "MSBoard.h"
 #include "MSConsole.h"
 #include "MSCmd.h"
 #include "MSUI.h"
@@ -15,12 +17,19 @@
 #include "MSKeyboard.h"
 #include "MSAppApi.h"
 #include "MSDrive.h"
+#include "MSBackup.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 
 extern MyMesh the_mesh;
+
+static int ms_channel_count() {   // channels with a name set
+  int n = 0; ChannelDetails ch;
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) if (the_mesh.getChannel(i, ch) && ch.name[0]) n++;
+  return n;
+}
 
 namespace MSConsole {
 
@@ -206,6 +215,35 @@ static void run(char* cmd) {
     Serial.printf("SD %s: %s\n", MSSd::present() ? "slot" : "none", MSSd::stateText());
   } else if (strcmp(cmd, "tcp") == 0) {
     Serial.printf("TCP %s listening=%d client=%d port=%u\n", MSTcp::built() ? "built" : "not built", MSTcp::listening(), MSTcp::clientConnected(), MSTcp::port());
+  } else if (strcmp(cmd, "info") == 0) {   // one line of facts for test scripts (tools/devtest.py)
+    NodePrefs* pr = T->prefs();
+    const uint8_t* pk = the_mesh.self_id.pub_key;
+    int16_t a = MSBoard::antennaDbm10(pr->tx_power_dbm);
+    Serial.printf("INFO fw=%s core=%s board=%s model=\"%s\" fem=\"%s\" name=\"%s\" key=%02X%02X%02X%02X freq=%.3f bw=%g sf=%d cr=%d tx=%d ant10=%d "
+                  "contacts=%d channels=%d msgs=%d unread=%d psram=%u reset=\"%s\" crash=\"%s\" loopmax=%lu slow=%lu usbstuck=%lu up=%lu\n",
+      MS_FW_VERSION, MS_CORE_VERSION, MSBoard::caps().id, T->board()->getManufacturerName(), MSBoard::femName(), pr->node_name,
+      pk[0], pk[1], pk[2], pk[3], pr->freq, pr->bw, pr->sf, pr->cr, pr->tx_power_dbm, a == INT16_MIN ? -1 : (int)a,
+      the_mesh.getNumContacts(), ms_channel_count(), T->messageCount(), T->unread(), (unsigned)MSBoard::caps().psram_bytes,
+      MSBoard::resetReason(), MSBoard::lastCrashNote(), (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount(), (unsigned long)MSBoard::usbStuckSeconds(),
+      (unsigned long)(millis() / 1000));
+  } else if (strcmp(cmd, "broker") == 0) {   // broker: slots and presets; broker <slot 1|2> <preset id|off>
+    if (arg) {
+      int slot = atoi(arg) - 1; const char* id = strchr(arg, ' ');
+      if (id) { id++; MSBrokers::setSlotPreset(slot, strcmp(id, "off") == 0 ? -1 : MSBrokers::findPreset(id)); }
+    }
+    for (int i = 0; i < MSBrokers::slots(); i++) {
+      int p = MSBrokers::slotPreset(i);
+      Serial.printf("BROKER slot %d: %s (%s)\n", i + 1, p < 0 ? "off" : MSBrokers::preset(p).id, MSBrokers::slotState(i));
+    }
+    if (!arg) { Serial.print("BROKER presets:"); for (int i = 0; i < MSBrokers::presetCount(); i++) Serial.printf(" %s", MSBrokers::preset(i).id); Serial.println(); }
+  } else if (strcmp(cmd, "screen") == 0 && arg) {   // screen off|on: the idle-sleep path (screen off, CPU speed)
+    if (strcmp(arg, "off") == 0) MSUI::ui_sleep(); else MSUI::ui_wake();
+    Serial.printf("OK screen %s cpu=%u MHz\n", arg, (unsigned)getCpuFrequencyMhz());
+  } else if (strcmp(cmd, "prof") == 0) {   // prof [reset]: slowest pass per main-loop section
+    if (arg && strcmp(arg, "reset") == 0) { MSBoard::secReset(); MSBoard::loopResetStats(); }
+    MSBoard::secPrint();
+  } else if (strcmp(cmd, "loopreset") == 0) {
+    MSBoard::loopResetStats(); Serial.println("OK");
   } else if (strcmp(cmd, "stats") == 0) {
     static const char* reasons[] = { "unknown", "power-on", "external", "software", "panic", "int-wdt", "task-wdt", "wdt", "deep-sleep", "brownout", "sdio", "usb", "jtag" };
     int rr = (int)esp_reset_reason();
@@ -240,6 +278,19 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "font") == 0 && arg) {
     MSUI::font_large = strcmp(arg, "large") == 0; MSUI::fonts_apply(MSUI::font_large); MSUI::request_rebuild();
     Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");
+  } else if (strcmp(cmd, "theme") == 0) {   // theme [dark|amber|contrast|0|1|2]: colour theme (saved, rebuilds the screens)
+    if (arg && *arg) {
+      int t = isdigit((unsigned char)arg[0]) ? atoi(arg) : (strncmp(arg, "amb", 3) == 0 ? 1 : strncmp(arg, "con", 3) == 0 || strncmp(arg, "high", 4) == 0 ? 2 : strncmp(arg, "dark", 4) == 0 ? 0 : -1);
+      if (t < 0 || t > 2) { Serial.println("ERR theme dark|amber|contrast"); return; }
+      MSUI::theme_set(t);
+    }
+    Serial.printf("OK theme %s\n", MSUI::theme_name(MSUI::theme_id));
+  } else if (strcmp(cmd, "kbsnap") == 0) {   // kbsnap: keyboard rows and snap counters; kbsnap X Y: the key a touch there types
+    MSUI::kb_console(arg);
+  } else if (strcmp(cmd, "hold") == 0) {     // hold: test hold-to-confirm dialog; hold confirm|cancel
+    MSUI::hold_console(arg);
+  } else if (strcmp(cmd, "backup") == 0) {   // backup: what a backup holds now; backup settings: print that part
+    MSBackup::console(arg);
   } else if (MSUI::mapConsole(cmd, arg)) {
     // map commands: mapgo, mapz, mapsrc, mapov, mappulse, maptile, mapinfo (MSUIMap.cpp)
   } else if (strcmp(cmd, "drive") == 0) {   // drive start [label]|stop|now|status|list|upload|key [new]|set K N

@@ -13,14 +13,14 @@ All frames ride the normal MeshCore companion BLE characteristic. First byte is 
 
 | Code | Name | Body | Notes |
 |---|---|---|---|
-| `0xE0` | BK_INFO | (none) | Radio answers BK_INFO_RESP. |
+| `0xE0` | BK_INFO | (none), or `u8 version` | Radio answers BK_INFO_RESP. `version` 2 (firmware 0.4+) starts a **v2 session**: journal + live records (see Behaviour). No body or 1 = v1 (app 0.49 and older). |
 | `0xE1` | BK_GET | `u32 from_seq`, `u8 max_records` | Sends up to `max_records` pending records with `seq >= from_seq` (0 = 16), then BK_DONE. |
 | `0xE2` | BK_ACK | `u8 n`, then `n` x (`u32 first_seq`, `u32 last_seq`) | Inclusive ranges the app uploaded and the broker acked. Removed from the backlog. No reply. |
 | `0xE3` | WEB_OPEN | `u16 minutes` | Opens the radio's local web server (maps, OTA, app API over Wi-Fi, mDNS) until `minutes` pass with no request. `0` closes it now. Body missing = 10. Radio answers WEB_INFO. |
 
 ## Radio -> app (pushes)
 
-### 0xE8 BK_INFO_RESP (18 bytes)
+### 0xE8 BK_INFO_RESP (22 bytes; 0.3 sent 21, 0.2 sent 18)
 
 | Off | Type | Field |
 |---|---|---|
@@ -30,6 +30,20 @@ All frames ride the normal MeshCore companion BLE characteristic. First byte is 
 | 9 | u32 | first_seq (start of the first range; 0 when none) |
 | 13 | u32 | last_seq (end of the last range; 0 when none) |
 | 17 | u8 | share_mode bitmask: `0x01` radio uploads over its own Wi-Fi (batch or live), `0x02` hand off to the phone. Hand off = `0x03`, Live = `0x01`, Off = `0x00` (app PROTOCOL.md section 18) |
+| 18 | 3 x ASCII | the radio's MeshSonar region code (IATA), zeros when none (0.3+) |
+| 21 | u8 | hand-off protocol version the radio speaks: `2` (0.4+). Absent = 1. |
+
+### 0xEE LIVE_REC (v2 sessions, firmware 0.4+; same layout as BK_REC)
+
+Pushed once for every packet heard in Hand off mode after a v2 BK_INFO, between other hand-off frames. The record is
+also in the backlog (`shared = 1`) until the app acks its seq with BK_ACK. Layout, parts and fields are exactly BK_REC's
+(below), only the code differs.
+
+**App rules for v2** (so a packet is never lost and never stored twice): publish a LIVE_REC with the radio's time
+(`ts` + `ms`), formatted exactly as for a BK_REC of the same seq, then BK_ACK its seq. If the app cannot publish (in the
+background, no network), it does nothing: the record stays in the backlog and is uploaded later by BK_GET with the same
+timestamp, and the server's key (observer, obs_ts, hash, path) drops a second copy. Do not publish LOG_RX (`0x88`) live
+in a v2 session.
 
 ### 0xE9 BK_REC (25-byte header + raw part, <= 176 bytes)
 
@@ -86,11 +100,15 @@ Sent after WEB_OPEN, and again on its own whenever the server comes up or goes d
   merged range covered them). Records older than 7 days less 10 minutes (what the server accepts) are dropped.
 - **Share mode Off:** BK_GET sends no records and answers BK_DONE at once (`remaining` still reports the backlog).
 - **Disconnect** aborts the transfer; un-acked records stay in the backlog.
-- **Phone publishes live.** After a BK_INFO in Hand off mode, the app publishes the live LOG_RX packets itself (QoS 0),
-  so records heard while that BLE connection lasts are logged with `shared = 0` and never become backlog. Disconnect
-  (or leaving Hand off) reverts.
-- Command codes `0xE0`-`0xE7` and push codes `0xE8`-`0xED` are unused by MeshCore companion v1.18 (commands end at
-  `0x42`, pushes are `0x80`-`0x8F`).
+- **v1 session (app 0.49 and older): phone publishes live.** After a BK_INFO without a version in Hand off mode, the
+  app publishes the live LOG_RX packets itself (QoS 0), so records heard while that BLE connection lasts are logged with
+  `shared = 0` and never become backlog. Disconnect (or leaving Hand off) reverts. Known gap: a packet heard while that
+  app is in the background but still connected is published by no one (fixed by v2).
+- **v2 session (BK_INFO version 2, firmware 0.4+): journal + ack.** Every packet stays in the backlog (`shared = 1`)
+  and is also pushed at once as LIVE_REC. Nothing depends on the app staying in the foreground. Disconnect ends the
+  session; the next BK_INFO picks the version again.
+- Command codes `0xE0`-`0xE7` and push codes `0xE8`-`0xEE` are unused by MeshCore companion v1.19 (commands end at
+  `0x42`, pushes are `0x80`-`0x90`).
 
 ## Share modes (MeshSonar screen, NVS `msup/smode`)
 

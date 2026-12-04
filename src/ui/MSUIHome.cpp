@@ -1,13 +1,11 @@
-// Home page, in the order a user in the field looks at it:
-//  1. header: time, date and battery; the nearest place; the links (GPS, Wi-Fi, uplink, phone app);
-//  2. attention row: unread messages with the newest unread one's preview (tap opens that chat), nodes heard in the last
-//     hour, new repeaters found by Discover, and the drive state;
-//  3. the launcher grid (MSUITools.cpp launcher entries);
-//  4. details: last message, last node heard, radio and Bluetooth, GPS and battery, a 24-hour chart of this radio's own
-//     sensors, the MeshSonar region's live figures (Wi-Fi) and a big clock with the nearest place.
-// The attention row and every detail section can be shown or hidden ("Choose what Home shows"); the choice is saved in
-// NVS "mshome" with the same bit numbers as earlier builds. Built once per rotation / text size; the 2 s refresh only
-// changes label text (and only when it differs).
+// Home: a glanceable dashboard (0.4 redesign, approved mockup).
+//  - top: big clock on the left; the date and "<nearest place> · ch busy N%" right-aligned beside it;
+//  - six cards, each opening its screen: Chats, Nodes, Mesh (packets per 5 min over the last hour), Radio, Drive and
+//    MeshSonar. Landscape 3 x 2, portrait 2 x 3, sized from SW / CH() (the content area, never the panel).
+// Every tool stays on the Tools page (the SOS tile lives there now). Built once per rotation / text size / theme; the
+// 2 s refresh only changes label text when it differs. The mesh figures come from MeshCore's own counters
+// (CMD_GET_STATS packets / radio, polled every 30 s): received packets and RX airtime, so they work with logging off.
+#include "MSScopes.h"
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSHomeData.h"
@@ -16,6 +14,8 @@
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include "MSDrive.h"
+#include "MSCmd.h"
+#include "MSRfTools.h"
 #include <Preferences.h>
 #include <time.h>
 #include <math.h>
@@ -23,49 +23,6 @@
 
 namespace MSUI {
 
-// NVS bit numbers: never renumber (saved masks from earlier builds keep their meaning)
-enum { W_CLOCK, W_RADIO, W_COUNTS, W_LASTMSG, W_HEARD, W_GPSBATT, W_CHART, W_NET, W_COUNT };
-static const char* W_NAMES[W_COUNT] = { "Big clock and nearest place", "Radio and Bluetooth", "Attention row (unread, heard, drive)",
-                                        "Last message", "Last node heard", "GPS and battery", "Sensor chart, last 24 hours", "MeshSonar network (Wi-Fi)" };
-static const uint8_t W_ORDER[W_COUNT] = { W_COUNTS, W_LASTMSG, W_HEARD, W_RADIO, W_GPSBATT, W_CHART, W_NET, W_CLOCK };   // as shown
-static uint32_t w_mask = (1u << W_COUNT) - 1;
-static int chart_series = 0;   // 0 temperature, 1 pressure, 2 battery
-static bool prefs_loaded = false;
-
-static lv_obj_t* h_body;        // the scrolling page
-static lv_obj_t* h_att;         // the attention row (rebuilt by the chooser)
-static lv_obj_t* h_sect;        // the detail sections (rebuilt by the chooser)
-static lv_obj_t *hh_time, *hh_l1, *hh_l2, *hh_l3;     // the header
-static lv_obj_t* h_tile_st[L_COUNT];
-// attention row
-static lv_obj_t *a_unread, *a_age, *a_prev, *a_heard, *a_new, *a_drive, *a_drive_cap;
-static int a_kind = -1; static uint8_t a_key[6]; static char a_name[32];
-// detail sections
-static lv_obj_t *h_time, *h_date, *h_near;
-static int h_clock_ok = -1;     // layout of the big clock: -1 unknown, 0 clock not set, 1 set
-static lv_obj_t *h_name, *h_preset, *h_chip_lbl, *h_wifi;
-static lv_obj_t *h_last_peer, *h_last_text, *h_last_when;
-static lv_obj_t *h_lh_when, *h_lh_name, *h_lh_sub;
-static lv_obj_t *h_gps_cap, *h_gps, *h_batt;
-static lv_obj_t *h_chart, *h_chart_cap, *h_chart_foot, *h_chip[3];
-static lv_chart_series_t* h_ser;
-static lv_obj_t *h_net_title, *h_net_l1, *h_net_l2, *h_net_foot;
-static uint32_t chart_seen = 0xFFFFFFFF;
-
-// nearest place, refreshed when the position moves
-static char near_text[64] = "";
-static double near_lat = 1000, near_lon = 1000;
-
-static void prefs_load() {
-  prefs_loaded = true;
-  Preferences p;
-  if (p.begin("mshome", true)) { w_mask = p.getUInt("mask", (1u << W_COUNT) - 1); chart_series = p.getUChar("chart", 0) % 3; p.end(); }
-}
-static void prefs_save() {
-  Preferences p;
-  if (p.begin("mshome", false)) { p.putUInt("mask", w_mask); p.putUChar("chart", chart_series); p.end(); }
-}
-static bool shown(int w) { return (w_mask >> w) & 1; }
 static int lh(const lv_font_t* f) { return lv_font_get_line_height(f); }
 
 // a one-line label of fixed size (never wraps, dots when too long)
@@ -76,277 +33,193 @@ static lv_obj_t* line(lv_obj_t* parent, const lv_font_t* f, uint32_t color, int 
   return l;
 }
 
-// ------------------------------------------------------------------ building blocks
-// caption, a 13 px line and an 11 px line; height from the font line heights (fits Normal and Large text)
-static lv_obj_t* text_card(lv_obj_t* parent, int w, Page target, lv_obj_t** cap, lv_obj_t** l1, lv_obj_t** l2, const char* cap_txt) {
-  int lk = lh(&ms_font_11), lv = lh(&ms_font_13);
-  lv_obj_t* k = card(parent, w, 3 + lk + lv + lk + 5);
-  if (target != P_COUNT) { pressable(k); lv_obj_add_event_cb(k, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)target); }
-  *cap = line(k, &ms_font_11, C_MUTED, 9, 2, w - 18);
-  lv_label_set_text(*cap, cap_txt);
-  *l1 = line(k, &ms_font_13, C_TEXT, 9, 2 + lk, w - 18);
-  *l2 = line(k, &ms_font_11, C_MUTED, 9, 2 + lk + lv, w - 18);
-  return k;
-}
+static lv_obj_t* h_body = nullptr;
+static lv_obj_t *h_time, *h_date, *h_place;
+static int h_clock_ok = -1;
 
-static void chip_cb(lv_event_t* e) {
-  chart_series = (int)(intptr_t) lv_event_get_user_data(e);
-  prefs_save();
-  chart_seen = 0xFFFFFFFF;
-  refresh_home();
-}
-static void net_cb(lv_event_t* e) {
-  (void)e;
-  if (!MSWifi::connected()) { toast("MeshSonar network", "Connect to Wi-Fi (More > Wi-Fi) to update these figures", -1); return; }
-  MSNetStats::refreshNow();
-  toast("MeshSonar network", "Updating the figures...", -1);
-}
+// nearest place, refreshed when the position moves
+static char near_text[64] = "";    // console / long form: "In Evanston, IL"
+static char near_short[40] = "";   // header: "Evanston" or "near Evanston"
+static double near_lat = 1000, near_lon = 1000;
 
-// ------------------------------------------------------------------ widget chooser (overlay)
-static lv_obj_t* wc_ov = nullptr;
-static void build_attention();
-static void build_sections();
-static void wc_close(lv_event_t* e) { (void)e; if (wc_ov) { lv_obj_delete(wc_ov); wc_ov = nullptr; } }
-static void wc_switch_cb(lv_event_t* e) {
-  int w = (int)(intptr_t) lv_event_get_user_data(e);
-  lv_obj_t* sw = (lv_obj_t*) lv_event_get_target(e);
-  if (lv_obj_has_state(sw, LV_STATE_CHECKED)) w_mask |= 1u << w; else w_mask &= ~(1u << w);
-  prefs_save();
-  build_attention();
-  build_sections();
-  refresh_home();
+// ------------------------------------------------------------------ mesh activity (MeshCore counters)
+// 12 slots of 5 min: packets received and RX airtime per slot, from the deltas of MeshCore's own counters
+static const uint32_t SLOT_MS = 300000UL;
+static const int SLOTS = 12;
+static uint16_t mx_pk[SLOTS];
+static uint16_t mx_air[SLOTS];       // seconds of RX airtime
+static uint32_t mx_slot = 0;         // millis() / SLOT_MS of the newest slot
+static uint32_t mx_first_ms = 0;     // first counter read (0 = none yet)
+static bool mx_have_pk = false, mx_have_air = false;
+static uint32_t mx_last_pk = 0, mx_last_air = 0;
+static uint32_t mx_seq = 0;          // bumps when a slot changes (chart redraw)
+
+static void mx_advance(uint32_t now) {
+  uint32_t s = now / SLOT_MS;
+  if (!mx_first_ms) { mx_slot = s; return; }
+  uint32_t k = s - mx_slot;
+  if (!k) return;
+  if (k > (uint32_t)SLOTS) k = SLOTS;
+  for (uint32_t i = 1; i <= k; i++) { int j = (s - k + i) % SLOTS; mx_pk[j] = 0; mx_air[j] = 0; }
+  mx_slot = s; mx_seq++;
 }
-static void wc_open(lv_event_t* e) {
-  (void)e;
-  if (wc_ov) lv_obj_delete(wc_ov);
-  wc_ov = box(lv_layer_top(), SW, SH, C_BG);
-  lv_obj_add_flag(wc_ov, LV_OBJ_FLAG_CLICKABLE);
-  header(wc_ov, "Choose what Home shows", wc_close, nullptr, nullptr, nullptr);
-  lv_obj_t* list = scroll_list(wc_ov, SW, SH - 34);
-  lv_obj_set_pos(list, 0, 34);
-  int rh = lh(&ms_font_13) * 2 + 10; if (rh < 44) rh = 44;   // long names wrap to two lines at Large text
-  for (int k = 0; k < W_COUNT; k++) {
-    int i = W_ORDER[k];
-    lv_obj_t* r = box(list, SW, rh, NONE);
-    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_color(r, C(C_SURF_HI), 0);
-    lv_obj_set_style_border_width(r, 1, 0);
-    lv_obj_t* l = label(r, &ms_font_13, C_TEXT, W_NAMES[i]);
-    lv_obj_set_width(l, SW - 86); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);   // one or two lines
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
-    lv_obj_t* sw = lv_switch_create(r);
-    lv_obj_set_size(sw, 52, 30);
-    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -10, 0);
-    lv_obj_set_style_bg_color(sw, C(C_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    if (shown(i)) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, wc_switch_cb, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)i);
+static void mx_poll(uint32_t now) {
+  static uint32_t asked = 0;
+  if (!asked || now - asked > 30000) { asked = now ? now : 1; MSCmd::stats(1); MSCmd::stats(2); }
+  mx_advance(now);
+  int j = mx_slot % SLOTS;
+  if (const MSCmd::Reply* pp = MSCmd::lastPackets()) {
+    uint32_t v = pp->pk_recv;
+    if (!mx_have_pk || v < mx_last_pk) { mx_have_pk = true; mx_last_pk = v; if (!mx_first_ms) { mx_first_ms = now ? now : 1; mx_slot = now / SLOT_MS; } }
+    else if (v > mx_last_pk) { uint32_t d = v - mx_last_pk; mx_pk[j] = (uint16_t)(mx_pk[j] + d > 65535 ? 65535 : mx_pk[j] + d); mx_last_pk = v; mx_seq++; }
   }
-  lv_obj_t* note = label(list, &ms_font_11, C_MUTED, "Saved on the radio. Turn the radio to see Home in the other orientation.");
-  lv_obj_set_width(note, SW - 20); lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(note, 10, 0);
-}
-
-// ------------------------------------------------------------------ header
-static void build_header() {
-  int iw = SW - 12, l11 = lh(&ms_font_11), l13 = lh(&ms_font_13), l22 = lh(&ms_font_22c);
-  int tw = lv_text_get_width("00:00", 5, &ms_font_22c, 0);
-  if (!portrait()) {
-    // the clock on the left, three short lines beside it (two full rows of tiles stay in view)
-    int h = 3 * l11 + 10; if (h < l22 + 8) h = l22 + 8;
-    lv_obj_t* k = card(h_body, iw, h);
-    hh_time = label(k, &ms_font_22c, C_TEXT, "--:--");
-    lv_obj_align(hh_time, LV_ALIGN_LEFT_MID, 8, 0);
-    int x = 8 + tw + 10, w = iw - x - 8, y = (h - 2 - 3 * l11) / 2;
-    hh_l1 = line(k, &ms_font_11, C_TEXT, x, y, w);
-    hh_l2 = line(k, &ms_font_11, C_MUTED, x, y + l11, w);
-    hh_l3 = line(k, &ms_font_11, C_MUTED, x, y + 2 * l11, w);
-  } else {
-    // the clock and the date / battery on one row, the place and the links under it
-    lv_obj_t* k = card(h_body, iw, 2 + l22 + 2 * l11 + 6);
-    hh_time = label(k, &ms_font_22c, C_TEXT, "--:--");
-    lv_obj_set_pos(hh_time, 8, 1);
-    int x = 8 + tw + 8, w = iw - x - 10;
-    hh_l1 = line(k, &ms_font_13, C_TEXT, x, 1 + (l22 - l13) / 2, w);
-    lv_obj_set_style_text_align(hh_l1, LV_TEXT_ALIGN_RIGHT, 0);
-    hh_l2 = line(k, &ms_font_11, C_MUTED, 9, 2 + l22, iw - 18);
-    hh_l3 = line(k, &ms_font_11, C_MUTED, 9, 2 + l22 + l11, iw - 18);
+  if (const MSCmd::Reply* rr = MSCmd::lastRadio()) {
+    uint32_t v = rr->air_rx_s;
+    if (!mx_have_air || v < mx_last_air) { mx_have_air = true; mx_last_air = v; }
+    else if (v > mx_last_air) { mx_air[j] = (uint16_t)(mx_air[j] + (v - mx_last_air)); mx_last_air = v; }
   }
 }
-
-// ------------------------------------------------------------------ attention row
-static void att_unread_cb(lv_event_t* e) { (void)e; if (a_kind >= 0) open_thread(a_kind, a_key, a_name); else showPage(P_CHATS); }
-static void att_new_cb(lv_event_t* e) { (void)e; open_discover(P_HOME); }
-
-static lv_obj_t* att_tile(lv_obj_t* row, int w, int h, const char* cap, lv_obj_t** val, lv_event_cb_t cb, void* ud) {
-  lv_obj_t* t = card(row, w, h);
-  pressable(t);
-  lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, ud);
-  lv_obj_t* c = line(t, &ms_font_11, C_MUTED, 7, 3, w - 14);
-  lv_label_set_text(c, cap);
-  *val = line(t, &ms_font_15b, C_TEXT, 7, 3 + lh(&ms_font_11), w - 14);
-  return c;
+static uint32_t mx_covered_s() {   // seconds of history behind the slots (capped at the hour)
+  if (!mx_first_ms) return 0;
+  uint32_t s = (millis() - mx_first_ms) / 1000;
+  return s > SLOTS * SLOT_MS / 1000 ? SLOTS * SLOT_MS / 1000 : s;
+}
+static uint32_t mx_packets_hour() { uint32_t t = 0; for (int i = 0; i < SLOTS; i++) t += mx_pk[i]; return t; }
+static int mx_busy_pct() {          // -1 = not enough history yet
+  uint32_t cov = mx_covered_s();
+  if (!mx_have_air || cov < 120) return -1;
+  uint32_t a = 0; for (int i = 0; i < SLOTS; i++) a += mx_air[i];
+  int p = (int)((a * 100 + cov / 2) / cov);
+  return p > 100 ? 100 : p;
 }
 
-static void build_attention() {
-  lv_obj_clean(h_att);
-  a_unread = a_age = a_prev = a_heard = a_new = a_drive = a_drive_cap = nullptr;
-  if (!shown(W_COUNTS)) { lv_obj_add_flag(h_att, LV_OBJ_FLAG_HIDDEN); return; }
-  lv_obj_remove_flag(h_att, LV_OBJ_FLAG_HIDDEN);
-  int iw = SW - 12, l11 = lh(&ms_font_11), l13 = lh(&ms_font_13), l15 = lh(&ms_font_15b);
-  // unread: count, and the newest unread message (else the newest message) with its age; tap opens that chat
-  lv_obj_t* u = card(h_att, iw, 3 + l13 + l11 + 5);
-  pressable(u);
-  lv_obj_add_event_cb(u, att_unread_cb, LV_EVENT_CLICKED, nullptr);
-  int aw = lv_text_get_width("59m", 3, &ms_font_11, 0) + 6;
-  a_unread = line(u, &ms_font_13, C_TEXT, 8, 2, iw - 18 - aw);
-  a_age = line(u, &ms_font_11, C_MUTED, iw - 10 - aw, 2 + (l13 - l11) / 2, aw);
-  lv_obj_set_style_text_align(a_age, LV_TEXT_ALIGN_RIGHT, 0);
-  a_prev = line(u, &ms_font_11, C_MUTED, 8, 2 + l13, iw - 18);
-  // heard in the last hour | new repeaters | drive
-  int th = 3 + l11 + l15 + 5;
-  lv_obj_t* row = box(h_att, iw, th, NONE);
-  flex(row, LV_FLEX_FLOW_ROW, 6);
-  int tw = (iw - 12) / 3;
-  att_tile(row, tw, th, "Heard 1 h", &a_heard, nav_cb, (void*)(intptr_t)P_NODES);
-  att_tile(row, tw, th, portrait() ? "New rptrs" : "New repeaters", &a_new, att_new_cb, nullptr);
-  a_drive_cap = att_tile(row, tw, th, "Drive", &a_drive, nav_cb, (void*)(intptr_t)P_MAP);
+// ------------------------------------------------------------------ cards
+enum { D_CHATS, D_NODES, D_MESH, D_RADIO, D_DRIVE, D_SONAR, D_COUNT };
+struct Dash { lv_obj_t *k, *big, *sub, *right, *pill, *pill_l; int w, h; bool big_fits22; };
+static Dash dc[D_COUNT];
+static lv_obj_t* h_chart = nullptr; static lv_chart_series_t* h_ser = nullptr; static uint32_t chart_seen = 0xFFFFFFFF;
+static int a_kind = -1; static uint8_t a_key[6]; static char a_name[32];
+
+static void chats_cb(lv_event_t* e) { (void)e; if (a_kind >= 0) open_thread(a_kind, a_key, a_name); else showPage(P_CHATS); }
+
+static Dash& make_dash(int id, lv_obj_t* parent, int x, int y, int w, int h, const char* icon, const char* title, uint32_t color,
+                       lv_event_cb_t cb, void* ud, bool has_big = true) {
+  Dash& d = dc[id];
+  d = Dash{};
+  d.w = w; d.h = h;
+  lv_obj_t* tl = nullptr;
+  d.k = dash_card(parent, w, h, icon, title, color, &tl);
+  lv_obj_set_pos(d.k, x, y);
+  pressable(d.k);
+  lv_obj_add_event_cb(d.k, cb, LV_EVENT_CLICKED, ud);
+  int bw = 2 * BORDER_W, l11 = lh(&ms_font_11), top = dash_top();
+  int tw = tl ? lv_text_get_width(title, strlen(title), &ms_font_11, 1) : 0;
+  int rx = 7 + 17 + tw + 6, rw = w - bw - rx - 6;
+  if (rw > 8) {
+    d.right = line(d.k, &ms_font_11, C_MUTED, rx, 4 + (14 - l11) / 2, rw);
+    lv_obj_set_style_text_align(d.right, LV_TEXT_ALIGN_RIGHT, 0);
+  }
+  int sub_y = h - bw - l11 - 5;
+  d.sub = line(d.k, &ms_font_11, C_MUTED, 7, sub_y, w - bw - 14);
+  if (has_big) {
+    int room = sub_y - top;
+    d.big_fits22 = room >= lh(&ms_font_22c);
+    const lv_font_t* f = d.big_fits22 ? &ms_font_22c : &ms_font_15b;
+    int by = top + (room - lh(f)) / 2; if (by < top) by = top;
+    d.big = line(d.k, f, C_TEXT, 7, by, w - bw - 14);
+  }
+  return d;
 }
-
-// ------------------------------------------------------------------ detail sections
-static void build_sections() {
-  lv_obj_clean(h_sect);
-  h_time = h_date = h_near = h_name = h_preset = h_chip_lbl = h_wifi = nullptr;
-  h_last_peer = h_last_text = h_last_when = nullptr;
-  h_lh_when = h_lh_name = h_lh_sub = h_gps_cap = h_gps = h_batt = nullptr;
-  h_chart = h_chart_cap = h_chart_foot = nullptr; h_ser = nullptr; h_chip[0] = h_chip[1] = h_chip[2] = nullptr;
-  h_net_title = h_net_l1 = h_net_l2 = h_net_foot = nullptr;
-  chart_seen = 0xFFFFFFFF; h_clock_ok = -1;
-  int iw = SW - 12, l11 = lh(&ms_font_11), l13 = lh(&ms_font_13), l15 = lh(&ms_font_15b);
-  bool pt = portrait();
-
-  for (int k = 0; k < W_COUNT; k++) {
-    switch (W_ORDER[k]) {
-      case W_LASTMSG: if (shown(W_LASTMSG)) text_card(h_sect, iw, P_CHATS, &h_last_when, &h_last_peer, &h_last_text, "Last message"); break;
-      case W_HEARD: if (shown(W_HEARD)) text_card(h_sect, iw, P_NODES, &h_lh_when, &h_lh_name, &h_lh_sub, "Last node heard"); break;
-      case W_GPSBATT: if (shown(W_GPSBATT)) text_card(h_sect, iw, P_GPS, &h_gps_cap, &h_gps, &h_batt, "GPS"); break;
-      case W_RADIO: {
-        if (!shown(W_RADIO)) break;
-        int body = 3 + l15 + 2 * l11 + 5;
-        lv_obj_t* id = card(h_sect, iw, pt ? body + 30 : (body < 34 ? 34 : body));
-        pressable(id);
-        lv_obj_add_event_cb(id, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)P_RADIO);
-        int w = pt ? iw - 18 : iw - 140;
-        h_name = line(id, &ms_font_15b, C_TEXT, 10, 2, w);
-        h_preset = line(id, &ms_font_11, C_MUTED, 10, 2 + l15, w);
-        h_wifi = line(id, &ms_font_11, C_MUTED, 10, 2 + l15 + l11, w);
-        lv_obj_t* chip = box(id, 118, 24, C_ACCENT_CT, 12);
-        if (pt) lv_obj_align(chip, LV_ALIGN_BOTTOM_LEFT, 8, -4); else lv_obj_align(chip, LV_ALIGN_RIGHT_MID, -8, 0);
-        h_chip_lbl = label(chip, &ms_font_11, C_ON_ACCENT_CT, "");
-        lv_obj_center(h_chip_lbl);
-        break;
-      }
-      case W_CHART: {
-        if (!shown(W_CHART)) break;
-        lv_obj_t* k2 = card(h_sect, iw, 38 + 64 + l11 + 6);
-        h_chart_cap = line(k2, &ms_font_11, C_MUTED, 9, 3 + (30 - l11) / 2, iw - 18 - 3 * 47);
-        static const char* CH[3] = { "Temp", "hPa", "Batt" };
-        for (int i = 0; i < 3; i++) {
-          h_chip[i] = button(k2, 44, 30, C_SURF_HI, C_MUTED, CH[i], chip_cb, (void*)(intptr_t)i);
-          lv_obj_set_style_radius(h_chip[i], 15, 0);
-          lv_obj_align(h_chip[i], LV_ALIGN_TOP_RIGHT, -4 - (2 - i) * 47, 3);
-        }
-        h_chart = lv_chart_create(k2);
-        lv_obj_set_size(h_chart, iw - 16, 64);
-        lv_obj_align(h_chart, LV_ALIGN_TOP_LEFT, 8, 37);
-        lv_obj_remove_flag(h_chart, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_bg_opa(h_chart, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(h_chart, 0, 0);
-        lv_obj_set_style_pad_all(h_chart, 2, 0);
-        lv_obj_set_style_line_color(h_chart, C(C_OUTLINE_V), LV_PART_MAIN);
-        lv_obj_set_style_size(h_chart, 0, 0, LV_PART_INDICATOR);    // no point markers
-        lv_obj_set_style_line_width(h_chart, 2, LV_PART_ITEMS);
-        lv_chart_set_type(h_chart, LV_CHART_TYPE_LINE);
-        lv_chart_set_div_line_count(h_chart, 3, 0);
-        lv_chart_set_point_count(h_chart, MSSensorLog::CAP);
-        lv_chart_set_update_mode(h_chart, LV_CHART_UPDATE_MODE_SHIFT);
-        h_ser = lv_chart_add_series(h_chart, C(C_ACCENT), LV_CHART_AXIS_PRIMARY_Y);
-        h_chart_foot = line(k2, &ms_font_11, C_MUTED, 9, 38 + 64 + 1, iw - 18);
-        break;
-      }
-      case W_NET: {
-        if (!shown(W_NET)) break;
-        lv_obj_t* k2 = card(h_sect, iw, 3 + l13 + 3 * l11 + 5);
-        pressable(k2);
-        lv_obj_add_event_cb(k2, net_cb, LV_EVENT_CLICKED, nullptr);
-        h_net_title = line(k2, &ms_font_13, C_ACCENT, 9, 2, iw - 18);
-        lv_label_set_text(h_net_title, "MeshSonar");
-        h_net_l1 = line(k2, &ms_font_11, C_TEXT, 9, 2 + l13, iw - 18);
-        h_net_l2 = line(k2, &ms_font_11, C_TEXT, 9, 2 + l13 + l11, iw - 18);
-        h_net_foot = line(k2, &ms_font_11, C_MUTED, 9, 2 + l13 + 2 * l11, iw - 18);
-        break;
-      }
-      case W_CLOCK: {
-        if (!shown(W_CLOCK)) break;
-        // the big clock with the date and the nearest place beside it (landscape) or the date beside and the place
-        // under it (portrait); x from the measured clock width, so the date never runs into the digits
-        int l52 = lh(&ms_font_52c), tw = lv_text_get_width("00:00", 5, &ms_font_52c, 0);
-        int x = 8 + tw + 10, w = iw - x - 8;
-        int top = l52 > 2 * l15 ? l52 : 2 * l15;   // portrait: the clock or the two date lines, whichever is taller
-        lv_obj_t* k2 = card(h_sect, iw, pt ? top + l11 + 8 : l52 + 6);
-        h_time = label(k2, &ms_font_52c, C_TEXT, "00:00");
-        lv_obj_set_pos(h_time, 8, 1);
-        if (!pt) {
-          int y = (l52 + 4 - l15 - l11) / 2;
-          h_date = line(k2, &ms_font_15b, C_TEXT, x, y, w);
-          h_near = line(k2, &ms_font_11, C_MUTED, x, y + l15, w);
-        } else {
-          h_date = label(k2, &ms_font_15b, C_TEXT, "");   // two lines: weekday / month and day
-          lv_obj_set_size(h_date, w, 2 * l15); lv_label_set_long_mode(h_date, LV_LABEL_LONG_DOT);
-          lv_obj_set_pos(h_date, x, (l52 - 2 * l15) / 2 > 0 ? (l52 - 2 * l15) / 2 : 0);
-          h_near = line(k2, &ms_font_11, C_MUTED, 9, top + 2, iw - 18);
-        }
-        break;
-      }
-      default: break;
+// the big value: 22 px when it fits the card (height and width), else 15 px bold; dots as a last resort
+static void big_set(Dash& d, const char* t, uint32_t color) {
+  if (!d.big) return;
+  if (lbl_set(d.big, t)) {
+    int avail = d.w - 2 * BORDER_W - 14;
+    bool use22 = d.big_fits22 && (int)lv_text_get_width(t, strlen(t), &ms_font_22c, 0) <= avail;
+    const lv_font_t* f = use22 ? &ms_font_22c : &ms_font_15b;
+    if (lv_obj_get_style_text_font(d.big, 0) != f) {
+      int top = dash_top(), sub_y = lv_obj_get_y(d.sub), room = sub_y - top;
+      lv_obj_set_style_text_font(d.big, f, 0);
+      lv_obj_set_height(d.big, lh(f));
+      int by = top + (room - lh(f)) / 2; lv_obj_set_y(d.big, by < top ? top : by);
     }
   }
-  button(h_sect, iw, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_SETTINGS "  Choose what Home shows", wc_open, nullptr);
-  if (w_mask == 0) {
-    lv_obj_t* l = label(h_sect, &ms_font_13, C_MUTED, "Every Home section is hidden. Tap the button above to show some again.");
-    lv_obj_set_width(l, iw); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-  }
+  lbl_color(d.big, color);
 }
 
-static lv_obj_t* caption(lv_obj_t* parent, const char* t) {
-  lv_obj_t* l = label(parent, &ms_font_11, C_MUTED, t);
-  lv_obj_set_style_pad_left(l, 3, 0);
-  lv_obj_set_style_pad_top(l, 2, 0);
-  return l;
-}
-
+// ------------------------------------------------------------------ build
 void build_home() {
-  if (!prefs_loaded) prefs_load();
-  if (wc_ov) { lv_obj_delete(wc_ov); wc_ov = nullptr; }   // the chooser was sized for the old orientation
   lv_obj_t* p = pages[P_HOME] = make_page(false);
-  h_body = scroll_list(p, SW, CH());
-  lv_obj_set_style_pad_all(h_body, 6, 0);
-  lv_obj_set_style_pad_row(h_body, 6, 0);
-  int iw = SW - 12;
-  build_header();
-  h_att = box(h_body, iw, LV_SIZE_CONTENT, NONE);
-  flex(h_att, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  build_attention();
-  // every screen as a tile
-  lv_obj_t* grid = tile_grid(h_body, iw);
-  int w = tile_w(iw);
-  for (int i = 0; i < L_COUNT; i++) {
-    if (i == L_SENSORS || i == L_FLOOD) { h_tile_st[i] = nullptr; continue; }   // Sensors: in Device info; flood: Advert asks
-    tile(grid, w, launch_icon(i), launch_name(i), launch_cb, (void*)(intptr_t)i, &h_tile_st[i], &ms_icons_22,
-         i == L_SCREEN_OFF ? C_MUTED : C_ACCENT);
+  h_body = box(p, SW, CH(), NONE);
+  const int pad = 6, gap = 6, iw = SW - 2 * pad;
+  bool pt = portrait();
+  // header: big clock left; date and place / channel busy right-aligned beside it
+  int l52 = lh(&ms_font_52c), l15 = lh(&ms_font_15b), l11 = lh(&ms_font_11);
+  int hh = l52 > l15 + l11 ? l52 : l15 + l11;
+  lv_obj_t* hdr = box(h_body, iw, hh, NONE);
+  lv_obj_set_pos(hdr, pad, pad - 2);
+  h_time = label(hdr, &ms_font_52c, C_TEXT, "00:00");
+  lv_obj_set_pos(h_time, 0, (hh - l52) / 2);
+  int tw = lv_text_get_width("00:00", 5, &ms_font_52c, 0);
+  int rx = tw + 10, rw = iw - rx;
+  int ry = (hh - l15 - l11) / 2;
+  h_date = line(hdr, &ms_font_15b, C_TEXT, rx, ry, rw);
+  lv_obj_set_style_text_align(h_date, LV_TEXT_ALIGN_RIGHT, 0);
+  h_place = line(hdr, &ms_font_11, C_MUTED, rx, ry + l15, rw);
+  lv_obj_set_style_text_align(h_place, LV_TEXT_ALIGN_RIGHT, 0);
+  h_clock_ok = -1;
+  // the six cards
+  int cols = pt ? 2 : 3, rows = pt ? 3 : 2;
+  int gy = pad - 2 + hh + gap;
+  int cw = (iw - (cols - 1) * gap) / cols;
+  int chh = (CH() - gy - pad - (rows - 1) * gap) / rows;
+  struct Def { const char* icon; const char* title; uint32_t color; lv_event_cb_t cb; void* ud; };
+  const Def defs[D_COUNT] = {
+    { MSI_CHATS, "CHATS", C_AREA_CHATS, chats_cb, nullptr },
+    { MSI_NODES, "NODES", C_AREA_NODES, nav_cb, (void*)(intptr_t)P_NODES },
+    { MSI_ACTIVITY, "MESH", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_RFMON },
+    { MSI_ANTENNA, "RADIO", C_AREA_RADIO, launch_cb, (void*)(intptr_t)L_STATS },
+    { MSI_CAR, "DRIVE", C_AREA_DRIVE, nav_cb, (void*)(intptr_t)P_MAP },
+    { MSI_WORLD_UP, cw < 100 ? "NETWORK" : "MESHSONAR", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_SONAR },
+  };
+  for (int i = 0; i < D_COUNT; i++) {
+    int c = i % cols, r = i / cols;
+    // a column absorbs the rounding remainder so the grid ends flush with the right edge
+    int w = c == cols - 1 ? iw - c * (cw + gap) : cw;
+    make_dash(i, h_body, pad + c * (cw + gap), gy + r * (chh + gap), w, chh, defs[i].icon, defs[i].title, defs[i].color, defs[i].cb, defs[i].ud, i != D_MESH);
   }
-  caption(h_body, "Details");
-  h_sect = box(h_body, iw, LV_SIZE_CONTENT, NONE);
-  flex(h_sect, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  build_sections();
+  // Chats: unread count pill in the header
+  {
+    Dash& d = dc[D_CHATS];
+    int ph = lh(&ms_font_11) + 2;
+    d.pill = box(d.k, 26, ph, C_AREA_CHATS, ph / 2);
+    if (d.w >= 110) lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, 4 + (14 - ph) / 2);
+    else lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, dash_top() + 3);   // narrow card: beside the big line, off the title
+    d.pill_l = label(d.pill, &ms_font_11, C_BG, "");
+    lv_obj_center(d.pill_l);
+    lv_obj_add_flag(d.pill, LV_OBJ_FLAG_HIDDEN);
+  }
+  // Mesh: packets per 5 min over the last hour, between the header and the line under it
+  {
+    Dash& d = dc[D_MESH];
+    int top = dash_top() + 1, bot = lv_obj_get_y(d.sub) - 2;
+    h_chart = lv_chart_create(d.k);
+    lv_obj_set_size(h_chart, d.w - 2 * BORDER_W - 12, bot - top > 8 ? bot - top : 8);
+    lv_obj_set_pos(h_chart, 6, top);
+    lv_obj_remove_flag(h_chart, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(h_chart, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(h_chart, 0, 0);
+    lv_obj_set_style_pad_all(h_chart, 1, 0);
+    lv_obj_set_style_pad_column(h_chart, 2, 0);
+    lv_obj_set_style_radius(h_chart, 0, 0);
+    lv_chart_set_div_line_count(h_chart, 0, 0);
+    lv_chart_set_type(h_chart, LV_CHART_TYPE_BAR);
+    lv_obj_set_style_radius(h_chart, 2, LV_PART_ITEMS);
+    lv_chart_set_point_count(h_chart, SLOTS);
+    h_ser = lv_chart_add_series(h_chart, C(C_AREA_SONAR), LV_CHART_AXIS_PRIMARY_Y);
+    lv_chart_set_all_value(h_chart, h_ser, LV_CHART_POINT_NONE);
+    chart_seen = 0xFFFFFFFF;
+  }
 }
 
 // ------------------------------------------------------------------ refresh
@@ -354,7 +227,7 @@ static AdvertPath* heard_buf = nullptr;   // PSRAM (16 x 110 bytes would be a lo
 static const int HEARD_MAX = 16;
 static int recently_heard() {
   if (!heard_buf) heard_buf = (AdvertPath*) heap_caps_calloc(HEARD_MAX, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return heard_buf ? the_mesh.getRecentlyHeard(heard_buf, HEARD_MAX) : 0;
+  return heard_buf ? T->getRecentlyHeard(heard_buf, HEARD_MAX) : 0;
 }
 static int heard_last_hour(const AdvertPath* ap, int n) {
   uint32_t now = rtc_clock.getCurrentTime();
@@ -363,271 +236,192 @@ static int heard_last_hour(const AdvertPath* ap, int n) {
   return c;
 }
 
-static void fmt_count(char* out, size_t n, int32_t v) {
-  if (v < 0) { snprintf(out, n, "-"); return; }
-  if (v >= 1000000) snprintf(out, n, "%ld,%03ld,%03ld", (long)(v / 1000000), (long)(v / 1000 % 1000), (long)(v % 1000));
-  else if (v >= 1000) snprintf(out, n, "%ld,%03ld", (long)(v / 1000), (long)(v % 1000));
-  else snprintf(out, n, "%ld", (long)v);
-}
-
-static void refresh_chart() {
-  if (!h_chart) return;
-  for (int i = 0; i < 3; i++) {
-    lv_obj_set_style_bg_color(h_chip[i], C(i == chart_series ? C_ACCENT : C_SURF_HI), 0);
-    lbl_color(lv_obj_get_child(h_chip[i], 0), i == chart_series ? C_ON_ACCENT : C_MUTED);
-  }
-  uint32_t key = MSSensorLog::seq() * 4 + chart_series;
-  if (key == chart_seen) return;
-  chart_seen = key;
-  int n = MSSensorLog::count();
-  int32_t mn = INT32_MAX, mx = INT32_MIN, last = 0; int have = 0; bool chip = false;
-  uint8_t need = chart_series == 0 ? MSSensorLog::F_TEMP : chart_series == 1 ? MSSensorLog::F_PRESS : 0;
-  lv_chart_set_all_value(h_chart, h_ser, LV_CHART_POINT_NONE);
-  int32_t* ys = lv_chart_get_y_array(h_chart, h_ser);
-  int off = MSSensorLog::CAP - n;   // newest at the right edge
-  uint32_t now = rtc_clock.getCurrentTime();
-  for (int i = 0; i < n; i++) {
-    const MSSensorLog::Sample* s = MSSensorLog::at(i);
-    if (now > 1700000000UL && s->ts > 1700000000UL && now - s->ts > 86400) continue;   // older than 24 h (radio was off a while)
-    if (need && !(s->flags & need)) continue;
-    if (!need && s->batt_mv == 0) continue;
-    int32_t v = chart_series == 0 ? s->temp10 : chart_series == 1 ? s->press10 : s->batt_mv;
-    if (chart_series == 0 && (s->flags & MSSensorLog::F_TEMP_CHIP)) chip = true;
-    ys[off + i] = v; have++; last = v;
-    if (v < mn) mn = v;
-    if (v > mx) mx = v;
-  }
-  if (have) {
-    int32_t pad = (mx - mn) / 8 + (chart_series == 2 ? 20 : 2);
-    lv_chart_set_range(h_chart, LV_CHART_AXIS_PRIMARY_Y, mn - pad, mx + pad);
-  }
-  lv_chart_refresh(h_chart);
-  char cap[64], foot[96];
-  const char* what = chart_series == 0 ? (chip ? "Chip temperature" : "Temperature") : chart_series == 1 ? "Pressure" : "Battery";
-  snprintf(cap, sizeof(cap), "%s, 24 h", what);
-  lbl_set(h_chart_cap, cap);
-  if (!have) snprintf(foot, sizeof(foot), n ? (chart_series == 1 ? "No pressure sensor on this radio" : "No readings yet") : "First reading about 20 s after start, then every 5 min");
-  else if (chart_series == 0) snprintf(foot, sizeof(foot), "Now %.1f C (%.0f F) · low %.1f · high %.1f", last / 10.0f, last / 10.0f * 9 / 5 + 32, mn / 10.0f, mx / 10.0f);
-  else if (chart_series == 1) snprintf(foot, sizeof(foot), "Now %.1f hPa · low %.1f · high %.1f", last / 10.0f, mn / 10.0f, mx / 10.0f);
-  else snprintf(foot, sizeof(foot), "Now %.2f V · low %.2f · high %.2f", last / 1000.0f, mn / 1000.0f, mx / 1000.0f);
-  lbl_set(h_chart_foot, foot);
-}
-
-static void refresh_net() {
-  if (!h_net_title) return;
-  const MSNetStats::Data& d = MSNetStats::data();
-  char t[96], a[24], b[24], c2[24];
-  if (d.slug[0]) snprintf(t, sizeof(t), "MeshSonar · %s", d.name); else snprintf(t, sizeof(t), "MeshSonar network");
-  lbl_set(h_net_title, t);
-  if (!d.fetched_at) {
-    lbl_set(h_net_l1, MSWifi::connected() ? "Getting your region's live figures..." : "Live figures for your region appear here");
-    lbl_set(h_net_l2, MSWifi::connected() ? "" : "when the radio is on Wi-Fi (More > Wi-Fi).");
-    lbl_set(h_net_foot, MSNetStats::stateText());
-    return;
-  }
-  fmt_count(a, sizeof(a), d.repeaters24h); fmt_count(b, sizeof(b), d.companions24h); fmt_count(c2, sizeof(c2), d.observers_online);
-  snprintf(t, sizeof(t), "%s repeaters, %s companions active today · %s stations online", a, b, c2);
-  lbl_set(h_net_l1, t);
-  fmt_count(a, sizeof(a), d.packets24h); fmt_count(b, sizeof(b), d.packets_hour); fmt_count(c2, sizeof(c2), d.messages24h);
-  snprintf(t, sizeof(t), "%s packets in 24 h · %s last hour · %s channel messages", a, b, c2);
-  lbl_set(h_net_l2, t);
-  char age[12]; fmt_age(age, sizeof(age), d.fetched_at);
-  const char* st = MSNetStats::stateText();
-  if (strcmp(st, "Updated") == 0 || strcmp(st, "Saved figures") == 0) snprintf(t, sizeof(t), "Updated %s ago · tap to update", age);
-  else snprintf(t, sizeof(t), "From %s ago · %s", age, st);
-  lbl_set(h_net_foot, t);
-}
-
-static const char* no_position_text() {
-  NodePrefs* pr = T->prefs();
-  LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-  if (pr->gps_enabled && lp) return "No position yet: GPS searching";
-  return "No position: turn on GPS or set one in GPS settings";
-}
-
 static MSConv* conv_buf = nullptr;   // PSRAM
 static const int CONV_MAX = 40;
 
-static void refresh_attention(int nheard) {
-  if (!a_unread) return;
-  char buf[200], age[12];
-  if (!conv_buf) conv_buf = (MSConv*) heap_caps_calloc(CONV_MAX, sizeof(MSConv), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  int n = conv_buf ? T->conversations(conv_buf, CONV_MAX, false) : 0, dm = 0, ch = 0, fi = -1;
-  for (int i = 0; i < n; i++) {
-    if (conv_buf[i].unread && fi < 0) fi = i;   // newest first
-    if (conv_buf[i].kind == 1) ch += conv_buf[i].unread; else dm += conv_buf[i].unread;
-  }
-  if (dm + ch) {
-    if (dm && ch) snprintf(buf, sizeof(buf), "%d unread · %d direct", dm + ch, dm);
-    else snprintf(buf, sizeof(buf), "%d unread %s", dm + ch, dm ? (dm == 1 ? "direct message" : "direct messages") : (ch == 1 ? "channel message" : "channel messages"));
-    lbl_set(a_unread, buf); lbl_color(a_unread, C_ACCENT);
-  } else { lbl_set(a_unread, "No unread messages"); lbl_color(a_unread, C_TEXT); }
-  int pi = fi >= 0 ? fi : (n ? 0 : -1);   // newest unread, else the newest conversation
-  if (pi >= 0) {
-    const MSConv& c = conv_buf[pi];
-    snprintf(buf, sizeof(buf), "%s%s: %s", fi < 0 ? "Last · " : "", c.name, c.last[0] ? c.last : "...");
-    lbl_set(a_prev, buf);
-    fmt_age(age, sizeof(age), c.ts); lbl_set(a_age, c.ts ? age : "");
-  } else { lbl_set(a_prev, "Messages show here"); lbl_set(a_age, ""); }
-  if (fi >= 0) { a_kind = conv_buf[fi].kind; memcpy(a_key, conv_buf[fi].key, 6); strlcpy(a_name, conv_buf[fi].name, sizeof(a_name)); }
-  else a_kind = -1;
-
-  int hh = heard_last_hour(heard_buf, nheard);
-  snprintf(buf, sizeof(buf), "%d%s", hh, hh >= HEARD_MAX ? "+" : "");   // MeshCore's recently-heard list holds 16
-  lbl_set(a_heard, buf); lbl_color(a_heard, hh ? C_GOOD : C_MUTED);
-
-  int nw = discover_new_count();
-  snprintf(buf, sizeof(buf), "%d", nw);
-  lbl_set(a_new, buf); lbl_color(a_new, nw ? C_ACCENT : C_MUTED);
-
-  MSDrive::State ds = MSDrive::state();
-  if (ds == MSDrive::IDLE) { lbl_set(a_drive_cap, "Drive"); lbl_set(a_drive, "Off"); lbl_color(a_drive, C_MUTED); }
-  else {
-    MSDrive::Stats st; MSDrive::stats(st);
-    snprintf(buf, sizeof(buf), "%s · %lu pings", ds == MSDrive::PAUSED ? "Paused" : "Driving", (unsigned long)st.pings);
-    lbl_set(a_drive_cap, buf);
-    snprintf(buf, sizeof(buf), "%u%% heard", (unsigned)st.heard_pct);
-    lbl_set(a_drive, buf); lbl_color(a_drive, ds == MSDrive::PAUSED ? C_BEACON : C_HEARD);
-  }
-}
-
-static void refresh_sections(int nheard) {
-  char buf[200];
-  NodePrefs* pr = T->prefs();
-  if (h_time) {
-    uint32_t now = rtc_clock.getCurrentTime();
-    bool ok = now > 1700000000UL;
-    if (h_clock_ok != (int)ok) {   // re-lay out only when the clock becomes set / unset
-      h_clock_ok = ok;
-      if (ok) {
-        lv_obj_remove_flag(h_time, LV_OBJ_FLAG_HIDDEN);
-        int x = 8 + lv_text_get_width("00:00", 5, &ms_font_52c, 0) + 10;
-        lv_obj_set_x(h_date, x); lv_obj_set_width(h_date, SW - 12 - x - 8);
-        if (!portrait()) { lv_obj_set_x(h_near, x); lv_obj_set_width(h_near, SW - 12 - x - 8); }
-      } else {   // the big font only has digits: show the words in the date line instead
-        lv_obj_add_flag(h_time, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_x(h_date, 9); lv_obj_set_width(h_date, SW - 12 - 18);
-        if (!portrait()) { lv_obj_set_x(h_near, 9); lv_obj_set_width(h_near, SW - 12 - 18); }
-      }
-    }
-    if (ok) {
-      time_t tt = now; struct tm lt; localtime_r(&tt, &lt);
-      snprintf(buf, sizeof(buf), "%02d:%02d", lt.tm_hour, lt.tm_min);
-      lbl_set(h_time, buf);
-      strftime(buf, sizeof(buf), portrait() ? "%a\n%b %d" : "%a %b %d", &lt);
-      lbl_set(h_date, buf);
-    } else lbl_set(h_date, "Clock not set");
-    lbl_set(h_near, near_text[0] ? near_text : no_position_text());
-  }
-  if (h_name) {
-    lbl_set(h_name, pr->node_name);
-    snprintf(buf, sizeof(buf), "%.3f MHz · SF%d · BW%g · CR%d · %d dBm", pr->freq, pr->sf, pr->bw, pr->cr, pr->tx_power_dbm);
-    lbl_set(h_preset, buf);
-    snprintf(buf, sizeof(buf), "Wi-Fi: %s", MSWifi::enabled() ? MSWifi::stateText() : "off");
-    lbl_set(h_wifi, buf);
-    if (T->appConnected()) lbl_set(h_chip_lbl, LV_SYMBOL_BLUETOOTH " App connected");
-    else if (T->bleOn()) { snprintf(buf, sizeof(buf), "BLE PIN %06u", (unsigned)the_mesh.getBLEPin()); lbl_set(h_chip_lbl, buf); }
-    else lbl_set(h_chip_lbl, "Bluetooth off");
-  }
-  if (h_last_peer) {
-    const MSMessage* m = nullptr;
-    for (int i = T->messageCount() - 1; i >= 0; i--) {   // newest chat message (not commands or notes)
-      const MSMessage* x = T->message(i);
-      if (!(x->flags & 1) && (x->kind == MK_DM_IN || x->kind == MK_DM_OUT || x->kind == MK_CH_IN || x->kind == MK_CH_OUT || x->kind == MK_ROOM_IN)) { m = x; break; }
-    }
-    if (m) {
-      char age[12]; fmt_age(age, sizeof(age), m->ts);
-      snprintf(buf, sizeof(buf), "Last message · %s ago", age); lbl_set(h_last_when, buf);
-      if (m->kind == MK_CH_IN && m->sender[0]) snprintf(buf, sizeof(buf), "%s · %s", m->peer, m->sender);
-      else snprintf(buf, sizeof(buf), "%s%s", (m->kind == MK_DM_OUT || m->kind == MK_CH_OUT) ? "You to " : "", m->peer);
-      lbl_set(h_last_peer, buf);
-      lbl_set(h_last_text, m->text);
-    } else { lbl_set(h_last_when, "Last message"); lbl_set(h_last_peer, "No messages yet"); lbl_set(h_last_text, ""); }
-  }
-  if (h_lh_name) {
-    AdvertPath* ap = heard_buf;
-    int n = nheard, bi = -1;
-    for (int i = 0; i < n; i++) if (ap[i].name[0] && (bi < 0 || ap[i].recv_timestamp > ap[bi].recv_timestamp)) bi = i;
-    if (bi >= 0) {
-      char age[12]; fmt_age(age, sizeof(age), ap[bi].recv_timestamp);
-      snprintf(buf, sizeof(buf), "Last node heard · %s ago", age); lbl_set(h_lh_when, buf);
-      lbl_set(h_lh_name, ap[bi].name);
-      ContactInfo* c = the_mesh.lookupContactByPubKey(ap[bi].pubkey_prefix, 6);
-      int hops = ap[bi].path_len & 63;
-      char hb[16];
-      if (hops == 0) snprintf(hb, sizeof(hb), "direct"); else snprintf(hb, sizeof(hb), "%d hop%s", hops, hops == 1 ? "" : "s");
-      snprintf(buf, sizeof(buf), "%s · %s · %02X%02X%02X", c ? type_name(c->type) : "Not in contacts", hb,
-               ap[bi].pubkey_prefix[0], ap[bi].pubkey_prefix[1], ap[bi].pubkey_prefix[2]);
-      lbl_set(h_lh_sub, buf);
-    } else { lbl_set(h_lh_when, "Last node heard"); lbl_set(h_lh_name, "Nothing heard yet"); lbl_set(h_lh_sub, "Adverts from nearby nodes show here"); }
-  }
-  if (h_gps) {
-    LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-    if (!pr->gps_enabled || !lp) lbl_set(h_gps_cap, "GPS off");
-    else if (lp->isValid()) { snprintf(buf, sizeof(buf), "GPS fix · %ld satellites", lp->satellitesCount()); lbl_set(h_gps_cap, buf); }
-    else { snprintf(buf, sizeof(buf), "GPS searching · %ld satellites seen", lp->satellitesCount()); lbl_set(h_gps_cap, buf); }
-    double la, lo;
-    if (lp && pr->gps_enabled && lp->isValid()) snprintf(buf, sizeof(buf), "%.5f, %.5f", lp->getLatitude() / 1e6, lp->getLongitude() / 1e6);
-    else if (my_position(la, lo)) snprintf(buf, sizeof(buf), "Advert position %.4f, %.4f", la, lo);
-    else snprintf(buf, sizeof(buf), "No position");
-    lbl_set(h_gps, buf);
-    snprintf(buf, sizeof(buf), "Battery %d%% · %.2f V", batt_pct(), T->board()->getBattMilliVolts() / 1000.0f);
-    lbl_set(h_batt, buf);
-  }
-  refresh_chart();
-  refresh_net();
-}
-
 static void refresh_header() {
-  char buf[128], part[24];
-  NodePrefs* pr = T->prefs();
+  char buf[96];
   uint32_t now = rtc_clock.getCurrentTime();
-  int bp = batt_pct();
-  const char* bs = bp > 80 ? LV_SYMBOL_BATTERY_FULL : bp > 55 ? LV_SYMBOL_BATTERY_3 : bp > 30 ? LV_SYMBOL_BATTERY_2 : bp > 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
-  char date[24] = "Clock not set";
-  if (now > 1700000000UL) {
-    time_t tt = now; struct tm lt; localtime_r(&tt, &lt);
-    snprintf(part, sizeof(part), "%02d:%02d", lt.tm_hour, lt.tm_min);
-    strftime(date, sizeof(date), "%a %b %d", &lt);
-  } else snprintf(part, sizeof(part), "--:--");
-  lbl_set(hh_time, part);
-  snprintf(buf, sizeof(buf), "%s · %s %d%%", date, bs, bp);
-  lbl_set(hh_l1, buf);
-  lbl_color(hh_l1, bp <= 15 ? C_DANGER : C_TEXT);
-  lbl_set(hh_l2, near_text[0] ? near_text : no_position_text());
-  // links: GPS, Wi-Fi, uplink, phone app (and unread when the attention row is hidden)
-  int o = 0;
-  buf[0] = 0;
-  if (!a_unread) { int u = T->unread(); if (u) o += snprintf(buf + o, sizeof(buf) - o, "%d unread · ", u); }
-  LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-  o += snprintf(buf + o, sizeof(buf) - o, "%s", !pr->gps_enabled || !lp ? "GPS off" : lp->isValid() ? "GPS fix" : "GPS searching");
-  if (MSWifi::connected()) o += snprintf(buf + o, sizeof(buf) - o, " · Wi-Fi %s", MSWifi::ssid());
-  else o += snprintf(buf + o, sizeof(buf) - o, " · Wi-Fi %s", MSWifi::enabled() ? "on" : "off");
-  if (o < (int)sizeof(buf)) {
-    if (MSUplink::shareOn()) o += snprintf(buf + o, sizeof(buf) - o, " · Uplink %s", MSUplink::mqttConnected() ? "sharing" : "waiting");
-    else o += snprintf(buf + o, sizeof(buf) - o, " · Uplink off%s", MSUplink::captureOn() ? " (logging)" : "");
+  bool ok = now > 1700000000UL;
+  if (h_clock_ok != (int)ok) {   // the big font only has digits: hide it while the clock is not set
+    h_clock_ok = ok;
+    if (ok) lv_obj_remove_flag(h_time, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(h_time, LV_OBJ_FLAG_HIDDEN);
   }
-  if (T->appConnected() && o < (int)sizeof(buf)) snprintf(buf + o, sizeof(buf) - o, " · App connected");
-  lbl_set(hh_l3, buf);
+  if (ok) {
+    time_t tt = now; struct tm lt; localtime_r(&tt, &lt);
+    snprintf(buf, sizeof(buf), "%02d:%02d", lt.tm_hour, lt.tm_min);
+    lbl_set(h_time, buf);
+    char mon[8]; strftime(mon, sizeof(mon), "%b", &lt);
+    char wd[8]; strftime(wd, sizeof(wd), "%a", &lt);
+    snprintf(buf, sizeof(buf), "%s, %s %d", wd, mon, lt.tm_mday);
+    lbl_set(h_date, buf);
+  } else lbl_set(h_date, "Clock not set");
+  int busy = mx_busy_pct();
+  if (near_short[0] && busy >= 0) snprintf(buf, sizeof(buf), "%s · ch busy %d%%", near_short, busy);
+  else if (near_short[0]) snprintf(buf, sizeof(buf), "%s", near_short);
+  else if (busy >= 0) snprintf(buf, sizeof(buf), "ch busy %d%%", busy);
+  else snprintf(buf, sizeof(buf), "No position yet");
+  lbl_set(h_place, buf);
+}
+
+static void card_chats() {
+  Dash& d = dc[D_CHATS];
+  char buf[160], age[12];
+  if (!conv_buf) conv_buf = (MSConv*) heap_caps_calloc(CONV_MAX, sizeof(MSConv), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  int n = conv_buf ? T->conversations(conv_buf, CONV_MAX, false) : 0, total = 0, fi = -1;
+  for (int i = 0; i < n; i++) { if (conv_buf[i].unread && fi < 0) fi = i; total += conv_buf[i].unread; }   // newest first
+  if (total) {
+    snprintf(buf, sizeof(buf), "%d", total > 99 ? 99 : total);
+    if (lbl_set(d.pill_l, buf)) {
+      int pw = lv_text_get_width(buf, strlen(buf), &ms_font_11, 0) + 12; if (pw < 18) pw = 18;
+      lv_obj_set_width(d.pill, pw);
+      if (d.w >= 110) lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, 4 + (14 - lv_obj_get_height(d.pill)) / 2);
+      else lv_obj_align(d.pill, LV_ALIGN_TOP_RIGHT, -6, dash_top() + 3);
+    }
+    lv_obj_remove_flag(d.pill, LV_OBJ_FLAG_HIDDEN);
+  } else { lv_obj_add_flag(d.pill, LV_OBJ_FLAG_HIDDEN); if (d.big) lv_obj_set_width(d.big, d.w - 2 * BORDER_W - 14); lbl_set(d.pill_l, ""); }
+  if (fi >= 0) {
+    const MSConv& c = conv_buf[fi];
+    fmt_age(age, sizeof(age), c.ts);
+    if (d.w < 110) {   // narrow card (landscape beside the rail): the unread count is the big number, the chat under it
+      char nb[8]; snprintf(nb, sizeof(nb), "%d", total > 99 ? 99 : total);
+      big_set(d, nb, C_AREA_CHATS);
+      lv_obj_add_flag(d.pill, LV_OBJ_FLAG_HIDDEN);
+      if (c.ts) snprintf(buf, sizeof(buf), "%s · %s", c.name, age); else snprintf(buf, sizeof(buf), "%s", c.name);
+    } else {
+      big_set(d, c.name, C_TEXT);
+      if (c.ts) snprintf(buf, sizeof(buf), "%s · %s", age, c.last[0] ? c.last : "..."); else snprintf(buf, sizeof(buf), "%s", c.last[0] ? c.last : "...");
+    }
+    lbl_set(d.sub, buf);
+    a_kind = c.kind; memcpy(a_key, c.key, 6); strlcpy(a_name, c.name, sizeof(a_name));
+  } else {
+    a_kind = -1;
+    big_set(d, n ? "All read" : "No chats", C_MUTED);
+    if (n) { fmt_age(age, sizeof(age), conv_buf[0].ts); snprintf(buf, sizeof(buf), "Last: %s%s%s", conv_buf[0].name, conv_buf[0].ts ? " · " : "", conv_buf[0].ts ? age : ""); }
+    else snprintf(buf, sizeof(buf), "Messages show here");
+    lbl_set(d.sub, buf);
+  }
+}
+
+static void card_nodes(int nheard) {
+  Dash& d = dc[D_NODES];
+  char buf[96], age[12];
+  snprintf(buf, sizeof(buf), "%d", the_mesh.getNumContacts());
+  big_set(d, buf, C_TEXT);
+  int hh = heard_last_hour(heard_buf, nheard), bi = -1;
+  for (int i = 0; i < nheard; i++) if (heard_buf[i].name[0] && (bi < 0 || heard_buf[i].recv_timestamp > heard_buf[bi].recv_timestamp)) bi = i;
+  if (bi >= 0) { fmt_age(age, sizeof(age), heard_buf[bi].recv_timestamp); snprintf(buf, sizeof(buf), "%d%s live · %s %s", hh, hh >= HEARD_MAX ? "+" : "", heard_buf[bi].name, age); }
+  else snprintf(buf, sizeof(buf), "%d live · none heard yet", hh);
+  lbl_set(d.sub, buf);
+  lbl_color(d.sub, hh ? C_TEXT : C_MUTED);
+}
+
+static void card_mesh() {
+  Dash& d = dc[D_MESH];
+  char buf[64], snr[24] = "";
+  mx_advance(millis());
+  if (h_chart && chart_seen != mx_seq) {
+    chart_seen = mx_seq;
+    int32_t* ys = lv_chart_get_y_array(h_chart, h_ser);
+    uint32_t cov_slots = mx_first_ms ? (millis() - mx_first_ms) / SLOT_MS + 1 : 0;
+    int mxv = 4;
+    for (int i = 0; i < SLOTS; i++) {   // oldest on the left, the current 5 min on the right
+      int age = SLOTS - 1 - i, j = (int)((mx_slot + SLOTS - age) % SLOTS);
+      if ((uint32_t)age >= cov_slots) { ys[i] = LV_CHART_POINT_NONE; continue; }
+      ys[i] = mx_pk[j];
+      if (mx_pk[j] > mxv) mxv = mx_pk[j];
+    }
+    lv_chart_set_range(h_chart, LV_CHART_AXIS_PRIMARY_Y, 0, mxv);
+    lv_chart_refresh(h_chart);
+  }
+  int8_t lr, ls; uint32_t la;
+  if (MSUplink::lastHeard(lr, ls, la)) snprintf(snr, sizeof(snr), " · SNR %.1f", ls / 4.0f);
+  else if (const MSCmd::Reply* rr = MSCmd::lastRadio()) { if (mx_have_pk && mx_last_pk) snprintf(snr, sizeof(snr), " · SNR %.1f", rr->last_snr4 / 4.0f); }
+  uint32_t cov = mx_covered_s();
+  if (!mx_have_pk) snprintf(buf, sizeof(buf), "Counting packets...");
+  else if (cov >= SLOTS * SLOT_MS / 1000) snprintf(buf, sizeof(buf), "%lu/h%s", (unsigned long)mx_packets_hour(), snr);
+  else snprintf(buf, sizeof(buf), "%lu in %lum%s", (unsigned long)mx_packets_hour(), (unsigned long)(cov / 60 ? cov / 60 : 1), snr);
+  lbl_set(d.sub, buf);
+}
+
+static void card_radio() {
+  Dash& d = dc[D_RADIO];
+  NodePrefs* pr = T->prefs();
+  char buf[48];
+  snprintf(buf, sizeof(buf), "%.3f", pr->freq);
+  big_set(d, buf, C_TEXT);
+  snprintf(buf, sizeof(buf), "%g kHz", pr->bw);
+  if (d.right) lbl_set(d.right, buf);
+  int nf = MSRfTools::noiseNow();
+  if (nf) snprintf(buf, sizeof(buf), "SF%d · NF %d", pr->sf, nf); else snprintf(buf, sizeof(buf), "SF%d · CR%d", pr->sf, pr->cr);
+  lbl_set(d.sub, buf);
+}
+
+static void card_drive() {
+  Dash& d = dc[D_DRIVE];
+  char buf[64];
+  MSDrive::State ds = MSDrive::state();
+  MSDrive::Stats st; MSDrive::stats(st);
+  if (ds == MSDrive::IDLE) {
+    big_set(d, "Off", C_MUTED);
+    if (st.pings) snprintf(buf, sizeof(buf), "Last: %lu pings · %lu heard", (unsigned long)st.pings, (unsigned long)st.heard);
+    else snprintf(buf, sizeof(buf), "Start one from the Drive tab");
+  } else {
+    snprintf(buf, sizeof(buf), "%s %u%%", ds == MSDrive::PAUSED ? "Paused" : "Driving", (unsigned)st.heard_pct);
+    big_set(d, buf, ds == MSDrive::PAUSED ? C_AREA_RADIO : C_AREA_DRIVE);
+    snprintf(buf, sizeof(buf), "%lu pings · %lu heard", (unsigned long)st.pings, (unsigned long)st.heard);
+  }
+  lbl_set(d.sub, buf);
+}
+
+static void card_sonar() {
+  Dash& d = dc[D_SONAR];
+  char buf[64];
+  const MSNetStats::Data& nd = MSNetStats::data();
+  const char* code = nd.code[0] ? nd.code : MSUplink::iata();
+  bool share = MSUplink::shareOn(), live = MSUplink::shareMode() == MSUplink::SHARE_LIVE;
+  bool region = MSUplink::regionKnown();
+  // green: sharing and able to (live session up, or Hand off with a region); amber: sharing but waiting; grey: off
+  uint32_t col; const char* state;
+  if (!share) { col = C_MUTED; state = "Off"; }
+  else if (live) { if (MSUplink::mqttConnected()) { col = C_AREA_DRIVE; state = "Live"; } else { col = C_AREA_RADIO; state = "Waiting"; } }
+  else if (region) { col = C_AREA_DRIVE; state = "Hand off"; }
+  else { col = C_AREA_RADIO; state = "No region"; }
+  big_set(d, code && code[0] ? code : "No region", code && code[0] ? col : C_MUTED);
+  if (d.right) { lbl_set(d.right, state); lbl_color(d.right, col); }
+  const char* app = T->appConnected() ? "App linked" : "No app";
+  if (MSWifi::connected()) snprintf(buf, sizeof(buf), "Wi-Fi on · %s", app);
+  else snprintf(buf, sizeof(buf), "Wi-Fi %s · %s", MSWifi::enabled() ? "no link" : "off", app);
+  lbl_set(d.sub, buf);
 }
 
 void refresh_home() {
   if (!h_body) return;
-  int nheard = (a_unread || h_lh_name) ? recently_heard() : 0;
+  int nheard = recently_heard();
   refresh_header();
-  refresh_attention(nheard);
-  char st[40]; bool hot;
-  for (int i = 0; i < L_COUNT; i++) { launch_status(i, st, sizeof(st), &hot); tile_set_status(h_tile_st[i], st, hot); }
-  refresh_sections(nheard);
+  card_chats();
+  card_nodes(nheard);
+  card_mesh();
+  card_radio();
+  card_drive();
+  card_sonar();
 }
 
 // ------------------------------------------------------------------ background work
 static void update_near(double lat, double lon) {
   const char *nm, *st; float km;
-  if (!MSPlaces::nearest(lat, lon, &nm, &st, &km)) { near_text[0] = 0; return; }
-  if (km < 3) snprintf(near_text, sizeof(near_text), "In %s, %s", nm, st);
-  else if (km < 200) snprintf(near_text, sizeof(near_text), "Near %s, %s · %.0f km", nm, st, km);
-  else snprintf(near_text, sizeof(near_text), "No listed US place within 200 km");
+  if (!MSPlaces::nearest(lat, lon, &nm, &st, &km)) { near_text[0] = near_short[0] = 0; return; }
+  if (km < 3) { snprintf(near_text, sizeof(near_text), "In %s, %s", nm, st); snprintf(near_short, sizeof(near_short), "%s", nm); }
+  else if (km < 200) { snprintf(near_text, sizeof(near_text), "Near %s, %s · %.0f km", nm, st, km); snprintf(near_short, sizeof(near_short), "near %s", nm); }
+  else { snprintf(near_text, sizeof(near_text), "No listed US place within 200 km"); near_short[0] = 0; }
+}
+
+// "Choose what Home shows" was retired with the fixed six-card Home: its saved choice (NVS "mshome") is wiped once
+static void forget_old_prefs() {
+  Preferences p;
+  bool had = false;
+  if (p.begin("mshome", true)) { had = p.isKey("mask") || p.isKey("chart"); p.end(); }
+  if (had && p.begin("mshome", false)) { p.clear(); p.end(); }
 }
 
 // ------------------------------------------------------------------ region data: refresh on request and every 6 hours
@@ -664,16 +458,17 @@ static void region_loop(uint32_t now) {
 
 void home_loop() {
   static bool started = false; static uint32_t next_pos = 0;
-  if (!started) { started = true; if (!prefs_loaded) prefs_load(); MSSensorLog::begin(T->sensors(), T->board()); }
+  if (!started) { started = true; forget_old_prefs(); MSSensorLog::begin(T->sensors(), T->board()); }
   MSSensorLog::loop();
   uint32_t now = millis();
+  mx_poll(now);
   if ((int32_t)(now - next_pos) >= 0) {
     next_pos = now + 10000;
     double la, lo;
     bool ok = my_position(la, lo);
     MSNetStats::setPosition(ok, la, lo);
     if (ok && (fabs(la - near_lat) > 0.005 || fabs(lo - near_lon) > 0.005)) { near_lat = la; near_lon = lo; update_near(la, lo); }
-    if (!ok) near_text[0] = 0, near_lat = near_lon = 1000;
+    if (!ok) near_text[0] = near_short[0] = 0, near_lat = near_lon = 1000;
   }
   MSNetStats::loop();
   static Page shown = P_HOME; static bool was = false;
@@ -684,9 +479,18 @@ void home_loop() {
 }
 
 // ------------------------------------------------------------------ console
+static void dump_card(const char* name, const Dash& d) {
+  Serial.printf("HOME %s big=\"%s\" sub=\"%s\" right=\"%s\"\n", name, d.big ? lv_label_get_text(d.big) : "",
+                d.sub ? lv_label_get_text(d.sub) : "", d.right ? lv_label_get_text(d.right) : "");
+}
 bool home_console(const char* cmd, const char* arg) {
   if (strcmp(cmd, "home") == 0) {
-    Serial.printf("HOME mask=0x%02X chart=%d near=\"%s\"\n", (unsigned)w_mask, chart_series, near_text);
+    Serial.printf("HOME near=\"%s\" date=\"%s\" place=\"%s\"\n", near_text, h_date ? lv_label_get_text(h_date) : "", h_place ? lv_label_get_text(h_place) : "");
+    static const char* NAMES[D_COUNT] = { "chats", "nodes", "mesh", "radio", "drive", "sonar" };
+    if (h_body) for (int i = 0; i < D_COUNT; i++) dump_card(NAMES[i], dc[i]);
+    Serial.printf("HOME mesh slots(oldest..now)=");
+    for (int i = SLOTS - 1; i >= 0; i--) Serial.printf("%u%s", mx_pk[(mx_slot + SLOTS - i) % SLOTS], i ? "," : "");
+    Serial.printf(" pk_recv=%lu air_rx=%lu covered=%lus busy=%d%%\n", (unsigned long)mx_last_pk, (unsigned long)mx_last_air, (unsigned long)mx_covered_s(), mx_busy_pct());
     int n = MSSensorLog::count();
     const MSSensorLog::Sample* s = MSSensorLog::at(n - 1);
     if (s) Serial.printf("HOME sensors %d samples, last ts=%lu temp=%.1f%s press=%.1f batt=%umV flags=%u\n", n, (unsigned long)s->ts, s->temp10 / 10.0f,
@@ -698,11 +502,8 @@ bool home_console(const char* cmd, const char* arg) {
                   (long)d.repeaters_total, (long)d.observers_online, (long)d.packets24h, (long)d.packets_hour, (long)d.messages24h);
     return true;
   }
-  if (strcmp(cmd, "homeshow") == 0 && arg) {   // homeshow <hex mask>: bit 0 big clock, 2 attention row ... 7 network
-    w_mask = strtoul(arg, nullptr, 16) & ((1u << W_COUNT) - 1);
-    prefs_save();
-    if (h_sect) { build_attention(); build_sections(); refresh_home(); }
-    Serial.printf("OK home mask 0x%02X\n", (unsigned)w_mask);
+  if (strcmp(cmd, "homeshow") == 0) {   // retired with the chooser: Home is six fixed cards
+    Serial.println("OK homeshow retired: Home shows six fixed cards (chats, nodes, mesh, radio, drive, MeshSonar)");
     return true;
   }
   if (strcmp(cmd, "sense") == 0) {
@@ -734,6 +535,9 @@ bool home_console(const char* cmd, const char* arg) {
   return false;
 }
 
-bool consoleExtra(const char* cmd, const char* arg) { return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg); }
+bool consoleExtra(const char* cmd, const char* arg) {
+  return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) ||
+         MSScopes::console(cmd, arg) || sos_console(cmd, arg) || beacon_console(cmd, arg);
+}
 
 }  // namespace MSUI

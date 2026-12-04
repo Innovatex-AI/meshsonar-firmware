@@ -21,6 +21,7 @@
 #include "MSThemePal.h"
 #include "MSHomeData.h"
 #include "MSPlaceLabels.h"
+#include "MSBoard.h"
 #include <math.h>
 #include <new>
 #include <helpers/AdvertDataHelpers.h>
@@ -310,6 +311,77 @@ static void draw_places(lv_layer_t* layer, const lv_area_t& clip, const lv_area_
   }
 }
 
+// ---- the tile frame buffer, drawn progressively: one screen tile (256 x 256 at most) per step, until FB_BUDGET_MS is
+// used up in this loop pass (at least one tile per pass); map_loop() calls fb_step() again until all nine are done.
+static const uint32_t FB_BUDGET_MS = 40;
+static bool fb_job_on = false; static int fb_job_next = 0, fb_job_tx0 = 0, fb_job_ty0 = 0;
+static uint32_t fb_ms_total = 0, fb_ms_worst = 0, fb_passes = 0;   // serial "map prof"
+static void fb_step() {
+  if (!fb_job_on || !m_fb || !m_fb_img) return;
+  uint32_t t0 = millis();
+  int W = m_fb_w, H = m_fb_h, n = 1 << m_fb_z, z0 = m_fb_z;
+  double left = m_fb_left, top = m_fb_top;
+  bool online = online_on();
+  const uint16_t BG = theme_map_bg565();   // the view background (0x0D1B26 in Dark)
+  const uint16_t* pal = theme_map_pal(PACK.pal565());   // Amber night recolours the map
+  int drawn = 0, ax1 = W, ay1 = H, ax2 = -1, ay2 = -1;   // area drawn in this pass (only it is redrawn on screen)
+  while (fb_job_next < 9 && (drawn == 0 || millis() - t0 < FB_BUDGET_MS)) {
+    int i = fb_job_next % 3, j = fb_job_next / 3;
+    fb_job_next++;
+    int tx = fb_job_tx0 + i, ty = fb_job_ty0 + j;
+    int sx = (int)lround(tx * 256.0 - left), sy = (int)lround(ty * 256.0 - top);
+    if (!(sx < W && sy < H && sx + 256 > 0 && sy + 256 > 0)) continue;
+    int x0 = sx < 0 ? 0 : sx, x1 = sx + 256 > W ? W : sx + 256;
+    int y0 = sy < 0 ? 0 : sy, y1 = sy + 256 > H ? H : sy + 256;
+    drawn++;
+    if (x0 < ax1) ax1 = x0; if (y0 < ay1) ay1 = y0; if (x1 - 1 > ax2) ax2 = x1 - 1; if (y1 - 1 > ay2) ay2 = y1 - 1;
+    bool in_world = tx >= 0 && ty >= 0 && tx < n && ty < n;
+    const uint8_t* t = nullptr;
+    int r = -1, k = 0, z = z0, x = tx, y = ty;
+    if (in_world) {
+      if (!(z0 <= 14 && PACK.packHas(z0, tx, ty)) && m_unl_n < 9) m_unl[m_unl_n++] = { sx, sy, sx + 255, sy + 255 };
+      for (k = 0; k <= 4 && z >= 0; k++) {
+        if (z <= 14) { r = PACK.get(z, x, y, &t); if (r >= 0) break; }
+        x >>= 1; y >>= 1; z--;
+      }
+      // online: ask for the tile at this zoom (or z14 when zoomed past it) when we only have a coarser one
+      if (online && r != 0) {
+        int oz = z0 > 14 ? 14 : z0;
+        bool have_exact = r == 1 && z >= oz;
+        if (!have_exact && oz >= ONLINE_MIN_Z) {
+          int qx = tx >> (z0 - oz), qy = ty >> (z0 - oz);
+          if (!MSMapNet::tileMissing(oz, qx, qy)) MSMapNet::requestTile(oz, qx, qy);
+        }
+      }
+    }
+    if (r != 1 || !t) {
+      for (int py = y0; py < y1; py++) { uint16_t* d = m_fb + py * W; for (int px = x0; px < x1; px++) d[px] = BG; }
+    } else {
+      // this screen tile is the (ox, oy) part of a tile k zoom levels coarser: each source pixel covers 2^k
+      int ox = (tx - (x << k)) * 256, oy = (ty - (y << k)) * 256;
+      for (int py = y0; py < y1; py++) {
+        const uint8_t* row = t + ((oy + py - sy) >> k) * 128;
+        uint16_t* d = m_fb + py * W;
+        for (int px = x0; px < x1; px++) {
+          int u = (ox + px - sx) >> k;
+          uint8_t b = row[u >> 1];
+          d[px] = pal[(u & 1) ? (b & 0x0F) : (b >> 4)];
+        }
+      }
+    }
+  }
+  lv_image_cache_drop(&m_fb_dsc);
+  if (drawn) {
+    lv_area_t oa; lv_obj_get_coords(m_fb_img, &oa);
+    lv_area_t a = { (int32_t)(oa.x1 + ax1), (int32_t)(oa.y1 + ay1), (int32_t)(oa.x1 + ax2), (int32_t)(oa.y1 + ay2) };
+    lv_obj_invalidate_area(m_fb_img, &a);
+  }
+  if (fb_job_next >= 9) { fb_job_on = false; place_labels_pick(); lv_obj_invalidate(m_ovl); }
+  uint32_t dt = millis() - t0;
+  fb_ms_total += dt; fb_passes++; if (dt > fb_ms_worst) fb_ms_worst = dt;
+  MSBoard::secAdd(MSBoard::SEC_UI_MAP, dt);
+}
+
 static void map_layout() {
   if (!m_view) return;
   int W = MW, H = MH;
@@ -325,48 +397,9 @@ static void map_layout() {
   bool redraw = m_fb && m_fb_img && (m_fb_dirty || mz != m_fb_z || left != m_fb_left || top != m_fb_top || W != m_fb_w || H != m_fb_h);
   if (redraw) {
     m_fb_dirty = false; m_fb_z = mz; m_fb_left = left; m_fb_top = top; m_fb_w = W; m_fb_h = H;
-    const uint16_t BG = theme_map_bg565();   // the view background (0x0D1B26 in Dark)
-    for (int i = 0; i < W * H; i++) m_fb[i] = BG;
-    const uint16_t* pal = theme_map_pal(PACK.pal565());   // Amber night recolours the map
-    m_unl_n = 0;
-    for (int j = 0; j < 3; j++) {
-      for (int i = 0; i < 3; i++) {
-        int tx = tx0 + i, ty = ty0 + j;
-        int sx = (int)lround(tx * 256.0 - left), sy = (int)lround(ty * 256.0 - top);
-        bool visible = sx < W && sy < H && sx + 256 > 0 && sy + 256 > 0 && tx >= 0 && ty >= 0 && tx < n && ty < n;
-        if (!visible) continue;
-        if (!(mz <= 14 && PACK.packHas(mz, tx, ty)) && m_unl_n < 9) m_unl[m_unl_n++] = { sx, sy, sx + 255, sy + 255 };
-        const uint8_t* t = nullptr;
-        int r = -1, k = 0, z = mz, x = tx, y = ty;
-        for (k = 0; k <= 4 && z >= 0; k++) {
-          if (z <= 14) { r = PACK.get(z, x, y, &t); if (r >= 0) break; }
-          x >>= 1; y >>= 1; z--;
-        }
-        // online: ask for the tile at this zoom (or z14 when zoomed past it) when we only have a coarser one
-        if (online && r != 0) {
-          int oz = mz > 14 ? 14 : mz;
-          bool have_exact = r == 1 && z >= oz;
-          if (!have_exact && oz >= ONLINE_MIN_Z) {
-            int qx = tx >> (mz - oz), qy = ty >> (mz - oz);
-            if (!MSMapNet::tileMissing(oz, qx, qy)) MSMapNet::requestTile(oz, qx, qy);
-          }
-        }
-        if (r != 1 || !t) continue;
-        // this screen tile is the (ox, oy) part of a tile k zoom levels coarser: each source pixel covers 2^k
-        int ox = (tx - (x << k)) * 256, oy = (ty - (y << k)) * 256;
-        int x0 = sx < 0 ? 0 : sx, x1 = sx + 256 > W ? W : sx + 256;
-        int y0 = sy < 0 ? 0 : sy, y1 = sy + 256 > H ? H : sy + 256;
-        for (int py = y0; py < y1; py++) {
-          const uint8_t* row = t + ((oy + py - sy) >> k) * 128;
-          uint16_t* d = m_fb + py * W;
-          for (int px = x0; px < x1; px++) {
-            int u = (ox + px - sx) >> k;
-            uint8_t b = row[u >> 1];
-            d[px] = pal[(u & 1) ? (b & 0x0F) : (b >> 4)];
-          }
-        }
-      }
-    }
+    // progressive (0.4): the nine screen tiles are drawn a few at a time (fb_step, about 40 ms per loop pass), so a tile
+    // arriving or a pan never holds the main loop for a whole frame of decoding and copying
+    fb_job_tx0 = tx0; fb_job_ty0 = ty0; fb_job_next = 0; fb_job_on = true; m_unl_n = 0;
     memset(&m_fb_dsc, 0, sizeof(m_fb_dsc));
     m_fb_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     m_fb_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -374,8 +407,7 @@ static void map_layout() {
     m_fb_dsc.data_size = W * H * 2; m_fb_dsc.data = (const uint8_t*) m_fb;
     lv_image_cache_drop(&m_fb_dsc);
     lv_image_set_src(m_fb_img, &m_fb_dsc);
-    lv_obj_invalidate(m_fb_img);
-    place_labels_pick();
+    fb_step();
   }
   // markers
   if (M) {
@@ -1286,6 +1318,7 @@ void map_loop(uint32_t now) {
   bool visible = cur_page == P_MAP && m_view && m_host && !lv_obj_has_flag(m_host, LV_OBJ_FLAG_HIDDEN);   // Drive: Live tab only
   drive_coverage_loop(now, cur_page == P_MAP);   // Drive sheet "Coverage now": listens while the Drive tab is open
   if (cur_page == P_MAP) drive_ui_tick(false);
+  if (fb_job_on && visible) fb_step();   // the tile frame buffer, a few tiles per pass
 
   // finished online tile: into the cache, then lay the view out again
   int z, x, y, r; const uint8_t* i4;

@@ -371,9 +371,9 @@ void refresh_update(bool lists) {
   uint32_t vin = MSOta::validInSeconds();
   if (MSOta::pendingVerify())
     snprintf(t, sizeof(t), "MeshSonar firmware %s\nMeshCore core %s (unchanged)\nSlot %s · new: kept in %u s if it keeps running",
-             MS_FW_VERSION, FIRMWARE_VERSION, MSOta::runningSlot(), (unsigned)vin);
+             MS_FW_VERSION, MS_CORE_VERSION, MSOta::runningSlot(), (unsigned)vin);
   else
-    snprintf(t, sizeof(t), "MeshSonar firmware %s\nMeshCore core %s (unchanged)\nSlot %s", MS_FW_VERSION, FIRMWARE_VERSION, MSOta::runningSlot());
+    snprintf(t, sizeof(t), "MeshSonar firmware %s\nMeshCore core %s (unchanged)\nSlot %s", MS_FW_VERSION, MS_CORE_VERSION, MSOta::runningSlot());
   lv_label_set_text(u_this, t);
 
   set_btn_colors(u_stable, !MSOta::beta());

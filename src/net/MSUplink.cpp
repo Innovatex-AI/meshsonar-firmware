@@ -79,6 +79,11 @@ static portMUX_TYPE q_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t next_seq = 1;
 static uint32_t sent_ring[64]; static int sent_ring_i = 0;   // recently sent live (so a later log write does not mark them)
 static uint32_t backlog_sent = 0;
+// Hand off v2 (docs/handoff-protocol.md): the newest records heard in Hand off mode, so MSHandoff can push each one to the
+// app at once (PUSH_LIVE_REC) while it also stays in the backlog until the app acks it. PSRAM, 16 records.
+static const int RECENT_N = 16;
+static Rec* recent = nullptr;
+static int recent_w = 0, recent_n = 0;
 struct Flight { int msg_id; uint32_t seq; uint32_t at; };
 static Flight flight[16]; static int nflight = 0;
 static volatile int ack_ring[32]; static volatile uint32_t ack_w = 0; static uint32_t ack_r = 0;
@@ -195,6 +200,9 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
 
   portENTER_CRITICAL(&q_mux);
   if (pend_n < PEND_MAX) pend[pend_n++] = r;
+  if (recent && r.shared && share_mode == SHARE_HANDOFF) {
+    recent[recent_w] = r; recent_w = (recent_w + 1) % RECENT_N; if (recent_n < RECENT_N) recent_n++;
+  }
   if (share_mode == SHARE_LIVE) {   // Hand off: no live queue, everything goes through the flash backlog
     if (q_count == QMAX) { q_head = (q_head + 1) % QMAX; q_count--; dropped++; }   // oldest leaves the live queue; the backlog still has it
     int slot = (q_head + q_count) % QMAX;
@@ -574,6 +582,7 @@ void begin(MultiSerialInterface* mux) {
   pend = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   flushbuf = (Rec*) heap_caps_calloc(PEND_MAX, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   rf_ring = (RfPkt*) heap_caps_calloc(48, sizeof(RfPkt), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  recent = (Rec*) heap_caps_calloc(RECENT_N, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Preferences p;
   if (p.begin("msup", true)) { next_seq = p.getUInt("seq", 1) + 100; uint32_t m = p.getUInt("bkmax", BACKLOG_MAX_DEFAULT); backlog_max_s = m == 3300 ? BACKLOG_MAX_DEFAULT : m; p.end(); }   // +100: skip any unsaved tail
   boot_seq = next_seq;
@@ -755,6 +764,22 @@ static Cursor hb;   // HTTPS batch (MS_HTTPS_BATCH)
 uint32_t pendingCount() { return bk_count(); }
 void setPhoneLive(bool on) { if (on != phone_live) Serial.printf("HANDOFF phone live %s\n", on ? "on" : "off"); phone_live = on; }
 bool phoneLive() { return phone_live; }
+
+bool liveAfter(uint32_t seq, HandRec& o) {   // the oldest recent record with a seq above `seq`
+  bool found = false;
+  portENTER_CRITICAL(&q_mux);
+  for (int i = 0; i < recent_n && recent; i++) {
+    const Rec& x = recent[(recent_w - recent_n + i + RECENT_N) % RECENT_N];
+    if (x.seq > seq) {
+      o.seq = x.seq; o.ts = x.ts; o.ms = x.ms; o.lat = x.lat; o.lon = x.lon; o.snr4 = x.snr4; o.rssi = x.rssi;
+      o.kind = x.kind; o.len = x.len; memcpy(o.raw, x.raw, x.len);
+      found = true; break;
+    }
+  }
+  portEXIT_CRITICAL(&q_mux);
+  return found;
+}
+uint32_t newestSeq() { return next_seq - 1; }
 uint32_t pendingFirst() { return nbk ? bk[0].from : 0; }
 uint32_t pendingLast() { return nbk ? bk[nbk - 1].to : 0; }
 uint32_t pendingAfter(uint32_t seq) {

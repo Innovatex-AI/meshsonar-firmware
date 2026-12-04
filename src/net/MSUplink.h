@@ -94,6 +94,10 @@ namespace MSUplink {
   // logged with shared = 0 (not backlog). Cleared on disconnect.
   void setPhoneLive(bool on);
   bool phoneLive();
+  // Hand off v2: a record heard in Hand off mode with a seq above `seq`, from a 16-record RAM ring (it is also in the
+  // backlog until acked). newestSeq: the last seq given out.
+  bool liveAfter(uint32_t seq, HandRec& out);
+  uint32_t newestSeq();
   uint32_t pendingFirst();                 // 0 when none
   uint32_t pendingLast();
   uint32_t pendingAfter(uint32_t seq);     // pending with a seq above this

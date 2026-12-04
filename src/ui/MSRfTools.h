@@ -16,7 +16,8 @@ static const int NOISE_MINUTES = 1440;
 static const int8_t NO_SAMPLE = -128;
 int  noiseNow();                                  // dBm, 0 = MeshCore has not measured it yet
 bool noiseSampleNow();                            // takes this minute's sample now (console); false = no value yet
-uint32_t noiseSamples();                          // samples taken since start
+uint32_t noiseSamples();
+void noiseSaveNow();                              // console: save the 24 h history now (normally every 30 min)                          // samples taken since start
 // the last n minutes, oldest first, NO_SAMPLE where none was taken (n <= NOISE_MINUTES)
 void noiseMinutes(int8_t* out, int n);
 struct Hour { int8_t avg, lo, hi; uint8_t n; };   // n = minutes sampled in that hour (0 = no data)

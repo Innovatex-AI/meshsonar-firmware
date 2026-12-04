@@ -577,6 +577,7 @@ bool rftools_console(const char* cmd, const char* arg) {
   }
   if (strcmp(cmd, "noise") == 0) {   // noise [sample|show]: the trend; sample takes this minute's sample now; show opens the view
     if (arg && strcmp(arg, "sample") == 0) Serial.printf("OK noise sample %s\n", MSRfTools::noiseSampleNow() ? "taken" : "not taken (no value yet)");
+    if (arg && strcmp(arg, "save") == 0) { MSRfTools::noiseSaveNow(); Serial.println("OK noise history saved (needs the clock set)"); }
     if (arg && strcmp(arg, "show") == 0) { ui_wake(); rftools_open(RT_NOISE); }
     int lo, avg, hi; bool any = MSRfTools::noiseSummary(lo, avg, hi);
     Serial.printf("NOISE now=%d dBm samples=%lu", MSRfTools::noiseNow(), (unsigned long)MSRfTools::noiseSamples());

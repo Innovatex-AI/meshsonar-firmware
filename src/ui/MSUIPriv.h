@@ -260,4 +260,7 @@ void map_set_viewport(int x, int y, int w, int h);
 void map_center_place(char* out, size_t n);
 bool drive_snr_weak(int8_t snr4);
 void map_opts_open();   // the map's layer options (from Drive settings)
+// Drive v2 (0.4): the dock at the bottom of the Drive map changed height (drive_bar_height()): the map moves its
+// attribution, scale bar and node card above it
+void map_bottom_changed();
 }

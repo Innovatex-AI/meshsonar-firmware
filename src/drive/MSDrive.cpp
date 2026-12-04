@@ -101,9 +101,14 @@ static HdrRec* cur_hdr = nullptr;    // its header (PSRAM)
 
 // working set (PSRAM)
 static Point* pts = nullptr; static int npts = 0;
-static int8_t* snrs = nullptr; static int nsnr = 0;
-struct Rep { uint8_t rep[3]; uint8_t hs; uint16_t count; int8_t best; };
+struct ELog { uint16_t pt; uint8_t rep; int8_t snr4; };   // one echo: ping point (0xFFFF = none), repeater slot, SNR x4
+static ELog* snrs = nullptr; static int nsnr = 0;
+struct Rep { uint8_t rep[3]; uint8_t hs; uint16_t count; int8_t best, worst; int32_t sum; };
 static Rep* reps = nullptr; static int nreps = 0;
+static uint8_t rep_ord[64];          // repeater slots, most pings first (slots never move: the echo log points at them)
+static const int MAX_TW = 1024;
+static TwoWay* tws = nullptr; static int ntw = 0;
+static bool brk_next = true;         // the next point starts a new stretch (start, resume)
 static uint32_t s_pings = 0, s_heard = 0, s_dist = 0, s_end = 0, s_skipped = 0;
 static uint32_t s_tw_asked = 0, s_tw_ok = 0; static bool s_tw_known = true;   // two-way checks of this drive (Drive Stats)
 static uint32_t ver = 1;
@@ -290,34 +295,41 @@ static void prune(uint32_t extra) {
 // ------------------------------------------------------------------ working set
 static bool alloc_ws() {
   if (!pts) pts = (Point*) ps_alloc(sizeof(Point) * MAX_POINTS);
-  if (!snrs) snrs = (int8_t*) ps_alloc(MAX_SNRS);
+  if (!snrs) snrs = (ELog*) ps_alloc(sizeof(ELog) * MAX_SNRS);
+  if (!tws) tws = (TwoWay*) ps_alloc(sizeof(TwoWay) * MAX_TW);
   if (!reps) reps = (Rep*) ps_alloc(sizeof(Rep) * MAX_REPS);
   if (!P) P = (Cur*) ps_alloc(sizeof(Cur));
   if (!cur_hdr) cur_hdr = (HdrRec*) ps_alloc(sizeof(HdrRec));
   if (!idx) idx = (Idx*) ps_alloc(sizeof(Idx) * MAX_DRIVES);
-  return pts && snrs && reps && P && cur_hdr && idx;
+  return pts && snrs && tws && reps && P && cur_hdr && idx;
 }
-static void ws_clear() { npts = nsnr = nreps = 0; s_pings = s_heard = s_dist = s_end = s_skipped = 0; s_tw_asked = s_tw_ok = 0; s_tw_known = true; ver++; }
+static void ws_clear() { npts = nsnr = nreps = ntw = 0; brk_next = true; s_pings = s_heard = s_dist = s_end = s_skipped = 0; s_tw_asked = s_tw_ok = 0; s_tw_known = true; ver++; }
 static void add_point(int32_t lat, int32_t lon, uint32_t ts, uint8_t ping, uint8_t heard, uint8_t nrep, int8_t best) {
   if (npts >= MAX_POINTS) return;
-  pts[npts++] = { lat, lon, ts, ping, heard, nrep, best };
+  pts[npts++] = { lat, lon, ts, ping, heard, nrep, best, (uint8_t)(brk_next ? 1 : 0) };
+  brk_next = false;
   ver++;
 }
-static void sort_reps() {
-  for (int i = 1; i < nreps; i++) { Rep r = reps[i]; int j = i - 1; while (j >= 0 && reps[j].count < r.count) { reps[j + 1] = reps[j]; j--; } reps[j + 1] = r; }
+static void sort_reps() {   // order only: the slots stay where they are
+  for (int i = 0; i < nreps; i++) rep_ord[i] = (uint8_t)i;
+  for (int i = 1; i < nreps; i++) { uint8_t r = rep_ord[i]; int j = i - 1; while (j >= 0 && reps[rep_ord[j]].count < reps[r].count) { rep_ord[j + 1] = rep_ord[j]; j--; } rep_ord[j + 1] = r; }
 }
-static void note_echoes(const Echo* e, int n) {
+// the echoes of one ping; pt = its point in the working set (-1 = none)
+static void note_echoes(const Echo* e, int n, int pt) {
   for (int k = 0; k < n; k++) {
-    if (nsnr < MAX_SNRS) snrs[nsnr++] = e[k].snr4;
     int f = -1;
     for (int i = 0; i < nreps; i++) if (reps[i].hs == e[k].hs && memcmp(reps[i].rep, e[k].rep, e[k].hs) == 0) { f = i; break; }
-    if (f < 0 && nreps < MAX_REPS) { f = nreps++; memset(&reps[f], 0, sizeof(Rep)); memcpy(reps[f].rep, e[k].rep, e[k].hs); reps[f].hs = e[k].hs; reps[f].best = -128; }
+    if (f < 0 && nreps < MAX_REPS) { f = nreps++; memset(&reps[f], 0, sizeof(Rep)); memcpy(reps[f].rep, e[k].rep, e[k].hs); reps[f].hs = e[k].hs; reps[f].best = -128; reps[f].worst = 127; }
+    if (nsnr < MAX_SNRS) snrs[nsnr++] = { (uint16_t)(pt >= 0 ? pt : 0xFFFF), (uint8_t)(f >= 0 ? f : 0xFF), e[k].snr4 };
     if (f < 0) continue;
     if (reps[f].count < 65535) reps[f].count++;
     if (e[k].snr4 > reps[f].best) reps[f].best = e[k].snr4;
+    if (e[k].snr4 < reps[f].worst) reps[f].worst = e[k].snr4;
+    reps[f].sum += e[k].snr4;
   }
   sort_reps();
 }
+static void note_two_way(int8_t in4, int8_t out4) { if (ntw < MAX_TW) tws[ntw++] = { in4, out4 }; }
 static void best_of(const Echo* e, int n, int8_t& best) { best = -128; for (int k = 0; k < n; k++) if (e[k].snr4 > best) best = e[k].snr4; }
 
 // reads a drive file into the working set (the Map trail and the stats); returns the last record time
@@ -341,14 +353,15 @@ static uint32_t load_drive(uint32_t id, uint32_t* pings, uint32_t* heard) {
         EchoRec er; if (f.read((uint8_t*)&er, sizeof(er)) != sizeof(er)) { ok = false; break; }
         memcpy(e[k].rep, er.rep, 3); e[k].hs = (er.meta & 3) + 1; e[k].hops = er.meta >> 2; e[k].snr4 = er.snr4; e[k].rssi = er.rssi; e[k].delay = er.delay_ms;
       }
-      if (ok && (r.flags & PF_NEIGH)) { NeighRec nb; if (f.read((uint8_t*)&nb, sizeof(nb)) != sizeof(nb)) ok = false; else s_tw_ok++; }
+      if (ok && (r.flags & PF_NEIGH)) { NeighRec nb; if (f.read((uint8_t*)&nb, sizeof(nb)) != sizeof(nb)) ok = false; else { s_tw_ok++; note_two_way(nb.snr_in4, nb.snr_out4); } }
       if (!ok) break;
       s_tw_known = false;   // the file keeps answers only, not how many checks were asked
       np++; if (r.n_echo) nh++;
       if (cur_hdr->start < CLOCK_MIN) cur_hdr->start = r.ts;
-      note_echoes(e, r.n_echo);
       int8_t best; best_of(e, r.n_echo, best);
+      int before = npts;
       add_point(r.lat_e6, r.lon_e6, r.ts, 1, r.n_echo ? 1 : 0, r.n_echo, best);
+      note_echoes(e, r.n_echo, npts > before ? npts - 1 : -1);
       if (have_prev) dist += hav_m(pla, plo, r.lat_e6, r.lon_e6);
       pla = r.lat_e6; plo = r.lon_e6; have_prev = true;
       last_ts = r.ts;
@@ -424,6 +437,7 @@ bool setPaused(bool on) {
     if (pause_since && now > pause_since) paused_total_s += now - pause_since;
     pause_since = 0;
     have_track = false; have_trail = false;   // no distance or trail line across the paused stretch
+    brk_next = true;                          // the next point starts a new stretch (Drive Stats: no distance across it)
     set_status("Driving");
   }
   return true;
@@ -444,7 +458,7 @@ void stats(Stats& o) {
   if (nsnr > 0) {
     o.has_snr = true;
     uint16_t cnt[256] = {};   // SNR x4 is an int8: count each value, then walk to the middle
-    for (int i = 0; i < nsnr; i++) cnt[(uint8_t)(snrs[i] + 128)]++;
+    for (int i = 0; i < nsnr; i++) cnt[(uint8_t)(snrs[i].snr4 + 128)]++;
     int half = nsnr / 2, acc = 0; bool med = false;
     for (int v = 0; v < 256; v++) {
       if (!cnt[v]) continue;
@@ -463,11 +477,23 @@ int lastPing(LastEcho* out, int max, bool* listening_now) {
 }
 uint8_t radioSf() { return T && T->prefs() ? T->prefs()->sf : 0; }
 int repeaterCount() { return nreps; }
-bool repeaterAt(int i, Repeater& o) {
-  if (!reps || i < 0 || i >= nreps) return false;
-  hex(o.hex, reps[i].rep, reps[i].hs); o.count = reps[i].count; o.best_snr4 = reps[i].best;
+bool repeaterById(int id, Repeater& o) {
+  if (!reps || id < 0 || id >= nreps) return false;
+  const Rep& r = reps[id];
+  hex(o.hex, r.rep, r.hs); o.count = r.count; o.best_snr4 = r.best; o.worst_snr4 = r.count ? r.worst : r.best;
+  o.avg_snr4 = r.count ? (int8_t)(r.sum >= 0 ? (r.sum + r.count / 2) / r.count : -((-r.sum + r.count / 2) / r.count)) : r.best;
+  o.id = (uint8_t)id;
   return true;
 }
+bool repeaterAt(int i, Repeater& o) { return reps && i >= 0 && i < nreps && repeaterById(rep_ord[i], o); }
+int echoCount() { return nsnr; }
+bool echoAt(int i, EchoEntry& o) {
+  if (!snrs || i < 0 || i >= nsnr) return false;
+  o.point = snrs[i].pt == 0xFFFF ? -1 : snrs[i].pt; o.rep = snrs[i].rep; o.snr4 = snrs[i].snr4;
+  return true;
+}
+int twoWayCount() { return ntw; }
+bool twoWayAt(int i, TwoWay& o) { if (!tws || i < 0 || i >= ntw) return false; o = tws[i]; return true; }
 int driveCount() { return nidx; }
 bool driveAt(int i, DriveInfo& o) {
   if (i < 0 || i >= nidx) return false;
@@ -792,7 +818,7 @@ static void finish_ping() {
   if (!saved) Serial.println("DRIVE could not save a ping");
   if (cur_hdr->start < CLOCK_MIN) cur_hdr->start = P->ts;   // started before the clock was set: the drive starts at its first ping
   s_pings++; if (P->n) s_heard++;
-  note_echoes(P->e, P->n);
+  note_echoes(P->e, P->n, npts > 0 && pts[npts - 1].ping && pts[npts - 1].heard == 2 ? npts - 1 : -1);
   int8_t best; best_of(P->e, P->n, best);
   if (npts > 0 && pts[npts - 1].ping && pts[npts - 1].heard == 2) { Point& pt = pts[npts - 1]; pt.heard = P->n ? 1 : 0; pt.repeaters = P->n; pt.best_snr4 = best; ver++; }
   int i = idx_find(cur_id);
@@ -802,7 +828,7 @@ static void finish_ping() {
   if (P->disc_sent) {   // the two-way check ran for this ping: keep its result for the Drive strip and sheet
     tw_state = P->neigh ? 1 : 2; tw_ms = result_ms;
     s_tw_asked++; if (P->neigh) s_tw_ok++;
-    if (P->neigh) { memcpy(tw_prefix, P->nb.prefix, 8); tw_in4 = P->nb.snr_in4; tw_out4 = P->nb.snr_out4; }
+    if (P->neigh) { memcpy(tw_prefix, P->nb.prefix, 8); tw_in4 = P->nb.snr_in4; tw_out4 = P->nb.snr_out4; note_two_way(tw_in4, tw_out4); }
   }
   if (P->n) set_status("Heard by %d", P->n); else set_status("Heard nothing");
   Serial.printf("DRIVE ping %s heard=%d window=%lu ms\n", P->text, P->n, (unsigned long)P->win_ms);

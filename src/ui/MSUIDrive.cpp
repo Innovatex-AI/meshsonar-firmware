@@ -174,8 +174,6 @@ static void cv_show(bool force) {
   }
 }
 
-// the map's bottom-left legend chip (heard / weak / none): the map keeps its scale bar and cards above it
-int drive_bar_height() { return lv_font_get_line_height(&ms_font_11) + 6 + 4; }
 
 static void fmt_dur(char* o, size_t n, uint32_t s) {
   if (s < 3600) snprintf(o, n, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
@@ -395,7 +393,7 @@ static lv_obj_t *d_title, *d_right, *d_tabs[TAB_N], *d_panel[TAB_N];
 static int d_tab = TAB_LIVE;
 static int d_y0 = 0, d_ch = 0;              // content top and height (below the tab row)
 // Live
-static lv_obj_t *lc_val[4], *lc_sub[4], *l_now, *l_ping, *l_stop, *l_start, *l_legend = nullptr, *l_place = nullptr;
+static lv_obj_t *l_place = nullptr;
 // Stats
 static lv_obj_t *sc_val[8], *sc_sub[8], *s_chart, *s_cap;
 // Repeaters / History
@@ -471,6 +469,7 @@ static void stop_cb(lv_event_t* e) { (void)e; MSDrive::stop(); drive_ui_tick(tru
 static void ping_cb(lv_event_t* e) {
   (void)e;
   if (MSDrive::state() != MSDrive::RUNNING) { toast("Drive", MSDrive::state() == MSDrive::PAUSED ? "Paused while a phone app is connected" : "Not driving", -1); return; }
+  if (MSDrive::paused()) { toast("Drive", "Paused: resume to ping", -1); return; }
   if (!MSDrive::pingNow()) toast("Drive", MSDrive::statusText(), -1);
   drive_ui_tick(true);
 }
@@ -486,95 +485,140 @@ static void sheet_open_cb(lv_event_t* e) {
 static void tab_show(int t);
 static void tab_cb(lv_event_t* e) { tab_show((int)(intptr_t) lv_event_get_user_data(e)); }
 
-// ---- Live
+// ---- Live (Drive v2, Andy 2026-12-04: "the panel needs to be collapsible so I can see the map. I prefer the drive live
+// to not be so cluttered"). The map fills the content area; a translucent dock at its bottom has a drag handle and two
+// states: collapsed (one row: heard %, last SNR, next, and Pause / Ping / Stop icons) and expanded (four big figures,
+// the two-way line, Pause | Ping | Stop). Tap the handle or the strip, or drag up / down, to switch; the state is kept
+// in RAM. The map's attribution, scale bar and node card sit above the dock (drive_bar_height()).
+static bool dk_open = false;                    // remembered while the radio runs
+static lv_obj_t *dk = nullptr, *dk_row, *dk_big;
+static lv_obj_t *dk_v[3], *dk_k[3];             // collapsed: value + key pairs
+static lv_obj_t *dk_ib[3], *dk_ibl[3];          // collapsed icon buttons (pause, ping, stop) and their labels
+static lv_obj_t *dk_last, *dk_start_c;          // collapsed, not driving
+static lv_obj_t *dk_bv[4], *dk_bk[4], *dk_tw, *dk_b[3], *dk_bl[3], *dk_start_e;
+static int dk_hc = 36, dk_he = 92, dk_press_y = 0;
+static const int DK_HANDLE = 10;
+
+int drive_bar_height() { return dk_open ? dk_he : dk_hc; }   // plain numbers: the map asks while it is being rebuilt
+
+static void dk_apply() {
+  if (!dk) return;
+  lv_obj_set_height(dk, dk_open ? dk_he : dk_hc);
+  lv_obj_align(dk, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  if (dk_open) { lv_obj_add_flag(dk_row, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(dk_big, LV_OBJ_FLAG_HIDDEN); }
+  else { lv_obj_remove_flag(dk_row, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(dk_big, LV_OBJ_FLAG_HIDDEN); }
+  map_bottom_changed();
+}
+static void dk_evt(lv_event_t* e) {
+  lv_event_code_t c = lv_event_get_code(e);
+  lv_indev_t* in = lv_indev_active();
+  if (!in) return;
+  lv_point_t p; lv_indev_get_point(in, &p);
+  if (c == LV_EVENT_PRESSED) { dk_press_y = p.y; return; }
+  if (c != LV_EVENT_RELEASED && c != LV_EVENT_PRESS_LOST) return;
+  int dy = p.y - dk_press_y;
+  bool was = dk_open;
+  if (dy < -12) dk_open = true;           // swipe up opens
+  else if (dy > 12) dk_open = false;      // swipe down collapses
+  else dk_open = !dk_open;                // a tap on the handle or the strip
+  if (was != dk_open) { dk_apply(); drive_ui_tick(true); }
+}
+static void pause_cb(lv_event_t* e) {
+  (void)e;
+  if (MSDrive::state() == MSDrive::IDLE) { toast("Drive", "Not driving", -1); return; }
+  if (!MSDrive::setPaused(!MSDrive::paused())) toast("Drive", MSDrive::statusText(), -1);
+  drive_ui_tick(true);
+}
+static lv_obj_t* small_label(lv_obj_t* p, const lv_font_t* f, uint32_t c, const char* t, int w) {
+  lv_obj_t* l = label(p, f, c, t);
+  lv_obj_set_size(l, w, lh(f)); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  return l;
+}
+static void tint_stop(lv_obj_t* b) {
+  lv_obj_set_style_bg_color(b, C(C_DANGER), 0); lv_obj_set_style_bg_opa(b, LV_OPA_20, 0);
+  lv_obj_set_style_border_color(b, C(C_DANGER), 0); lv_obj_set_style_border_width(b, 1, 0);
+}
+
 static void live_build(lv_obj_t* pn) {
-  bool por = portrait();
-  int W = SW, H = d_ch, gap = 4;
-  int cw, ch, cx, cy, bw;   // cards area
-  int bh = 30;
-  if (!por) {
-    int mapw = W * 57 / 100;
-    map_set_viewport(0, d_y0, mapw, H);
-    lv_obj_set_pos(pn, mapw, d_y0); lv_obj_set_size(pn, W - mapw, H);   // the panel only covers the right side
-    cx = gap; bw = W - mapw - 2 * gap; cw = (bw - gap) / 2;
-    ch = 3 + lh(&ms_font_11) + lh(&ms_font_15b) + 4;   // title + value only; the detail is the lines under the grid
-    cy = gap;
-  } else {
-    // portrait: the 2x2 cards (title and value on one line) with Ping / Stop stacked on their right, the map above
-    ch = 3 + (lh(&ms_font_15b) > lh(&ms_font_11) ? lh(&ms_font_15b) : lh(&ms_font_11)) + lh(&ms_font_11) + 3;
-    int maph = H - (2 * ch + gap) - 2 * gap;
-    map_set_viewport(0, d_y0, W, maph);
-    lv_obj_set_pos(pn, 0, d_y0 + maph); lv_obj_set_size(pn, W, H - maph);   // below the map
-    H = H - maph;
-    int colw = 62;
-    bw = W - 3 * gap - colw; cw = (bw - gap) / 2; cx = gap; cy = gap;
-    static const char* TS[4] = { "HEARD", "LAST", "NEXT", "2-WAY" };
-    static const uint32_t* TSC[4] = { &C_GOOD, &C_ACCENT, &C_MUTED, &C_BEACON };
-    for (int i = 0; i < 4; i++) {
-      lv_obj_t* k = card(pn, cw, ch);
-      lv_obj_set_style_pad_all(k, 0, 0); lv_obj_remove_flag(k, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(k, LV_OBJ_FLAG_CLICKABLE);
-      lv_obj_set_pos(k, cx + (i & 1) * (cw + gap), cy + (i >> 1) * (ch + gap));
-      lv_obj_t* t = label(k, &ms_font_11, *TSC[i], TS[i]); lv_obj_set_pos(t, 5, 3 + (lh(&ms_font_15b) - lh(&ms_font_11)) / 2);
-      lc_val[i] = label(k, &ms_font_15b, C_TEXT, "—");
-      lv_obj_set_style_text_align(lc_val[i], LV_TEXT_ALIGN_RIGHT, 0);
-      lv_obj_set_size(lc_val[i], cw - 10 - 28, lh(&ms_font_15b)); lv_label_set_long_mode(lc_val[i], LV_LABEL_LONG_DOT);
-      lv_obj_set_pos(lc_val[i], 5 + 28, 3);
-      lc_sub[i] = label(k, &ms_font_11, C_MUTED, "");
-      lv_obj_set_size(lc_sub[i], cw - 10, lh(&ms_font_11)); lv_label_set_long_mode(lc_sub[i], LV_LABEL_LONG_DOT);
-      lv_obj_set_pos(lc_sub[i], 5, 3 + lh(&ms_font_15b));
-    }
-    int bx = W - gap - colw;
-    l_now = nullptr;
-    l_ping = button(pn, colw, ch, C_SURF_HI, C_TEXT, LV_SYMBOL_UPLOAD " Ping", ping_cb, nullptr);
-    lv_obj_set_pos(l_ping, bx, cy);
-    l_stop = button(pn, colw, ch, C_SURF_HI, C_DANGER, LV_SYMBOL_STOP " Stop", stop_cb, nullptr);
-    lv_obj_set_style_bg_color(l_stop, C(C_DANGER), 0); lv_obj_set_style_bg_opa(l_stop, LV_OPA_20, 0);
-    lv_obj_set_style_border_color(l_stop, C(C_DANGER), 0); lv_obj_set_style_border_width(l_stop, 1, 0);
-    lv_obj_set_pos(l_stop, bx, cy + ch + gap);
-    l_start = button(pn, colw, 2 * ch + gap, C_GOOD, C_BG, LV_SYMBOL_PLAY "\nStart\ndrive", start_cb, nullptr);
-    lv_obj_set_style_text_font(lv_obj_get_child(l_start, 0), &ms_font_15b, 0);
-    lv_obj_set_style_text_align(lv_obj_get_child(l_start, 0), LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(l_start, bx, cy);
-  }
-  if (!por) {
-  static const char* TL[4] = { "HEARD", "LAST", "NEXT", "2-WAY" };
-  static const uint32_t* TC[4] = { &C_GOOD, &C_ACCENT, &C_MUTED, &C_BEACON };
-  for (int i = 0; i < 4; i++) {
-    lv_obj_t* k = fig_card(pn, cw, ch, TL[i], *TC[i], &lc_val[i], &lc_sub[i]);
-    lv_obj_set_pos(k, cx + (i & 1) * (cw + gap), cy + (i >> 1) * (ch + gap));
-    lv_obj_add_flag(lc_sub[i], LV_OBJ_FLAG_HIDDEN);   // kept for set_fig; the detail goes under the grid
-  }
-  int y = cy + 2 * ch + 2 * gap;
-  int by = H - bh - gap;
-  l_now = label(pn, &ms_font_11, C_TEXT, "");
-  int nl = (by - y - 2) / lh(&ms_font_11); if (nl < 1) nl = 1;
-  lv_obj_set_size(l_now, bw, nl * lh(&ms_font_11)); lv_label_set_long_mode(l_now, LV_LABEL_LONG_WRAP);
-  lv_obj_set_pos(l_now, cx, y);
-  int b2 = (bw - gap) / 2;
-  l_ping = button(pn, b2, bh, C_SURF_HI, C_TEXT, LV_SYMBOL_UPLOAD " Ping", ping_cb, nullptr);
-  lv_obj_set_pos(l_ping, cx, by);
-  l_stop = button(pn, b2, bh, C_SURF_HI, C_DANGER, LV_SYMBOL_STOP " Stop", stop_cb, nullptr);
-  lv_obj_set_style_bg_color(l_stop, C(C_DANGER), 0); lv_obj_set_style_bg_opa(l_stop, LV_OPA_20, 0);
-  lv_obj_set_style_border_color(l_stop, C(C_DANGER), 0); lv_obj_set_style_border_width(l_stop, 1, 0);
-  lv_obj_set_pos(l_stop, cx + b2 + gap, by);
-  l_start = button(pn, bw, bh, C_GOOD, C_BG, LV_SYMBOL_PLAY " Start drive", start_cb, nullptr);
-  lv_obj_set_style_text_font(lv_obj_get_child(l_start, 0), &ms_font_15b, 0);
-  lv_obj_set_pos(l_start, cx, by);
-  }
-  // on the map: legend chip (bottom left) and the nearest place (top left, under the map chip)
+  int W = SW, H = d_ch;
+  map_set_viewport(0, d_y0, W, H);   // the whole content area, both orientations
+  dk_hc = DK_HANDLE + 28;
+  dk_he = DK_HANDLE + lh(&ms_font_22c) + lh(&ms_font_11) + 2 + lh(&ms_font_11) + 4 + 26 + 6;
   lv_obj_t* host = map_host();
+  lv_obj_t* par = host ? host : pn;
+  dk = box(par, W, dk_hc, C_BG, 8);
+  lv_obj_set_style_bg_opa(dk, 237, 0);   // ~93 %
+  lv_obj_set_style_radius(dk, 0, 0);
+  lv_obj_set_style_border_side(dk, LV_BORDER_SIDE_TOP, 0);
+  lv_obj_set_style_border_color(dk, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(dk, 1, 0);
+  lv_obj_remove_flag(dk, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(dk, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(dk, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_add_event_cb(dk, dk_evt, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(dk, dk_evt, LV_EVENT_RELEASED, nullptr);
+  lv_obj_add_event_cb(dk, dk_evt, LV_EVENT_PRESS_LOST, nullptr);
+  lv_obj_remove_flag(dk, LV_OBJ_FLAG_SCROLL_CHAIN);
+  lv_obj_t* hb = box(dk, 34, 4, C_MUTED, 2);
+  lv_obj_remove_flag(hb, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_align(hb, LV_ALIGN_TOP_MID, 0, 3);
+
+  // collapsed row
+  dk_row = box(dk, W, 28, NONE);
+  lv_obj_set_pos(dk_row, 0, DK_HANDLE - 1);
+  lv_obj_remove_flag(dk_row, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(dk_row, LV_OBJ_FLAG_SCROLLABLE);
+  int ibw = 30, ibh = 24, ig = 4, right = W - 4 - 3 * ibw - 2 * ig;
+  static const char* IC[3] = { MSI_PAUSE, MSI_ANTENNA, LV_SYMBOL_STOP };
+  static lv_event_cb_t ICB[3] = { pause_cb, ping_cb, stop_cb };
+  for (int i = 0; i < 3; i++) {
+    dk_ib[i] = button(dk_row, ibw, ibh, C_SURF_HI, i == 2 ? C_DANGER : C_TEXT, IC[i], ICB[i], nullptr);
+    dk_ibl[i] = lv_obj_get_child(dk_ib[i], 0);
+    if (i < 2) lv_obj_set_style_text_font(dk_ibl[i], &ms_icons_14, 0);
+    if (i == 2) tint_stop(dk_ib[i]);
+    lv_obj_set_pos(dk_ib[i], right + i * (ibw + ig), 2);
+  }
+  for (int i = 0; i < 3; i++) {
+    dk_v[i] = label(dk_row, &ms_font_15b, C_TEXT, "—");
+    dk_k[i] = label(dk_row, &ms_font_11, C_MUTED, "");
+  }
+  dk_start_c = button(dk_row, 112, ibh, C_GOOD, C_BG, LV_SYMBOL_PLAY " Start drive", start_cb, nullptr);
+  lv_obj_set_pos(dk_start_c, W - 4 - 112, 2);
+  dk_last = small_label(dk_row, &ms_font_11, C_MUTED, "", W - 112 - 16);
+  lv_obj_set_pos(dk_last, 8, (28 - lh(&ms_font_11)) / 2);
+
+  // expanded
+  dk_big = box(dk, W, dk_he - DK_HANDLE, NONE);
+  lv_obj_set_pos(dk_big, 0, DK_HANDLE);
+  lv_obj_remove_flag(dk_big, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(dk_big, LV_OBJ_FLAG_SCROLLABLE);
+  int cw = (W - 8) / 4;
+  static const char* BK[4] = { "heard", "last SNR", "next", "repeaters" };
+  for (int i = 0; i < 4; i++) {
+    dk_bv[i] = small_label(dk_big, &ms_font_22c, C_TEXT, "—", cw - 4);
+    lv_obj_set_style_text_align(dk_bv[i], LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(dk_bv[i], 4 + i * cw + 2, 0);
+    dk_bk[i] = small_label(dk_big, &ms_font_11, C_MUTED, BK[i], cw - 4);
+    lv_obj_set_style_text_align(dk_bk[i], LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(dk_bk[i], 4 + i * cw + 2, lh(&ms_font_22c));
+  }
+  int y = lh(&ms_font_22c) + lh(&ms_font_11) + 2;
+  dk_tw = small_label(dk_big, &ms_font_11, C_TEXT, "", W - 16);
+  lv_obj_set_style_text_align(dk_tw, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_pos(dk_tw, 8, y);
+  y += lh(&ms_font_11) + 4;
+  int bw = (W - 8 - 2 * 6) / 3;
+  static const char* BT[3] = { LV_SYMBOL_PAUSE " Pause", LV_SYMBOL_UPLOAD " Ping", LV_SYMBOL_STOP " Stop" };
+  for (int i = 0; i < 3; i++) {
+    dk_b[i] = button(dk_big, bw, 26, C_SURF_HI, i == 2 ? C_DANGER : C_TEXT, BT[i], ICB[i], nullptr);
+    dk_bl[i] = lv_obj_get_child(dk_b[i], 0);
+    if (i == 2) tint_stop(dk_b[i]);
+    lv_obj_set_pos(dk_b[i], 4 + i * (bw + 6), y);
+  }
+  dk_start_e = button(dk_big, W - 8, 26, C_GOOD, C_BG, LV_SYMBOL_PLAY " Start drive", start_cb, nullptr);
+  lv_obj_set_style_text_font(lv_obj_get_child(dk_start_e, 0), &ms_font_15b, 0);
+  lv_obj_set_pos(dk_start_e, 4, y);
+
+  // the place nearest the map centre: the only chip on the map (top left)
+  l_place = nullptr;
   if (host) {
-    int ch11 = lh(&ms_font_11);
-    l_legend = box(host, LV_SIZE_CONTENT, ch11 + 6, C_BG, 9);
-    lv_obj_set_style_bg_opa(l_legend, LV_OPA_70, 0);
-    lv_obj_set_style_border_color(l_legend, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(l_legend, 1, 0);
-    lv_obj_remove_flag(l_legend, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(l_legend, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_pad_hor(l_legend, 6, 0);
-    flex(l_legend, LV_FLEX_FLOW_ROW, 4);
-    struct { uint32_t c; const char* t; } it[3] = { { C_GOOD, "heard" }, { C_BEACON, "weak" }, { C_DANGER, "none" } };
-    for (int i = 0; i < 3; i++) { box(l_legend, 7, 7, it[i].c, 4); label(l_legend, &ms_font_11, C_TEXT, it[i].t); }
-    lv_obj_align(l_legend, LV_ALIGN_BOTTOM_LEFT, 4, -4);
-    lv_obj_move_foreground(l_legend);
     l_place = label(host, &ms_font_11, C_TEXT, "");
     lv_obj_set_style_bg_color(l_place, C(C_SURF), 0); lv_obj_set_style_bg_opa(l_place, LV_OPA_80, 0);
     lv_obj_set_style_pad_hor(l_place, 6, 0); lv_obj_set_style_pad_ver(l_place, 2, 0); lv_obj_set_style_radius(l_place, 9, 0);
@@ -582,76 +626,118 @@ static void live_build(lv_obj_t* pn) {
     lv_obj_set_pos(l_place, 6, 6);
     lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);
   }
+  lv_obj_move_foreground(dk);
+  dk_apply();
 }
 
+// the collapsed row: value + key pairs from the left, keys dropped (last first) when they do not all fit
+static void dk_row_layout(int avail) {
+  int wv[3], wk[3];
+  for (int i = 0; i < 3; i++) {
+    lv_point_t s;
+    lv_text_get_size(&s, lv_label_get_text(dk_v[i]), &ms_font_15b, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); wv[i] = s.x;
+    lv_text_get_size(&s, lv_label_get_text(dk_k[i]), &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); wk[i] = s.x;
+  }
+  bool key[3] = { true, true, true };
+  auto total = [&]() { int t = 0; for (int i = 0; i < 3; i++) t += wv[i] + (key[i] && wk[i] ? 3 + wk[i] : 0) + (i ? 10 : 0); return t; };
+  for (int d = 2; d >= 0 && total() > avail; d--) key[d] = false;
+  int x = 8, by = (28 - lh(&ms_font_15b)) / 2;
+  for (int i = 0; i < 3; i++) {
+    int w = wv[i]; if (x + w > avail + 8) w = avail + 8 - x; if (w < 8) w = 8;
+    lv_obj_set_size(dk_v[i], w, lh(&ms_font_15b)); lv_label_set_long_mode(dk_v[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_pos(dk_v[i], x, by);
+    x += w + 3;
+    if (key[i] && wk[i]) { lv_obj_remove_flag(dk_k[i], LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(dk_k[i], x, by + lh(&ms_font_15b) - lh(&ms_font_11) - 1); x += wk[i]; }
+    else lv_obj_add_flag(dk_k[i], LV_OBJ_FLAG_HIDDEN);
+    x += 7;
+  }
+}
+
+static uint32_t pct_color(int p) { return p >= 50 ? C_GOOD : p > 0 ? C_BEACON : C_DANGER; }
+
 static void live_tick() {
+  if (!dk) return;
   MSDrive::State stt = MSDrive::state();
-  bool on = stt != MSDrive::IDLE;
+  bool on = stt != MSDrive::IDLE, pz = MSDrive::paused();
   MSDrive::Live lv; MSDrive::live(lv);
   MSDrive::Stats st; MSDrive::stats(st);
-  uint32_t vc = on ? C_TEXT : C_MUTED;   // the last drive's figures greyed when not driving
-  char a[64], b[64];
-  // HEARD
-  if (st.pings) { snprintf(a, sizeof(a), "%u%%", st.heard_pct); snprintf(b, sizeof(b), "%u / %u", (unsigned)st.heard, (unsigned)st.pings);
-                  set_fig(lc_val[0], lc_sub[0], a, on ? (st.heard_pct >= 50 ? C_GOOD : st.heard_pct > 0 ? C_BEACON : C_DANGER) : vc, b); }
-  else set_fig(lc_val[0], lc_sub[0], "—", C_MUTED, on ? "no pings yet" : "no drive yet");
-  // LAST PING: the ping on the air or the last one, its best SNR and how many repeaters repeated it
+  char hv[16], sv[16], nv[16], nk[16], rv[8];
+  // heard %
+  uint32_t hc = C_MUTED;
+  if (st.pings) { snprintf(hv, sizeof(hv), "%u%%", st.heard_pct); hc = pct_color(st.heard_pct); } else snprintf(hv, sizeof(hv), "—");
+  // last ping: the best SNR of its repeats, how many repeaters
   MSDrive::LastEcho le[12]; bool listening = false;
   int ne = MSDrive::lastPing(le, 12, &listening);
   int best = -1;
   for (int i = 0; i < ne; i++) if (best < 0 || le[i].snr4 > le[best].snr4) best = i;
-  if (ne < 0) set_fig(lc_val[1], lc_sub[1], "—", C_MUTED, "no ping yet");
-  else if (ne == 0) set_fig(lc_val[1], lc_sub[1], listening ? "..." : "none", listening ? C_ACCENT : (on ? C_DANGER : vc), listening ? "listening" : "not heard");
-  else { snprintf(a, sizeof(a), "%+.1f", le[best].snr4 / 4.0f); snprintf(b, sizeof(b), "%d rptr%s", ne, ne == 1 ? "" : "s");
-         set_fig(lc_val[1], lc_sub[1], a, on ? snr_color(le[best].snr4) : vc, b); }
-  // NEXT
-  if (!on) set_fig(lc_val[2], lc_sub[2], "—", C_MUTED, "not driving");
-  else if (stt == MSDrive::PAUSED) set_fig(lc_val[2], lc_sub[2], "paused", C_BEACON, "phone app");
-  else if (lv.in_home) set_fig(lc_val[2], lc_sub[2], "home", C_BEACON, "no pings");
-  else if (!lv.gps_fix || lv.fix_old) set_fig(lc_val[2], lc_sub[2], "GPS", C_BEACON, "no fix yet");
-  else if (lv.listening) set_fig(lc_val[2], lc_sub[2], "now", C_ACCENT, "listening");
-  else {
-    if (lv.next_in_s >= 0) snprintf(a, sizeof(a), "%d s", lv.next_in_s); else snprintf(a, sizeof(a), "—");
-    if (lv.metres_to_go > 0) snprintf(b, sizeof(b), "or %d m", lv.metres_to_go); else snprintf(b, sizeof(b), "%s", lv.metres_to_go == 0 ? "moved" : "");
-    set_fig(lc_val[2], lc_sub[2], a, C_TEXT, b);
+  uint32_t sc = C_MUTED;
+  if (ne < 0) snprintf(sv, sizeof(sv), "—");
+  else if (ne == 0) { snprintf(sv, sizeof(sv), "%s", listening ? "..." : "none"); sc = listening ? C_ACCENT : C_DANGER; }
+  else { snprintf(sv, sizeof(sv), "%+.1f", le[best].snr4 / 4.0f); sc = C_ACCENT; }
+  if (ne > 0 || ne == 0) snprintf(rv, sizeof(rv), "%d", ne > 0 ? ne : 0); else snprintf(rv, sizeof(rv), "—");
+  // next
+  uint32_t nc = C_TEXT;
+  nk[0] = 0;
+  if (!on) { snprintf(nv, sizeof(nv), "—"); nc = C_MUTED; }
+  else if (pz) { snprintf(nv, sizeof(nv), "paused"); nc = C_BEACON; }
+  else if (stt == MSDrive::PAUSED) { snprintf(nv, sizeof(nv), "app"); nc = C_BEACON; }
+  else if (lv.in_home) { snprintf(nv, sizeof(nv), "home"); nc = C_BEACON; }
+  else if (!lv.gps_fix || lv.fix_old) { snprintf(nv, sizeof(nv), "GPS"); nc = C_BEACON; }
+  else if (lv.listening) { snprintf(nv, sizeof(nv), "now"); nc = C_ACCENT; }
+  else if (lv.next_in_s >= 0) { snprintf(nv, sizeof(nv), "%d s", lv.next_in_s); snprintf(nk, sizeof(nk), "next"); }
+  else if (lv.metres_to_go > 0) { snprintf(nv, sizeof(nv), "%d m", lv.metres_to_go); snprintf(nk, sizeof(nk), "to go"); }
+  else snprintf(nv, sizeof(nv), "—");
+  if (!on) { hc = sc = C_MUTED; }   // not driving: the last drive's figures greyed
+
+  // pause / play icon
+  lbl_set(dk_ibl[0], pz ? MSI_PLAY : MSI_PAUSE);
+  lbl_set(dk_bl[0], pz ? LV_SYMBOL_PLAY " Resume" : LV_SYMBOL_PAUSE " Pause");
+  lbl_color(dk_ibl[0], pz ? C_GOOD : C_TEXT); lbl_color(dk_bl[0], pz ? C_GOOD : C_TEXT);
+
+  // collapsed
+  if (on) {
+    lv_obj_add_flag(dk_start_c, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(dk_last, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 3; i++) { lv_obj_remove_flag(dk_ib[i], LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(dk_v[i], LV_OBJ_FLAG_HIDDEN); }
+    bool ch = lbl_set(dk_v[0], hv) | lbl_set(dk_k[0], "heard") | lbl_set(dk_v[1], sv) | lbl_set(dk_k[1], "last") | lbl_set(dk_v[2], nv) | lbl_set(dk_k[2], nk);
+    lbl_color(dk_v[0], hc); lbl_color(dk_v[1], sc); lbl_color(dk_v[2], nc);
+    static int laid_w = -1;
+    int avail = lv_obj_get_x(dk_ib[0]) - 8 - 6;
+    if (ch || laid_w != avail) { laid_w = avail; dk_row_layout(avail); }
+  } else {
+    lv_obj_remove_flag(dk_start_c, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(dk_last, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 3; i++) { lv_obj_add_flag(dk_ib[i], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(dk_v[i], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(dk_k[i], LV_OBJ_FLAG_HIDDEN); }
+    char t[48];
+    if (MSDrive::driveId() && st.pings) snprintf(t, sizeof(t), "Last drive %u%% heard", st.heard_pct);
+    else if (!lv.gps_fix) snprintf(t, sizeof(t), "Needs a GPS fix to drive");
+    else snprintf(t, sizeof(t), "No drive yet");
+    lbl_set(dk_last, t);
   }
-  // TWO-WAY: the last check's repeater, our SNR of it / its SNR of us
-  if (!MSDrive::settings().two_way) set_fig(lc_val[3], lc_sub[3], "off", C_MUTED, "in settings");
-  else if (lv.tw_state == 1) {
-    snprintf(a, sizeof(a), "%+.0f/%+.0f", lv.tw_in4 / 4.0f, lv.tw_out4 / 4.0f);
-    const char* nm = rpt_name(lv.tw_hex);
-    snprintf(b, sizeof(b), "%s", nm ? nm : lv.tw_hex);
-    set_fig(lc_val[3], lc_sub[3], a, on ? snr_color(lv.tw_out4) : vc, b);
-  } else if (lv.tw_state == 2) set_fig(lc_val[3], lc_sub[3], "none", on ? C_DANGER : vc, "no answer");
-  else set_fig(lc_val[3], lc_sub[3], "—", C_MUTED, on ? "after ping" : "none yet");
-  // Now heard by
-  if (l_now) {
-    // landscape: the card details as text (cards there show title and value only), then who heard the last ping
-    char det[200] = "";
-    if (on) {
-      MSDrive::Live& L = lv;
-      int o = 0;
-      if (st.pings) o += snprintf(det + o, sizeof(det) - o, "%u/%u heard", (unsigned)st.heard, (unsigned)st.pings);
-      const char* nx = lv_label_get_text(lc_sub[2]);
-      if (nx && *nx) o += snprintf(det + o, sizeof(det) - o, "%snext %s", o ? " · " : "", nx);
-      if (L.tw_state == 1) { const char* nm = rpt_name(L.tw_hex); o += snprintf(det + o, sizeof(det) - o, "%s%.12s hears you", o ? " · " : "", nm ? nm : L.tw_hex); }
-      if (o) snprintf(det + o, sizeof(det) - o, "\n");
+
+  // expanded
+  lbl_set(dk_bv[0], hv); lbl_color(dk_bv[0], hc);
+  lbl_set(dk_bv[1], sv); lbl_color(dk_bv[1], sc);
+  lbl_set(dk_bv[2], nv); lbl_color(dk_bv[2], nc);
+  lbl_set(dk_bk[2], nk[0] ? nk : "next");
+  lbl_set(dk_bv[3], rv); lbl_color(dk_bv[3], on && ne > 0 ? C_AREA_RADIO : C_MUTED);
+  lbl_set(dk_bk[3], listening ? "hearing now" : "repeaters");
+  for (int i = 0; i < 4; i++) {   // one size down when a value would not fit ("paused")
+    lv_point_t s; lv_text_get_size(&s, lv_label_get_text(dk_bv[i]), &ms_font_22c, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const lv_font_t* f = s.x <= lv_obj_get_width(dk_bv[i]) ? &ms_font_22c : &ms_font_15b;
+    if (lv_obj_get_style_text_font(dk_bv[i], 0) != f) {
+      lv_obj_set_style_text_font(dk_bv[i], f, 0);
+      lv_obj_set_y(dk_bv[i], f == &ms_font_22c ? 0 : (lh(&ms_font_22c) - lh(&ms_font_15b)) / 2);
     }
-    if (ne > 0) {
-      int o = snprintf(a, sizeof(a), "%s", listening ? "Now heard by " : "Heard by ");
-      char line[160]; snprintf(line, sizeof(line), "%s", a); o = strlen(line);
-      for (int i = 0; i < ne && o < (int)sizeof(line) - 24; i++) {
-        const char* nm = rpt_name(le[i].hex);
-        o += snprintf(line + o, sizeof(line) - o, "%s%.10s %+.1f", i ? " · " : "", nm ? nm : le[i].hex, le[i].snr4 / 4.0f);
-      }
-      char all[360]; snprintf(all, sizeof(all), "%s%s", det, line);
-      lbl_set(l_now, all); lbl_color(l_now, on ? C_TEXT : C_MUTED);
-    } else if (on) { char all[300]; snprintf(all, sizeof(all), "%s%s", det, lv.text ? lv.text : ""); lbl_set(l_now, all); lbl_color(l_now, lv.in_home || lv.fix_old ? C_BEACON : C_MUTED); }
-    else { lbl_set(l_now, lv.gps_fix ? "Ready: pings #wardriving and maps who hears you" : "Needs a GPS fix to drive"); lbl_color(l_now, C_MUTED); }
   }
-  // buttons
-  if (on) { lv_obj_add_flag(l_start, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(l_ping, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(l_stop, LV_OBJ_FLAG_HIDDEN); }
-  else { lv_obj_remove_flag(l_start, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(l_ping, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(l_stop, LV_OBJ_FLAG_HIDDEN); }
+  char tw[96] = "";
+  if (lv.tw_state == 1) {
+    const char* nm = rpt_name(lv.tw_hex);
+    char hx[9]; snprintf(hx, sizeof(hx), "%.8s", lv.tw_hex);
+    snprintf(tw, sizeof(tw), "%s hears you · two-way %.1f / %.1f", nm ? nm : hx, lv.tw_in4 / 4.0f, lv.tw_out4 / 4.0f);
+  }
+  lbl_set(dk_tw, tw); lbl_color(dk_tw, on ? C_TEXT : C_MUTED);
+  for (int i = 0; i < 3; i++) { if (on) lv_obj_remove_flag(dk_b[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(dk_b[i], LV_OBJ_FLAG_HIDDEN); }
+  if (on) lv_obj_add_flag(dk_start_e, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(dk_start_e, LV_OBJ_FLAG_HIDDEN);
+
   // place chip
   if (l_place) {
     char pl[48]; map_center_place(pl, sizeof(pl));
@@ -984,7 +1070,7 @@ static void tab_show(int t) {
 
 void drive_ui_build(lv_obj_t* page) {
   d_page = page;
-  l_legend = l_place = nullptr; rs_sheet = nullptr;
+  l_place = nullptr; dk = nullptr; rs_sheet = nullptr;
   int hh = lh(&ms_font_15b) + 4, th = lh(&ms_font_13) + 10;
   d_y0 = hh + th + 2; d_ch = CH() - d_y0;
   // header: "Drive · 0:42 · 18.4 mi" and GPS / speed, settings
@@ -1051,9 +1137,10 @@ void drive_ui_tick(bool force) {
   MSDrive::Stats st; MSDrive::stats(st);
   MSDrive::Live lv; MSDrive::live(lv);
   char a[64], du[16], mi[16];
-  if (on) { fmt_dur(du, sizeof(du), st.duration_s); fmt_mi(mi, sizeof(mi), st.distance_m); snprintf(a, sizeof(a), "Drive · %s · %s", du, mi); }
+  bool pz = MSDrive::paused();
+  if (on) { fmt_dur(du, sizeof(du), st.duration_s); fmt_mi(mi, sizeof(mi), st.distance_m); snprintf(a, sizeof(a), "%s · %s · %s", pz ? "Paused" : "Drive", du, mi); }
   else snprintf(a, sizeof(a), "Drive");
-  lbl_set(d_title, a);
+  lbl_set(d_title, a); lbl_color(d_title, pz ? C_BEACON : C_TEXT);
   float mph;
   if (!lv.gps_fix) { snprintf(a, sizeof(a), "no GPS fix"); lbl_color(d_right, C_BEACON); }
   else if (speed_mph(mph)) { snprintf(a, sizeof(a), LV_SYMBOL_GPS " %.0f mph", mph); lbl_color(d_right, C_GOOD); }

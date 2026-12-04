@@ -438,7 +438,7 @@ static void finish_stop();
 bool start(const char* label) {
   if (!inited || !alloc_ws()) { set_status("Drive: out of memory"); return false; }
   if (st != IDLE) { set_status("Already driving"); return false; }
-  if (T->appConnected()) { set_status("Phone app connected: drive from the app or disconnect it"); return false; }
+  // 0.4: a phone app may stay connected (MSRoute keeps the drive's command replies away from it); don't also drive from the app
   if (SPIFFS.totalBytes() - SPIFFS.usedBytes() < SPIFFS_SPARE + 16 * 1024) { set_status("Storage full: upload or remove drives"); return false; }
   int named = -1;
   int ci = find_channel(&named);
@@ -743,11 +743,7 @@ static void drive_loop(uint32_t now) {
   }
   if (listening) { listen_step(now); if (!listening && stopping) finish_stop(); return; }
   if (stopping) { finish_stop(); return; }
-  if (T->appConnected()) {
-    if (st == RUNNING) { st = PAUSED; set_status("Phone app connected: paused"); }
-    return;
-  }
-  if (st == PAUSED) { st = RUNNING; set_status("Driving"); }
+  if (st == PAUSED) { st = RUNNING; set_status("Driving"); }   // (before 0.4 a connected phone app paused the drive)
   if (now - last_track_ms >= 1000) { last_track_ms = now; track(now); }
   if (!gps_fix) {
     if (!nofix_since) nofix_since = now;

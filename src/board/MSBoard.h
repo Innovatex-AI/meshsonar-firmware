@@ -37,4 +37,5 @@ namespace MSBoard {
   uint32_t loopMaxMs();                 // slowest pass since boot
   uint32_t loopSlowCount();             // passes over 100 ms
   void loopResetStats();
+  uint32_t usbStuckSeconds();          // seconds the USB TX ring sat full with no progress (keep-alive re-arms it)
 }

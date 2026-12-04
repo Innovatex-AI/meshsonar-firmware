@@ -849,6 +849,7 @@ static bool alloc_buffers(size_t want) {
   if (cap < 8 * 1024) return false;
   job.body.p = (char*) heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   job.resp = (char*) heap_caps_malloc(2048, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (job.resp) job.resp[0] = 0;   // a failed connection never writes it: the log printed old PSRAM bytes
   if (!job.body.p || !job.resp) { if (job.body.p) heap_caps_free(job.body.p); if (job.resp) heap_caps_free(job.resp); job.body.p = job.resp = nullptr; return false; }
   job.body.cap = cap; job.body.len = 0; job.body.over = false; job.body.p[0] = 0;
   return true;

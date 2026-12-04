@@ -97,7 +97,18 @@ void startScan() {
 
 bool scanning() { return scan_running; }
 
+// The last finished scan, kept here: joining a network deletes the driver's scan list (start_connect), and the screen
+// should still show what was found.
+static Net s_cache[20];
+static int s_ncache = 0;
+static int read_driver_results(Net* out, int max);
 int scanResults(Net* out, int max) {
+  int k = s_ncache < max ? s_ncache : max;
+  for (int i = 0; i < k; i++) { out[i] = s_cache[i]; out[i].saved = find(out[i].ssid) >= 0; }
+  return k;
+}
+
+static int read_driver_results(Net* out, int max) {
   int n = WiFi.scanComplete();
   if (n < 0) return 0;
   int k = 0;
@@ -183,8 +194,11 @@ static void ntp_check() {
 void loop() {
   if (!en) return;
   uint32_t now = millis();
-  if (scan_running && WiFi.scanComplete() >= 0) {
+  if (scan_running && WiFi.scanComplete() != WIFI_SCAN_RUNNING) {
     scan_running = false;
+    int found = WiFi.scanComplete();
+    s_ncache = found >= 0 ? read_driver_results(s_cache, 20) : 0;
+    Serial.printf("WIFI scan done: %d networks (%d after merge)\n", found, s_ncache);
     if (want_scan_join && !connected() && !connecting) {
       want_scan_join = false;
       if (!join_best_from_scan()) { strcpy(state, nsaved ? "No saved network in range" : "Not connected"); next_try = now + 60000; }
@@ -221,9 +235,11 @@ void loop() {
   } else if (WiFi.status() != WL_CONNECTED) {
     if (strncmp(state, "Connected", 9) == 0) { strcpy(state, nsaved ? "Connection lost" : "No saved networks: tap Scan to join one"); next_try = now + 5000; }
     if (now > next_try && !scan_running && nsaved > 0) {
-      int i = join_idx++ % nsaved;
-      start_connect(saved[i].ssid, saved[i].pass);
-      next_try = now + 30000;
+      // scan, then join the strongest saved network in range (was: try each saved network blind, every 30 s, which
+      // also wiped the scan list the Wi-Fi page shows). Nothing saved in range: look again in 60 s.
+      want_scan_join = true;
+      startScan();
+      next_try = now + 60000;
     }
   }
   ntp_check();

@@ -307,6 +307,12 @@ static void fetch_task(void*) {
 void loop() {
   if (!loaded) load();
   uint32_t now = millis();
+  // the uplink files packets under this region: by position or by hand only (by code is our own IATA, circular)
+  { // a region set by hand counts only once the loaded region is that one (before, a stale saved region was used)
+    bool man_ok = manual[0] && (strcasecmp(cur.slug, manual) == 0 || strcasecmp(cur.code, manual) == 0);
+    bool trusted = cur.slug[0] && !need_region && (manual[0] ? man_ok : !region_by_code);
+    MSUplink::setRegion(cur.code, cur.bbox, trusted, manual[0] != 0);
+  }
   if (task_done) {
     task_done = false; task_running = false; done_ms = now;
     if (task_ok) {

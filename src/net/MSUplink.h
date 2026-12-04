@@ -64,7 +64,11 @@ namespace MSUplink {
   bool wardriveOn();            // also log a GPS point every 15 s while moving
   void setWardrive(bool on);
   const char* iata();
-  void setIata(const char* code);
+  void setIata(const char* code);          // app API: file packets under this code (overrides the region pick)
+  // MSNetStats: the MeshSonar region picked by position or by hand (trusted), with its box. Until one is known (or set),
+  // nothing is uploaded; packets logged outside the box are held.
+  void setRegion(const char* code, const float bbox[4], bool trusted, bool manual);
+  bool regionKnown();
 
   const char* stateText();
   void setLiveWindow(uint32_t seconds);   // test: shorter live window to exercise the backlog path

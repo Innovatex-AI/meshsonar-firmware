@@ -27,7 +27,14 @@ static bool cap_on = true, share_on = false, wd_on = false;
 // share_on = mode != SHARE_OFF (records heard are marked shared).
 static uint8_t share_mode = SHARE_HANDOFF;
 static volatile bool phone_live = false;   // MSHandoff: the connected app did BK_INFO in Hand off mode and uploads live packets
-static char iata_code[8] = "CMH";
+static char iata_code[8] = "";        // the region code packets are filed under ("" = not known yet: nothing is sent)
+static bool iata_explicit = false;     // set through the app API (setIata): used as given
+// Region the uplink files packets under (0.4). Before 0.4 this defaulted to CMH, so radios outside Columbus published
+// into Columbus. Now it is the MeshSonar region picked from the radio's position (or set by hand in Settings or by the
+// app), and nothing is sent until one is known. A packet logged with a position outside that region's box (heard
+// before a trip) is held, not filed under the wrong region; it expires with the 7-day backlog.
+static float region_bb[4] = {0, 0, 0, 0};
+static bool region_bb_ok = false, region_manual = false;
 static char owner_hex[65] = "";      // MeshSonar account link: the owner radio key named in the login token ("" = not linked)
 static char owner_name[33] = "";     // what the person called it when linking (display only)
 static char state[80] = "Off";
@@ -43,8 +50,9 @@ static void load_prefs() {
   if (share_mode > SHARE_LIVE) share_mode = SHARE_HANDOFF;
   share_on = share_mode != SHARE_OFF;
   wd_on = p.getBool("wd", false);
-  String s = p.getString("iata", "CMH");
-  strncpy(iata_code, s.c_str(), sizeof(iata_code) - 1);
+  // Only an IATA set through the app (key "iatax") is kept: before 0.4 "iata" also held the CMH default.
+  iata_explicit = p.isKey("iatax") && p.getBool("iatax", false);
+  if (iata_explicit) { String s = p.getString("iata", ""); strncpy(iata_code, s.c_str(), sizeof(iata_code) - 1); }
   if (p.isKey("owner")) {   // (getString on a missing key logs an NVS error)
     String o = p.getString("owner", "");
     if (!MSToken::normalizeKey(o.c_str(), owner_hex)) owner_hex[0] = 0;
@@ -57,7 +65,7 @@ static void load_prefs() {
 static void save_prefs() {
   Preferences p;
   if (!p.begin("msup", false)) return;
-  p.putBool("cap", cap_on); p.putBool("share", share_on); p.putUChar("smode", share_mode); p.putBool("wd", wd_on); p.putString("iata", iata_code);
+  p.putBool("cap", cap_on); p.putBool("share", share_on); p.putUChar("smode", share_mode); p.putBool("wd", wd_on); p.putString("iata", iata_code); p.putBool("iatax", iata_explicit);
   p.end();
 }
 
@@ -146,6 +154,15 @@ static void fill_position(Rec& r) {
   r.lat = r.lon = 0;
   LocationProvider* lp = sensors.getLocationProvider();
   if (lp && lp->isValid()) { r.lat = lp->getLatitude(); r.lon = lp->getLongitude(); }
+}
+
+static int32_t last_lat = 0, last_lon = 0; static bool last_pos = false;   // last GPS fix this boot
+// a record may be filed under the current region: no position, or a position inside the region box (+0.5 deg margin)
+static bool rec_in_region(const Rec& r) {
+  if (!iata_code[0]) return false;
+  if (iata_explicit || region_manual || !region_bb_ok || (r.lat == 0 && r.lon == 0)) return true;
+  const float m = 0.5f; double la = r.lat / 1e6, lo = r.lon / 1e6;
+  return !(lo < region_bb[0] - m || lo > region_bb[2] + m || la < region_bb[1] - m || la > region_bb[3] + m);
 }
 
 static RfPkt* rf_ring = nullptr; static volatile uint32_t rf_n = 0;   // PSRAM
@@ -503,6 +520,7 @@ static void drain_queue() {
     r = queue[q_head]; q_head = (q_head + 1) % QMAX; q_count--;
     portEXIT_CRITICAL(&q_mux);
     if (now - r.ts > live_window_s) continue;           // older than 55 min: the backlog reader sends it from the log
+    if (!rec_in_region(r)) continue;                    // heard outside this region: held in the backlog
     if (publish_packet(r, false) < 0) continue;        // stays marked; the backlog reader retries it
     bk_remove(r.seq);
     sent_ring[sent_ring_i++ % 64] = r.seq;
@@ -556,6 +574,7 @@ static void bk_step() {
     if (share_mode == SHARE_LIVE && r.seq >= boot_seq && now - r.ts < live_window_s) continue;   // still the live queue's job (this boot only)
     if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }   // the ingest takes up to 7 days
     if (now - r.ts > backlog_max_s) continue;            // held until the server takes older backlog (stays marked)
+    if (!rec_in_region(r)) continue;                     // heard outside the current region: held (expires at 7 days)
     bool flying = false;
     for (int k = 0; k < nflight; k++) if (flight[k].seq == r.seq) flying = true;
     if (flying) continue;
@@ -599,6 +618,7 @@ void begin(MultiSerialInterface* mux) {
 
 void loop() {
   uint32_t now = millis();
+  { Rec pr; fill_position(pr); if (pr.lat || pr.lon) { last_lat = pr.lat; last_lon = pr.lon; last_pos = true; } }
   if (now - last_flush > 30000 || pend_n > PEND_MAX / 2) { last_flush = now; flush_log(); }
 
   // wardrive: a GPS point every 15 s while the fix is valid
@@ -642,6 +662,7 @@ void loop() {
   } else {
     want = share_mode == SHARE_LIVE && wifi_ok && !paused_for_job();
   }
+  if (want && !iata_code[0]) { want = false; if (!client) strcpy(state, "Waiting for the MeshSonar region (GPS + Wi-Fi, or Settings > MeshSonar region)"); }
   if (want && !client) mqtt_start();
   if (!want && client) { mqtt_stop(); if (share_mode != SHARE_HANDOFF) strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
   if (client && rtc_clock.getCurrentTime() + 600 > token_exp) { mqtt_stop(); }   // new token before the old one expires
@@ -687,7 +708,27 @@ bool connecting() { return client != nullptr && !mq_up; }
 bool wardriveOn() { return wd_on; }
 void setWardrive(bool on) { wd_on = on; save_prefs(); }
 const char* iata() { return iata_code; }
-void setIata(const char* c) { strncpy(iata_code, c, sizeof(iata_code) - 1); save_prefs(); }
+void setIata(const char* c) { strncpy(iata_code, c, sizeof(iata_code) - 1); iata_explicit = c && c[0]; region_bb_ok = false; save_prefs(); }
+
+// Called from MSNetStats each loop: the region picked by position (or by hand). By code (from our own IATA) does not count.
+void setRegion(const char* code, const float bbox[4], bool trusted, bool manual) {
+  if (iata_explicit) return;
+  bool ok = trusted && code && strlen(code) == 3;
+  if (ok && !manual && !last_pos) ok = false;   // picked by position: needs a GPS fix this boot to confirm it
+  if (ok && !manual && last_pos) {   // the radio has moved away from the saved region: wait for MeshSonar to pick the new one
+    const float m = 0.2f; double la = last_lat / 1e6, lo = last_lon / 1e6;
+    if (lo < bbox[0] - m || lo > bbox[2] + m || la < bbox[1] - m || la > bbox[3] + m) ok = false;
+  }
+  if (!ok) { if (iata_code[0]) { iata_code[0] = 0; region_bb_ok = false; Serial.println("UPLINK region unknown: holding packets"); } return; }
+  if (strcasecmp(iata_code, code) != 0 || !region_bb_ok) {
+    strncpy(iata_code, code, sizeof(iata_code) - 1); iata_code[sizeof(iata_code) - 1] = 0;
+    for (char* x = iata_code; *x; x++) *x = toupper(*x);
+    memcpy(region_bb, bbox, sizeof(region_bb)); region_bb_ok = true; region_manual = manual;
+    Serial.printf("UPLINK region %s\n", iata_code);
+  }
+}
+bool regionKnown() { return iata_code[0] != 0; }
+
 const char* stateText() { return state; }
 
 bool mqttConnected() { return mq_up; }

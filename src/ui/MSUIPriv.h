@@ -54,6 +54,17 @@ extern uint32_t last_activity;
 lv_color_t C(uint32_t hex);
 lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius = 0);
 lv_obj_t* card(lv_obj_t* parent, int w, int h);
+// 0.4 redesign: one colour per area, used for card headers, row icons and accents everywhere
+#define C_AREA_CHATS  C_M_CHAT     // blue
+#define C_AREA_NODES  C_M_ROOM     // purple (people, rooms)
+#define C_AREA_RADIO  C_BEACON     // amber (radio, repeaters)
+#define C_AREA_DRIVE  C_GOOD       // green (drive, good signal)
+#define C_AREA_SONAR  C_ACCENT     // teal (MeshSonar, your own messages)
+// a dashboard card: dark card with a coloured header (14 px icon + small caps title); children go below y = dash_top()
+lv_obj_t* dash_card(lv_obj_t* parent, int w, int h, const char* icon, const char* title, uint32_t color, lv_obj_t** title_out = nullptr);
+int dash_top();
+// a round coloured icon badge (rows: chats, nodes); size 26 by default
+lv_obj_t* icon_badge(lv_obj_t* parent, const char* icon, uint32_t color, int size = 26);
 lv_obj_t* label(lv_obj_t* parent, const lv_font_t* f, uint32_t color, const char* txt);
 void flex(lv_obj_t* o, lv_flex_flow_t flow, int gap, lv_flex_align_t main = LV_FLEX_ALIGN_START, lv_flex_align_t cross = LV_FLEX_ALIGN_CENTER);
 void pressable(lv_obj_t* o);

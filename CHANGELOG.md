@@ -36,7 +36,8 @@ Messages and radio
 
 Tools
 - Discover gives a two-way verdict per repeater. Channel scan (the mesh keeps running, settings restored), noise floor
-  chart (last hour, 24 h), visual trace bars, link budget with a realistic ground range.
+  chart (last hour, 24 h; the history survives restarts and updates), visual trace bars, link budget with a realistic
+  ground range.
 
 Reliability
 - Flash writes moved off the main loop (screen and mesh no longer freeze for up to 2 s while saving).

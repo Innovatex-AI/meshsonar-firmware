@@ -253,11 +253,11 @@ void lock_show() {
   if (!locked) return;
   if (lk_ov) { lv_obj_delete(lk_ov); lk_ov = nullptr; }
   lk_len = 0;
-  lk_ov = box(lv_layer_top(), SW, SH, C_BG);
+  lk_ov = box(lv_layer_top(), DW, SH, C_BG);
   lv_obj_add_flag(lk_ov, LV_OBJ_FLAG_CLICKABLE);   // swallows touches meant for the screens underneath
-  bool land = SW > SH;
-  int padw = land ? SW / 2 - 8 : SW - 16, padh = land ? SH - 16 : SH - 110;
-  lv_obj_t* info = box(lk_ov, land ? SW / 2 - 8 : SW, land ? SH : 100, NONE);
+  bool land = DW > SH;
+  int padw = land ? DW / 2 - 8 : DW - 16, padh = land ? SH - 16 : SH - 110;
+  lv_obj_t* info = box(lk_ov, land ? DW / 2 - 8 : DW, land ? SH : 100, NONE);
   lv_obj_set_pos(info, 0, 0);
   lv_obj_t* t = label(info, &ms_font_15b, C_TEXT, LV_SYMBOL_EYE_CLOSE "  Locked");
   lv_obj_align(t, LV_ALIGN_CENTER, 0, -26);
@@ -266,7 +266,7 @@ void lock_show() {
   lk_msg = label(info, &ms_font_11, C_MUTED, "Enter your PIN");
   lv_obj_align(lk_msg, LV_ALIGN_CENTER, 0, 30);
   lv_obj_t* pad = box(lk_ov, padw, padh, NONE);
-  if (land) lv_obj_set_pos(pad, SW / 2, 8); else lv_obj_set_pos(pad, 8, 102);
+  if (land) lv_obj_set_pos(pad, DW / 2, 8); else lv_obj_set_pos(pad, 8, 102);
   flex(pad, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int kw = (padw - 12) / 3, kh = (padh - 18) / 4;
   static const int ORDER[12] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 11 };
@@ -576,17 +576,17 @@ static lv_obj_t* st_about;
 // Settings is a grid of nine group tiles (0.4); each opens a page with only its rows. Every setting from earlier builds
 // is still here, grouped by what it is about. Row ids are stable (st_cb / refresh_settings use them). Each tile shows the
 // group's current values (refresh_settings, st_tile_values), worked out from the same prefs the rows show.
-struct StCat { const char* title; const char* icon; uint32_t* color; };
+struct StCat { const char* title; const char* short_title; const char* icon; uint32_t* color; };
 static const StCat CATS[] = {
-  { "Radio",              MSI_ANTENNA,   &C_AREA_RADIO },
-  { "Phone and Wi-Fi",    MSI_BLUETOOTH, &C_AREA_SONAR },
-  { "Messages",           MSI_CHATS,     &C_AREA_CHATS },
-  { "MeshSonar",          MSI_WORLD_UP,  &C_AREA_DRIVE },
-  { "Display",            MSI_BRIGHT,    &C_AREA_RADIO },
-  { "Sounds and alerts",  MSI_BELL,      &C_AREA_CHATS },
-  { "Privacy",            MSI_LOCK,      &C_AREA_NODES },
-  { "Clock and battery",  MSI_CLOCK,     &C_MUTED },
-  { "Device",             MSI_CPU,       &C_MUTED },
+  { "Radio",              "Radio", MSI_ANTENNA,   &C_AREA_RADIO },
+  { "Phone and Wi-Fi",    "Phone", MSI_BLUETOOTH, &C_AREA_SONAR },
+  { "Messages",           "Messages", MSI_CHATS,     &C_AREA_CHATS },
+  { "MeshSonar",          "MeshSonar", MSI_WORLD_UP,  &C_AREA_DRIVE },
+  { "Display",            "Display", MSI_BRIGHT,    &C_AREA_RADIO },
+  { "Sounds and alerts",  "Alerts", MSI_BELL,      &C_AREA_CHATS },
+  { "Privacy",            "Privacy", MSI_LOCK,      &C_AREA_NODES },
+  { "Clock and battery",  "Clock", MSI_CLOCK,     &C_MUTED },
+  { "Device",             "Device", MSI_CPU,       &C_MUTED },
 };
 static const int NCATS = sizeof(CATS) / sizeof(CATS[0]);
 static lv_obj_t* st_tv[NCATS];   // each tile's value line
@@ -601,23 +601,26 @@ static void st_tiles(lv_obj_t* body) {
   int w = (iw - (cols - 1) * gap) / cols;
   int l11 = lv_font_get_line_height(&ms_font_11);
   int ih = lv_font_get_line_height(&ms_icons_22);
-  // the name beside the icon: 15 px when every name fits, else 13, else 11 (wrapping to two lines if it must)
+  // wide tiles: the name beside the icon, 15 px when every name fits, else 13 px. Narrow tiles (landscape with the nav
+  // rail: about 83 px) cannot hold a name beside a 22 px icon, so there the icon sits on its own line and the name
+  // (its short form when the full one does not fit) goes under it at 13 px, full width.
   int room = w - 10 - 22 - 6 - 8;
-  const lv_font_t* nf = &ms_font_15b;
-  const lv_font_t* fonts[3] = { &ms_font_15b, &ms_font_13, &ms_font_11 };
-  for (int k = 0; k < 3; k++) {
-    nf = fonts[k]; bool ok = true;
-    for (int i = 0; i < NCATS; i++) if (text_w(CATS[i].title, nf) > room) ok = false;
-    if (ok) break;
+  const lv_font_t* nf = nullptr;
+  const lv_font_t* fonts[2] = { &ms_font_15b, &ms_font_13 };
+  for (int k = 0; k < 2 && !nf; k++) {
+    bool ok = true;
+    for (int i = 0; i < NCATS; i++) if (text_w(CATS[i].title, fonts[k]) > room) ok = false;
+    if (ok) nf = fonts[k];
   }
-  int nl = lv_font_get_line_height(nf), nh = nl;
-  for (int i = 0; i < NCATS; i++) if (text_w(CATS[i].title, nf) > room) nh = 2 * nl;
-  int top = ih > nh ? ih : nh;
-  int need = 8 + top + 4 + l11 + 8;
+  bool stacked = nf == nullptr;
+  if (stacked) { nf = &ms_font_13; room = w - 16; }
+  int nl = lv_font_get_line_height(nf);
+  int top = stacked ? ih + nl : (ih > nl ? ih : nl);
+  int need = (stacked ? 5 : 8) * 2 + top + 3 + l11;
   int rows = (NCATS + cols - 1) / cols;
   int avail = (FH() - 34 - 12 - (rows - 1) * gap) / rows;
   int h = (!portrait() && avail > need) ? avail : need;
-  int pad = (h - (top + 4 + l11)) / 2;
+  int pad = (h - (top + 3 + l11)) / 2;
   lv_obj_t* g = box(body, iw, LV_SIZE_CONTENT, NONE);
   flex(g, LV_FLEX_FLOW_ROW_WRAP, gap, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   for (int i = 0; i < NCATS; i++) {
@@ -626,16 +629,22 @@ static void st_tiles(lv_obj_t* body) {
     pressable(t);
     lv_obj_add_event_cb(t, st_cat_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* ic = label(t, &ms_icons_22, *CATS[i].color, CATS[i].icon);
-    lv_obj_set_pos(ic, 10, pad + (top - ih) / 2);
-    lv_obj_t* nm = label(t, nf, C_TEXT, CATS[i].title);
-    bool two = text_w(CATS[i].title, nf) > room;
-    lv_obj_set_size(nm, room, two ? 2 * nl : nl);
-    lv_label_set_long_mode(nm, two ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(nm, 10 + 22 + 6, pad + (top - (two ? 2 * nl : nl)) / 2);
+    const char* name = CATS[i].title;
+    if (stacked && text_w(name, nf) > room) name = CATS[i].short_title;
+    lv_obj_t* nm = label(t, nf, C_TEXT, name);
+    lv_obj_set_size(nm, room, nl);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    if (stacked) {
+      lv_obj_set_pos(ic, 8, pad);
+      lv_obj_set_pos(nm, 8, pad + ih);
+    } else {
+      lv_obj_set_pos(ic, 10, pad + (top - ih) / 2);
+      lv_obj_set_pos(nm, 10 + 22 + 6, pad + (top - nl) / 2);
+    }
     lv_obj_t* v = label(t, &ms_font_11, C_MUTED, "");
-    lv_obj_set_size(v, w - 18, l11);
+    lv_obj_set_size(v, w - (stacked ? 14 : 18), l11);
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(v, 10, pad + top + 4);
+    lv_obj_set_pos(v, stacked ? 8 : 10, pad + top + 3);
     st_tv[i] = v;
   }
 }

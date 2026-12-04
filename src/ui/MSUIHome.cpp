@@ -339,6 +339,7 @@ void build_home() {
   // every screen as a tile
   lv_obj_t* grid = tile_grid(h_body, iw);
   int w = tile_w(iw);
+  sos_tile(grid, w);
   for (int i = 0; i < L_COUNT; i++) {
     if (i == L_SENSORS || i == L_FLOOD) { h_tile_st[i] = nullptr; continue; }   // Sensors: in Device info; flood: Advert asks
     tile(grid, w, launch_icon(i), launch_name(i), launch_cb, (void*)(intptr_t)i, &h_tile_st[i], &ms_icons_22,
@@ -737,7 +738,7 @@ bool home_console(const char* cmd, const char* arg) {
 
 bool consoleExtra(const char* cmd, const char* arg) {
   return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) ||
-         MSScopes::console(cmd, arg);
+         MSScopes::console(cmd, arg) || sos_console(cmd, arg);
 }
 
 }  // namespace MSUI

@@ -28,8 +28,8 @@ struct MSMessage {
   uint32_t id;            // increasing, survives reboots
   uint8_t  kind;          // MsgKind
   uint8_t  status;        // MsgStatus (outgoing)
-  uint8_t  attempt;       // DM: 0..2
-  uint8_t  flags;         // bit0 deleted
+  uint8_t  attempt;       // DM: MeshCore attempt number of the newest try (0, 1, 2 ...; goes on counting on Send again)
+  uint8_t  flags;         // bit0 deleted; outgoing DM: bit1 auto-retry off, bits 2-3 floods, bits 4-5 direct tries (MSRetry)
   int8_t   snr4;          // incoming: SNR x4
   uint8_t  hops;
   uint8_t  key[6];        // DM/room/CLI: contact key prefix; channel: key[0] = channel index
@@ -124,6 +124,9 @@ public:
   bool sendChannel(int channel_idx, const char* text);
   bool sendCLI(const uint8_t* key_prefix, const char* cmd);   // repeater/room admin command (reply arrives as MK_CLI_IN)
   bool resend(uint32_t msg_id);
+  // "Auto-retry DMs" (Settings, default On): MSRetry policy for DMs sent from now on
+  void setAutoRetry(bool on) { _auto_retry = on; }
+  bool autoRetry() const { return _auto_retry; }
   void addNote(const uint8_t* key_prefix, const char* peer, const char* text);   // local line in a contact's thread (MK_NOTE)
 
   // last trace / discovery results for the tools screens
@@ -149,6 +152,7 @@ public:
 private:
   MSMsgX* xFor(uint32_t id);   // finds or makes the record
   void xLoad(); void xSaveIfDue();
+  bool _auto_retry = true;
   MSMsgX* _x = nullptr; int _x_head = 0; uint32_t _x_dirty_ms = 0, _ch_listen_until = 0;
   DisplayDriver* _display = nullptr;
   static const int RECENT_N = 16;

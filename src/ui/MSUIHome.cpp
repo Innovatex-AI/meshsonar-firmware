@@ -8,6 +8,7 @@
 // The attention row and every detail section can be shown or hidden ("Choose what Home shows"); the choice is saved in
 // NVS "mshome" with the same bit numbers as earlier builds. Built once per rotation / text size; the 2 s refresh only
 // changes label text (and only when it differs).
+#include "MSScopes.h"
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSHomeData.h"
@@ -734,6 +735,8 @@ bool home_console(const char* cmd, const char* arg) {
   return false;
 }
 
-bool consoleExtra(const char* cmd, const char* arg) { return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg); }
+bool consoleExtra(const char* cmd, const char* arg) {
+  return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || radio_console(cmd, arg) || MSScopes::console(cmd, arg);
+}
 
 }  // namespace MSUI

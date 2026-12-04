@@ -19,10 +19,10 @@
 
 namespace MSCmd {
   // replies, newest first matters only per kind
-  enum Kind : uint8_t { RK_NONE, RK_SENT, RK_OK, RK_ERR, RK_LOGIN_OK, RK_LOGIN_FAIL, RK_STATUS, RK_TELEMETRY, RK_NEIGHBOURS, RK_STATS_RADIO, RK_STATS_PACKETS, RK_STATS_CORE, RK_OWNER };
+  enum Kind : uint8_t { RK_NONE, RK_SENT, RK_OK, RK_ERR, RK_LOGIN_OK, RK_LOGIN_FAIL, RK_STATUS, RK_TELEMETRY, RK_NEIGHBOURS, RK_STATS_RADIO, RK_STATS_PACKETS, RK_STATS_CORE, RK_OWNER, RK_REGIONS };
 
   // requests answered over the mesh: one result slot each
-  enum Req : uint8_t { RQ_LOGIN, RQ_STATUS, RQ_TELEMETRY, RQ_NEIGHBOURS, RQ_OWNER, RQ_COUNT };
+  enum Req : uint8_t { RQ_LOGIN, RQ_STATUS, RQ_TELEMETRY, RQ_NEIGHBOURS, RQ_OWNER, RQ_REGIONS, RQ_COUNT };
   // ST_SENDING: handed to MeshCore, waiting for RESP_SENT. ST_WAITING: on the air, waiting for the node's answer.
   // ST_REFUSED: the node answered no (login refused). ST_ERROR: this radio refused it (err). ST_TIMEOUT: no answer in time.
   enum State : uint8_t { ST_NONE, ST_QUEUED, ST_SENDING, ST_WAITING, ST_DONE, ST_REFUSED, ST_ERROR, ST_TIMEOUT };
@@ -62,6 +62,9 @@ namespace MSCmd {
   uint32_t telemetry(const uint8_t* pub);
   uint32_t neighbours(const uint8_t* pub, uint16_t offset = 0);   // offset > 0: next page, appended to the slot
   uint32_t ownerInfo(const uint8_t* pub);                         // REQ_TYPE_GET_OWNER_INFO (repeater firmware level >= 2)
+  // CMD_SEND_ANON_REQ ANON_REQ_TYPE_REGIONS (MeshCore 1.19 repeaters): the public regions the repeater floods, answered
+  // zero-hop. Raw answer (repeater clock 4 bytes, then "name,name,") in result(RQ_REGIONS)->lpp / lpp_len.
+  uint32_t regions(const uint8_t* pub);
   const Reply* result(Req r);
   bool busy();                    // a request is queued or in flight
   bool pending(Req r, const uint8_t* prefix6);   // that kind is queued or in flight for that node
@@ -72,10 +75,13 @@ namespace MSCmd {
   void removeContact(const uint8_t* pub);
   void shareContact(const uint8_t* pub);
   void setFavourite(const ContactInfo& c, bool fav);
+  void setRoute(const ContactInfo& c, uint8_t path_len, const uint8_t* path);   // CMD_ADD_UPDATE_CONTACT, the contact's stored route
   void setChannel(int idx, const char* name, const uint8_t secret16[16]);
   void setRadio(float freq_mhz, float bw_khz, uint8_t sf, uint8_t cr, bool repeat);   // repeat: this radio also repeats (1.18, allowed bands only)
   void setAutoAdd(uint8_t config, uint8_t max_hops);   // CMD_SET_AUTOADD_CONFIG: AUTO_ADD_* bits
-  void setFloodScope(const char* name);                 // CMD_SET_DEFAULT_FLOOD_SCOPE: region name (key = SHA-256 of it), "" = none
+  // CMD_SET_DEFAULT_FLOOD_SCOPE: "#name" (MSScope::canonical; key = first 16 bytes of SHA-256 of "#name", as MeshCore's
+  // repeaters work it out), "" = none. Returns false (nothing sent) for a name that is not a public scope name.
+  bool setFloodScope(const char* name);
   void setTxPower(int8_t dbm);
   void setName(const char* name);
   void advert(bool flood);

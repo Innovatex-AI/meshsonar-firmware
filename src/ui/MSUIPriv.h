@@ -135,6 +135,12 @@ void build_link(); void refresh_link(bool lists);
 // modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
 void pickList(const char* title, const char* const* rows, int n, int current, void (*cb)(int));
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
+// flood scope pickers (MSUIScope.cpp): the radio's default scope, a channel's own scope (slot)
+void scope_pick_default();
+void scope_pick_channel(int slot);
+// Radio page try-then-keep (MSUITools.cpp): the 60 s "Keep these radio settings?" countdown, reverting when unanswered
+void radio_try_loop(uint32_t now);
+bool radio_console(const char* cmd, const char* arg);   // "radio ..." serial commands
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
 void set_screen_timeout(uint32_t ms);   // sets and saves (phone app API)

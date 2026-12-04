@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include <target.h>
 #include "MyMesh.h"
+#include "MSScope.h"
 
 extern MyMesh the_mesh;
 
@@ -13,12 +14,13 @@ namespace MSCmd {
 enum : uint8_t {
   CMD_SEND_SELF_ADVERT = 7, CMD_SET_ADVERT_NAME = 8, CMD_ADD_UPDATE_CONTACT = 9, CMD_SET_RADIO_PARAMS = 11, CMD_SET_RADIO_TX_POWER = 12,
   CMD_RESET_PATH = 13, CMD_REMOVE_CONTACT = 15, CMD_SHARE_CONTACT = 16, CMD_EXPORT_CONTACT = 17, CMD_IMPORT_CONTACT = 18, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27,
-  CMD_SET_CHANNEL = 32, CMD_REBOOT = 19, CMD_SET_DEVICE_PIN = 37, CMD_SET_OTHER_PARAMS = 38, CMD_RUN_CLI_COMMAND = 66, RESP_CLI = 29, CMD_SEND_TELEMETRY_REQ = 39, CMD_SEND_BINARY_REQ = 50, CMD_GET_STATS = 56,
+  CMD_SET_CHANNEL = 32, CMD_REBOOT = 19, CMD_SET_DEVICE_PIN = 37, CMD_SET_OTHER_PARAMS = 38, CMD_RUN_CLI_COMMAND = 66, RESP_CLI = 29, CMD_SEND_TELEMETRY_REQ = 39, CMD_SEND_BINARY_REQ = 50, CMD_GET_STATS = 56, CMD_SEND_ANON_REQ = 57,
   RESP_OK = 0, RESP_ERR = 1, RESP_SENT = 6, RESP_EXPORT_CONTACT = 11, RESP_STATS = 24,
   PUSH_LOGIN_OK = 0x85, PUSH_LOGIN_FAIL = 0x86, PUSH_STATUS = 0x87, PUSH_TELEMETRY = 0x8B, PUSH_BINARY = 0x8C,
 };
 // remote request types (examples/simple_repeater/MyMesh.cpp)
 static const uint8_t REQ_GET_NEIGHBOURS = 0x06, REQ_GET_OWNER_INFO = 0x07;
+static const uint8_t ANON_REQ_TYPE_REGIONS = 0x01;   // examples/simple_repeater/MyMesh.cpp (answered only when sent direct)
 static const uint8_t NB_PAGE = 14;   // a neighbours reply holds at most 14 entries of 9 bytes (130-byte results buffer)
 
 // ------------------------------------------------------------------ frame queue to MeshCore (PSRAM)
@@ -137,9 +139,9 @@ static void finish(State st) {
   s.state = st; s.at_ms = millis(); s.seq = ++rseq;
   inflight = false;
   // one line per finished request, for testing from the serial console (no passwords, no payloads)
-  static const char* RQN[] = { "login", "status", "telemetry", "neighbours", "owner", "?" };
+  static const char* RQN[] = { "login", "status", "telemetry", "neighbours", "owner", "regions", "?" };
   static const char* STN[] = { "none", "queued", "sending", "waiting", "answered", "refused", "error", "no answer" };
-  Serial.printf("REQ %s %02X%02X%02X%02X -> %s\n", (int)inflight_req < 6 ? RQN[(int)inflight_req] : "?", s.prefix[0], s.prefix[1], s.prefix[2], s.prefix[3],
+  Serial.printf("REQ %s %02X%02X%02X%02X -> %s\n", (int)inflight_req < 7 ? RQN[(int)inflight_req] : "?", s.prefix[0], s.prefix[1], s.prefix[2], s.prefix[3],
                 (int)st < 8 ? STN[(int)st] : "?");
 }
 
@@ -337,7 +339,7 @@ void onFrame(const uint8_t* f, size_t len) {
     case PUSH_BINARY: {
       // [0x8C][0][tag 4][answer]. MeshCore also pushes answers it could not match with this code, so the tag from our
       // RESP_SENT has to match, not just "a binary request is pending".
-      if (len < 6 || !inflight || (inflight_req != RQ_NEIGHBOURS && inflight_req != RQ_OWNER)) break;
+      if (len < 6 || !inflight || (inflight_req != RQ_NEIGHBOURS && inflight_req != RQ_OWNER && inflight_req != RQ_REGIONS)) break;
       Reply& s = SLOT(inflight_req);
       if (!s.tag_known || memcmp(f + 2, &s.tag, 4) != 0) break;
       const uint8_t* d = f + 6; size_t n = len - 6;
@@ -355,6 +357,13 @@ void onFrame(const uint8_t* f, size_t len) {
         finish(ST_DONE);
         begin_reply(RK_NEIGHBOURS); memcpy(rep.prefix, s.prefix, 6);
         snprintf(note, sizeof(note), "%d neighbours", s.nb_total);
+      } else if (inflight_req == RQ_REGIONS) {
+        s.kind = RK_REGIONS;
+        s.lpp_len = n > sizeof(s.lpp) ? sizeof(s.lpp) : n;
+        memcpy(s.lpp, d, s.lpp_len);
+        finish(ST_DONE);
+        begin_reply(RK_REGIONS); memcpy(rep.prefix, s.prefix, 6);
+        snprintf(note, sizeof(note), "Regions received");
       } else {
         s.kind = RK_OWNER;
         size_t m = n < sizeof(s.owner) - 1 ? n : sizeof(s.owner) - 1;
@@ -402,6 +411,12 @@ uint32_t ownerInfo(const uint8_t* pub) {
   the_mesh.getRNG()->random(f + 34, 4);
   return enqueue(RQ_OWNER, pub, f, sizeof(f), 0);
 }
+uint32_t regions(const uint8_t* pub) {
+  uint8_t f[1 + 32 + 2]; f[0] = CMD_SEND_ANON_REQ; memcpy(f + 1, pub, 32);
+  f[33] = ANON_REQ_TYPE_REGIONS;
+  f[34] = 0;   // reply path: 0 hops (the repeater answered a zero-hop discover, so it is in direct range)
+  return enqueue(RQ_REGIONS, pub, f, sizeof(f), 0);
+}
 const Reply* result(Req r) { ensure(); return reps && r < RQ_COUNT ? &SLOT(r) : nullptr; }
 bool busy() { return inflight || rq_n > 0; }
 bool pending(Req r, const uint8_t* p) {
@@ -425,15 +440,15 @@ void resetPath(const uint8_t* pub) { with_key(CMD_RESET_PATH, pub); }
 void removeContact(const uint8_t* pub) { with_key(CMD_REMOVE_CONTACT, pub); }
 void shareContact(const uint8_t* pub) { with_key(CMD_SHARE_CONTACT, pub); }
 
-void setFavourite(const ContactInfo& c, bool fav) {
+static void add_update(const ContactInfo& c, uint8_t flags, uint8_t path_len, const uint8_t* path) {
   uint8_t f[1 + 32 + 3 + MAX_PATH_SIZE + 32 + 4 + 8 + 4];
   int i = 0;
   f[i++] = CMD_ADD_UPDATE_CONTACT;
   memcpy(f + i, c.id.pub_key, 32); i += 32;
   f[i++] = c.type;
-  f[i++] = fav ? (c.flags | 1) : (c.flags & ~1);
-  f[i++] = c.out_path_len;
-  memcpy(f + i, c.out_path, MAX_PATH_SIZE); i += MAX_PATH_SIZE;
+  f[i++] = flags;
+  f[i++] = path_len;
+  memcpy(f + i, path, MAX_PATH_SIZE); i += MAX_PATH_SIZE;
   memcpy(f + i, c.name, 32); i += 32;
   memcpy(f + i, &c.last_advert_timestamp, 4); i += 4;
   memcpy(f + i, &c.gps_lat, 4); i += 4;
@@ -442,6 +457,12 @@ void setFavourite(const ContactInfo& c, bool fav) {
   // to the top of "last heard" just for being starred
   memcpy(f + i, &c.lastmod, 4); i += 4;
   push(f, i);
+}
+void setFavourite(const ContactInfo& c, bool fav) { add_update(c, fav ? (c.flags | 1) : (c.flags & ~1), c.out_path_len, c.out_path); }
+void setRoute(const ContactInfo& c, uint8_t path_len, const uint8_t* path) {
+  uint8_t p[MAX_PATH_SIZE] = {};
+  if (path && path_len != 0xFF) { size_t b = (size_t)(path_len & 63) * ((path_len >> 6) + 1); memcpy(p, path, b < sizeof(p) ? b : sizeof(p)); }
+  add_update(c, c.flags, path_len, p);
 }
 
 void setChannel(int idx, const char* name, const uint8_t secret16[16]) {
@@ -460,13 +481,18 @@ void setRadio(float freq_mhz, float bw_khz, uint8_t sf, uint8_t cr, bool repeat)
   push(f, sizeof(f));
 }
 void setAutoAdd(uint8_t config, uint8_t max_hops) { uint8_t f[3] = { 58 /* CMD_SET_AUTOADD_CONFIG */, config, max_hops }; push(f, 3); }
-void setFloodScope(const char* name) {
-  if (!name || !*name) { uint8_t f[1] = { 63 /* CMD_SET_DEFAULT_FLOOD_SCOPE */ }; push(f, 1); return; }
+bool setFloodScope(const char* name) {
+  if (!name || !*name) { uint8_t f[1] = { 63 /* CMD_SET_DEFAULT_FLOOD_SCOPE */ }; push(f, 1); return true; }
+  char c[MSScope::MAX_NAME + 2];
+  if (!MSScope::canonical(name, c, sizeof(c))) return false;
   uint8_t f[1 + 31 + 16] = {}; f[0] = 63;
-  strncpy((char*)f + 1, name, 30);
-  SHA256 sha; sha.update(name, strlen(name)); uint8_t h[32]; sha.finalize(h, 32);   // MeshCore TransportKeyStore::getAutoKeyFor
+  strncpy((char*)f + 1, c, 30);
+  // MeshCore TransportKeyStore::getAutoKeyFor: SHA-256 of "#name". Before 0.4 this hashed the name as typed, so "ohio"
+  // (no '#') gave a key no repeater knew.
+  SHA256 sha; sha.update(c, strlen(c)); uint8_t h[32]; sha.finalize(h, 32);
   memcpy(f + 32, h, 16);
   push(f, sizeof(f));
+  return true;
 }
 void setTxPower(int8_t dbm) { uint8_t f[2] = { CMD_SET_RADIO_TX_POWER, (uint8_t)dbm }; push(f, 2); }
 void setName(const char* name) {

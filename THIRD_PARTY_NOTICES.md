@@ -179,4 +179,8 @@ Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every r
 
 | Project | URL | Licence | What we took | Files |
 |---|---|---|---|---|
-| (none yet) | | | | |
+| agessaman/MeshCore observer firmware | https://github.com/agessaman/MeshCore | MIT | the community broker presets (URLs, hosts; JWT + TLS ones only) from `src/helpers/MQTTPresets.h` | `src/net/MSBrokers.cpp` |
+| CAIRN | (no public licence) | none: idea only, no code | DM auto-retry schedule (3 tries on the stored route, reset, 2 floods, growing jittered waits) | `src/ui/MSRetry.h` (our code) |
+| Faro (sixi-tdeck-plus) | https://github.com/radeksixi/sixi-tdeck-plus (`app/core/RadioRegions.h`) | Apache-2.0 | idea only: check the whole channel (centre +/- half the bandwidth) against the region band | `src/ui/MSBand.h` (our code) |
+| MeshMesh | https://github.com/IKrasnodymov/meshmesh | MIT | idea only: radio try / keep / revert | `src/ui/MSUITools.cpp` (our code) |
+| wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0 | idea only: region discovery (zero-hop discover, then ANON_REQ_TYPE_REGIONS to each repeater) and per-channel scope | `src/ui/MSScopes.cpp`, `src/ui/MSScope.h` (our code) |

@@ -1293,6 +1293,10 @@ void map_opts_open() { opts_show(); }
 // the Drive dock at the bottom of the map changed height: attribution, scale bar and the node card stay above it
 void map_bottom_changed() {
   int b = drive_bar_height();
+  // the + / - / locate column fits above the Drive panel, else the three go in a row along the top
+  bool row = 4 + 3 * (MB + MB_GAP) > MH - b - 4;
+  for (int i = 0; i < 3; i++) if (m_btn[i])
+    lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, row ? -4 - (2 - i) * (MB + MB_GAP) : -4, row ? 4 : 4 + i * (MB + MB_GAP));
   if (m_attr) lv_obj_align(m_attr, LV_ALIGN_BOTTOM_LEFT, 2, -1 - b - 8);
   if (m_scale) lv_obj_align(m_scale, LV_ALIGN_BOTTOM_LEFT, 6, -18 - b - 8);
   if (m_scale_lbl) lv_obj_align(m_scale_lbl, LV_ALIGN_BOTTOM_LEFT, 10, -25 - b - 8);

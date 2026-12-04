@@ -1110,6 +1110,21 @@ static void rpt_row_cb(lv_event_t* e) {
   }
 }
 static char r_hexes[40][7];
+static lv_obj_t* range_bar(lv_obj_t* parent, int w, const MSDrive::Repeater& rp) {   // worst -> best on -20..+15 dB
+  lv_obj_t* t = box(parent, w, 6, C_SURF_HI, 3);
+  lv_obj_remove_flag(t, LV_OBJ_FLAG_CLICKABLE);
+  int x1 = snr_x(rp.worst_snr4, w), x2 = snr_x(rp.best_snr4, w);
+  lv_obj_t* f = box(t, x2 - x1 + 1 < 4 ? 4 : x2 - x1 + 1, 6, snr3_color(rp.best_snr4), 3);
+  lv_obj_set_pos(f, x2 - x1 + 1 < 4 ? (x1 > w - 4 ? w - 4 : x1) : x1, 0);
+  lv_obj_remove_flag(f, LV_OBJ_FLAG_CLICKABLE);
+  return t;
+}
+static void new_tag(lv_obj_t* row, int x, int y) {
+  lv_obj_t* tg = label(row, &ms_font_11, C_BG, "new");
+  lv_obj_set_style_bg_color(tg, C(C_ACCENT), 0); lv_obj_set_style_bg_opa(tg, LV_OPA_COVER, 0);
+  lv_obj_set_style_pad_hor(tg, 4, 0); lv_obj_set_style_radius(tg, 4, 0);
+  lv_obj_set_pos(tg, x, y);
+}
 static void rpt_fill() {
   lv_obj_clean(r_list);
   int nr = MSDrive::repeaterCount();
@@ -1118,11 +1133,44 @@ static void rpt_fill() {
     lv_obj_set_width(e, SW - 20); lv_label_set_long_mode(e, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(e, 10, 0);
     return;
   }
-  int maxc = 1;
-  for (int i = 0; i < nr; i++) { MSDrive::Repeater rp; if (MSDrive::repeaterAt(i, rp) && rp.count > maxc) maxc = rp.count; }
-  int rh = lh(&ms_font_13) + 6 + 6 + 6, w = SW - 8;
-  for (int i = 0; i < nr && i < 40; i++) {
-    MSDrive::Repeater rp; if (!MSDrive::repeaterAt(i, rp)) break;
+  analyse();
+  MSDrive::Stats st; MSDrive::stats(st);
+  bool por = portrait();
+  int w = SW - 8;
+  // record cards
+  int s_i = -1, f_i = -1, new_n = 0, new_first = -1;
+  MSDrive::Repeater rr[40]; int n = nr < 40 ? nr : 40;
+  for (int i = 0; i < n; i++) {
+    if (!MSDrive::repeaterAt(i, rr[i])) { n = i; break; }
+    if (s_i < 0 || rr[i].best_snr4 > rr[s_i].best_snr4) s_i = i;
+    int id = rr[i].id;
+    if (id < 64 && an.reach_known[id] && (f_i < 0 || an.reach_m[id] > an.reach_m[rr[f_i].id])) f_i = i;
+    if (!rpt_name(rr[i].hex)) { new_n++; if (new_first < 0) new_first = i; }
+  }
+  lv_obj_t* g = box(r_list, SW, LV_SIZE_CONTENT, NONE);
+  lv_obj_set_style_pad_hor(g, 4, 0);
+  flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(g, LV_OBJ_FLAG_EVENT_BUBBLE);
+  int cols = por ? 2 : 4, cw = (SW - 8 - (cols - 1) * 4) / cols;
+  lv_obj_t *v, *sb; char a[48], b[48];
+  auto nm_of = [](const MSDrive::Repeater& r, char* o, size_t n2) { const char* nm = rpt_name(r.hex); snprintf(o, n2, "%s", nm ? nm : r.hex); };
+  fig_card(g, cw, fig_h(&ms_font_13), "STRONGEST", C_AREA_DRIVE, &v, &sb, &ms_font_13);
+  nm_of(rr[s_i], a, sizeof(a)); snprintf(b, sizeof(b), "best %+.1f dB", rr[s_i].best_snr4 / 4.0f); lbl_set(v, a); lbl_set(sb, b);
+  fig_card(g, cw, fig_h(&ms_font_13), "MOST USED", C_AREA_RADIO, &v, &sb, &ms_font_13);
+  nm_of(rr[0], a, sizeof(a)); snprintf(b, sizeof(b), "%u pings · %u%%", rr[0].count, st.pings ? (unsigned)((rr[0].count * 100 + st.pings / 2) / st.pings) : 0u); lbl_set(v, a); lbl_set(sb, b);
+  fig_card(g, cw, fig_h(&ms_font_13), "FARTHEST", C_AREA_SONAR, &v, &sb, &ms_font_13);
+  if (f_i >= 0) { nm_of(rr[f_i], a, sizeof(a)); fmt_mi(b, sizeof(b), (uint32_t)an.reach_m[rr[f_i].id]); lbl_set(v, a); lbl_set(sb, b); }
+  else { lbl_set(v, "—"); lbl_color(v, C_MUTED); lbl_set(sb, "no positions known"); }
+  fig_card(g, cw, fig_h(&ms_font_13), "NEW TO YOU", C_AREA_NODES, &v, &sb, &ms_font_13);
+  if (new_first >= 0) { lbl_set(v, rr[new_first].hex); if (new_n > 1) snprintf(b, sizeof(b), "+%d more", new_n - 1); else snprintf(b, sizeof(b), "not in contacts"); lbl_set(sb, b); }
+  else { lbl_set(v, "—"); lbl_color(v, C_MUTED); lbl_set(sb, "all in contacts"); }
+
+  // rows, most pings first
+  int l13 = lh(&ms_font_13), l11 = lh(&ms_font_11);
+  int rh = por ? 4 + l13 + 4 + l11 + 5 : 4 + l13 + 4;
+  if (rh < 26) rh = 26;
+  for (int i = 0; i < n; i++) {
+    const MSDrive::Repeater& rp = rr[i];
     snprintf(r_hexes[i], 7, "%s", rp.hex);
     const char* nm = rpt_name(rp.hex);
     lv_obj_t* row = card(r_list, w, rh);
@@ -1130,23 +1178,35 @@ static void rpt_fill() {
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     pressable(row);
     lv_obj_add_event_cb(row, rpt_row_cb, LV_EVENT_CLICKED, r_hexes[i]);
-    lv_obj_t* ic = label(row, &ms_icons_14, C_AREA_RADIO, MSI_TOWER); lv_obj_set_pos(ic, 8, (rh - 14) / 2);
-    char rt[40]; snprintf(rt, sizeof(rt), "%u ping%s · %+.0f", rp.count, rp.count == 1 ? "" : "s", rp.best_snr4 / 4.0f);
-    lv_obj_t* r = label(row, &ms_font_11, C_MUTED, rt);
-    lv_obj_align(r, LV_ALIGN_TOP_RIGHT, -8, 4);
+    int top = por ? 4 : (rh - l13) / 2;
+    lv_obj_t* ic = label(row, &ms_icons_14, C_AREA_RADIO, MSI_TOWER); lv_obj_set_pos(ic, 7, top);
+    // numbers: pings · share · farthest reach ("?" when its position is unknown)
+    char rt[40], rc[12];
+    if (rp.id < 64 && an.reach_known[rp.id]) fmt_mi(rc, sizeof(rc), (uint32_t)an.reach_m[rp.id]); else snprintf(rc, sizeof(rc), "?");
+    snprintf(rt, sizeof(rt), "%u · %u%% · %s", rp.count, st.pings ? (unsigned)((rp.count * 100 + st.pings / 2) / st.pings) : 0u, rc);
     lv_point_t rs; lv_text_get_size(&rs, rt, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    int nw = w - 30 - rs.x - 16 - (nm ? 0 : 34);
-    lv_obj_t* n = label(row, &ms_font_13, C_TEXT, nm ? nm : rp.hex);
-    lv_obj_set_width(n, nw > 30 ? nw : 30); lv_label_set_long_mode(n, LV_LABEL_LONG_DOT); lv_obj_set_pos(n, 28, 3);
-    if (!nm) {   // not in contacts: new to you
-      lv_obj_t* tg = label(row, &ms_font_11, C_BG, "new");
-      lv_obj_set_style_bg_color(tg, C(C_ACCENT), 0); lv_obj_set_style_bg_opa(tg, LV_OPA_COVER, 0);
-      lv_obj_set_style_pad_hor(tg, 4, 0); lv_obj_set_style_radius(tg, 4, 0);
-      lv_obj_set_pos(tg, 28 + (nw > 30 ? nw : 30) + 4, 4);
+    lv_obj_t* r = label(row, &ms_font_11, C_MUTED, rt);
+    lv_obj_set_pos(r, w - 8 - rs.x, top + (l13 - l11) / 2);
+    int tagw = nm ? 0 : 30;
+    int barw = por ? 0 : (w - 28 - rs.x - 16) * 40 / 100;
+    int nw = w - 26 - rs.x - 14 - tagw - (por ? 0 : barw + 8);
+    if (nw < 30) nw = 30;
+    lv_obj_t* nl = small_label(row, &ms_font_13, C_TEXT, nm ? nm : rp.hex, nw);
+    lv_obj_set_pos(nl, 26, top);
+    if (!nm) { lv_point_t ns; lv_text_get_size(&ns, nm ? nm : rp.hex, &ms_font_13, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); new_tag(row, 26 + (ns.x < nw ? ns.x : nw) + 4, top + 1); }
+    if (!por) {
+      lv_obj_t* bar = range_bar(row, barw, rp);
+      lv_obj_set_pos(bar, w - 8 - rs.x - 8 - barw, (rh - 6) / 2);
+    } else {
+      int y = 4 + l13 + 4;
+      char wv[8], bv[8]; snprintf(wv, sizeof(wv), "%.4g", rp.worst_snr4 / 4.0f); snprintf(bv, sizeof(bv), "%+.4g", rp.best_snr4 / 4.0f);
+      lv_point_t ws, bs; lv_text_get_size(&ws, wv, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); lv_text_get_size(&bs, bv, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+      lv_obj_t* wl = label(row, &ms_font_11, C_MUTED, wv); lv_obj_set_pos(wl, 26, y);
+      lv_obj_t* bl = label(row, &ms_font_11, snr3_color(rp.best_snr4), bv); lv_obj_set_pos(bl, w - 8 - bs.x, y);
+      int bw2 = w - 8 - bs.x - 6 - (26 + ws.x + 6);
+      lv_obj_t* bar = range_bar(row, bw2 > 20 ? bw2 : 20, rp);
+      lv_obj_set_pos(bar, 26 + ws.x + 6, y + (l11 - 6) / 2);
     }
-    int bwmax = w - 28 - 10, bwid = bwmax * rp.count / maxc; if (bwid < 3) bwid = 3;
-    lv_obj_t* bar = box(row, bwid, 5, snr_color(rp.best_snr4), 2);
-    lv_obj_set_pos(bar, 28, rh - 10);
   }
 }
 

@@ -196,7 +196,7 @@ static void refresh_heard() {
   static AdvertPath* ap = nullptr;   // 16 x ~110 bytes: PSRAM, not the loop task's stack
   if (!ap) ap = (AdvertPath*) heap_caps_calloc(16, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!ap) return;
-  int n = the_mesh.getRecentlyHeard(ap, 16);
+  int n = T->getRecentlyHeard(ap, 16);
   int ord[16]; int k = 0;
   for (int i = 0; i < n; i++) if (ap[i].name[0]) ord[k++] = i;
   if (n_sort == 1) std::sort(ord, ord + k, [](int a, int b) { return strcasecmp(ap[a].name, ap[b].name) < 0; });

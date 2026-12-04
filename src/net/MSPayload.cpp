@@ -32,10 +32,14 @@ int packetBody(char* body, size_t n, const char* name, const char* key_hex, cons
   return o;
 }
 
+#ifndef MS_CORE_VERSION   // src/net/MSFwId.h in firmware builds; the host tests build this file alone
+#define MS_CORE_VERSION "v1.19.0"
+#endif
+
 int statusBody(char* body, size_t n, const Status& s) {
   int o = snprintf(body, n,
     "{\"status\":\"online\",\"origin\":\"%s\",\"origin_id\":\"%s\",\"timestamp\":\"%s\",\"model\":\"%s\","
-    "\"firmware_version\":\"meshsonar-fw %s (MeshCore companion-v1.18.0)\",\"radio\":\"%.3f,%g,%d,%d\","
+    "\"firmware_version\":\"meshsonar-fw %s (MeshCore companion-" MS_CORE_VERSION ")\",\"radio\":\"%.3f,%g,%d,%d\","
     "\"stats\":{\"uptime_secs\":%lu,\"battery_mv\":%u,\"packets_received\":%lu}}",
     s.name, s.key_hex, s.ts_iso, s.model, s.fw_version, s.freq, s.bw, s.sf, s.cr, (unsigned long)s.uptime_s,
     s.battery_mv, (unsigned long)s.packets_received);

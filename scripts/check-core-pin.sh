@@ -4,7 +4,7 @@
 #   - HEAD is exactly at a release tag (companion-vX.Y.Z, repeater-vX.Y.Z, room-server-vX.Y.Z, vX.Y.Z)
 #   - the commit the superproject records (gitlink) is that same commit
 #   - no local changes, staged or untracked files inside the submodule
-# Optional: EXPECTED_TAG=companion-v1.18.0 scripts/check-core-pin.sh  (also require that exact tag).
+# Optional: EXPECTED_TAG=companion-v1.19.0 scripts/check-core-pin.sh  (also require that exact tag).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CORE="$ROOT/core/MeshCore"

@@ -12,7 +12,22 @@ namespace MSPayload {
   void isoTime(uint32_t ts, uint16_t ms, char* out, size_t n);
   // meshcore/<iata>/<key>/<sub>; returns length or -1
   int  topic(char* out, size_t n, const char* iata, const char* key_hex, const char* sub);
+  // MeshCore wire packet facts, decoded from the raw bytes (Packet::readFrom / calculatePacketHash).
+  struct Decoded {
+    uint8_t route_type;      // 0 transport flood, 1 flood, 2 direct, 3 transport direct
+    uint8_t payload_type;    // bits 2-5 of the header
+    uint8_t path_hash_size;  // bytes per hop (1..3)
+    uint8_t hops;            // hop count
+    const uint8_t* path;     // path bytes (hops * path_hash_size)
+    int payload_len;
+    uint8_t hash[8];         // first 8 bytes of SHA-256(type || [path_len byte, TRACE only] || payload)
+  };
+  bool decode(const uint8_t* raw, int len, Decoded& d);
   // PACKET body; name must already be JSON-escaped. Returns length or -1 if it does not fit.
+  // Fields: origin, origin_id, timestamp, type, direction, SNR, RSSI, raw, (backlog), and when the raw decodes the
+  // community observer fields (agessaman/MeshCore observer firmware, read by CoreScope-style analyzers): len, packet_type,
+  // route (F flood / D direct), payload_len, hash (16 hex, as the MeshSonar ingest checks it) and path (direct routes:
+  // one lowercase hex token per hop).
   int  packetBody(char* out, size_t n, const char* name, const char* key_hex, const char* ts_iso, int8_t snr4, int8_t rssi,
                   const uint8_t* raw, int raw_len, bool backlog);
 

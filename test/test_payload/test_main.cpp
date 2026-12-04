@@ -61,7 +61,7 @@ void test_packet_body() {
   TEST_ASSERT_EQUAL_STRING("2026-11-27T17:20:00.007000+00:00", ts);
   char name[70]; MSPayload::jsonName("Andy's \"V4\" \\ radio\x01", name, sizeof(name));
   TEST_ASSERT_EQUAL_STRING("Andy's \\\"V4\\\" \\\\ radio", name);
-  static char body[700];
+  static char body[1280];
   for (int backlog = 0; backlog < 2; backlog++) {
     int n = MSPayload::packetBody(body, sizeof(body), name, KEY, ts, -27, -112, raw, 184, backlog);   // the largest record
     TEST_ASSERT_GREATER_THAN(0, n);
@@ -130,10 +130,60 @@ void test_status_meshsonar_extra() {
   TEST_ASSERT_EQUAL(-1, MSPayload::statusBody(tight, (size_t)plain + 20 < sizeof(tight) ? (size_t)plain + 20 : sizeof(tight), s));
 }
 
+// Observer fields: four packets whose hashes were computed by a Python reference and by the MeshSonar ingest's own
+// decoder (meshsonar-infra stack/ingest/src/packet.ts decodeRaw + packetHash), all equal. The ingest rejects a packet
+// whose hash or packet_type disagrees with its decode, so these must match exactly.
+struct Vec { const char* name; const char* raw; const char* route; const char* type; const char* hash; int len; const char* path; };
+static const Vec VECS[] = {
+  { "flood2", "1542509F1BCE0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D", "F", "5", "F26623A603724A63", 35, nullptr },
+  { "direct1", "0A03AA0BC768656C6C6F20646972656374", "D", "2", "155709AEA4EEEFFB", 17, "aa,0b,c7" },
+  { "trace", "25015E010203047472616365", "F", "9", "EAD94F565B4B5FA6", 12, nullptr },
+  { "tdirect", "131122334441BEEF6164766572742D697368207061796C6F6164", "D", "4", "5E7286E970A0C7A5", 26, "beef" },
+};
+static int unhex(const char* h, uint8_t* out) { int n = 0; for (; h[0] && h[1]; h += 2) { unsigned v; sscanf(h, "%2x", &v); out[n++] = (uint8_t)v; } return n; }
+
+void test_observer_fields() {
+  char ts[40]; MSPayload::isoTime(1795800000, 7, ts, sizeof(ts));
+  static char body[1280];
+  for (const Vec& v : VECS) {
+    uint8_t raw[200]; int n = unhex(v.raw, raw);
+    TEST_ASSERT_EQUAL_MESSAGE(v.len, n, v.name);
+    int k = MSPayload::packetBody(body, sizeof(body), "N", KEY, ts, 8, -90, raw, n, false);
+    TEST_ASSERT_GREATER_THAN_MESSAGE(0, k, v.name);
+    check_body_common(body, k, KEY);
+    JsonLite j; TEST_ASSERT_TRUE(j.parseObject(body, k));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(v.hash, j.get("hash")->str.c_str(), v.name);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(v.type, j.get("packet_type")->str.c_str(), v.name);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(v.route, j.get("route")->str.c_str(), v.name);
+    char ls[8]; snprintf(ls, sizeof(ls), "%d", n);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(ls, j.get("len")->str.c_str(), v.name);
+    const JField* p = j.get("path");
+    if (!v.path) TEST_ASSERT_NULL_MESSAGE(p, v.name);
+    else {
+      TEST_ASSERT_NOT_NULL_MESSAGE(p, v.name); TEST_ASSERT_EQUAL_CHAR('a', p->type);
+      std::string want = "[";
+      for (const char* c = v.path; *c; ) { const char* e = strchr(c, ','); std::string t = e ? std::string(c, e - c) : std::string(c); want += (want.size() > 1 ? ",\"" : "\"") + t + "\""; c = e ? e + 1 : c + strlen(c); }
+      want += "]";
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), p->raw.c_str(), v.name);
+    }
+  }
+  // worst case: 184-byte direct packet with a 64-hop 1-byte path fits the uplink's 1280-byte buffer
+  uint8_t big[184]; big[0] = (2 << 2) | 2; big[1] = 63; for (int i = 2; i < 184; i++) big[i] = (uint8_t)i;
+  int k = MSPayload::packetBody(body, sizeof(body), "A long radio name here 123456", KEY, ts, -40, -120, big, 184, true);
+  TEST_ASSERT_GREATER_THAN(0, k);
+  TEST_ASSERT_LESS_THAN(1280, k);
+  // a raw that does not decode still publishes, without the observer fields
+  uint8_t bad[3] = { 0x15, 0xFF, 0x00 };
+  k = MSPayload::packetBody(body, sizeof(body), "N", KEY, ts, 0, -90, bad, 3, false);
+  TEST_ASSERT_GREATER_THAN(0, k);
+  JsonLite j; TEST_ASSERT_TRUE(j.parseObject(body, k)); TEST_ASSERT_NULL(j.get("hash"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_topics);
   RUN_TEST(test_packet_body);
+  RUN_TEST(test_observer_fields);
   RUN_TEST(test_status_meshsonar_extra);
   RUN_TEST(test_status_body);
   return UNITY_END();

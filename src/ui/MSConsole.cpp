@@ -17,6 +17,7 @@
 #include "MSKeyboard.h"
 #include "MSAppApi.h"
 #include "MSDrive.h"
+#include "MSBackup.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
@@ -277,6 +278,19 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "font") == 0 && arg) {
     MSUI::font_large = strcmp(arg, "large") == 0; MSUI::fonts_apply(MSUI::font_large); MSUI::request_rebuild();
     Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");
+  } else if (strcmp(cmd, "theme") == 0) {   // theme [dark|amber|contrast|0|1|2]: colour theme (saved, rebuilds the screens)
+    if (arg && *arg) {
+      int t = isdigit((unsigned char)arg[0]) ? atoi(arg) : (strncmp(arg, "amb", 3) == 0 ? 1 : strncmp(arg, "con", 3) == 0 || strncmp(arg, "high", 4) == 0 ? 2 : strncmp(arg, "dark", 4) == 0 ? 0 : -1);
+      if (t < 0 || t > 2) { Serial.println("ERR theme dark|amber|contrast"); return; }
+      MSUI::theme_set(t);
+    }
+    Serial.printf("OK theme %s\n", MSUI::theme_name(MSUI::theme_id));
+  } else if (strcmp(cmd, "kbsnap") == 0) {   // kbsnap: keyboard rows and snap counters; kbsnap X Y: the key a touch there types
+    MSUI::kb_console(arg);
+  } else if (strcmp(cmd, "hold") == 0) {     // hold: test hold-to-confirm dialog; hold confirm|cancel
+    MSUI::hold_console(arg);
+  } else if (strcmp(cmd, "backup") == 0) {   // backup: what a backup holds now; backup settings: print that part
+    MSBackup::console(arg);
   } else if (MSUI::mapConsole(cmd, arg)) {
     // map commands: mapgo, mapz, mapsrc, mapov, mappulse, maptile, mapinfo (MSUIMap.cpp)
   } else if (strcmp(cmd, "drive") == 0) {   // drive start [label]|stop|now|status|list|upload|key [new]|set K N

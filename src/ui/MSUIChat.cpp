@@ -178,22 +178,21 @@ static void resend_cb(lv_event_t* e) {
   refresh_thread();
 }
 
-static void leave_done(const char* typed) {
-  if (strcmp(typed, "leave") != 0) return;
+// leaving a channel or deleting a chat: hold to confirm (it used to ask to type "leave" / "delete")
+static void leave_done(void*) {
   uint8_t zero[16] = { 0 };
   MSCmd::setChannel(t_key[0], "", zero);
   T->deleteConversation(1, t_key);
   showPage(P_CHATS);
 }
-static void clear_done(const char* typed) {
-  if (strcmp(typed, "delete") != 0) return;
+static void clear_done(void*) {
   T->deleteConversation(t_kind, t_key);
   showPage(P_CHATS);
 }
 static void thread_menu_cb(lv_event_t* e) {
   (void)e;
-  if (t_kind == 1) promptText("Type leave to leave this channel", "", leave_done);
-  else promptText("Type delete to clear this chat", "", clear_done);
+  if (t_kind == 1) askHold("Leave this channel?", "Its messages are deleted from this radio and the channel slot is freed. To come back you need its name and key again.", "leave", leave_done, nullptr);
+  else askHold("Delete this chat?", "Every message in it is deleted from this radio. The contact stays.", "delete", clear_done, nullptr);
 }
 
 static void bell_cb(lv_event_t* e) {

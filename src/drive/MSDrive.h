@@ -48,6 +48,10 @@ struct Settings {
   uint8_t listen_s;          // 4..20, default 10: listen window after a ping (extended while repeats keep arriving)
   bool upload_live;          // default on: upload during the drive (over Wi-Fi only)
   uint8_t upload_every_min;  // 1..60, default 5
+  bool two_way;              // default on: after each ping's listen window, a zero-hop discover records the best
+                             // repeater's SNR both ways (Drive Format "neighbor"), when 4 s are left before the next ping
+  uint16_t home_radius_m;    // 0 = off; no pings within this distance of the home point, and none uploaded from there
+  int32_t home_lat_e6, home_lon_e6;
 };
 Settings settings();
 void setSettings(const Settings& s);

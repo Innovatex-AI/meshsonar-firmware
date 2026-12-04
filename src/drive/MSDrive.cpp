@@ -66,7 +66,10 @@ struct __attribute__((packed)) PingRec {
   uint8_t uuid[16]; uint32_t ts; int32_t lat_e6, lon_e6; uint32_t tx_epoch;
   char tag[10]; uint8_t hash[8]; uint16_t window_ms; int16_t noise_dbm; uint8_t pad[2];
 };
-enum : uint8_t { PF_HASH = 1, PF_MANUAL = 2, PF_NOISE = 4 };
+enum : uint8_t { PF_HASH = 1, PF_MANUAL = 2, PF_NOISE = 4, PF_NEIGH = 8 };
+// two-way check result (0.4), written after the echoes when PF_NEIGH is set: the best repeater that answered a zero-hop
+// discover right after the ping, its key prefix, our SNR of it (in) and its SNR of us (out)
+struct __attribute__((packed)) NeighRec { uint8_t prefix[8]; int8_t snr_in4, snr_out4; };
 struct __attribute__((packed)) EchoRec { uint8_t rep[3]; uint8_t meta; int8_t snr4; int8_t rssi; uint16_t delay_ms; };   // meta: hash size-1 | hops<<2
 struct __attribute__((packed)) TrailRec { uint8_t type, pad[3]; uint32_t ts; int32_t lat_e6, lon_e6; };
 struct __attribute__((packed)) EndRec { uint8_t type, pad[3]; uint32_t end; };
@@ -82,7 +85,7 @@ struct Idx {
 // ------------------------------------------------------------------ state
 static UITask* T = nullptr;
 static bool inited = false, loaded = false;
-static Settings S = { 30, 15, 10, true, 5 };
+static Settings S = { 30, 15, 10, true, 5, true, 0, 0, 0 };   // two-way check on, home zone off
 
 static Idx* idx = nullptr; static int nidx = 0;
 static volatile State st = IDLE;
@@ -122,6 +125,7 @@ struct Cur {
   int8_t tx_dbm; int16_t noise; bool noise_ok, manual, has_hash, cut; uint8_t hash[8];
   uint32_t sent_ms, win_ms, ceil_ms; int32_t last_echo; float freq, bw; uint8_t sf;
   int n; Echo e[MAX_ECHO];
+  bool disc, neigh; uint32_t disc_ms; NeighRec nb;   // two-way check
 };
 static Cur* P = nullptr;
 static bool listening = false;
@@ -180,12 +184,15 @@ static bool get_fix(int32_t& lat, int32_t& lon) {
 static void clamp_settings(Settings& s) {
   s.interval_s = clampi(s.interval_s, 10, 120); s.min_distance_m = clampi(s.min_distance_m, 15, 500);
   s.listen_s = clampi(s.listen_s, 4, 20); s.upload_every_min = clampi(s.upload_every_min, 1, 60);
+  if (s.home_radius_m > 5000) s.home_radius_m = 5000;
 }
 static void load_prefs() {
   Preferences p;
   if (!p.begin("msdrive", true)) return;
   S.interval_s = p.getUShort("int", 30); S.min_distance_m = p.getUShort("dist", 15); S.listen_s = p.getUChar("listen", 10);
   S.upload_live = p.getBool("uplive", true); S.upload_every_min = p.getUChar("upmin", 5);
+  S.two_way = p.getBool("tw", true); S.home_radius_m = p.getUShort("homer", 0);
+  S.home_lat_e6 = p.getInt("homela", 0); S.home_lon_e6 = p.getInt("homelo", 0);
   String k = p.getString("key", ""), d = p.getString("drvid", "");
   strncpy(drv_key, k.c_str(), sizeof(drv_key) - 1); strncpy(drv_id, d.c_str(), sizeof(drv_id) - 1);
   key_state = !drv_key[0] ? KEY_NONE : p.getBool("keybad", false) ? KEY_BAD : KEY_OK;
@@ -197,6 +204,7 @@ static void save_settings() {
   if (!p.begin("msdrive", false)) return;
   p.putUShort("int", S.interval_s); p.putUShort("dist", S.min_distance_m); p.putUChar("listen", S.listen_s);
   p.putBool("uplive", S.upload_live); p.putUChar("upmin", S.upload_every_min);
+  p.putBool("tw", S.two_way); p.putUShort("homer", S.home_radius_m); p.putInt("homela", S.home_lat_e6); p.putInt("homelo", S.home_lon_e6);
   p.end();
 }
 static void save_key() {
@@ -311,6 +319,7 @@ static uint32_t load_drive(uint32_t id, uint32_t* pings, uint32_t* heard) {
         EchoRec er; if (f.read((uint8_t*)&er, sizeof(er)) != sizeof(er)) { ok = false; break; }
         memcpy(e[k].rep, er.rep, 3); e[k].hs = (er.meta & 3) + 1; e[k].hops = er.meta >> 2; e[k].snr4 = er.snr4; e[k].rssi = er.rssi; e[k].delay = er.delay_ms;
       }
+      if (ok && (r.flags & PF_NEIGH)) { NeighRec nb; if (f.read((uint8_t*)&nb, sizeof(nb)) != sizeof(nb)) ok = false; }
       if (!ok) break;
       np++; if (r.n_echo) nh++;
       if (cur_hdr->start < CLOCK_MIN) cur_hdr->start = r.ts;
@@ -562,11 +571,25 @@ static void rebuild_hash(uint8_t out[8]) {
   mesh::Utils::sha256(out, 8, &t, 1, pl, len);
 }
 
+static bool in_home_zone(int32_t lat, int32_t lon) {
+  return S.home_radius_m && (S.home_lat_e6 || S.home_lon_e6) && hav_m(S.home_lat_e6, S.home_lon_e6, lat, lon) < S.home_radius_m;
+}
+// the GPS position is from a fix taken in the last 5 s (a drive must not pin a ping on where the car was minutes ago)
+static bool fix_fresh() {
+  SensorManager* s = T ? T->sensors() : nullptr;
+  LocationProvider* lp = s ? s->getLocationProvider() : nullptr;
+  if (!lp) return false;
+  LocationProvider::LastFix f = lp->getLastFix();
+  return f.valid && (uint32_t)(millis() - f.acquiredAt) < 5000;
+}
+
 static bool do_ping(bool manual, uint32_t now) {
   int32_t lat, lon;
   if (ch_idx < 0) { set_status("Joining #wardriving"); return false; }
   if (rtc_now() < CLOCK_MIN) { set_status("Waiting for the clock (GPS time or Wi-Fi)"); retry_ms = now + SKIP_RETRY_MS; return false; }
   if (!get_fix(lat, lon)) { set_status(manual ? "No GPS fix: can't ping" : "Waiting for GPS"); return false; }
+  if (!fix_fresh()) { set_status("GPS fix is old: waiting for a new one"); retry_ms = now + SKIP_RETRY_MS; return false; }
+  if (in_home_zone(lat, lon)) { set_status("In your home zone: not pinging here"); retry_ms = now + 10000; return false; }
   if (!radio_driver.isInRecvMode() || radio_driver.isReceiving()) {
     set_status("Ping skipped: radio busy"); retry_ms = now + SKIP_RETRY_MS; return false;
   }
@@ -634,6 +657,7 @@ static void on_raw(const uint8_t* raw, size_t len, int8_t snr4) {
   uint8_t hs = pk.getPathHashSize(); if (hs > 3) return;
   uint8_t hops = pk.getPathHashCount();
   int8_t rssi = MSUplink::lastRawRssi();
+  if (rssi != RSSI_NONE && rssi > -30) return;    // a repeater in the same car (MeshMapper's rule): not coverage
   Echo e = {}; memcpy(e.rep, pk.path, hs); e.hs = hs; e.hops = hops; e.snr4 = snr4; e.rssi = rssi; e.delay = (uint16_t)min<uint32_t>(now - P->sent_ms, 65535);
   if (!P->has_hash) { pk.calculatePacketHash(P->hash); P->has_hash = true; }
   P->last_echo = (int32_t)(now - P->sent_ms);
@@ -661,14 +685,15 @@ static void finish_ping() {
   memcpy(r.tag, P->tag, 10);
   if (!P->has_hash) { rebuild_hash(P->hash); P->has_hash = true; }
   memcpy(r.hash, P->hash, 8);
-  r.flags = PF_HASH | (P->manual ? PF_MANUAL : 0) | (P->noise_ok ? PF_NOISE : 0);
+  r.flags = PF_HASH | (P->manual ? PF_MANUAL : 0) | (P->noise_ok ? PF_NOISE : 0) | (P->neigh ? PF_NEIGH : 0);
   r.window_ms = (uint16_t)min<uint32_t>(P->win_ms, 60000); r.noise_dbm = P->noise;
   EchoRec er[MAX_ECHO];
   for (int k = 0; k < P->n; k++) {
     memcpy(er[k].rep, P->e[k].rep, 3); er[k].meta = (uint8_t)((P->e[k].hs - 1) | (min<uint8_t>(P->e[k].hops, 63) << 2));
     er[k].snr4 = P->e[k].snr4; er[k].rssi = P->e[k].rssi; er[k].delay_ms = P->e[k].delay;
   }
-  if (!append(cur_id, &r, sizeof(r), er, sizeof(EchoRec) * P->n)) Serial.println("DRIVE could not save a ping");
+  bool saved = append(cur_id, &r, sizeof(r), er, sizeof(EchoRec) * P->n) && (!P->neigh || append(cur_id, &P->nb, sizeof(NeighRec)));
+  if (!saved) Serial.println("DRIVE could not save a ping");
   if (cur_hdr->start < CLOCK_MIN) cur_hdr->start = P->ts;   // started before the clock was set: the drive starts at its first ping
   s_pings++; if (P->n) s_heard++;
   note_echoes(P->e, P->n);
@@ -699,6 +724,28 @@ static void listen_step(uint32_t now) {
     uint32_t step = P->ceil_ms - P->win_ms; if (step > EXTEND_STEP_MS) step = EXTEND_STEP_MS;
     P->win_ms += step;
     return;
+  }
+  // two-way check: one zero-hop discover after the listen window, when the next ping is at least 4 s away and the ping
+  // airtime budget has room; the repeaters that answer give their SNR of us and ours of them (Drive Format "neighbor")
+  if (S.two_way && !P->disc) {
+    P->disc = true;
+    if ((int32_t)(due_ms - now) >= 4000 && airtime_used(now) + 60 <= BUDGET_MS && T->startDiscovery()) {
+      air[air_i] = { now, 60 }; air_i = (air_i + 1) % 64;
+      P->disc_ms = now; set_status("Two-way check");
+      return;
+    }
+  }
+  if (P->disc && P->disc_ms) {
+    if (now - P->disc_ms < 3000) return;
+    UITask::Discovered d[24]; int nd = T->discovered(d, 24);
+    int best = -1, best_score = -1000;
+    for (int i = 0; i < nd; i++) {
+      if (d[i].type != ADV_TYPE_REPEATER) continue;
+      int score = d[i].snr_in4 < d[i].snr_out4 ? d[i].snr_in4 : d[i].snr_out4;   // the weaker direction limits the link
+      if (score > best_score) { best_score = score; best = i; }
+    }
+    if (best >= 0) { P->neigh = true; memcpy(P->nb.prefix, d[best].prefix, 8); P->nb.snr_in4 = d[best].snr_in4; P->nb.snr_out4 = d[best].snr_out4; }
+    P->disc_ms = 0;
   }
   finish_ping();
 }
@@ -817,7 +864,7 @@ static void session_json(Buf& b, const HdrRec& h, const Idx& e) {
   b.add("},\"enrich\":{\"weather\":true}},\"pings\":[");
 }
 
-static void ping_json(Buf& b, const PingRec& r, const EchoRec* er, bool first) {
+static void ping_json(Buf& b, const PingRec& r, const EchoRec* er, bool first, const NeighRec* nb) {
   char u[40], t[24], tag[11], hh[17];
   uuid_str(u, r.uuid); iso(t, r.ts); memcpy(tag, r.tag, 10); tag[10] = 0;
   b.add("%s{\"id\":\"%s\",\"ts\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,\"gps_accuracy_m\":null,\"speed_mps\":null,\"kind\":\"tx\",\"noise_floor_dbm\":",
@@ -830,7 +877,11 @@ static void ping_json(Buf& b, const PingRec& r, const EchoRec* er, bool first) {
     if (er[k].rssi != RSSI_NONE && er[k].rssi <= 0) b.add("%d", er[k].rssi); else b.add("null");
     b.add(",\"hops\":%u,\"path\":null,\"delay_ms\":%u}", er[k].meta >> 2, er[k].delay_ms);
   }
-  b.add("],\"neighbor\":null");
+  b.add("]");
+  if (nb) {   // Drive Format "neighbor": { repeater, local_snr_db, local_rssi_dbm, remote_snr_db }
+    char rk[17]; hex(rk, nb->prefix, 8);
+    b.add(",\"neighbor\":{\"repeater\":\"%s\",\"local_snr_db\":%.2f,\"local_rssi_dbm\":null,\"remote_snr_db\":%.2f}", rk, nb->snr_in4 / 4.0, nb->snr_out4 / 4.0);
+  } else b.add(",\"neighbor\":null");
   if (r.flags & PF_HASH) { hex(hh, r.hash, 8); b.add(",\"pkt_hash\":\"%s\"", hh); }
   b.add(",\"tx_epoch_s\":%lu,\"wire_tag\":\"%s\",\"tx_dbm\":%d", (unsigned long)r.tx_epoch, tag, r.tx_dbm);
   if (r.window_ms >= 1000 && r.window_ms <= 60000) b.add(",\"window_ms\":%u", r.window_ms);
@@ -895,11 +946,15 @@ static bool build_step() {
       PingRec r;
       if (bld.f.read((uint8_t*)&r, sizeof(r)) != sizeof(r) || r.n_echo > MAX_ECHO) { bld.stop_off = bld.off; return true; }
       if (bld.f.read((uint8_t*)er, sizeof(EchoRec) * r.n_echo) != sizeof(EchoRec) * r.n_echo) { bld.stop_off = bld.off; return true; }
+      NeighRec nb; bool has_nb = r.flags & PF_NEIGH;
+      if (has_nb && bld.f.read((uint8_t*)&nb, sizeof(nb)) != sizeof(nb)) { bld.stop_off = bld.off; return true; }
+      size_t rec_len = sizeof(r) + sizeof(EchoRec) * r.n_echo + (has_nb ? sizeof(NeighRec) : 0);
+      if (in_home_zone(r.lat_e6, r.lon_e6)) { bld.off += rec_len; continue; }   // home zone (also older pings): never uploaded
       size_t mark = job.body.len;
-      ping_json(job.body, r, er, bld.n == 0);
+      ping_json(job.body, r, er, bld.n == 0, has_nb ? &nb : nullptr);
       if (job.body.over) { job.body.over = false; job.body.len = mark; job.body.p[mark] = 0; return true; }
       bld.n++;
-      bld.off += sizeof(r) + sizeof(EchoRec) * r.n_echo;
+      bld.off += rec_len;
     } else if (t == R_TRAIL) { bld.f.seek(bld.off + sizeof(TrailRec)); bld.off += sizeof(TrailRec); }
     else if (t == R_END) { bld.f.seek(bld.off + sizeof(EndRec)); bld.off += sizeof(EndRec); }
     else { bld.stop_off = bld.off; return true; }
@@ -1227,11 +1282,17 @@ void console(const char* arg) {
       Settings s = S;
       if (!strcmp(k, "interval")) s.interval_s = v; else if (!strcmp(k, "dist")) s.min_distance_m = v; else if (!strcmp(k, "listen")) s.listen_s = v;
       else if (!strcmp(k, "live")) s.upload_live = v != 0; else if (!strcmp(k, "every")) s.upload_every_min = v;
+      else if (!strcmp(k, "twoway")) s.two_way = v != 0;
+      else if (!strcmp(k, "home")) {   // drive set home <radius m>: home point = the GPS position now (0 = off)
+        int32_t la, lo;
+        if (v > 0 && get_fix(la, lo)) { s.home_radius_m = v; s.home_lat_e6 = la; s.home_lon_e6 = lo; }
+        else s.home_radius_m = 0;
+      }
       setSettings(s);
     }
-    Serial.printf("OK drive settings interval=%us dist=%um listen=%us upload_live=%d every=%umin\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min);
+    Serial.printf("OK drive settings interval=%us dist=%um listen=%us upload_live=%d every=%umin twoway=%d home=%um\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min, S.two_way, S.home_radius_m);
   } else {
-    Serial.println("ERR drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every N");
+    Serial.println("ERR drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every|twoway|home N");
   }
 }
 

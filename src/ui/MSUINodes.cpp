@@ -397,7 +397,7 @@ void refresh_nodes() {
     // the title takes what the live count leaves (dots when the screen is narrow, never under it)
     const char* lt = lv_label_get_text(n_live);
     int lw = *lt ? lv_text_get_width(lt, strlen(lt), &ms_font_11, 0) + 8 : 0;
-    lv_obj_set_width(n_title, SW - 42 - 84 - lw); }
+    lv_obj_set_width(n_title, SW - 8 - 72 - lw - 4); }
   if (n_mode == 5) { refresh_heard(); return; }   // recently heard adverts, contacts or not
   double mylat, mylon; bool me = my_position(mylat, mylon);
   for (int i = 0; i < n_count; i++) {

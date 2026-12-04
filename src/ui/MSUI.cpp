@@ -108,7 +108,7 @@ lv_obj_t* dash_card(lv_obj_t* parent, int w, int h, const char* icon, const char
   lv_obj_set_pos(ic, 7, 4);
   lv_obj_t* t = label(k, &ms_font_11, color, title);
   lv_obj_set_pos(t, 7 + 17, 4 + (14 - lv_font_get_line_height(&ms_font_11)) / 2);
-  lv_obj_set_style_text_letter_space(t, 1, 0);
+  lv_obj_set_style_text_letter_space(t, w >= 110 ? 1 : 0, 0);   // narrow cards (landscape, beside the rail): no tracking
   if (title_out) *title_out = t;
   return k;
 }

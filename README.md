@@ -159,9 +159,12 @@ pio run -t upload --upload-port /dev/cu.usbmodemXXXX
 
 | Env | Hardware | Phone link |
 |---|---|---|
-| `meshsonar_heltec_v4_touch` (default) | Heltec V4 (2 MB PSRAM) + Expansion Kit (Touch) | Bluetooth |
-| `meshsonar_heltec_v4_r8_touch` | Heltec V4-R8 (8 MB octal PSRAM) + Expansion Kit V2 (touch, microSD, GNSS) | Bluetooth |
-| `meshsonar_heltec_v4_touch_wifi` | Heltec V4 + Expansion Kit (Touch) | Wi-Fi TCP, port 5000 (no Bluetooth) |
+| `meshsonar_heltec_v4_touch` (default) | Heltec V4 (2 MB PSRAM) + Expansion Kit (Touch) | Bluetooth and Wi-Fi TCP 5000 together |
+| `meshsonar_heltec_v4_r8_touch` | Heltec V4-R8 (8 MB octal PSRAM) + Expansion Kit V2 (touch, microSD, GNSS) | Bluetooth and Wi-Fi TCP 5000 together |
+
+Wi-Fi app link (0.4): with the radio on Wi-Fi, point the MeshCore or MeshSonar app at `<radio IP>:5000`. The first time,
+the radio asks on its screen whether to allow that app (remembered; Wi-Fi page, hold the app card to forget). Private
+key export/import, the device PIN and factory reset are refused over Wi-Fi.
 
 V4-R8 + Kit V2: pins from MeshCore's `variants/heltec_v4_r8` and Heltec's backboard schematic (Expansion_board_V2.03.pdf).
 The microSD card shares the display's SPI bus (CS GPIO 3) and is optional storage: a map pack copied to

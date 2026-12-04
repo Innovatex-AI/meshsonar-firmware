@@ -3,6 +3,7 @@
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSCmd.h"
+#include "MSTcp.h"
 #include "MSBoard.h"
 #include "MSTouch.h"
 #include "MSImu.h"
@@ -1225,6 +1226,7 @@ static void refresh_info() {
 
 // ------------------------------------------------------------------ Wi-Fi page
 static lv_obj_t *w_switch_lbl, *w_state, *w_web, *w_list;
+static lv_obj_t* w_tcp = nullptr;   // Wi-Fi app link card
 static uint32_t w_sig = 0;
 static MSWifi::Net w_nets[16]; static int w_n = 0;
 static uint32_t w_forget_armed = 0; static int w_forget_idx = -1;
@@ -1276,6 +1278,21 @@ static void build_wifi() {
   lv_obj_add_event_cb(w_web, [](lv_event_t* e) { (void)e; if (MSWeb::isOpen()) MSWeb::close(); else MSWeb::open(10); refresh_page(P_WIFI, false); },
                       LV_EVENT_CLICKED, nullptr);
 
+  // Wi-Fi app link (MSTcp): the MeshCore or MeshSonar app on <IP>:5000, next to Bluetooth. Hold to forget remembered apps.
+  w_tcp = label(body, &ms_font_11, C_TEXT, "");
+  lv_obj_set_width(w_tcp, SW - 12);
+  lv_label_set_long_mode(w_tcp, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_bg_color(w_tcp, C(C_SURF_HI), 0);
+  lv_obj_set_style_bg_opa(w_tcp, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(w_tcp, 8, 0);
+  lv_obj_set_style_pad_all(w_tcp, 8, 0);
+  pressable(w_tcp);
+  lv_obj_add_event_cb(w_tcp, [](lv_event_t* e) { (void)e;
+      if (!MSTcp::trustedCount()) return;
+      askYesNo("Forget Wi-Fi apps", "Apps that connect over Wi-Fi will have to be allowed on this screen again.", "Forget", "Keep",
+               [](bool yes, void*) { if (yes) { MSTcp::forgetTrusted(); toast("Wi-Fi apps", "Forgotten", -1); } refresh_page(P_WIFI, false); }, nullptr);
+    }, LV_EVENT_LONG_PRESSED, nullptr);
+
   lv_obj_t* hdr = box(body, SW - 12, 28, NONE);
   lv_obj_t* hl = label(hdr, &ms_font_13, C_MUTED, "Networks · hold one to forget it");
   lv_obj_set_size(hl, SW - 12 - 64, lv_font_get_line_height(&ms_font_13));   // stops short of Scan (Large text ran under it)
@@ -1305,6 +1322,16 @@ static void refresh_wifi() {
     else lv_label_set_text(w_web, LV_SYMBOL_UPLOAD "  Phone/computer transfer\nTap to open the radio's web page on this network (maps, updates, the app over Wi-Fi) for 10 min.");
     lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
   } else lv_obj_add_flag(w_web, LV_OBJ_FLAG_HIDDEN);
+  if (MSWifi::connected() && MSTcp::listening()) {
+    char tb[200];
+    int nt = MSTcp::trustedCount();
+    if (MSTcp::clientConnected()) snprintf(tb, sizeof(tb), LV_SYMBOL_OK "  App on Wi-Fi: %s connected (Bluetooth stays on)", MSTcp::clientAddress());
+    else if (MSTcp::awaitingApproval()) snprintf(tb, sizeof(tb), "App on Wi-Fi: %s is waiting for you to allow it", MSTcp::clientAddress());
+    else snprintf(tb, sizeof(tb), "App on Wi-Fi: connect the MeshCore or MeshSonar app to  %s : %u", MSWifi::ip().c_str(), (unsigned)MSTcp::port());
+    if (nt) snprintf(tb + strlen(tb), sizeof(tb) - strlen(tb), "\n%d app%s remembered (hold to forget)", nt, nt == 1 ? "" : "s");
+    lv_label_set_text(w_tcp, tb);
+    lv_obj_remove_flag(w_tcp, LV_OBJ_FLAG_HIDDEN);
+  } else lv_obj_add_flag(w_tcp, LV_OBJ_FLAG_HIDDEN);
 
   // rebuild the list only when it changed (rebuilding under a finger cancels the tap)
   MSWifi::Net nets[16];
@@ -1591,6 +1618,11 @@ void begin(UITask* task, MSDisplay* display) {
   build_ui();
   last_activity = millis();
   MSWifi::begin();
+  MSTcp::setAskHook([](const char* address) {   // a new app on Wi-Fi: nothing reaches the mesh until it is allowed here
+    static char t[120];
+    snprintf(t, sizeof(t), "An app at %s wants to use this radio over Wi-Fi (messages, contacts, settings). Allow it?", address);
+    askYesNo("App on Wi-Fi", t, "Allow", "Not now", [](bool yes, void*) { MSTcp::decide(yes, true); refresh_page(P_WIFI, false); }, nullptr, 60000);
+  });
   // no first-boot touch calibration: the mapping is fixed (MSTouch::map)
 }
 

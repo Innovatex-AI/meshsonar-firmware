@@ -1,3 +1,4 @@
+#include <esp_task_wdt.h>
 #include "MSBoard.h"
 #include "UITask.h"
 #include "MSUI.h"
@@ -107,6 +108,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
                    const char* /*fw_build_date*/) {
   _interfaceManager = serial;
   MSBoard::begin();   // board facts, FEM type, restart record (before anything that can crash)
+  // Main-loop watchdog: if the loop (UI, mesh, drive) ever stops for 20 s the radio restarts by itself and Device info
+  // shows "task watchdog" with the page it was on, instead of hanging until someone presses reset. 20 s, not the 5 s
+  // default: the heaviest normal work in the loop (message store compaction, Bluetooth file writes) takes a few seconds.
+  esp_task_wdt_init(20, true);
+  enableLoopWDT();
   // USB serial (HWCDC) keeps the framework's 100 ms write timeout: it is bounded (a write never waits longer for a
   // computer that stops reading). 10 ms was tried and makes HWCDC drop data whenever the computer pauses for >10 ms.
   // Large output (screenshots) goes through MSUI shot_write, which gives up after 2 s without progress.

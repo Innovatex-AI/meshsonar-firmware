@@ -83,8 +83,10 @@ static void nz_build() {
   nz_now = fact(g, F_HALF, "Now"); nz_avg = fact(g, F_HALF, "24 h average");
   nz_lo = fact(g, F_HALF, "24 h lowest"); nz_hi = fact(g, F_HALF, "24 h highest");
   nz_cap1 = label(rt_body, &ms_font_11, C_MUTED, "Last hour, one bar a minute");
+  lv_obj_set_width(nz_cap1, SW - 12); lv_label_set_long_mode(nz_cap1, LV_LABEL_LONG_WRAP);   // portrait: two lines, not cut
   bar_chart(rt_body, 60, NZ_H, nz_min, C_BAR);
   nz_cap2 = label(rt_body, &ms_font_11, C_MUTED, "Last 24 hours, average per hour");
+  lv_obj_set_width(nz_cap2, SW - 12); lv_label_set_long_mode(nz_cap2, LV_LABEL_LONG_WRAP);
   bar_chart(rt_body, 24, NZ_H, nz_hr, C_BAR);
   note(rt_body, "The background noise the radio hears between packets, measured by MeshCore (the Radio stats figure), "
                 "sampled once a minute since the radio started. Lower is quieter: about -120 dBm is a quiet site. A rise of 10 dB "

@@ -389,7 +389,12 @@ void refresh_update(bool lists) {
   }
 
   const char* line = MSOta::stateText();
-  if (!line[0]) line = MSOta::lastResult();
+  if (!line[0]) {
+    // the last over-the-air result, unless it is about another version (installed over USB since: stale and misleading)
+    const char* r = MSOta::lastResult();
+    bool stale = strncmp(r, "Updated to MeshSonar ", 21) == 0 && strncmp(r + 21, MS_FW_VERSION, strlen(MS_FW_VERSION)) != 0;
+    if (!stale) line = r;
+  }
   if (!line[0]) line = wifi ? "Tap Check now to see if there is a newer MeshSonar firmware." : "Connect to Wi-Fi (More > Wi-Fi) to check for updates.";
   lv_label_set_text(u_status, line);
 

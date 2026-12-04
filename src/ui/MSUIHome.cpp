@@ -263,7 +263,7 @@ static void refresh_header() {
   lbl_set(h_place, buf);
 }
 
-static void refresh_chats() {
+static void card_chats() {
   Dash& d = dc[D_CHATS];
   char buf[160], age[12];
   if (!conv_buf) conv_buf = (MSConv*) heap_caps_calloc(CONV_MAX, sizeof(MSConv), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -294,7 +294,7 @@ static void refresh_chats() {
   }
 }
 
-static void refresh_nodes(int nheard) {
+static void card_nodes(int nheard) {
   Dash& d = dc[D_NODES];
   char buf[96], age[12];
   snprintf(buf, sizeof(buf), "%d", the_mesh.getNumContacts());
@@ -307,7 +307,7 @@ static void refresh_nodes(int nheard) {
   lbl_color(d.sub, hh ? C_TEXT : C_MUTED);
 }
 
-static void refresh_mesh() {
+static void card_mesh() {
   Dash& d = dc[D_MESH];
   char buf[64], snr[24] = "";
   mx_advance(millis());
@@ -335,7 +335,7 @@ static void refresh_mesh() {
   lbl_set(d.sub, buf);
 }
 
-static void refresh_radio() {
+static void card_radio() {
   Dash& d = dc[D_RADIO];
   NodePrefs* pr = T->prefs();
   char buf[48];
@@ -348,7 +348,7 @@ static void refresh_radio() {
   lbl_set(d.sub, buf);
 }
 
-static void refresh_drive() {
+static void card_drive() {
   Dash& d = dc[D_DRIVE];
   char buf[64];
   MSDrive::State ds = MSDrive::state();
@@ -365,7 +365,7 @@ static void refresh_drive() {
   lbl_set(d.sub, buf);
 }
 
-static void refresh_sonar() {
+static void card_sonar() {
   Dash& d = dc[D_SONAR];
   char buf[64];
   const MSNetStats::Data& nd = MSNetStats::data();
@@ -390,12 +390,12 @@ void refresh_home() {
   if (!h_body) return;
   int nheard = recently_heard();
   refresh_header();
-  refresh_chats();
-  refresh_nodes(nheard);
-  refresh_mesh();
-  refresh_radio();
-  refresh_drive();
-  refresh_sonar();
+  card_chats();
+  card_nodes(nheard);
+  card_mesh();
+  card_radio();
+  card_drive();
+  card_sonar();
 }
 
 // ------------------------------------------------------------------ background work
@@ -471,29 +471,24 @@ void home_loop() {
 
 // ------------------------------------------------------------------ console
 static void dump_card(const char* name, const Dash& d) {
-  Serial.printf("HOME %s big="%s" sub="%s" right="%s"
-", name, d.big ? lv_label_get_text(d.big) : "",
+  Serial.printf("HOME %s big=\"%s\" sub=\"%s\" right=\"%s\"\n", name, d.big ? lv_label_get_text(d.big) : "",
                 d.sub ? lv_label_get_text(d.sub) : "", d.right ? lv_label_get_text(d.right) : "");
 }
 bool home_console(const char* cmd, const char* arg) {
   if (strcmp(cmd, "home") == 0) {
-    Serial.printf("HOME near="%s" date="%s" place="%s"
-", near_text, h_date ? lv_label_get_text(h_date) : "", h_place ? lv_label_get_text(h_place) : "");
+    Serial.printf("HOME near=\"%s\" date=\"%s\" place=\"%s\"\n", near_text, h_date ? lv_label_get_text(h_date) : "", h_place ? lv_label_get_text(h_place) : "");
     static const char* NAMES[D_COUNT] = { "chats", "nodes", "mesh", "radio", "drive", "sonar" };
     if (h_body) for (int i = 0; i < D_COUNT; i++) dump_card(NAMES[i], dc[i]);
     Serial.printf("HOME mesh slots(oldest..now)=");
     for (int i = SLOTS - 1; i >= 0; i--) Serial.printf("%u%s", mx_pk[(mx_slot + SLOTS - i) % SLOTS], i ? "," : "");
-    Serial.printf(" pk_recv=%lu air_rx=%lu covered=%lus busy=%d%%
-", (unsigned long)mx_last_pk, (unsigned long)mx_last_air, (unsigned long)mx_covered_s(), mx_busy_pct());
+    Serial.printf(" pk_recv=%lu air_rx=%lu covered=%lus busy=%d%%\n", (unsigned long)mx_last_pk, (unsigned long)mx_last_air, (unsigned long)mx_covered_s(), mx_busy_pct());
     int n = MSSensorLog::count();
     const MSSensorLog::Sample* s = MSSensorLog::at(n - 1);
-    if (s) Serial.printf("HOME sensors %d samples, last ts=%lu temp=%.1f%s press=%.1f batt=%umV flags=%u
-", n, (unsigned long)s->ts, s->temp10 / 10.0f,
+    if (s) Serial.printf("HOME sensors %d samples, last ts=%lu temp=%.1f%s press=%.1f batt=%umV flags=%u\n", n, (unsigned long)s->ts, s->temp10 / 10.0f,
                          (s->flags & MSSensorLog::F_TEMP_CHIP) ? "(chip)" : "", s->press10 / 10.0f, s->batt_mv, s->flags);
     else Serial.println("HOME sensors 0 samples");
     const MSNetStats::Data& d = MSNetStats::data();
-    Serial.printf("HOME net state="%s" region=%s code=%s name="%s" fetched=%lu rpt24=%ld comp24=%ld room24=%ld rpt_total=%ld obs=%ld pk24=%ld pk1h=%ld msg24=%ld
-",
+    Serial.printf("HOME net state=\"%s\" region=%s code=%s name=\"%s\" fetched=%lu rpt24=%ld comp24=%ld room24=%ld rpt_total=%ld obs=%ld pk24=%ld pk1h=%ld msg24=%ld\n",
                   MSNetStats::stateText(), d.slug, d.code, d.name, (unsigned long)d.fetched_at, (long)d.repeaters24h, (long)d.companions24h, (long)d.rooms24h,
                   (long)d.repeaters_total, (long)d.observers_online, (long)d.packets24h, (long)d.packets_hour, (long)d.messages24h);
     return true;

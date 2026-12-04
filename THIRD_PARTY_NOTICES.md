@@ -179,4 +179,7 @@ Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every r
 
 | Project | URL | Licence | What we took | Files |
 |---|---|---|---|---|
-| (none yet) | | | | |
+| MeshMapper (Flutter app, wiki) | https://github.com/MeshMapper/MeshMapper_Flutter_App | MIT | Idea only, no code: Smart Pinging (skip a ping where coverage is already known), here as Drive "Skip covered spots" | `src/drive/MSDrive.cpp`, `src/drive/MSDriveExport.cpp` |
+| agessaman/MeshCore (MQTT observer firmware) | https://github.com/agessaman/MeshCore | MIT | MQTT broker presets (JWT + TLS settings) from `src/helpers/MQTTPresets.h`; labels are ours | `src/net/MSBrokers.cpp` |
+| Wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0-or-later | Idea only, no code: per-client reply routing between companion links | `src/net/MSRoute.h` |
+| meshcore_cardputer (Bruce's MeshCore) | https://github.com/zbruceli/meshcore_cardputer | MIT | Idea only, no code: the MeshMapper-importable CSV column layout (`Time,Latitude,Longitude,Status,Repeater,Name,SNR,RSSI,RemoteSNR,Packet,Accuracy,RptLat,RptLon`, status 5/6/0) and KML dots coloured by SNR band | `src/drive/MSDriveExport.cpp` |

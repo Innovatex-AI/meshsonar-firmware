@@ -202,14 +202,16 @@ void share_card_picker(int kind, const uint8_t* key) {
   pk_kind = kind; memcpy(pk_key, key, 6);
   pk_close();
   if (!pk_keys) pk_keys = (uint8_t (*)[32]) heap_caps_calloc(120, 32, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  pk_ov = box(lv_layer_top(), SW, SH, C_BG);
+  pk_ov = box(lv_layer_top(), DW, SH, C_BG);
   lv_obj_add_flag(pk_ov, LV_OBJ_FLAG_CLICKABLE);   // swallow taps meant for the page under it
   lv_obj_t* h = header(pk_ov, "Share a contact", pk_back_cb, nullptr, nullptr, nullptr);
   lv_label_set_text(lv_obj_get_child(lv_obj_get_child(h, 1), 1), "Sends a contact card into this chat");
-  lv_obj_t* list = scroll_list(pk_ov, SW, SH - 34);
+  lv_obj_set_width(h, DW);
+  lv_obj_t* list = scroll_list(pk_ov, DW, SH - 34);
   lv_obj_set_pos(list, 0, 34);
   char k[13]; hex6(the_mesh.self_id.pub_key, k);
   lv_obj_t* me = list_row(list, "ME", C_ACCENT_CT, C_ON_ACCENT_CT, "My own card", T->prefs()->node_name, nullptr);
+  lv_obj_set_width(me, DW);
   lv_obj_add_event_cb(me, pk_row_cb, LV_EVENT_CLICKED, (void*)(intptr_t)-1);
   pk_n = 0;
   ContactsIterator it = the_mesh.startContactsIterator();
@@ -231,6 +233,7 @@ void share_card_picker(int kind, const uint8_t* key) {
     hex6(tmp[i].id.pub_key, k);
     snprintf(sub, sizeof(sub), "%s%s · %s", tmp[i].isFav() ? LV_SYMBOL_OK " " : "", type_name(tmp[i].type), k);
     lv_obj_t* r = list_row(list, tag, C_SURF_HI, C_TEXT, tmp[i].name, sub, nullptr);
+    lv_obj_set_width(r, DW);
     lv_obj_add_event_cb(r, pk_row_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
   if (tmp) heap_caps_free(tmp);

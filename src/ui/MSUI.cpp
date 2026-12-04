@@ -99,6 +99,26 @@ lv_obj_t* card(lv_obj_t* parent, int w, int h) {
   return o;
 }
 
+int dash_top() { return 4 + lv_font_get_line_height(&ms_font_11) + 2; }
+lv_obj_t* dash_card(lv_obj_t* parent, int w, int h, const char* icon, const char* title, uint32_t color, lv_obj_t** title_out) {
+  lv_obj_t* k = card(parent, w, h);
+  lv_obj_set_style_radius(k, 10, 0);
+  lv_obj_t* ic = label(k, &ms_icons_14, color, icon);
+  lv_obj_set_pos(ic, 7, 4);
+  lv_obj_t* t = label(k, &ms_font_11, color, title);
+  lv_obj_set_pos(t, 7 + 17, 4 + (14 - lv_font_get_line_height(&ms_font_11)) / 2);
+  lv_obj_set_style_text_letter_space(t, 1, 0);
+  if (title_out) *title_out = t;
+  return k;
+}
+lv_obj_t* icon_badge(lv_obj_t* parent, const char* icon, uint32_t color, int size) {
+  lv_obj_t* b = box(parent, size, size, color, size / 2);
+  lv_obj_set_style_bg_opa(b, LV_OPA_20, 0);
+  lv_obj_t* l = label(b, &ms_icons_14, color, icon);
+  lv_obj_center(l);
+  return b;
+}
+
 lv_obj_t* label(lv_obj_t* parent, const lv_font_t* f, uint32_t color, const char* txt) {
   lv_obj_t* l = lv_label_create(parent);
   lv_obj_set_style_text_font(l, f, 0);

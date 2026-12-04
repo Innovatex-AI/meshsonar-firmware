@@ -4,6 +4,7 @@
 #include "MSUplink.h"
 #include "MSBoard.h"
 #include "MSUIPriv.h"
+#include "MSIcons.h"
 void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE builds)
 #include "MSCmd.h"
 #include "MSScopes.h"
@@ -252,11 +253,11 @@ void lock_show() {
   if (!locked) return;
   if (lk_ov) { lv_obj_delete(lk_ov); lk_ov = nullptr; }
   lk_len = 0;
-  lk_ov = box(lv_layer_top(), SW, SH, C_BG);
+  lk_ov = box(lv_layer_top(), DW, SH, C_BG);
   lv_obj_add_flag(lk_ov, LV_OBJ_FLAG_CLICKABLE);   // swallows touches meant for the screens underneath
-  bool land = SW > SH;
-  int padw = land ? SW / 2 - 8 : SW - 16, padh = land ? SH - 16 : SH - 110;
-  lv_obj_t* info = box(lk_ov, land ? SW / 2 - 8 : SW, land ? SH : 100, NONE);
+  bool land = DW > SH;
+  int padw = land ? DW / 2 - 8 : DW - 16, padh = land ? SH - 16 : SH - 110;
+  lv_obj_t* info = box(lk_ov, land ? DW / 2 - 8 : DW, land ? SH : 100, NONE);
   lv_obj_set_pos(info, 0, 0);
   lv_obj_t* t = label(info, &ms_font_15b, C_TEXT, LV_SYMBOL_EYE_CLOSE "  Locked");
   lv_obj_align(t, LV_ALIGN_CENTER, 0, -26);
@@ -265,7 +266,7 @@ void lock_show() {
   lk_msg = label(info, &ms_font_11, C_MUTED, "Enter your PIN");
   lv_obj_align(lk_msg, LV_ALIGN_CENTER, 0, 30);
   lv_obj_t* pad = box(lk_ov, padw, padh, NONE);
-  if (land) lv_obj_set_pos(pad, SW / 2, 8); else lv_obj_set_pos(pad, 8, 102);
+  if (land) lv_obj_set_pos(pad, DW / 2, 8); else lv_obj_set_pos(pad, 8, 102);
   flex(pad, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   int kw = (padw - 12) / 3, kh = (padh - 18) / 4;
   static const int ORDER[12] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 11 };
@@ -457,30 +458,90 @@ static void st_cb(lv_event_t* e) {
   refresh_page(P_SETTINGS, false);
 }
 
-// Rows: title on the left, value on the right; when both do not fit on one line (long values, Large text, portrait)
-// the row grows to two lines, title above and value under it, so nothing ever overlaps.
-static lv_obj_t *st_ttl[42], *st_row[42];
+// Category pages (0.4 redesign): rows sit in rounded group cards under small-caps grey captions, hairline separators
+// between them, 44 px minimum height for touch. Title on the left, value on the right in teal; on/off settings show an
+// LVGL switch in the accent colour (the whole row is the touch target, the switch only shows the state). When title
+// and value do not fit on one line (long values, Large text, portrait) the row grows to two lines, title above and
+// value under it, so nothing ever overlaps.
+static lv_obj_t *st_ttl[42], *st_row[42], *st_sw[42];
 static int8_t st_two[42];
-static int st_rh1 = 36, st_rh2 = 44;
+static int st_rh1 = 44, st_rh2 = 46;
+static lv_obj_t* st_grp = nullptr;   // the group card rows are added to (nullptr: the next row starts one)
+static int rw() { return SW - 12 - 2 * BORDER_W; }   // row width inside a group card
 
 static void section(lv_obj_t* body, const char* t) {
-  lv_obj_t* l = label(body, &ms_font_11, C_ACCENT, t);
-  lv_obj_set_style_pad_top(l, 6, 0);
+  lv_obj_t* l = label(body, &ms_font_11, C_MUTED, t);
+  lv_obj_set_style_text_letter_space(l, 1, 0);
+  lv_obj_set_style_pad_top(l, 8, 0);
+  lv_obj_set_style_pad_left(l, 4, 0);
+  st_grp = nullptr;
 }
-static void row(lv_obj_t* body, int id, const char* title) {
-  lv_obj_t* r = card(body, SW - 12, st_rh1);
+static lv_obj_t* group(lv_obj_t* body) {
+  if (st_grp) return st_grp;
+  st_grp = card(body, SW - 12, LV_SIZE_CONTENT);
+  lv_obj_set_style_radius(st_grp, 10, 0);
+  lv_obj_set_style_clip_corner(st_grp, true, 0);   // a pressed first or last row keeps the rounded corners
+  flex(st_grp, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  return st_grp;
+}
+static void row(lv_obj_t* body, int id, const char* title, bool is_switch = false) {
+  lv_obj_t* g = group(body);
+  bool first = lv_obj_get_child_count(g) == 0;
+  lv_obj_t* r = box(g, rw(), st_rh1, NONE);
   pressable(r);
+  if (!first) {   // hairline separator above every row but the first of its group
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_color(r, C(C_OUTLINE_V), 0);
+    lv_obj_set_style_border_opa(r, LV_OPA_50, 0);
+    lv_obj_set_style_border_width(r, 1, 0);
+  }
   lv_obj_add_event_cb(r, st_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   st_ttl[id] = label(r, &ms_font_13, C_TEXT, title);
-  lv_obj_align(st_ttl[id], LV_ALIGN_LEFT_MID, 10, 0);
   st_val[id] = label(r, &ms_font_13, C_ACCENT, "");
   lv_obj_align(st_val[id], LV_ALIGN_RIGHT_MID, -10, 0);
-  st_row[id] = r; st_two[id] = -1;
+  st_row[id] = r; st_two[id] = -1; st_sw[id] = nullptr;
+  if (is_switch) {
+    lv_obj_t* sw = lv_switch_create(r);
+    lv_obj_set_size(sw, 44, 24);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);   // taps go to the row (st_cb), which changes the setting
+    lv_obj_set_style_bg_color(sw, C(C_SURF_HST), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(sw, C(C_OUTLINE_V), LV_PART_MAIN);
+    lv_obj_set_style_border_width(sw, BORDER_W > 1 ? BORDER_W : 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sw, C(C_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw, C(C_TEXT), LV_PART_KNOB);
+    lv_obj_set_style_bg_color(sw, C(C_ON_ACCENT), LV_PART_KNOB | LV_STATE_CHECKED);
+    lv_obj_set_style_pad_all(sw, -2, LV_PART_KNOB);
+    st_sw[id] = sw;
+    lv_obj_add_flag(st_val[id], LV_OBJ_FLAG_HIDDEN);
+    // the title wraps beside the switch (two lines at most), the row grows with it
+    int tw = rw() - 20 - 44 - 10;
+    lv_obj_set_width(st_ttl[id], tw); lv_label_set_long_mode(st_ttl[id], LV_LABEL_LONG_WRAP);
+    lv_point_t sz; lv_text_get_size(&sz, title, &ms_font_13, 0, 0, tw, LV_TEXT_FLAG_NONE);
+    int h = sz.y + 16; if (h < st_rh1) h = st_rh1;
+    lv_obj_set_height(r, h);
+    st_two[id] = 0;
+  }
+  lv_obj_align(st_ttl[id], LV_ALIGN_LEFT_MID, 10, 0);
+}
+// a switch row shows its state; show = false puts the value text back (e.g. "Fixed" when there is nothing to switch)
+static void sw_set(int id, bool on, bool show = true) {
+  lv_obj_t* sw = st_sw[id];
+  if (!sw) return;
+  bool was = lv_obj_has_state(sw, LV_STATE_CHECKED);
+  if (on != was) { if (on) lv_obj_add_state(sw, LV_STATE_CHECKED); else lv_obj_remove_state(sw, LV_STATE_CHECKED); }
+  bool hidden = lv_obj_has_flag(sw, LV_OBJ_FLAG_HIDDEN);
+  if (show == hidden) {
+    if (show) { lv_obj_remove_flag(sw, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(st_val[id], LV_OBJ_FLAG_HIDDEN); }
+    else { lv_obj_add_flag(sw, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(st_val[id], LV_OBJ_FLAG_HIDDEN); }
+  }
 }
 static void fit_row(int id) {
   lv_obj_t* r = st_row[id];
   if (!r) return;
-  int inner = SW - 12 - 22;
+  if (st_sw[id]) return;   // switch rows were sized when built (the title wraps beside the switch)
+  int inner = rw() - 20;
   const char* t = lv_label_get_text(st_ttl[id]); const char* v = lv_label_get_text(st_val[id]);
   int tw = lv_text_get_width(t, strlen(t), &ms_font_13, 0), vw = lv_text_get_width(v, strlen(v), &ms_font_13, 0);
   int two = tw + vw + 12 > inner;
@@ -489,12 +550,12 @@ static void fit_row(int id) {
   lv_obj_set_height(r, two ? st_rh2 : st_rh1);
   if (two) {
     lv_obj_set_width(st_ttl[id], inner); lv_label_set_long_mode(st_ttl[id], LV_LABEL_LONG_DOT);
-    lv_obj_align(st_ttl[id], LV_ALIGN_TOP_LEFT, 10, 4);
+    lv_obj_align(st_ttl[id], LV_ALIGN_TOP_LEFT, 10, 5);
     lv_obj_set_width(st_val[id], inner); lv_label_set_long_mode(st_val[id], LV_LABEL_LONG_DOT);
     // one line each: LONG_DOT with a content height wraps instead of ending in "..."
     int lh = lv_font_get_line_height(&ms_font_13);
     lv_obj_set_height(st_ttl[id], lh); lv_obj_set_height(st_val[id], lh);
-    lv_obj_align(st_val[id], LV_ALIGN_BOTTOM_LEFT, 10, -4);
+    lv_obj_align(st_val[id], LV_ALIGN_BOTTOM_LEFT, 10, -5);
   } else {
     lv_obj_set_width(st_ttl[id], LV_SIZE_CONTENT); lv_obj_set_height(st_ttl[id], LV_SIZE_CONTENT);
     lv_obj_align(st_ttl[id], LV_ALIGN_LEFT_MID, 10, 0);
@@ -504,95 +565,166 @@ static void fit_row(int id) {
 }
 static lv_obj_t* note(lv_obj_t* body, const char* t) {
   lv_obj_t* l = label(body, &ms_font_11, C_MUTED, t);
-  lv_obj_set_width(l, SW - 12); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_pad_left(l, 4, 0);
+  lv_obj_set_style_pad_top(l, 2, 0);
+  st_grp = nullptr;
   return l;
 }
 
-// Order: what people change most often first. Every setting from earlier builds is still here.
 static lv_obj_t* st_about;
-// Settings is a short list of categories (0.4); each opens a page with only its rows. Every setting from earlier builds
-// is still here, grouped by what it is about. Row ids are stable (st_cb / refresh_settings use them).
-struct StCat { const char* title; const char* sub; const char* icon; };
+// Settings is a grid of nine group tiles (0.4); each opens a page with only its rows. Every setting from earlier builds
+// is still here, grouped by what it is about. Row ids are stable (st_cb / refresh_settings use them). Each tile shows the
+// group's current values (refresh_settings, st_tile_values), worked out from the same prefs the rows show.
+struct StCat { const char* title; const char* short_title; const char* icon; uint32_t* color; };
 static const StCat CATS[] = {
-  { "Display",            "Brightness, theme, text size, screen timeout, lock", LV_SYMBOL_IMAGE },
-  { "Sounds and alerts",  "Buzzer, banners, quiet hours",                       LV_SYMBOL_BELL },
-  { "Radio",              "Name, frequency, power, receive gain, scope",        LV_SYMBOL_GPS },
-  { "Messages",           "Delivery retries and ACKs",                          LV_SYMBOL_ENVELOPE },
-  { "Phone and Wi-Fi",    "Bluetooth, pairing PIN, Wi-Fi and apps",             LV_SYMBOL_BLUETOOTH },
-  { "MeshSonar",          "Sharing, other analyzers, region, account",          LV_SYMBOL_UPLOAD },
-  { "Privacy",            "Position, telemetry, new contacts",                  LV_SYMBOL_EYE_CLOSE },
-  { "Clock and battery",  "Time, time zone, battery scale",                     LV_SYMBOL_BATTERY_FULL },
-  { "Device",             "Buttons, keyboard, updates, restart, about",         LV_SYMBOL_SETTINGS },
+  { "Radio",              "Radio", MSI_ANTENNA,   &C_AREA_RADIO },
+  { "Phone and Wi-Fi",    "Phone", MSI_BLUETOOTH, &C_AREA_SONAR },
+  { "Messages",           "Messages", MSI_CHATS,     &C_AREA_CHATS },
+  { "MeshSonar",          "MeshSonar", MSI_WORLD_UP,  &C_AREA_DRIVE },
+  { "Display",            "Display", MSI_BRIGHT,    &C_AREA_RADIO },
+  { "Sounds and alerts",  "Alerts", MSI_BELL,      &C_AREA_CHATS },
+  { "Privacy",            "Privacy", MSI_LOCK,      &C_AREA_NODES },
+  { "Clock and battery",  "Clock", MSI_CLOCK,     &C_MUTED },
+  { "Device",             "Device", MSI_CPU,       &C_MUTED },
 };
 static const int NCATS = sizeof(CATS) / sizeof(CATS[0]);
+static lv_obj_t* st_tv[NCATS];   // each tile's value line
 static void st_cat_cb(lv_event_t* e) { st_cat = (int)(intptr_t)lv_event_get_user_data(e); st_fill(); refresh_page(P_SETTINGS, false); }
 
+static int text_w(const char* t, const lv_font_t* f) { return lv_text_get_width(t, strlen(t), f, 0); }
+// The tile grid: 3 columns in landscape, 2 in portrait. A tile is a dark card (radius 10): the 22 px icon in its area
+// colour and the group name on the first line, the group's current values in grey on the second. In landscape the
+// three rows share the page height when they fit, so the whole menu is in view without scrolling.
+static void st_tiles(lv_obj_t* body) {
+  int iw = SW - 12, gap = 6, cols = portrait() ? 2 : 3;
+  int w = (iw - (cols - 1) * gap) / cols;
+  int l11 = lv_font_get_line_height(&ms_font_11);
+  int ih = lv_font_get_line_height(&ms_icons_22);
+  // wide tiles: the name beside the icon, 15 px when every name fits, else 13 px. Narrow tiles (landscape with the nav
+  // rail: about 83 px) cannot hold a name beside a 22 px icon, so there the icon sits on its own line and the name
+  // (its short form when the full one does not fit) goes under it at 13 px, full width.
+  int room = w - 10 - 22 - 6 - 8;
+  const lv_font_t* nf = nullptr;
+  const lv_font_t* fonts[2] = { &ms_font_15b, &ms_font_13 };
+  for (int k = 0; k < 2 && !nf; k++) {
+    bool ok = true;
+    for (int i = 0; i < NCATS; i++) if (text_w(CATS[i].title, fonts[k]) > room) ok = false;
+    if (ok) nf = fonts[k];
+  }
+  bool stacked = nf == nullptr;
+  if (stacked) { nf = &ms_font_13; room = w - 16; }
+  int nl = lv_font_get_line_height(nf);
+  int top = stacked ? ih + nl : (ih > nl ? ih : nl);
+  int need = (stacked ? 5 : 8) * 2 + top + 3 + l11;
+  int rows = (NCATS + cols - 1) / cols;
+  int avail = (FH() - 34 - 12 - (rows - 1) * gap) / rows;
+  int h = (!portrait() && avail > need) ? avail : need;
+  int pad = (h - (top + 3 + l11)) / 2;
+  lv_obj_t* g = box(body, iw, LV_SIZE_CONTENT, NONE);
+  flex(g, LV_FLEX_FLOW_ROW_WRAP, gap, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  for (int i = 0; i < NCATS; i++) {
+    lv_obj_t* t = card(g, w, h);
+    lv_obj_set_style_radius(t, 10, 0);
+    pressable(t);
+    lv_obj_add_event_cb(t, st_cat_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_t* ic = label(t, &ms_icons_22, *CATS[i].color, CATS[i].icon);
+    const char* name = CATS[i].title;
+    if (stacked && text_w(name, nf) > room) name = CATS[i].short_title;
+    lv_obj_t* nm = label(t, nf, C_TEXT, name);
+    lv_obj_set_size(nm, room, nl);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    if (stacked) {
+      lv_obj_set_pos(ic, 8, pad);
+      lv_obj_set_pos(nm, 8, pad + ih);
+    } else {
+      lv_obj_set_pos(ic, 10, pad + (top - ih) / 2);
+      lv_obj_set_pos(nm, 10 + 22 + 6, pad + (top - nl) / 2);
+    }
+    lv_obj_t* v = label(t, &ms_font_11, C_MUTED, "");
+    lv_obj_set_size(v, w - (stacked ? 14 : 18), l11);
+    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_obj_set_pos(v, stacked ? 8 : 10, pad + top + 3);
+    st_tv[i] = v;
+  }
+}
+
 static void st_fill() {
-  for (int i = 0; i < 42; i++) { st_row[i] = st_ttl[i] = st_val[i] = nullptr; st_two[i] = -1; }
-  st_about = nullptr;
+  for (int i = 0; i < 42; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
+  for (int i = 0; i < NCATS; i++) st_tv[i] = nullptr;
+  st_about = nullptr; st_grp = nullptr;
   lv_obj_clean(st_body);
   lv_obj_scroll_to_y(st_body, 0, LV_ANIM_OFF);
   lv_label_set_text(st_title, st_cat < 0 ? "Settings" : CATS[st_cat].title);
   lv_obj_t* body = st_body;
   switch (st_cat) {
     case -1:
-      for (int i = 0; i < NCATS; i++) {
-        lv_obj_t* r = list_row(body, CATS[i].icon, C_SURF_HI, C_ACCENT, CATS[i].title, CATS[i].sub, LV_SYMBOL_RIGHT);
-        lv_obj_add_event_cb(r, st_cat_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-      }
+      st_tiles(body);
       break;
-    case 0:
-      row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size"); row(body, 1, "Screen turns off after");
-      row(body, 19, "Idle screen"); row(body, 2, "Rotation"); row(body, 28, "Touch sensitivity"); row(body, 4, "Lock screen PIN");
+    case 0:   // Radio
+      section(body, "RADIO"); row(body, 36, "Name, frequency and power");
+      section(body, "MESH");
+      row(body, 31, "Flood scope (region)"); row(body, 29, "Path hash size (outgoing)");
+      row(body, 30, "Repeat packets (act as a repeater)", true);
+      section(body, "RECEIVER");
+      row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier", true);
       break;
-    case 1:
-      row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners");
-      note(body, "To silence one chat, open it and tap the bell.");
-      break;
-    case 2:
-      row(body, 36, "Name, frequency and power");
-      row(body, 31, "Flood scope (region)"); row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier");
-      row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)");
-      break;
-    case 3:
-      row(body, 35, "Auto-retry DMs"); row(body, 12, "Extra ACKs for DMs");
-      note(body, "A channel's own flood scope: open the channel and use its menu.");
-      break;
-    case 4:
-      row(body, 5, "Bluetooth"); row(body, 6, "Pairing PIN"); row(body, 37, "Wi-Fi");
+    case 1:   // Phone and Wi-Fi
+      section(body, "BLUETOOTH"); row(body, 5, "Bluetooth", true); row(body, 6, "Pairing PIN");
+      section(body, "WI-FI"); row(body, 37, "Wi-Fi");
       note(body, "Apps on Wi-Fi connect to this radio's address, port 5000, and are allowed on this screen the first time.");
       break;
-    case 5:
-      row(body, 38, "Sharing and other analyzers"); row(body, 32, "Region"); row(body, 33, "Refresh region data");
-      row(body, 17, "MeshSonar account");
+    case 2:   // Messages
+      section(body, "DIRECT MESSAGES");
+      row(body, 35, "Auto-retry DMs", true); row(body, 12, "Extra ACKs for DMs", true);
+      note(body, "A channel's own flood scope: open the channel and use its menu.");
+      break;
+    case 3:   // MeshSonar
+      section(body, "SHARING"); row(body, 38, "Sharing and other analyzers"); row(body, 17, "MeshSonar account");
+      section(body, "REGION"); row(body, 32, "Region"); row(body, 33, "Refresh region data");
       note(body, "Region: repeater names and positions, coverage and the Home figures. Updates by itself every 6 hours on Wi-Fi.");
       break;
-    case 6:
-      row(body, 7, "Position in my adverts"); row(body, 10, "Who can read my position"); row(body, 9, "Who can read my battery");
-      row(body, 11, "Who can read my sensors"); row(body, 8, "Add new contacts");
-      row(body, 40, "Share position when moving");
-      note(body, "Sends an advert to nearby radios after you move that far, at most every 5 minutes, with a GPS fix, outside the Drive home zone, and only while Position in my adverts is Shared.");
+    case 4:   // Display
+      section(body, "SCREEN"); row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
+      section(body, "SLEEP"); row(body, 1, "Screen turns off after"); row(body, 19, "Idle screen");
+      section(body, "TOUCH AND ROTATION"); row(body, 2, "Rotation"); row(body, 28, "Touch sensitivity");
+      section(body, "SECURITY"); row(body, 4, "Lock screen PIN", true);
       break;
-    case 7:
-      row(body, 20, "Clock"); row(body, 3, "Time zone");
+    case 5:   // Sounds and alerts
+      section(body, "ALERTS"); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
+      note(body, "To silence one chat, open it and tap the bell.");
+      break;
+    case 6:   // Privacy
+      section(body, "POSITION");
+      row(body, 7, "Position in my adverts", true); row(body, 40, "Share position when moving");
+      note(body, "Sends an advert to nearby radios after you move that far, at most every 5 minutes, with a GPS fix, outside the Drive home zone, and only while Position in my adverts is Shared.");
+      section(body, "WHO CAN READ MY TELEMETRY");
+      row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
+      section(body, "CONTACTS"); row(body, 8, "Add new contacts");
+      break;
+    case 7:   // Clock and battery
+      section(body, "CLOCK"); row(body, 20, "Clock"); row(body, 3, "Time zone");
+      section(body, "BATTERY SCALE");
       row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
       break;
-    case 8:
-      row(body, 39, "Updates"); row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
+    case 8:   // Device
+      section(body, "SOFTWARE"); row(body, 39, "Updates");
+      section(body, "INPUT"); row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
       note(body, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
       note(body, "Back up or restore settings, channels and contacts from a computer: Phone and Wi-Fi > Wi-Fi > Phone/computer transfer, then open the page it shows.");
-      row(body, 15, "Restart the radio");
+      section(body, "POWER"); row(body, 15, "Restart the radio");
       st_about = label(body, &ms_font_11, C_MUTED, "");
-      lv_obj_set_width(st_about, SW - 12); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP);
-      lv_obj_set_style_pad_top(st_about, 6, 0);
+      lv_obj_set_width(st_about, SW - 20); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP);
+      lv_obj_set_style_pad_top(st_about, 8, 0);
+      lv_obj_set_style_pad_left(st_about, 4, 0);
       break;
   }
 }
 
 void build_settings() {
   int l13 = lv_font_get_line_height(&ms_font_13);
-  st_rh1 = l13 + 16 < 36 ? 36 : l13 + 16;
-  st_rh2 = 2 * l13 + 12;
+  st_rh1 = l13 + 16 < 44 ? 44 : l13 + 16;
+  st_rh2 = 2 * l13 + 14 < 46 ? 46 : 2 * l13 + 14;
   lv_obj_t* p = pages[P_SETTINGS] = make_page(true);
   header(p, "Settings", st_back, nullptr, &st_title, nullptr);
   st_body = scroll_list(p, SW, FH() - 34);
@@ -606,6 +738,57 @@ static void sv(int id, const char* t) { lbl_set(st_val[id], t); }
 static void svf(int id, const char* fmt, ...) {
   char b[64]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
   lbl_set(st_val[id], b);
+}
+
+// The tiles' value lines: the same prefs and modules the category rows read, never a stored copy.
+static void st_tile_values() {
+  if (!st_tv[0]) return;   // a category page is open
+  NodePrefs* p = T->prefs();
+  char b[64];
+  // Radio: frequency and transmit power
+  snprintf(b, sizeof(b), "%.3f · %d dBm", p->freq, p->tx_power_dbm); lbl_set(st_tv[0], b);
+  // Phone and Wi-Fi: Bluetooth link, Wi-Fi state
+  snprintf(b, sizeof(b), "%s · %s", !T->bleOn() ? "BT off" : (T->appConnected() ? "BT linked" : "BT on"),
+           !MSWifi::enabled() ? "Wi-Fi off" : (MSWifi::connected() ? "Wi-Fi on" : "Wi-Fi joining"));
+  lbl_set(st_tv[1], b);
+  // Messages: auto-retry, extra ACKs
+  snprintf(b, sizeof(b), "Auto-retry %s%s", T->autoRetry() ? "on" : "off", p->multi_acks ? " · extra ACKs" : "");
+  lbl_set(st_tv[2], b);
+  // MeshSonar: region code and whether packets are shared
+  if (MSUplink::shareOn()) {
+    const MSNetStats::Data& d = MSNetStats::data();
+    const char* code = d.code[0] ? d.code : MSUplink::iata();
+    if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
+  } else snprintf(b, sizeof(b), "Sharing off");
+  lbl_set(st_tv[3], b);
+  // Display: theme and brightness
+  snprintf(b, sizeof(b), "%s · %d%%", theme_name(theme_id), D->getBrightness() * 100 / 255); lbl_set(st_tv[4], b);
+  // Sounds and alerts: the notification settings (MSUINotify saves them in NVS "msntf"; read at most every 5 s)
+  {
+    static uint32_t read_at = 0; static bool alerts = true;
+    if (!read_at || millis() - read_at > 5000) {
+      Preferences np;
+      if (np.begin("msntf", true)) {
+        bool buz = np.getBool("buz", true), fl = np.getBool("fl", true); uint8_t ev = np.getUChar("ev", 0x3D);
+        alerts = ev != 0 && (buz || fl);
+        np.end();
+      }
+      read_at = millis() ? millis() : 1;
+    }
+    lbl_set(st_tv[5], !alerts ? "Muted" : (notify_quiet_now() ? "Quiet hours now" : "Alerts on"));
+  }
+  // Privacy: position in adverts
+  lbl_set(st_tv[6], p->advert_loc_policy ? "Position shared" : "Position hidden");
+  // Clock and battery: the zone's abbreviation now (CST / CDT), the clock format (always 24 h)
+  {
+    char z[8] = ""; time_t tt = clock_set() ? (time_t)rtc_clock.getCurrentTime() : time(nullptr);
+    struct tm lt; localtime_r(&tt, &lt); strftime(z, sizeof(z), "%Z", &lt);
+    if (!clock_set()) snprintf(b, sizeof(b), "%s · not set", z[0] ? z : TZ_NAMES[tz_idx]);
+    else snprintf(b, sizeof(b), "%s · 24 h", z[0] ? z : TZ_NAMES[tz_idx]);
+    lbl_set(st_tv[7], b);
+  }
+  // Device: firmware version and battery
+  snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv[8], b);
 }
 
 void refresh_settings() {
@@ -682,7 +865,12 @@ void refresh_settings() {
   sv(38, MSUplink::shareModeName(MSUplink::shareMode()));
   sv(39, "v" MS_FW_VERSION);
   sv(40, beacon_value());
-  for (int i = 0; i < 40; i++) fit_row(i);
+  // switch rows show their state (the value text stays set for the console and for "Fixed")
+  sw_set(4, lock_set); sw_set(5, T->bleOn()); sw_set(7, p->advert_loc_policy != 0); sw_set(12, p->multi_acks != 0);
+  sw_set(13, channel_banners); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
+  sw_set(25, fem_on(), fem_adjustable());
+  for (int i = 0; i < 42; i++) fit_row(i);
+  st_tile_values();
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   char ab[220];
   snprintf(ab, sizeof(ab), "MeshSonar firmware %s · built on MeshCore %s (MIT), MeshSonar GPL-3.0\nNode key %s...\n%s",

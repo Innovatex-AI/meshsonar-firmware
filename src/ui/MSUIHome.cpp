@@ -467,6 +467,7 @@ void home_loop() {
     next_pos = now + 10000;
     double la, lo;
     bool ok = my_position(la, lo);
+    MSNetStats::setPositionGps(ok && my_position_source() == POS_GPS);
     MSNetStats::setPosition(ok, la, lo);
     if (ok && (fabs(la - near_lat) > 0.005 || fabs(lo - near_lon) > 0.005)) { near_lat = la; near_lon = lo; MS_PROF("h.near", update_near(la, lo)); }
     if (!ok) near_text[0] = near_short[0] = 0, near_lat = near_lon = 1000;
@@ -529,6 +530,10 @@ bool home_console(const char* cmd, const char* arg) {
   }
   if (strcmp(cmd, "net") == 0) {   // net | net refresh | net region
     if (arg && strcmp(arg, "region") == 0) { MSNetStats::forgetRegion(); Serial.println("OK region will be picked again"); }
+    else if (arg && strncmp(arg, "region ", 7) == 0) {   // net region auto | net region <slug>: the region set by hand
+      MSNetStats::setManualRegion(strcmp(arg + 7, "auto") == 0 ? "" : arg + 7);
+      Serial.printf("OK region %s\n", MSNetStats::manualRegion()[0] ? MSNetStats::manualRegion() : "automatic (from the position)");
+    }
     else if (arg && strcmp(arg, "refresh") == 0) { MSNetStats::refreshNow(); Serial.println("OK refresh queued"); }
     else Serial.printf("NET %s busy=%d\n", MSNetStats::stateText(), MSNetStats::busy());
     return true;

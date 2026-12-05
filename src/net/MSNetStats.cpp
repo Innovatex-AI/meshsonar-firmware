@@ -46,6 +46,8 @@ void refreshIfOlder(uint32_t sec) {
   force = true;
 }
 void refreshNow() { force = true; }
+static bool pos_gps = false;
+void setPositionGps(bool gps) { pos_gps = gps; }
 void forgetRegion() { need_region = true; force = true; }
 const char* manualRegion() { return manual; }
 void setManualRegion(const char* in) {
@@ -83,7 +85,16 @@ void setPosition(bool valid, double lat, double lon) {
   if (!loaded) load();
   bool was = pos_valid;
   pos_valid = valid; pos_lat = lat; pos_lon = lon;
-  if (!valid || manual[0]) return;   // a region the owner picked never changes by itself
+  if (valid && manual[0] && pos_gps && cur.slug[0] && (strcasecmp(cur.slug, manual) == 0 || strcasecmp(cur.code, manual) == 0)) {
+    // a region set by hand used to hold for ever: Andy's V4 kept "ord" (set in Chicago) for a day in Columbus. A GPS
+    // fix more than ~100 km outside that region now hands the choice back to the position.
+    const float m = 1.0f;
+    if (lon < cur.bbox[0] - m || lon > cur.bbox[2] + m || lat < cur.bbox[1] - m || lat > cur.bbox[3] + m) {
+      Serial.printf("NETSTATS GPS fix %.3f,%.3f is far outside the region set by hand (%s): back to automatic\n", lat, lon, manual);
+      setManualRegion("");
+    }
+  }
+  if (!valid || manual[0]) return;   // a region the owner picked holds while the radio is in or near it
   if (!was && region_by_code) need_region = true;   // first position: pick by position rather than by code
   if (cur.slug[0] && !region_by_code) {
     const float m = 0.2f;   // about 20 km outside the box: the radio has moved to another region

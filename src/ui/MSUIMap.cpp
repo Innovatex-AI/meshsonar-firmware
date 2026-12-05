@@ -136,10 +136,50 @@ static inline void norm_to_px(float nx, float ny, int& px, int& py) {
   px = (int)lround(nx * n - view_left()); py = (int)lround(ny * n - view_top());
 }
 
+// Where the radio is, best source first (2026-12-05: Andy's V4 stayed on Chicago for a day in Columbus, because with
+// no GPS fix indoors the only position was the one saved in Chicago, and the map pack he flashed was ignored):
+//   1. a GPS fix now;
+//   2. the last GPS fix, saved in flash, if it is under 24 h old;
+//   3. the position saved in Settings (the advert position), unless it is over 100 km from the installed map pack:
+//      then the pack's centre, since a radio carries the pack of where it is used.
+static int s_pos_src = POS_NONE;
+int my_position_source() { return s_pos_src; }
+static void save_last_fix(double lat, double lon) {
+  static double sl = 1000, so = 1000; static uint32_t at = 0;
+  uint32_t now = millis();
+  if (fabs(lat - sl) < 0.01 && fabs(lon - so) < 0.01 && at && now - at < 1800000) return;   // under ~1 km and 30 min
+  uint32_t ep = rtc_clock.getCurrentTime();
+  if (ep < 1700000000) return;   // clock not set yet: the age could not be judged later
+  sl = lat; so = lon; at = now | 1;
+  Preferences p;
+  if (p.begin("mspos", false)) { p.putDouble("lat", lat); p.putDouble("lon", lon); p.putUInt("ts", ep); p.end(); }
+}
+static bool load_last_fix(double& lat, double& lon) {
+  static bool loaded = false; static double ll = 0, lo2 = 0; static uint32_t ts = 0;
+  if (!loaded) {
+    loaded = true; Preferences p;
+    if (p.begin("mspos", true)) { ll = p.getDouble("lat", 0); lo2 = p.getDouble("lon", 0); ts = p.getUInt("ts", 0); p.end(); }
+  }
+  uint32_t ep = rtc_clock.getCurrentTime();
+  if (!ts || (!ll && !lo2) || ep < ts || ep - ts > 86400) return false;
+  lat = ll; lon = lo2; return true;
+}
 bool my_position(double& lat, double& lon) {
   LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-  if (lp && lp->isValid()) { lat = lp->getLatitude() / 1e6; lon = lp->getLongitude() / 1e6; return true; }
-  if (T->prefs()->node_lat != 0 || T->prefs()->node_lon != 0) { lat = T->prefs()->node_lat; lon = T->prefs()->node_lon; return true; }
+  if (lp && lp->isValid()) {
+    lat = lp->getLatitude() / 1e6; lon = lp->getLongitude() / 1e6;
+    save_last_fix(lat, lon);
+    s_pos_src = POS_GPS; return true;
+  }
+  if (load_last_fix(lat, lon)) { s_pos_src = POS_LAST_FIX; return true; }
+  bool set = T->prefs()->node_lat != 0 || T->prefs()->node_lon != 0;
+  if (PACK.isOpen() && (PACK.centerLat() != 0 || PACK.centerLon() != 0)) {
+    double dlat = (T->prefs()->node_lat - PACK.centerLat()) * 111.0;
+    double dlon = (T->prefs()->node_lon - PACK.centerLon()) * 111.0 * cos(PACK.centerLat() * M_PI / 180.0);
+    if (!set || dlat * dlat + dlon * dlon > 100.0 * 100.0) { lat = PACK.centerLat(); lon = PACK.centerLon(); s_pos_src = POS_MAP_PACK; return true; }
+  }
+  if (set) { lat = T->prefs()->node_lat; lon = T->prefs()->node_lon; s_pos_src = POS_SETTINGS; return true; }
+  s_pos_src = POS_NONE;
   return false;
 }
 
@@ -801,7 +841,7 @@ static void card_show(int kind, int idx) {
     if (!my_position(la, lo)) return;
     LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
     snprintf(title, sizeof(title), "%s (you)", T->prefs()->node_name);
-    snprintf(sub, sizeof(sub), "%s · %.5f, %.5f", lp && lp->isValid() ? "GPS fix" : "Position set in Settings", la, lo);
+    snprintf(sub, sizeof(sub), "%s · %.5f, %.5f", (const char*[]){ "Position", "GPS fix", "Last GPS fix", "Position set in Settings", "Map pack area (no GPS fix yet)" }[my_position_source()], la, lo);
     dot = C_ACCENT;
   } else if (kind == 3) {   // the pin
     if (!pin_on) return;

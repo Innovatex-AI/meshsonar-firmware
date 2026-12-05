@@ -396,19 +396,9 @@ static void ui_to_base(int ux, int uy, int& bx, int& by) {
 
 // "tstream on": every controller frame that differs from the last one, with the time, how many identical frames came
 // in between, and the interrupt count (to see whether the controller signals new data on PIN_TOUCH_INT)
-static bool tstream = false;
-void setTouchStream(bool on) { tstream = on; }
-static void touch_stream() {
-  if (!tstream) return;
-  static uint8_t prev[13]; static uint32_t reps = 0, prev_irq = 0;
-  const uint8_t* r = TOUCH.lastRaw();
-  uint32_t irq = MSTouch::irqCount();
-  if (memcmp(prev, r, 13) == 0 && irq == prev_irq) { reps++; return; }
-  Serial.printf("TS %lu rep=%lu irq=%lu(+%lu) pin=%d %02X %02X %02X %02X %02X %02X %02X %02X | %02X %02X %02X %02X\n",
-                (unsigned long)millis(), (unsigned long)reps, (unsigned long)irq, (unsigned long)(irq - prev_irq), digitalRead(PIN_TOUCH_INT),
-                r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]);
-  memcpy(prev, r, 13); reps = 0; prev_irq = irq;
-}
+// (the frames are printed by the sampling task, MSTouch::streamFrame)
+void setTouchStream(bool on) { TOUCH.setStream(on); }
+static bool wake_swallow = false;   // the contact that woke a dark screen: ignored until it lifts
 
 static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   (void)i;
@@ -425,9 +415,14 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   }
   if (inj_x >= 0) { inj_x = -1; data->state = LV_INDEV_STATE_RELEASED; return; }
 
-  int x = -1, y = -1;
-  bool down = TOUCH.read(x, y);
-  touch_stream();
+  // the sampling task queued every change since the last read (MSTouch::startTask); hand them to LVGL in order, all
+  // in this one read, so a tap made while the loop was busy still arrives as a press and a release
+  static MSTouch::Ev cur = { 0, 0, 0 };
+  MSTouch::Ev e; bool more = false;
+  if (TOUCH.next(e, more)) cur = e;
+  data->continue_reading = more;
+  int x = cur.x, y = cur.y;
+  bool down = cur.down;
   if (touch_log) {
     static uint8_t prev[13]; static int prev_int = -1;
     const uint8_t* r = TOUCH.lastRaw();
@@ -442,11 +437,16 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     last_touch_ms = millis();
     bool was_off = screen_off;
     wake();
-    if (was_off) { finger_down = false; data->state = LV_INDEV_STATE_RELEASED; return; }   // a tap on a dark screen only wakes it
+    // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
+    // held past one read pressed whatever was under it once the screen lit)
+    if (was_off) wake_swallow = true;
+    if (wake_swallow) { finger_down = false; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return; }
     finger_down = true;
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
   } else {
+    wake_swallow = false;
     finger_down = false;
+    data->point.x = x; data->point.y = y;
     data->state = LV_INDEV_STATE_RELEASED;
   }
 }
@@ -1942,6 +1942,7 @@ void begin(UITask* task, MSDisplay* display) {
   lv_indev_set_scroll_limit(indev, 10);
   lv_indev_set_long_press_time(indev, 700);
   lv_timer_set_period(lv_indev_get_read_timer(indev), 20);
+  TOUCH.startTask(20);   // Meshtastic's 20 ms, sampled off the loop (MSTouch.h)
 
   int start_rot = rot; rot = -1;
   static const lv_display_rotation_t R[4] = { LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270 };

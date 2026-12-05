@@ -8,8 +8,8 @@
     regionpacks.py catalog --out dist/maps      rewrite index.json / index.txt from the packs already in --out
     regionpacks.py report --out dist/maps       write docs/map-packs-regions.md (the region table) from index.json
 
-Style (--style, default slim; Andy, Dec 5 2026, "slim whole region"): slim packs carry roads, water, town names and
-state/county lines only, over the WHOLE region at zoom 8-13 (every street; mappack.plan_region_whole, centre out until
+Style (--style, default slim; Andy, Dec 5 2026, "slim whole region"): slim packs carry roads, water and state/county
+lines only (no text: the radio draws town names), over the WHOLE region at zoom 8-13 (every street; mappack.plan_region_whole, centre out until
 the budget if a region is too big), and are named <slug>-<basemap>-slim.msmp; full-style packs keep the old name <slug>-<basemap>.msmp. The names differ
 because packs are cached for a year by name, so a rebuilt pack must never reuse an old pack's name.
 

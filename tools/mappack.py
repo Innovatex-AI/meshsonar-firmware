@@ -9,7 +9,7 @@ Coverage is filled in priority order until the budget is used: zooms ZMIN..11 ov
 and 14 outward from the centre.
 
 Two styles (--style): "slim" (default since Dec 5 2026, Andy's pick) draws street-level basics only: roads, water,
-town names and state/county lines (every street from zoom 13), about 60% smaller per tile than "full", which adds land
+state/county lines (every street from zoom 13) and no text (the radio draws town names), about 60% smaller per tile than "full", which adds land
 use, parks, buildings, rail, paths and neighbourhood names. Slim region packs (--bbox) cover the whole region at zoom
 8-13 (plan_region_whole; build them with --zmax 13); the radio enlarges zoom 13 for 14 and 15. Both keep the palette INDEX meaning of src/ui/MSMvt.cpp (the radio draws online tiles with the
 pack's palette), so slim maps the indices it does not draw (park, building, path, rail, built-up) to the land colour.
@@ -330,7 +330,9 @@ def _slim_places(z, x, y):
     return out
 
 
-def render_slim(z, x, y, font_cache):
+def render_slim(z, x, y, font_cache, labels=False):
+    """labels=False (default): no text in the tiles. The radio draws town names itself (crisp at every zoom); text baked
+    into a tile is blown up 2-4x where the radio enlarges the top zoom (field test on the V4, Dec 5 2026)."""
     img = Image.new("RGB", (256, 256), PAL_SLIM[0])
     L = _decoded(z, x, y)
     if not L:
@@ -393,7 +395,7 @@ def render_slim(z, x, y, font_cache):
                 if len(pts) >= 2:
                     d.line(pts, fill=P[st[0]], width=st[1], joint="curve" if st[1] > 1 else None)
     boxes = []
-    for _, nm, px, py, size in _slim_places(z, x, y):
+    for _, nm, px, py, size in (_slim_places(z, x, y) if labels else []):
         if size not in font_cache:
             font_cache[size] = ImageFont.truetype(FONT, size)
         fnt = font_cache[size]

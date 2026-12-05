@@ -145,7 +145,8 @@ bool my_position(double& lat, double& lon) {
 
 static bool online_on() { return opt.online && MSWifi::connected(); }
 static int map_min_zoom() { return online_on() ? 6 : (PACK.isOpen() ? PACK.minZoom() : 6); }
-static int map_max_zoom() { return online_on() ? 16 : (PACK.isOpen() ? PACK.maxZoom() + 2 : 16); }
+// offline: one step past the pack (a tile enlarged 2x); two steps (4x) made streets blocky on the slim packs (2026-12-05)
+static int map_max_zoom() { return online_on() ? 16 : (PACK.isOpen() ? PACK.maxZoom() + 1 : 16); }
 static void map_center_on(double lat, double lon) { ll_to_world(lat, lon, mz, mcx, mcy); }
 static void reset_tiles() { m_fb_dirty = true; }
 

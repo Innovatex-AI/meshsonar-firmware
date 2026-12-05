@@ -9,8 +9,9 @@ Coverage is filled in priority order until the budget is used: zooms ZMIN..11 ov
 and 14 outward from the centre.
 
 Two styles (--style): "slim" (default since Dec 5 2026, Andy's pick) draws street-level basics only: roads, water,
-town names and state/county lines, about 60% smaller than "full", which adds land use, parks, buildings, rail, paths and
-neighbourhood names. Both keep the palette INDEX meaning of src/ui/MSMvt.cpp (the radio draws online tiles with the
+town names and state/county lines (every street from zoom 13), about 60% smaller per tile than "full", which adds land
+use, parks, buildings, rail, paths and neighbourhood names. Slim region packs (--bbox) cover the whole region at zoom
+8-13 (plan_region_whole; build them with --zmax 13); the radio enlarges zoom 13 for 14 and 15. Both keep the palette INDEX meaning of src/ui/MSMvt.cpp (the radio draws online tiles with the
 pack's palette), so slim maps the indices it does not draw (park, building, path, rail, built-up) to the land colour.
 
   mappack.py build --lat 40.08 --lon -82.95 --name "Columbus" --out cmh.msmp
@@ -499,6 +500,26 @@ def plan_region(lat, lon, bbox, zmin=8, zmax=14, margin_km=15.0):
     return out
 
 
+def plan_region_whole(lat, lon, bbox, zmin=8, zmax=13, margin_km=15.0):
+    """Slim region plan (Andy, Dec 5 2026: "slim whole region"): every zoom up to zmax over the whole region (its box plus
+    margin_km), zoom by zoom, each from the centre out. build() stops at the first tile over budget, so a region too big
+    for the partition gets all of its lower zooms and its top zoom from the centre out. The radio enlarges the top zoom
+    two more levels."""
+    w, s, e, n = bbox
+    dlat = margin_km / 111.0
+    dlon = margin_km / (111.0 * max(0.2, math.cos(math.radians((s + n) / 2))))
+    w, s, e, n = w - dlon, max(-85.0, s - dlat), e + dlon, min(85.0, n + dlat)
+    out = []
+    for z in range(zmin, zmax + 1):
+        x0, y0 = tile_xy(n, w, z)
+        x1, y1 = tile_xy(s, e, z)
+        cx, cy = tile_xy(lat, lon, z)
+        ring = sorted((math.hypot(x + 0.5 - cx, y + 0.5 - cy), x, y)
+                      for x in range(int(x0), int(x1) + 1) for y in range(int(y0), int(y1) + 1))
+        out.extend((z, x, y) for _, x, y in ring)
+    return out
+
+
 def pack_bytes(entries, blobs, zmin, zmax, lat, lon, default_zoom, name, pal=None):
     """The MSMP pack (format 1): 256-byte header, index sorted by key, tile data. entries[i] = (key, length) for blobs[i].
     Read on the radio by src/ui/MSMapIndex.cpp + MSMapPack.cpp; test/fixtures/make_msmp_fixture.py builds the unit-test
@@ -531,6 +552,8 @@ def build(args):
     pal = PAL_SLIM if slim else PAL
     if getattr(args, "tiles_from", None):
         tiles = sorted(pack_tiles(args.tiles_from))   # zoom by zoom, the same tiles as that pack
+    elif getattr(args, "bbox", None) and slim:
+        tiles = plan_region_whole(args.lat, args.lon, args.bbox, args.zmin, args.zmax)
     elif getattr(args, "bbox", None):
         tiles = plan_region(args.lat, args.lon, args.bbox, args.zmin, args.zmax)
     else:

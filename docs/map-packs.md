@@ -11,11 +11,13 @@ On the R8 + Expansion Kit V2 a pack can also be read from `/maps/map.msmp` on th
 
 ## Slim style (Dec 5 2026)
 
-Andy picked the slim style for every region (comparison: https://claude.ai/artifact/9hHytDxmY99XcWVtjaRuNA). A slim
-pack draws roads (highways from zoom 8, every street from 13), lakes and rivers, town names and state/county lines; no
-land use, parks, buildings, rail, paths or neighbourhood names. It holds exactly the same tiles as the full-style pack
-(built with `--tiles-from`), so coverage is unchanged, and is about 60% smaller (Columbus 6.41 -> 2.51 MB). Same MSMP
-format 1, no firmware change. Its palette keeps the index meaning of `src/ui/MSMvt.cpp`, because the radio draws online
+Andy picked "slim, whole region" for every region (comparison: https://claude.ai/artifact/9hHytDxmY99XcWVtjaRuNA). A
+slim pack draws roads (highways from zoom 8, every street from 13), lakes and rivers, town names and state/county lines;
+no land use, parks, buildings, rail, paths or neighbourhood names. It covers the whole region (box plus 15 km) at zoom
+8-13 (`mappack.plan_region_whole`); a region too big for the 6.45 MB budget gets zoom 8-12 whole and zoom 13 from the
+centre out. There are no zoom 14 tiles: the radio enlarges zoom 13 for zoom 14 and 15 offline, and with Wi-Fi it still
+draws online zoom 14 tiles. Columbus: 4.57 MB, against 6.41 MB for the full-style pack that had street level only
+about 30 km round downtown. Same MSMP format 1, no firmware change. Its palette keeps the index meaning of `src/ui/MSMvt.cpp`, because the radio draws online
 tiles with the open pack's palette: the indices slim does not draw (park, building, path, rail, built-up) are set to the
 land colour, so online tiles look slim too. Town names are drawn from each tile and its 8 neighbours, so they are not
 cut at tile edges.
@@ -24,7 +26,7 @@ Slim packs are named `<slug>-20261108-slim.msmp`. They need a new name because p
 old `<slug>-20261108.msmp` files stay on the server (the website's static Install manifests still point at
 `cmh-20261108.msmp`).
 
-    regionpacks.py build --out dist/maps-slim --tiles-from dist/maps --jobs 6     # dist/maps = the full-style packs
+    regionpacks.py build --out dist/maps-slim --jobs 6
 
 ## Regions
 

@@ -4,13 +4,13 @@
     regionpacks.py regions                      refresh tools/maps/us-regions.json from https://meshsonar.com/v1/regions
     regionpacks.py build --out dist/maps        build <slug>-<basemap>.msmp for every region, then the catalog
     regionpacks.py build --out dist/maps --only cmh,day,cvg
-    regionpacks.py build --out dist/maps-slim --tiles-from dist/maps   slim style, each region's tiles taken from its
-                                                                        full-style pack in dist/maps (same coverage)
+    regionpacks.py build --out dist/maps-slim --jobs 6                 slim style, whole region at zoom 8-13
     regionpacks.py catalog --out dist/maps      rewrite index.json / index.txt from the packs already in --out
     regionpacks.py report --out dist/maps       write docs/map-packs-regions.md (the region table) from index.json
 
-Style (--style, default slim; Andy, Dec 5 2026): slim packs carry roads, water, town names and state/county lines only
-and are named <slug>-<basemap>-slim.msmp; full-style packs keep the old name <slug>-<basemap>.msmp. The names differ
+Style (--style, default slim; Andy, Dec 5 2026, "slim whole region"): slim packs carry roads, water, town names and
+state/county lines only, over the WHOLE region at zoom 8-13 (every street; mappack.plan_region_whole, centre out until
+the budget if a region is too big), and are named <slug>-<basemap>-slim.msmp; full-style packs keep the old name <slug>-<basemap>.msmp. The names differ
 because packs are cached for a year by name, so a rebuilt pack must never reuse an old pack's name.
 
 Each pack is made by tools/mappack.py (plan_region): zooms 8-10 over the whole region, 11-14 outward from the region's
@@ -110,7 +110,8 @@ def build_one(r: dict, out: str, budget_mb: float, style: str = "slim",
         src = Path(tiles_from) / pack_name(r, "full")
         if not src.exists():
             return r["slug"], None, f"no {src} to take the tiles from"
-    args = argparse.Namespace(lat=r["lat"], lon=r["lon"], bbox=r["bbox"], name=short_name(r), zmin=8, zmax=14,
+    args = argparse.Namespace(lat=r["lat"], lon=r["lon"], bbox=r["bbox"], name=short_name(r), zmin=8,
+                              zmax=13 if style == "slim" else 14,
                               default_zoom=12, budget_mb=budget_mb, out=str(tmp), preview=None, preview_zoom=13, quiet=True,
                               style=style, tiles_from=str(src) if src else None)
     t0 = time.time()

@@ -480,7 +480,7 @@ static void put_uplink(JOut& o) {
 static void u_status(Ctx& c) {
   JOut& o = c.o;
   NodePrefs* pr = the_mesh.getNodePrefs();
-  int mv = MSUI::T ? MSUI::T->board()->getBattMilliVolts() : 0;
+  int mv = MSUI::T ? MSUI::T->battMv() : 0;
   o.raw("{");
   o.key("device"); o.raw("{");
   o.kstr("name", pr->node_name); o.kstr("key", key_hex); o.kstr("fw", MS_FW_VERSION); o.kstr("core", MS_CORE_VERSION);

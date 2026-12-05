@@ -8,10 +8,16 @@ deflate (the ESP32-S3 ROM inflates it), and written into one pack that is flashe
 Coverage is filled in priority order until the budget is used: zooms ZMIN..11 over a wide radius, then 12, 13
 and 14 outward from the centre.
 
+Two styles (--style): "slim" (default since Dec 5 2026, Andy's pick) draws street-level basics only: roads, water,
+town names and state/county lines, about 60% smaller than "full", which adds land use, parks, buildings, rail, paths and
+neighbourhood names. Both keep the palette INDEX meaning of src/ui/MSMvt.cpp (the radio draws online tiles with the
+pack's palette), so slim maps the indices it does not draw (park, building, path, rail, built-up) to the land colour.
+
   mappack.py build --lat 40.08 --lon -82.95 --name "Columbus" --out cmh.msmp
+  mappack.py build --lat 40.08 --lon -82.95 --name "Columbus" --tiles-from cmh-old.msmp --out cmh.msmp   (same tiles)
   mappack.py flash cmh.msmp --port /dev/cu.usbmodemXXXX
 """
-import argparse, gzip, io, math, os, struct, subprocess, sys, time, zlib
+import argparse, functools, gzip, io, math, os, struct, subprocess, sys, time, zlib
 
 import httpx
 import mapbox_vector_tile as mvt
@@ -46,6 +52,27 @@ PAL = [
 ]
 GREEN = {"park", "forest", "wood", "nature_reserve", "grass", "meadow", "golf_course", "cemetery", "garden",
          "recreation_ground", "scrub", "farmland", "orchard", "playground", "pitch", "village_green", "allotments"}
+# Slim style: same index meaning as PAL (MSMvt.cpp draws online tiles with these indices), roads a step brighter for
+# contrast on the small screen; what slim does not draw (2 park, 3 building, 4 path, 8 rail, 14 built-up) is land.
+LAND = PAL[0]
+PAL_SLIM = [
+    LAND,                # 0 land (same as full, so trails, pings and markers look the same)
+    (0x0E, 0x33, 0x4D),  # 1 water
+    LAND,                # 2 park / forest: not drawn
+    LAND,                # 3 building: not drawn
+    LAND,                # 4 path / track: not drawn
+    (0x33, 0x4B, 0x5C),  # 5 minor road
+    (0x5A, 0x7A, 0x8E),  # 6 major road
+    (0x9C, 0xB9, 0xC9),  # 7 highway
+    LAND,                # 8 rail: not drawn
+    (0x48, 0x57, 0x63),  # 9 state / county line
+    (0x17, 0x44, 0x63),  # 10 river / stream line
+    (0x9F, 0xB6, 0xC2),  # 11 label (unused)
+    (0xE8, 0xF1, 0xF4),  # 12 town label
+    (0x0A, 0x16, 0x20),  # 13 label halo
+    LAND,                # 14 built-up area: not drawn
+    (0x6E, 0x82, 0x8E),  # 15 label edge
+]
 BUILT = {"residential", "commercial", "industrial", "retail", "school", "university", "college", "hospital",
          "railway", "military", "aerodrome", "airfield"}
 
@@ -64,7 +91,21 @@ def km_per_tile(lat, z):
 _client = None
 
 
+_mem = {}
+
+
 def fetch(z, x, y):
+    if (z, x, y) in _mem:
+        return _mem[(z, x, y)]
+    data = _fetch(z, x, y)
+    if z > CACHE_MAXZ:
+        if len(_mem) > 6000:   # one region's tiles and their neighbours; then start over
+            _mem.clear()
+        _mem[(z, x, y)] = data
+    return data
+
+
+def _fetch(z, x, y):
     path = os.path.join(CACHE, str(z), str(x), f"{y}.mvt")
     if os.path.exists(path):
         with open(path, "rb") as f:
@@ -221,17 +262,174 @@ def render(z, x, y, font_cache):
     return to_palette(img)
 
 
-_PALIMG = None
+# ---- slim style ----------------------------------------------------------------------------------------------------
+
+def _slim_road(kind, det, z):
+    """(palette index, width px) or None. Every street from z13; no paths, service roads, rail."""
+    det = det or ""
+    if kind == "highway":
+        if det.endswith("_link"):
+            return (6, 1) if z >= 12 else None
+        return 7, (1 if z < 10 else 2 if z < 13 else 3)
+    if kind == "major_road":
+        if det.startswith(("primary", "trunk")):
+            return (6, 1 if z < 13 else 2) if z >= 9 else None
+        if det.startswith("secondary"):
+            return (6, 1 if z < 14 else 2) if z >= 11 else None
+        return (6, 1) if z >= 12 else None            # tertiary
+    if kind == "minor_road":
+        return None if det == "service" else ((5, 1) if z >= 13 else None)
+    if kind == "other" and det == "living_street":
+        return (5, 1) if z >= 14 else None
+    return None
 
 
-def to_palette(img):
-    global _PALIMG
-    if _PALIMG is None:
-        _PALIMG = Image.new("P", (1, 1))
-        _PALIMG.putpalette([c for rgb in PAL for c in rgb] + list(PAL[0]) * (256 - len(PAL)))
+_SLIM_ORDER = {"minor_road": 0, "other": 0, "major_road": 1, "highway": 2}
+
+
+@functools.lru_cache(maxsize=64)
+def _decoded(z, x, y):
+    data = fetch(z, x, y)
+    return mvt.decode(data, default_options={"y_coord_down": True}) if data else {}
+
+
+def _slim_places(z, x, y):
+    """Town names from this tile and its 8 neighbours, in this tile's pixels, so a name is never cut at a tile edge
+    (each tile draws the same names its neighbours draw)."""
+    out = []
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            if not (0 <= y + dy < 2 ** z):
+                continue
+            L = _decoded(z, (x + dx) % (2 ** z), y + dy)
+            if "places" not in L:
+                continue
+            s = 256.0 / L["places"]["extent"]
+            for f in L["places"]["features"]:
+                p = f["properties"]
+                nm = p.get("name")
+                if not nm or f["geometry"]["type"] != "Point" or p.get("kind") != "locality":
+                    continue
+                det = p.get("kind_detail")
+                pr = p.get("population_rank", 0) or 0
+                if z <= 9 and det != "city" and pr < 10:
+                    continue
+                if z == 10 and det not in ("city", "town"):
+                    continue
+                if z == 11 and det not in ("city", "town", "village"):
+                    continue
+                if z >= 12 and det in ("hamlet", "isolated_dwelling", "locality", "farm"):
+                    continue
+                if z >= 14 and det not in ("city", "town"):
+                    continue
+                px, py = f["geometry"]["coordinates"]
+                big = det == "city"
+                out.append((-(pr * 10 + (5 if big else 0)), nm, px * s + 256 * dx, py * s + 256 * dy, 14 if big else 12))
+    out.sort(key=lambda c: (c[0], c[1], round(c[2]), round(c[3])))
+    return out
+
+
+def render_slim(z, x, y, font_cache):
+    img = Image.new("RGB", (256, 256), PAL_SLIM[0])
+    L = _decoded(z, x, y)
+    if not L:
+        return to_palette(img, PAL_SLIM)
+    d = ImageDraw.Draw(img)
+    P = PAL_SLIM
+
+    def sc(layer):
+        s = 256.0 / L[layer]["extent"]
+        return lambda pt: (pt[0] * s, pt[1] * s)
+
+    def lines(g):
+        if g["type"] == "LineString":
+            yield g["coordinates"]
+        elif g["type"] == "MultiLineString":
+            yield from g["coordinates"]
+
+    def polys(g):
+        if g["type"] == "Polygon":
+            yield g["coordinates"]
+        elif g["type"] == "MultiPolygon":
+            yield from g["coordinates"]
+
+    if "water" in L:
+        f_ = sc("water")
+        for f in L["water"]["features"]:
+            pr, g = f["properties"], f["geometry"]
+            if g["type"] in ("Polygon", "MultiPolygon"):
+                if pr.get("kind") in ("swimming_pool", "fountain"):
+                    continue
+                for p in polys(g):
+                    o = [f_(q) for q in p[0]]
+                    if len(o) >= 3:
+                        d.polygon(o, fill=P[1])
+                    for h in p[1:]:
+                        hh = [f_(q) for q in h]
+                        if len(hh) >= 3:
+                            d.polygon(hh, fill=P[0])
+            elif (z >= 12 and pr.get("kind") in ("river", "canal")) or (z >= 14 and pr.get("kind") == "stream"):
+                for ln in lines(g):
+                    d.line([f_(q) for q in ln], fill=P[10], width=2 if pr.get("kind") == "river" else 1)
+    if "boundaries" in L and z <= 12:
+        f_ = sc("boundaries")
+        for f in L["boundaries"]["features"]:
+            k = f["properties"].get("kind")
+            if k in ("country", "region") or (k == "county" and z >= 9):
+                for ln in lines(f["geometry"]):
+                    d.line([f_(q) for q in ln], fill=P[9], width=1)
+    if "roads" in L:
+        f_ = sc("roads")
+        rs = []
+        for f in L["roads"]["features"]:
+            st = _slim_road(f["properties"].get("kind"), f["properties"].get("kind_detail"), z)
+            if st:
+                rs.append((_SLIM_ORDER.get(f["properties"].get("kind"), 0), st, f))
+        rs.sort(key=lambda r: r[0])
+        for _, st, f in rs:
+            for ln in lines(f["geometry"]):
+                pts = [f_(q) for q in ln]
+                if len(pts) >= 2:
+                    d.line(pts, fill=P[st[0]], width=st[1], joint="curve" if st[1] > 1 else None)
+    boxes = []
+    for _, nm, px, py, size in _slim_places(z, x, y):
+        if size not in font_cache:
+            font_cache[size] = ImageFont.truetype(FONT, size)
+        fnt = font_cache[size]
+        w = d.textlength(nm, font=fnt)
+        bx = (px - w / 2 - 3, py - size / 2 - 3, px + w / 2 + 3, py + size / 2 + 3)
+        if any(not (bx[2] < b[0] or bx[0] > b[2] or bx[3] < b[1] or bx[1] > b[3]) for b in boxes):
+            continue
+        boxes.append(bx)
+        if bx[2] < 0 or bx[0] > 256 or bx[3] < 0 or bx[1] > 256:
+            continue
+        d.text((px - w / 2, py - size / 2 - 1), nm, font=fnt, fill=P[12], stroke_width=2, stroke_fill=P[13])
+    return to_palette(img, PAL_SLIM)
+
+
+def pack_tiles(path):
+    """(z, x, y) of every tile in an existing pack, in key order: --tiles-from builds the same coverage again."""
+    with open(path, "rb") as f:
+        b = f.read()
+    if b[:4] != b"MSMP":
+        raise ValueError(f"{path}: not an MSMP pack")
+    n, io_ = struct.unpack_from("<II", b, 12)
+    keys = [struct.unpack_from("<I", b, io_ + 12 * i)[0] for i in range(n)]
+    return [(k >> 28, (k >> 14) & 0x3FFF, k & 0x3FFF) for k in keys]
+
+
+_PALIMG = {}
+
+
+def to_palette(img, pal=None):
+    pal = pal or PAL
+    key = tuple(pal)
+    if key not in _PALIMG:
+        _PALIMG[key] = Image.new("P", (1, 1))
+        _PALIMG[key].putpalette([c for rgb in pal for c in rgb] + list(pal[0]) * (256 - len(pal)))
     if img.size != (256, 256):
         img = img.resize((256, 256), Image.LANCZOS)
-    q = img.quantize(palette=_PALIMG, dither=Image.Dither.NONE)
+    q = img.quantize(palette=_PALIMG[key], dither=Image.Dither.NONE)
     return q.point(lambda i: i if i < 16 else 0)   # padding entries repeat colour 0
 
 
@@ -301,7 +499,7 @@ def plan_region(lat, lon, bbox, zmin=8, zmax=14, margin_km=15.0):
     return out
 
 
-def pack_bytes(entries, blobs, zmin, zmax, lat, lon, default_zoom, name):
+def pack_bytes(entries, blobs, zmin, zmax, lat, lon, default_zoom, name, pal=None):
     """The MSMP pack (format 1): 256-byte header, index sorted by key, tile data. entries[i] = (key, length) for blobs[i].
     Read on the radio by src/ui/MSMapIndex.cpp + MSMapPack.cpp; test/fixtures/make_msmp_fixture.py builds the unit-test
     fixture with this same function."""
@@ -322,14 +520,18 @@ def pack_bytes(entries, blobs, zmin, zmax, lat, lon, default_zoom, name):
     nm = name.encode()[:23]
     hdr[36:36 + len(nm)] = nm
     struct.pack_into("<I", hdr, 60, total)
-    for i, (r, g, b) in enumerate(PAL):
+    for i, (r, g, b) in enumerate(pal or PAL):
         struct.pack_into("<BBBB", hdr, 64 + 4 * i, b, g, r, 0xFF)   # lv_color32_t: blue, green, red, alpha
     return bytes(hdr) + bytes(index) + bytes(data)
 
 
 def build(args):
     budget = int(args.budget_mb * 1024 * 1024)
-    if getattr(args, "bbox", None):
+    slim = getattr(args, "style", "slim") == "slim"
+    pal = PAL_SLIM if slim else PAL
+    if getattr(args, "tiles_from", None):
+        tiles = sorted(pack_tiles(args.tiles_from))   # zoom by zoom, the same tiles as that pack
+    elif getattr(args, "bbox", None):
         tiles = plan_region(args.lat, args.lon, args.bbox, args.zmin, args.zmax)
     else:
         tiles = plan(args.lat, args.lon, args.zmin, args.zmax)
@@ -339,7 +541,7 @@ def build(args):
     per_zoom = {}
     t0 = time.time()
     for i, (z, x, y) in enumerate(tiles):
-        img = render(z, x, y, fonts)
+        img = render_slim(z, x, y, fonts) if slim else render(z, x, y, fonts)
         if img.getextrema() == (0, 0):
             blob = b""   # empty land tile: stored as zero length, drawn as background
         else:
@@ -356,7 +558,8 @@ def build(args):
         if args.preview and z == args.preview_zoom and len(blobs) <= 1:
             img.convert("RGB").save(args.preview)
 
-    pack = pack_bytes(entries, blobs, args.zmin, max(per_zoom), args.lat, args.lon, min(args.default_zoom, max(per_zoom)), args.name)
+    pack = pack_bytes(entries, blobs, min(per_zoom), max(per_zoom), args.lat, args.lon,
+                      min(args.default_zoom, max(per_zoom)), args.name, pal)
     n = len(entries)
     with open(args.out, "wb") as f:
         f.write(pack)
@@ -387,6 +590,9 @@ def main():
     b.add_argument("--default-zoom", type=int, default=13)
     b.add_argument("--budget-mb", type=float, default=6.45)
     b.add_argument("--bbox", type=lambda v: [float(t) for t in v.split(",")], help="west,south,east,north: region plan")
+    b.add_argument("--style", choices=("slim", "full"), default="slim",
+                   help="slim: roads, water, town names, state/county lines (default); full: also land use, buildings, rail")
+    b.add_argument("--tiles-from", help="an existing .msmp: build exactly its tiles (same coverage, new style)")
     b.add_argument("--out", required=True)
     b.add_argument("--preview")
     b.add_argument("--preview-zoom", type=int, default=13)

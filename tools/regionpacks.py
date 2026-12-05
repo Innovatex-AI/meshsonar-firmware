@@ -4,8 +4,14 @@
     regionpacks.py regions                      refresh tools/maps/us-regions.json from https://meshsonar.com/v1/regions
     regionpacks.py build --out dist/maps        build <slug>-<basemap>.msmp for every region, then the catalog
     regionpacks.py build --out dist/maps --only cmh,day,cvg
+    regionpacks.py build --out dist/maps-slim --tiles-from dist/maps   slim style, each region's tiles taken from its
+                                                                        full-style pack in dist/maps (same coverage)
     regionpacks.py catalog --out dist/maps      rewrite index.json / index.txt from the packs already in --out
     regionpacks.py report --out dist/maps       write docs/map-packs-regions.md (the region table) from index.json
+
+Style (--style, default slim; Andy, Dec 5 2026): slim packs carry roads, water, town names and state/county lines only
+and are named <slug>-<basemap>-slim.msmp; full-style packs keep the old name <slug>-<basemap>.msmp. The names differ
+because packs are cached for a year by name, so a rebuilt pack must never reuse an old pack's name.
 
 Each pack is made by tools/mappack.py (plan_region): zooms 8-10 over the whole region, 11-14 outward from the region's
 centre, then 11-13 out to the rest of the region, until the budget (the 'maps' partition, 6.5 MB) is used. Packs that
@@ -84,18 +90,29 @@ def load_regions(only: str | None) -> list[dict]:
     return rows
 
 
-def pack_name(r: dict) -> str:
-    return f"{r['slug']}-{BASEMAP}.msmp"
+STYLE = "slim"                            # set from --style
 
 
-def build_one(r: dict, out: str, budget_mb: float) -> tuple[str, dict | None, str]:
+def pack_name(r: dict, style: str | None = None) -> str:
+    style = style or STYLE
+    return f"{r['slug']}-{BASEMAP}.msmp" if style == "full" else f"{r['slug']}-{BASEMAP}-{style}.msmp"
+
+
+def build_one(r: dict, out: str, budget_mb: float, style: str = "slim",
+              tiles_from: str | None = None) -> tuple[str, dict | None, str]:
     os.environ.setdefault("MS_TILECACHE_MAXZ", "10")
     sys.path.insert(0, str(HERE))
     import mappack  # noqa: E402  (per process; reads the cache settings above)
-    dst = Path(out) / pack_name(r)
+    dst = Path(out) / pack_name(r, style)
     tmp = dst.with_suffix(".part")
+    src = None
+    if tiles_from:
+        src = Path(tiles_from) / pack_name(r, "full")
+        if not src.exists():
+            return r["slug"], None, f"no {src} to take the tiles from"
     args = argparse.Namespace(lat=r["lat"], lon=r["lon"], bbox=r["bbox"], name=short_name(r), zmin=8, zmax=14,
-                              default_zoom=12, budget_mb=budget_mb, out=str(tmp), preview=None, preview_zoom=13, quiet=True)
+                              default_zoom=12, budget_mb=budget_mb, out=str(tmp), preview=None, preview_zoom=13, quiet=True,
+                              style=style, tiles_from=str(src) if src else None)
     t0 = time.time()
     try:
         info = mappack.build(args)
@@ -132,7 +149,7 @@ def cmd_catalog(a) -> None:
         rows.append({"slug": r["slug"], "code": r["code"], "name": name, "lat": r["lat"], "lon": r["lon"], "bbox": r["bbox"],
                      "file": p.name, **h})
     rows.sort(key=lambda x: x["name"].lower())
-    (out / "index.json").write_text(json.dumps({"basemap": BASEMAP, "attribution": "Map data (c) OpenStreetMap contributors, ODbL",
+    (out / "index.json").write_text(json.dumps({"basemap": BASEMAP, "style": STYLE, "attribution": "Map data (c) OpenStreetMap contributors, ODbL",
                                                 "regions": rows}, indent=1) + "\n")
     with (out / "index.txt").open("w") as f:
         for x in rows:
@@ -185,7 +202,7 @@ def cmd_build(a) -> None:
     print(f"{len(todo)} packs to build -> {out} ({a.jobs} at a time)", flush=True)
     failed = []
     with ProcessPoolExecutor(max_workers=a.jobs) as ex:
-        futs = [ex.submit(build_one, r, str(out), a.budget_mb) for r in todo]
+        futs = [ex.submit(build_one, r, str(out), a.budget_mb, a.style, a.tiles_from) for r in todo]
         for i, fu in enumerate(as_completed(futs), 1):
             slug, info, msg = fu.result()
             if info is None:
@@ -199,7 +216,9 @@ def cmd_build(a) -> None:
 
 
 def main() -> None:
+    global STYLE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--style", choices=("slim", "full"), default="slim", help="pack style and file names (default slim)")
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("regions")
     b = sp.add_parser("build")
@@ -208,11 +227,13 @@ def main() -> None:
     b.add_argument("--jobs", type=int, default=3)
     b.add_argument("--budget-mb", type=float, default=BUDGET_MB)
     b.add_argument("--force", action="store_true", help="rebuild packs that already exist")
+    b.add_argument("--tiles-from", help="folder of full-style packs: build each region's exact tiles again (same coverage)")
     c = sp.add_parser("catalog")
     c.add_argument("--out", required=True)
     r = sp.add_parser("report")
     r.add_argument("--out", required=True)
     a = ap.parse_args()
+    STYLE = a.style
     {"regions": cmd_regions, "build": cmd_build, "catalog": cmd_catalog, "report": cmd_report}[a.cmd](a)
 
 

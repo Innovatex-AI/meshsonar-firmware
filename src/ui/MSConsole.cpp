@@ -1,6 +1,7 @@
 #include "MSBrokers.h"
 #include "MSBoard.h"
 #include "MSConsole.h"
+#include "../net/MSNetStats.h"
 #include "MSCmd.h"
 #include "MSUI.h"
 #include "MSTouch.h"
@@ -184,6 +185,13 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "gpscmd") == 0 && arg && arg[0] == '$') {   // gpscmd $PCAS... : send a sentence to the GNSS receiver (checksum added)
     LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
     if (lp) { lp->sendSentence(arg); Serial.printf("OK gps sent %s\n", arg); } else Serial.println("ERR no GPS");
+  } else if (strcmp(cmd, "pos") == 0) {   // where the radio thinks it is, and why (region follows this)
+    LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
+    Serial.printf("POS gps_enabled=%d gps=%s valid=%d sats=%ld fix=%.5f,%.5f | sensors=%.5f,%.5f | prefs=%.5f,%.5f | manual_region=\"%s\" region=%s\n",
+                  T->prefs()->gps_enabled, lp ? "yes" : "none", lp ? (int)lp->isValid() : 0, lp ? (long)lp->satellitesCount() : 0L,
+                  lp ? lp->getLatitude() / 1e6 : 0.0, lp ? lp->getLongitude() / 1e6 : 0.0,
+                  T->sensors() ? T->sensors()->node_lat : 0.0, T->sensors() ? T->sensors()->node_lon : 0.0,
+                  T->prefs()->node_lat, T->prefs()->node_lon, MSNetStats::manualRegion(), MSNetStats::data().slug);
   } else if (strcmp(cmd, "logins") == 0 && arg && strcmp(arg, "clear") == 0) {   // forget every repeater/room login
     MSCmd::clearLogins();
     Serial.println("OK logins cleared");

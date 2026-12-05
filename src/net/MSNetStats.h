@@ -25,6 +25,7 @@ namespace MSNetStats {
   // else the uplink's IATA code). Saved in NVS; the map's overlay region (MSMapNet) follows the region picked here.
   void setManualRegion(const char* slug);
   const char* manualRegion();
+  void setPositionGps(bool gps);                // the next setPosition() is a live GPS fix (a region set by hand gives way to it)
   const Data& data();                           // last good values (fetched_at == 0: none yet)
   const char* stateText();                      // "Updated", "Waiting for Wi-Fi", "Can't reach MeshSonar"...
   bool busy();

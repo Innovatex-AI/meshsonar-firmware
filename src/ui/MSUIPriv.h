@@ -111,6 +111,8 @@ void open_discover(Page back_to);                            // starts a discove
 extern Page discover_back;                                   // where Discover's back arrow goes
 void refresh_page(Page p, bool lists);
 bool my_position(double& lat, double& lon);
+enum { POS_NONE, POS_GPS, POS_LAST_FIX, POS_SETTINGS, POS_MAP_PACK };
+int my_position_source();   // where the last my_position() came from
 // MeshSonar region data (Settings > Refresh region data): Home figures, then repeater names / positions and coverage
 void region_refresh_all();
 bool region_refreshing();

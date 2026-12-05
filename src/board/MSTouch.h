@@ -45,6 +45,7 @@ class MSTouch {
   uint8_t _ck_run = 0;         // matching touch reports in a row before _ck_seen
   bool _frame_bad = false;     // last read was a torn / failed frame (not a clean "no contact")
   uint8_t _bad_run = 0;        // torn frames in a row while a finger is down
+  uint8_t _up_run = 0;         // empty reports in a row while a finger is down (one is bridged)
   int _sx = 0, _sy = 0;        // raw position where the contact last moved
   uint32_t _still_since = 0;
   uint16_t _anchor_reads = 0;   // reads since the contact settled at _sx/_sy ...

@@ -15,6 +15,7 @@ namespace MSWifi {
   const char* ssid();          // current network
   String ip();
   int  rssi();
+  bool passwordRefused(const char* ssid);   // this saved network refused its password 3 times in a row
   const char* stateText();     // "Off", "Searching", "Connecting to X", "Connected to X", "Wrong password?"...
   bool timeSynced();
 

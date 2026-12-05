@@ -314,7 +314,7 @@ void fmt_clock(char* out, size_t n, uint32_t t) {
   snprintf(out, n, "%02d:%02d", lt.tm_hour, lt.tm_min);
 }
 
-int batt_pct() { return batt_percent(T->board()->getBattMilliVolts()); }   // scale: Settings > Battery
+int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Battery
 
 // screen saver (Settings > When the screen times out: Dim clock): clock and unread on a dim screen instead of off
 static lv_obj_t *ss_ov = nullptr, *ss_time, *ss_info;
@@ -710,9 +710,9 @@ static void update_status() {
   if (nr > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_WIFI " +%d new", nr); else buf[0] = 0;
   status_set(status_newrpt, buf);
   if (MSDrive::state() == MSDrive::RUNNING) {
-    int n = MSDrive::pointCount(), pings = 0, heard = 0; MSDrive::Point pt;
-    for (int i = 0; i < n; i++) if (MSDrive::point(i, pt) && pt.ping) { pings++; if (pt.heard == 1) heard++; }
-    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " DRIVE %d/%d", heard, pings);
+    // the engine's running totals (before: every point of the drive was copied out of PSRAM once a second)
+    uint32_t pings = 0, heard = 0; MSDrive::totals(pings, heard);
+    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " DRIVE %lu/%lu", (unsigned long)heard, (unsigned long)pings);
   } else buf[0] = 0;
   status_set(status_drive, buf);
   int p = batt_pct();
@@ -1478,7 +1478,7 @@ static void refresh_info() {
   lbl_set(i_v[I_LOOP], b);
   lbl_set(i_v[I_FW], MS_FW_VERSION);
   lbl_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
-  { int mv = T->board()->getBattMilliVolts(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }
+  { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }
   { uint32_t m = now / 60000;
     if (m < 60) snprintf(b, sizeof(b), "%lu min", (unsigned long)m);
     else if (m < 1440) snprintf(b, sizeof(b), "%lu h %lu min", (unsigned long)(m / 60), (unsigned long)(m % 60));
@@ -2056,11 +2056,11 @@ static void touch_watch() {
 
 void loop() {
   uint32_t now = millis();
-  button_poll(now);
+  MS_PROF("button", button_poll(now));
   touch_watch();
-  MSKbd::poll(now);
-  notify_loop(now);
-  clock_watch(now);
+  MS_PROF("kbd", MSKbd::poll(now));
+  MS_PROF("notify", notify_loop(now));
+  MS_PROF("clock", clock_watch(now));
   if (rebuild_pending) {   // font size or theme changed: rebuild every screen (never from inside an LVGL event)
     rebuild_pending = false;
     bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -2076,10 +2076,10 @@ void loop() {
   if (yn_until && now > yn_until) yn_close(false);
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open) sleep_screen();
-  imu_poll();
+  MS_PROF("imu", imu_poll());
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
-  MSWifi::loop();
-  MSOta::loop();
+  MS_PROF("wifi", MSWifi::loop());
+  MS_PROF("ota", MSOta::loop());
   {   // Bluetooth file transfer (MSHandoff): progress banner, keep the screen on, then the outcome
     static int fx_last = -1; static uint32_t fx_shown = 0;
     char b[96];
@@ -2090,15 +2090,15 @@ void loop() {
     } else fx_last = -1;
     if (MSHandoff::takeResult(b, sizeof(b))) toast("Bluetooth transfer", b, -1);
   }
-  MSWeb::serviceUI();                              // phone app API calls that need UI/mesh data run here
-  home_loop();
-  beacon_tick(now);                                // Share position when moving (MSUIBeacon.cpp)
-  chat_loop();
-  nodes_loop(now);                                 // contact page answers and countdowns, discovery history
-  rftools_loop(now);                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)
-  radio_try_loop(now);                             // Radio page: 60 s keep-or-revert after Save (MSUITools.cpp)
-  map_loop(now);                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
-  if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }
+  MS_PROF("webui", MSWeb::serviceUI());                              // phone app API calls that need UI/mesh data run here
+  MS_PROF("home", home_loop());
+  MS_PROF("beacon", beacon_tick(now));                                // Share position when moving (MSUIBeacon.cpp)
+  MS_PROF("chat", chat_loop());
+  MS_PROF("nodes", nodes_loop(now));                                 // contact page answers and countdowns, discovery history
+  MS_PROF("rftools", rftools_loop(now));                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)
+  MS_PROF("radiotry", radio_try_loop(now));                             // Radio page: 60 s keep-or-revert after Save (MSUITools.cpp)
+  MS_PROF("maploop", map_loop(now));                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
+  if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); MSBoard::subAdd("status", millis() - now); }
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;
@@ -2106,6 +2106,7 @@ void loop() {
   if (quiet && list_dirty && is_list_page(cur_page) && now - last_list_refresh > 500) {
     list_dirty = false; last_list_refresh = now;
     uint32_t t = millis(); refresh_page(cur_page, true); MSBoard::secAdd(MSBoard::SEC_UI_REFRESH, millis() - t);
+    MSBoard::subAdd(page_name(cur_page), millis() - t);
   }
   if (quiet && now - last_label_refresh > 2000) {
     last_label_refresh = now;

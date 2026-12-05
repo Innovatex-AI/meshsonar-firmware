@@ -443,6 +443,8 @@ bool setPaused(bool on) {
   return true;
 }
 
+void totals(uint32_t& pings, uint32_t& heard) { pings = s_pings; heard = s_heard; }
+
 void stats(Stats& o) {
   memset(&o, 0, sizeof(o));
   o.pings = s_pings; o.heard = s_heard; o.heard_pct = s_pings ? (uint8_t)((s_heard * 100 + s_pings / 2) / s_pings) : 0;

@@ -24,13 +24,16 @@ int MSTouch::scanBus(uint8_t* found, int max) {
 // Re-baseline the controller after a stuck contact. With its own reset pin it is pulsed here; on Kit V2 the reset is
 // the display's, so the caller re-initialises the display first and then calls this with pulse = false.
 void MSTouch::reset(bool pulse) {
+  if (_mx) xSemaphoreTake(_mx, portMAX_DELAY);
 #ifndef MS_TOUCH_SHARES_LCD_RESET
-  if (pulse) { digitalWrite(PIN_TOUCH_RST, LOW); delay(10); digitalWrite(PIN_TOUCH_RST, HIGH); }
+  if (pulse) { digitalWrite(PIN_TOUCH_RST, LOW); delay(20); digitalWrite(PIN_TOUCH_RST, HIGH); }
 #else
   (void)pulse;
 #endif
   delay(60);
   _stuck = false; _was_down = false; _down_reads = 0; _bad_run = 0; _last_contact = 0; _sx = _sy = -100;
+  _anchor_reads = _anchor_hits = 0;
+  if (_mx) xSemaphoreGive(_mx);
 }
 
 static volatile uint32_t s_irq = 0;
@@ -43,10 +46,12 @@ bool MSTouch::begin() {
   static bool isr = false;
   if (!isr) { attachInterrupt(digitalPinToInterrupt(PIN_TOUCH_INT), touch_isr, FALLING); isr = true; }
 #endif
+  if (!_mx) _mx = xSemaphoreCreateMutex();
 #ifndef MS_TOUCH_SHARES_LCD_RESET
+  // Heltec's chsc6x library (Meshtastic): reset high, start I2C, 60 ms, then reset low 20 ms, high, 30 ms
   pinMode(PIN_TOUCH_RST, OUTPUT);
   digitalWrite(PIN_TOUCH_RST, LOW);
-  delay(10);
+  delay(20);
   digitalWrite(PIN_TOUCH_RST, HIGH);
 #endif
   delay(60);
@@ -126,14 +131,22 @@ int MSTouch::readFrame(int pts[2][2], int ids[2]) {
 // resets the controller: touch_watch). Before that, with two points the one away from the long-held spot wins.
 bool MSTouch::readRaw(int& nx, int& ny) {
   int pts[2][2], ids[2] = { 0, 0 };
+  if (_anchor_reads < 60000) _anchor_reads++;
   int n = readFrame(pts, ids);
   if (n <= 0) { if (n == 0) _press_on = false; return false; }
   uint32_t now = millis();
   auto near_anchor = [&](int i) { return abs(pts[i][0] - _sx) <= STUCK_TOL && abs(pts[i][1] - _sy) <= STUCK_TOL; };
   bool same = near_anchor(0) && now - _last_contact < 2000;
   _last_contact = now;
-  if (!same) { _sx = pts[0][0]; _sy = pts[0][1]; _still_since = now; if (_stuck) _stuck = false; }
-  else if (!_stuck && now - _still_since > STUCK_MS) { _stuck = true; _stuck_events++; }
+  // Stuck only if the contact was there in at least 80 % of the reads since it settled. Before 2026-12-05 any contact
+  // near one spot for 8 s counted, so tapping the same key or button again and again (backspace, a list arrow, "+")
+  // for 8 s was taken for a phantom: those taps were dropped and the controller reset (Andy's V4, "flaky touch").
+  // A phantom (Greg's protector) sits there all the time with short blinks; taps are down well under half the time.
+  if (!same) { _sx = pts[0][0]; _sy = pts[0][1]; _still_since = now; _anchor_reads = 1; _anchor_hits = 1; if (_stuck) _stuck = false; }
+  else {
+    if (_anchor_hits < 60000) _anchor_hits++;
+    if (!_stuck && now - _still_since > STUCK_MS && (uint32_t)_anchor_hits * 10 >= (uint32_t)_anchor_reads * 8) { _stuck = true; _stuck_events++; }
+  }
   int pick = 0;
   if (n == 2 && same && now - _still_since > 300 && !near_anchor(1)) pick = 1;   // point 1 has been sitting there
   if (_stuck) {
@@ -280,4 +293,77 @@ void MSTouch::saveCal() {
   if (!p.begin("msui", false)) return;
   p.putBytes("tcal3", &_cal, sizeof(_cal));
   p.end();
+}
+
+// ---- background sampling (see MSTouch.h)
+void MSTouch::push(const Ev& e) {
+  portENTER_CRITICAL(&_qmux);
+  int n = (_qt - _qh + QN) % QN;
+  int lastIdx = (_qt - 1 + QN) % QN;
+  if (n >= 8 && e.down && _q[lastIdx].down && n > 1 && _q[(lastIdx - 1 + QN) % QN].down) {
+    _q[lastIdx] = e; _st.coalesced++;          // a drag while the loop is late: keep only the newest point of the run
+  } else {
+    if (n == QN - 1) { _qh = (_qh + 1) % QN; _st.dropped++; n--; }   // full: the oldest goes
+    _q[_qt] = e; _qt = (_qt + 1) % QN; n++;
+    if ((uint32_t)n > _st.max_queued) _st.max_queued = n;
+  }
+  _st.events++;
+  portEXIT_CRITICAL(&_qmux);
+}
+
+bool MSTouch::next(Ev& e, bool& more) {
+  more = false;
+  if (!_task) {   // no task (could not start): read now, as before
+    int x = 0, y = 0;
+    bool d = read(x, y);
+    e.x = x; e.y = y; e.down = d;
+    return true;
+  }
+  bool got = false;
+  portENTER_CRITICAL(&_qmux);
+  if (_qh != _qt) { e = _q[_qh]; _qh = (_qh + 1) % QN; got = true; more = _qh != _qt; }
+  portEXIT_CRITICAL(&_qmux);
+  return got;
+}
+
+void MSTouch::streamFrame() {
+  static uint8_t prev[13]; static uint32_t reps = 0, prev_irq = 0;
+  const uint8_t* r = _last;
+  uint32_t irq = irqCount();
+  if (memcmp(prev, r, 13) == 0 && irq == prev_irq) { reps++; return; }
+  Serial.printf("TS %lu rep=%lu irq=%lu(+%lu) %02X %02X %02X %02X %02X %02X %02X %02X | %02X %02X %02X %02X\n",
+                (unsigned long)millis(), (unsigned long)reps, (unsigned long)irq, (unsigned long)(irq - prev_irq),
+                r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]);
+  memcpy(prev, r, 13); reps = 0; prev_irq = irq;
+}
+
+void MSTouch::taskFn(void* self) {
+  MSTouch* t = (MSTouch*) self;
+  TickType_t wake = xTaskGetTickCount();
+  for (;;) {
+    vTaskDelayUntil(&wake, pdMS_TO_TICKS(t->_period));
+    uint32_t now = millis();
+    if (t->_last_sample && now - t->_last_sample > t->_st.max_gap_ms) t->_st.max_gap_ms = now - t->_last_sample;
+    t->_last_sample = now; t->_st.samples++;
+    int x = t->_qlast.x, y = t->_qlast.y;
+    xSemaphoreTake(t->_mx, portMAX_DELAY);
+    bool down = t->read(x, y);
+    xSemaphoreGive(t->_mx);
+    if (t->_stream) t->streamFrame();
+    if (!down) { x = t->_qlast.x; y = t->_qlast.y; }   // a lift keeps the last position, as LVGL expects
+    if ((uint8_t)down != t->_qlast.down || (down && (x != t->_qlast.x || y != t->_qlast.y))) {
+      Ev e = { (int16_t)x, (int16_t)y, (uint8_t)down };
+      t->_qlast = e;
+      t->push(e);
+    }
+  }
+}
+
+bool MSTouch::startTask(uint32_t period_ms) {
+  if (_task || !_ok) return _task != nullptr;
+  if (!_mx) _mx = xSemaphoreCreateMutex();
+  _period = period_ms ? period_ms : 20;
+  // core 1 with the UI, one step above the Arduino loop (priority 1): it runs on time even while the loop is busy
+  if (xTaskCreatePinnedToCore(taskFn, "mstouch", 3072, this, 2, &_task, 1) != pdPASS) _task = nullptr;
+  return _task != nullptr;
 }

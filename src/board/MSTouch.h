@@ -5,9 +5,16 @@
 // 2026-11-28; the MSTouchCal record and the calibration screen (console "cal") remain only for diagnostics.
 // Sensitivity (Settings > Touch sensitivity): how many reports make a press, how many broken reports are bridged, and
 // how soon a new press may follow a lift. Medium (the default) behaves like Meshtastic.
+// Sampling (2026-12-05, Andy's V4 "flaky touch"): Meshtastic reads the panel from its own UI task every 20 ms, so a
+// tap is seen even while the mesh is busy. MeshSonar's UI shares the Arduino loop with MeshCore, and that loop stalls
+// for 100-1500 ms at times (page builds, saves, Wi-Fi), so a short tap could fall between two reads and be lost, or a
+// release be missed. Now a small task samples the controller every 20 ms (startTask) and queues every press, move and
+// lift; LVGL drains the queue in order (next), so nothing is lost when the loop is late.
 #pragma once
 #include <Arduino.h>
 #include <Wire.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 struct MSTouchCal {
   uint8_t valid = 0;     // 2 = 0.2.0 affine record, 3 = current record
@@ -40,6 +47,8 @@ class MSTouch {
   uint8_t _bad_run = 0;        // torn frames in a row while a finger is down
   int _sx = 0, _sy = 0;        // raw position where the contact last moved
   uint32_t _still_since = 0;
+  uint16_t _anchor_reads = 0;   // reads since the contact settled at _sx/_sy ...
+  uint16_t _anchor_hits = 0;    // ... and how many of them had a contact there (a phantom is there nearly always)
   uint32_t _last_contact = 0;   // millis() of the last contact report
   bool _stuck = false;
   uint32_t _stuck_events = 0;
@@ -55,6 +64,22 @@ class MSTouch {
   uint32_t _jumps = 0;
   bool steady(int& nx, int& ny, int id);
 public:
+  struct Ev { int16_t x, y; uint8_t down; };
+  struct Stats { uint32_t samples, events, dropped, coalesced, max_queued, max_gap_ms, period_ms; };
+private:
+  static const int QN = 64;
+  Ev _q[QN]; volatile int _qh = 0, _qt = 0;   // ring: head = next to read, tail = next to write
+  portMUX_TYPE _qmux = portMUX_INITIALIZER_UNLOCKED;
+  SemaphoreHandle_t _mx = nullptr;            // guards the controller and the filter state (task vs reset/console)
+  TaskHandle_t _task = nullptr;
+  uint32_t _period = 20, _last_sample = 0;
+  Ev _qlast = { 0, 0, 0 };                    // last sample queued (only changes are queued)
+  Stats _st = { 0, 0, 0, 0, 0, 0, 0 };
+  volatile bool _stream = false;
+  void push(const Ev& e);
+  void streamFrame();
+  static void taskFn(void* self);
+public:
   static const uint32_t STUCK_MS = 8000;    // a contact that stays near one spot for 8 s is treated as stuck
   static const int STUCK_TOL = 32;          // raw units: how far a stuck contact wanders (Greg's protector: about +-20)
   MSTouch() : _wire(&Wire1), _addr(0), _ok(false) { memset(_last, 0, sizeof(_last)); }
@@ -67,7 +92,11 @@ public:
   int readFrame(int pts[2][2], int ids[2]);   // raw points and touch ids in one frame: -1 bad frame, 0 none, 1 or 2
   uint32_t jumps() const { return _jumps; }   // reports held back as jumps (see steady())
   bool readRaw(int& nx, int& ny);        // controller coordinates of the finger (a stuck contact is taken out)
-  bool read(int& x, int& y);             // calibrated, smoothed base-frame pixels (0..319, 0..239)
+  bool read(int& x, int& y);             // one sample now: base-frame pixels (0..319, 0..239); use next() once the task runs
+  bool startTask(uint32_t period_ms = 20);   // sample in the background (core 1, above the Arduino loop)
+  bool next(Ev& e, bool& more);          // oldest queued sample; false = nothing new (the last state still holds)
+  Stats stats() const { Stats s = _st; s.period_ms = _task ? _period : 0; return s; }
+  void setStream(bool on) { _stream = on; }   // console "tstream": print every controller frame that changes
   void map(float rx, float ry, int& x, int& y) const;
 
   const uint8_t* lastRaw() const { return _last; }

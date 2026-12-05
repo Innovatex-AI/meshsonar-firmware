@@ -115,6 +115,12 @@ static void run(char* cmd) {
     MSTouch* t = MSUI::touch();
     if (arg && *arg >= '0' && *arg <= '2') t->setSensitivity(*arg - '0');
     Serial.printf("TSENS %d %s jumps_held=%lu\n", t->sensitivity(), MSTouch::sensitivityName(t->sensitivity()), (unsigned long)t->jumps());
+  } else if (strcmp(cmd, "tstat") == 0) {   // touch sampling: reads, queued changes, worst gap between reads, queue use
+    MSTouch::Stats st = MSUI::touch()->stats();
+    Serial.printf("TSTAT task=%s period=%lu samples=%lu events=%lu max_queued=%lu coalesced=%lu dropped=%lu max_gap=%lums stuck_events=%lu\n",
+                  st.period_ms ? "on" : "off", (unsigned long)st.period_ms, (unsigned long)st.samples, (unsigned long)st.events,
+                  (unsigned long)st.max_queued, (unsigned long)st.coalesced, (unsigned long)st.dropped, (unsigned long)st.max_gap_ms,
+                  (unsigned long)MSUI::touch()->stuckEvents());
   } else if (strcmp(cmd, "i2c") == 0) {
     uint8_t f[16];
     int n = MSUI::touch()->scanBus(f, 16);

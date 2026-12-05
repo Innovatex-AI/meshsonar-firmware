@@ -207,12 +207,16 @@ bool MSTouch::read(int& x, int& y) {
   uint8_t s = _sens > 2 ? 1 : _sens;
   if (!readRaw(nx, ny)) {
     if (_frame_bad && _was_down && _bad_run < SENS_BRIDGE[s]) { _bad_run++; x = _ox; y = _oy; return true; }   // a torn report is not a lift
+    // one empty report is not a lift either: the panel drops a report now and then mid-press, which LVGL took as a
+    // release and a new press (a tap became two, a scroll stuttered). Two empty reports in a row (20 ms at the 10 ms
+    // sampling) end the press, as wadamesh does on the same panel.
+    if (!_frame_bad && _was_down && _up_run < 1) { _up_run++; x = _ox; y = _oy; return true; }
     if (_was_down) _lift_ms = millis();
-    _was_down = false; _bad_run = 0; _in_run = 0;
+    _was_down = false; _bad_run = 0; _in_run = 0; _up_run = 0;
     if (_stuck && millis() - _last_contact > 2000) _stuck = false;   // gone for 2 s: no longer stuck
     return false;
   }
-  _bad_run = 0;
+  _bad_run = 0; _up_run = 0;
   if (!_was_down) {
     if (millis() - _lift_ms < SENS_REPRESS[s]) return false;           // bounce right after a lift
     if (++_in_run < SENS_IN[s]) return false;                           // not enough reports yet for a press

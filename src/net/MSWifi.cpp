@@ -86,6 +86,7 @@ const char* ssid() { return cur_ssid; }
 String ip() { return connected() ? WiFi.localIP().toString() : String(""); }
 int rssi() { return connected() ? WiFi.RSSI() : 0; }
 const char* stateText() { return state; }
+bool passwordRefused(const char* ssid) { return auth_fails >= 3 && ssid && strcmp(ssid, cur_ssid) == 0; }
 bool timeSynced() { return synced; }
 
 void startScan() {
@@ -229,7 +230,8 @@ void loop() {
       else if (r == 201) snprintf(state, sizeof(state), "%s not found", cur_ssid);
       else snprintf(state, sizeof(state), "No answer from %s (reason %d)", cur_ssid, r);
       WiFi.disconnect(false, false);
-      next_try = now + (auth && auth_fails < 3 ? 5000 : 30000);
+      // a refused password is not tried every 30 s for ever (it locked some routers out): every 5 min, and the Wi-Fi page asks for it again
+      next_try = now + (auth && auth_fails < 3 ? 5000 : (auth ? 300000 : 30000));
       if (auth && auth_fails < 3) join_idx = join_idx > 0 ? join_idx - 1 : 0;   // same network again
     }
   } else if (WiFi.status() != WL_CONNECTED) {

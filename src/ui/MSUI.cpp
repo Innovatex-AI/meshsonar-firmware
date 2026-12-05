@@ -1541,7 +1541,9 @@ static void wifi_net_cb(lv_event_t* e) {
     askHold("Forget this network?", t, "forget", [](void*) { MSWifi::forget(ssid); w_sig = 0; refresh_page(P_WIFI, true); }, nullptr);
     return;
   }
-  if (w_nets[i].saved && strncmp(MSWifi::stateText(), "Wrong password", 14) != 0) { MSWifi::connectSaved(w_nets[i].ssid); return; }
+  // a saved network that refused its password: tapping it asks for the password again (before, it retried the same one;
+  // the check looked for "Wrong password", text MSWifi never writes)
+  if (w_nets[i].saved && !MSWifi::passwordRefused(w_nets[i].ssid)) { MSWifi::connectSaved(w_nets[i].ssid); return; }
   if (!w_nets[i].secure) { MSWifi::connectTo(w_nets[i].ssid, ""); return; }
   strncpy(k_ssid, w_nets[i].ssid, 32); k_ssid[32] = 0;
   k_mode = 1;
@@ -1939,10 +1941,13 @@ void begin(UITask* task, MSDisplay* display) {
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(indev, touch_cb);
   // as Meshtastic's device-ui on the same kits: 10 px before a drag scrolls, 700 ms long press, a read every 20 ms
-  lv_indev_set_scroll_limit(indev, 10);
-  lv_indev_set_long_press_time(indev, 700);
-  lv_timer_set_period(lv_indev_get_read_timer(indev), 20);
-  TOUCH.startTask(20);   // Meshtastic's 20 ms, sampled off the loop (MSTouch.h)
+  // 2026-12-05, from wadamesh (same CHSC6x panel), whose users found Meshtastic's values made taps turn into small
+  // scrolls: a finger must move 20 px before a list scrolls, a long press is 500 ms, LVGL reads every 15 ms, and the
+  // panel is sampled every 10 ms off the loop (MSTouch.h)
+  lv_indev_set_scroll_limit(indev, 20);
+  lv_indev_set_long_press_time(indev, 500);
+  lv_timer_set_period(lv_indev_get_read_timer(indev), 15);
+  TOUCH.startTask(10);
 
   int start_rot = rot; rot = -1;
   static const lv_display_rotation_t R[4] = { LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270 };

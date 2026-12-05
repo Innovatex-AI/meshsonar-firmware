@@ -179,7 +179,9 @@ static bool mem_ok() {
 // beside the buttons. It used to be sized to its content with dots for overflow, and on a device with nothing loaded
 // LVGL cut it to a bare "..." (the text was dotted while the label still had no width). Now its width is measured
 // from the text and set explicitly, and the text is only touched when it changes.
-static const int MB = 24, MB_GAP = 4;   // map buttons (zoom in, out, locate) stacked on the map's right edge
+// map buttons (zoom in, out, locate) stacked on the map's right edge. 24 px (3.7 mm) was too small to hit in a car
+// (Andy, 2026-12-05): 40 px (6 mm) drawn, and the touch area reaches 6 px further round each.
+static const int MB = 40, MB_GAP = 6;
 static bool map_btn_column() { return true; }
 static int map_btn_room() { return MB + 8; }    // width the buttons take on the right (cards, legend)
 static int map_chip_room() { return MB + 8; }
@@ -188,7 +190,8 @@ static void map_place_buttons() {
     if (!m_btn[i]) continue;
     if (i == 3) { lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }   // options: the Drive header gear (Drive settings > Map layers)
     lv_obj_set_size(m_btn[i], MB, MB);
-    lv_obj_set_style_radius(m_btn[i], 7, 0);
+    lv_obj_set_style_radius(m_btn[i], 9, 0);
+    lv_obj_set_ext_click_area(m_btn[i], MB_GAP);
     lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_80, 0);
     lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -4, 4 + i * (MB + MB_GAP));
   }
@@ -924,7 +927,10 @@ static void map_btn_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   if (id == 0) map_zoom(+1, MW / 2, MH / 2);
   else if (id == 1) map_zoom(-1, MW / 2, MH / 2);
-  else if (id == 2) center_me(true);
+  else if (id == 2) {   // locate: first tap centres and follows, a tap while following stops following (it never could)
+    if (!opt.follow) center_me(true); else { opt.follow = false; opts_save(); }
+    style_follow_btn();
+  }
   else opts_show();
   map_update_chip();
 }

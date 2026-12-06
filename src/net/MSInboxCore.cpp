@@ -1,0 +1,159 @@
+// MeshSonar Firmware (GPL-3.0). See MSInboxCore.h.
+#include "MSInboxCore.h"
+#include <string.h>
+
+namespace MSInboxCore {
+
+int convert(const uint8_t* in, int n, uint8_t* out, int cap, uint8_t ver) {
+  if (n < 1 || !isMessage(in[0])) return 0;
+  uint8_t c = in[0];
+  bool v3in = c == RESP_CONTACT_MSG_V3 || c == RESP_CHANNEL_MSG_V3;
+  bool legacy_in = c == RESP_CONTACT_MSG || c == RESP_CHANNEL_MSG;
+  if (c == RESP_CHANNEL_DATA || (ver >= 3 && v3in) || (ver < 3 && legacy_in)) {   // already right
+    if (n > cap) return 0;
+    memcpy(out, in, n);
+    return n;
+  }
+  if (ver >= 3) {   // legacy -> V3: no SNR known
+    if (n + 3 > cap || n + 3 > FRAME_CAP) return 0;
+    out[0] = c == RESP_CONTACT_MSG ? RESP_CONTACT_MSG_V3 : RESP_CHANNEL_MSG_V3;
+    out[1] = 0; out[2] = 0; out[3] = 0;
+    memcpy(out + 4, in + 1, n - 1);
+    return n + 3;
+  }
+  if (n < 4 || n - 3 > cap) return 0;   // V3 -> legacy
+  out[0] = c == RESP_CONTACT_MSG_V3 ? RESP_CONTACT_MSG : RESP_CHANNEL_MSG;
+  memcpy(out + 1, in + 4, n - 4);
+  return n - 3;
+}
+
+void Box::begin(Frame* storage, int c) {
+  q = storage; cap = c; head = 0; n = 0;
+  for (auto& s : infl) s.used = false;
+  _dirty = false;
+}
+
+int Box::inFlight() const {
+  int k = 0;
+  for (const auto& s : infl) if (s.used) k++;
+  return k;
+}
+
+Box::Slot* Box::slot(const void* link, bool create) {
+  for (auto& s : infl) if (s.used && s.link == link) return &s;
+  if (!create) return nullptr;
+  for (auto& s : infl) if (!s.used) { s.used = true; s.link = link; return &s; }
+  return nullptr;
+}
+
+void Box::removeAt(int i) {   // shift the older ones up one place: the ring keeps its order
+  for (int k = i; k > 0; k--) at(k) = at(k - 1);
+  head = (head + 1) % cap;
+  n--;
+}
+
+void Box::makeRoom() {
+  if (n < cap) return;
+  for (int i = 0; i < n; i++) if (isChannel(at(i).buf[0])) { removeAt(i); dropped++; return; }
+  removeAt(0);   // all direct messages: the oldest goes
+  dropped++;
+}
+
+bool Box::pushBack(const uint8_t* f, int len) {
+  if (!q || cap <= 0) return false;
+  Frame tmp;
+  int m = convert(f, len, tmp.buf, FRAME_CAP, 3);
+  if (m <= 0) return false;
+  tmp.len = (uint8_t)m;
+  makeRoom();
+  at(n) = tmp;
+  n++;
+  _dirty = true;
+  return true;
+}
+
+bool Box::pushFront(const Frame& f) {
+  if (!q || cap <= 0) return false;
+  makeRoom();
+  head = (head + cap - 1) % cap;
+  q[head] = f;
+  n++;
+  _dirty = true;
+  return true;
+}
+
+bool Box::push(const uint8_t* f, int len) {
+  if (!pushBack(f, len)) return false;
+  pushed++;
+  return true;
+}
+
+int Box::onSync(const void* link, uint8_t ver, uint8_t* out) {
+  Slot* s = slot(link, false);
+  if (s) { s->used = false; confirmed++; _dirty = true; }   // it asked for the next one: the last one arrived
+  while (n > 0) {
+    Frame f = at(0);
+    head = (head + 1) % cap;
+    n--;
+    _dirty = true;
+    int m = convert(f.buf, f.len, out, FRAME_CAP, ver);
+    if (m <= 0) { dropped++; continue; }   // cannot be told in this version (never for MeshCore's own frames)
+    Slot* d = slot(link, true);
+    if (!d) { pushFront(f); return 0; }   // no slot (more links than MAX_LINKS): let MeshCore answer
+    d->f = f;
+    served++;
+    return m;
+  }
+  return 0;
+}
+
+void Box::onPassReply(const void* link, const uint8_t* f, int len) {
+  if (len < 1 || !isMessage(f[0])) return;
+  Slot* d = slot(link, true);
+  if (!d) return;
+  int m = convert(f, len, d->f.buf, FRAME_CAP, 3);
+  if (m <= 0) { d->used = false; return; }
+  d->f.len = (uint8_t)m;
+  pushed++; served++;
+  _dirty = true;
+}
+
+void Box::linkLost(const void* link) {
+  Slot* s = slot(link, false);
+  if (!s) return;
+  s->used = false;
+  pushFront(s->f);
+  requeued++;
+}
+
+size_t Box::serialize(uint8_t* out, size_t ocap) const {
+  if (ocap < 8) return 0;
+  size_t o = 0;
+  out[o++] = 'M'; out[o++] = 'S'; out[o++] = 'I'; out[o++] = 'B'; out[o++] = 1;   // magic, version
+  size_t cnt_at = o; o += 2; out[o++] = 0;
+  uint16_t cnt = 0;
+  auto put = [&](const Frame& f) {
+    if (o + 1 + f.len > ocap) return;
+    out[o++] = f.len; memcpy(out + o, f.buf, f.len); o += f.len; cnt++;
+  };
+  for (const auto& s : infl) if (s.used) put(s.f);
+  for (int i = 0; i < n; i++) put(at(i));
+  out[cnt_at] = (uint8_t)(cnt & 0xFF); out[cnt_at + 1] = (uint8_t)(cnt >> 8);
+  return o;
+}
+
+bool Box::load(const uint8_t* in, size_t len) {
+  if (len < 8 || memcmp(in, "MSIB", 4) != 0 || in[4] != 1) return false;
+  uint16_t cnt = (uint16_t)(in[5] | (in[6] << 8));
+  size_t o = 8;
+  for (uint16_t i = 0; i < cnt && o < len; i++) {
+    uint8_t l = in[o++];
+    if (l == 0 || o + l > len) break;
+    pushBack(in + o, l);
+    o += l;
+  }
+  _dirty = false;
+  return true;
+}
+
+}  // namespace MSInboxCore

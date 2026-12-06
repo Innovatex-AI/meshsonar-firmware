@@ -89,6 +89,14 @@ int statusBody(char* body, size_t n, const Status& s) {
     s.name, s.key_hex, s.ts_iso, s.model, s.fw_version, s.freq, s.bw, s.sf, s.cr, (unsigned long)s.uptime_s,
     s.battery_mv, (unsigned long)s.packets_received);
   if (o < 0 || (size_t)o >= n) return -1;
+  if (s.has_temp && !isnan(s.temp_c)) {   // ,"temp_c":41.3 inside "stats": replace the two closing braces
+    char t[24];
+    int x = snprintf(t, sizeof(t), ",\"temp_c\":%.1f}}", s.temp_c);
+    if ((size_t)o - 2 + x >= n) return -1;
+    o -= 2;
+    memcpy(body + o, t, x + 1);
+    o += x;
+  }
   if (s.meshsonar_json && s.meshsonar_json[0]) {   // replace the closing brace with ,"meshsonar":{...}}
     size_t x = strlen(s.meshsonar_json);
     if ((size_t)o + x + 14 >= n) return -1;

@@ -74,6 +74,7 @@ namespace MSUplink {
   bool regionKnown();
 
   const char* stateText();
+  int statusJson(char* out, size_t n);        // the status message as published (console "upstatus")
   void setLiveWindow(uint32_t seconds);   // test: shorter live window to exercise the backlog path
   uint32_t backlogSent();
   void setBacklogMax(uint32_t seconds);   // oldest backlog the MeshSonar server accepts (default 7 days less 10 min)

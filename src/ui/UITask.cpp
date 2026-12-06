@@ -10,6 +10,7 @@
 #include "MSCmd.h"
 #include "MSScopes.h"
 #include "MSTcp.h"
+#include "MSInbox.h"
 #include "MSSd.h"
 #include "MSDrive.h"
 #ifdef BLE_PIN_CODE
@@ -150,6 +151,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #ifdef BLE_PIN_CODE
   MSHandoff::begin(_interfaceManager, &bluetooth_interface);   // BLE hand-off decorator (docs/handoff-protocol.md)
 #endif
+  MSInbox::begin();       // after MSTcp and MSHandoff registered their links; SPIFFS is mounted by now
   MSDrive::begin(this);   // after MSUplink: the drive listens to raw packets through its tap
 }
 
@@ -491,7 +493,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const c
   MSUI::onEvent(MSUI::EV_MESSAGE);
 }
 
-void UITask::onQueueSizeChanged(int msgcount) { (void)msgcount; _seq++; }
+void UITask::onQueueSizeChanged(int msgcount) { if (msgcount > 0) MSInbox::wake(); _seq++; }
 
 void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) {
   (void)is_new;
@@ -839,7 +841,7 @@ void UITask::loop() {
   t = millis(); MS_PROF("mscmd", MSCmd::loop()); MS_PROF("scopes", MSScopes::loop()); MS_PROF("sos", MSUI::sos_loop()); MSBoard::secAdd(MSBoard::SEC_CMD, millis() - t);
   MSConsole::loop();   // not timed: console commands (page, shot) are diagnostics   // one companion request at a time
   t = millis(); MSUplink::loop(); MSBoard::secAdd(MSBoard::SEC_UPLINK, millis() - t);
-  t = millis(); MSTcp::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
+  t = millis(); MSTcp::loop(); MSInbox::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
   t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);
   if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
   t = millis(); xSaveIfDue(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);

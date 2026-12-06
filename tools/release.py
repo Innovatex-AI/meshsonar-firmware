@@ -62,8 +62,8 @@ BOARDS = [
         "key": "r8", "slug": "heltec-v4-r8-touch", "env": "meshsonar_heltec_v4_r8_touch", "marker": "heltec_v4_r8_touch",
         "name": "Heltec V4-R8 + Expansion Kit V2",
         "hw": "Heltec WiFi LoRa 32 V4-R8 (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM) in the Expansion Kit V2 (2.8\" touch, microSD, GNSS, buzzer).",
-        "untested": False,
-        "note": "Coming from 0.1.0? Update from this page once: 0.1.0's More > Updates checks the wrong feed.",
+        "untested": True,   # 2.0.0 builds from the same code as the V4 but has not run on an R8 yet
+        "note": "2.0.0 is built from the same code as the V4 release but not yet tested on an R8. Coming from 0.3.1? Update once over USB from this page (new flash layout).",
     },
 ]
 
@@ -261,8 +261,13 @@ def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Pat
 
     def publish(channel: str) -> None:
         write_json(out / f"{channel}.json", {**feed, "channel": channel})
-        write_json(out / f"{channel}-update.json",
-                   manifest(b["name"], version, [(f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)], True))
+        # --layout-update: this release changes the flash layout (2.0.0: app slots, maps moved, new mslog partition), so
+        # Update also writes the bootloader, the new partition table and the default map pack. nvs and spiffs keep their
+        # offsets, so the radio's identity, contacts, channels and settings stay; only the map pack is rewritten.
+        upd = ([(f"{version}/{stem}-bootloader.bin", OFF_BOOTLOADER), (f"{version}/{stem}-partitions.bin", OFF_PARTITIONS)]
+               if a.layout_update else []) + [(f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)] + \
+              (map_parts if a.layout_update else [])
+        write_json(out / f"{channel}-update.json", manifest(b["name"], version, upd, True))
         write_json(out / f"{channel}-install.json",
                    manifest(b["name"], version, [(f"{version}/{stem}-bootloader.bin", OFF_BOOTLOADER),
                                                  (f"{version}/{stem}-partitions.bin", OFF_PARTITIONS),
@@ -328,12 +333,13 @@ def main() -> None:
     ap.add_argument("--notes", default="")
     ap.add_argument("--notes-file")
     ap.add_argument("--min-version", default="", help="oldest firmware that may update to this one over Wi-Fi")
+    ap.add_argument("--layout-update", action="store_true", help="the flash layout changed: Update also writes bootloader, partition table and the default map pack (keeps nvs and spiffs)")
     ap.add_argument("--build", type=int, help="build number (default: previous build in this channel + 1)")
     ap.add_argument("--boards", default=",".join(b["key"] for b in BOARDS), help="comma list of board keys (v4,r8)")
     ap.add_argument("--no-build", action="store_true", help="use the existing .pio builds")
     ap.add_argument("--base-url", default=DEFAULT_BASE, help="where dist/firmware is served (default %(default)s)")
     ap.add_argument("--dist", default=str(ROOT / "dist"))
-    ap.add_argument("--map-pack", default=str(ROOT / "assets" / "maps" / "cmh-20261108.msmp"),
+    ap.add_argument("--map-pack", default=str(ROOT / "assets" / "maps" / "cmh-20261108-slim.msmp"),
                     help="MSMP base map for the static manifests when --map-dir has none ('' = none; default %(default)s)")
     ap.add_argument("--map-dir", default=str(ROOT / "dist" / "maps") if (ROOT / "dist" / "maps" / "index.json").exists() else "",
                     help="region packs + index.json/index.txt from tools/regionpacks.py ('' = none; default %(default)s)")

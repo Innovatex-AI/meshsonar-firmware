@@ -3,3 +3,4 @@ test-shots/
 .DS_Store
 dist/
 __pycache__/
+compile_commands.json

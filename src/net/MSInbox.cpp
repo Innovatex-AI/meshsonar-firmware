@@ -59,7 +59,9 @@ void begin() {
   }
   ready = true;
   Serial.printf("INBOX ready: %d waiting from before the restart\n", box.total());
-  esp_register_shutdown_handler([]() { if (box.dirty()) save_now(); MSFs::drain(2000); });
+  // every restart (Settings, the apps' reboot command, OTA, restore, console) runs this: a full inbox is ~45 KB and
+  // SPIFFS can take a few seconds to write it, so wait for it (seen: 2 s was not enough for 249 messages)
+  esp_register_shutdown_handler([]() { if (box.dirty()) save_now(); MSFs::drain(8000); });
 }
 
 void addLink(BaseSerialInterface* l) {

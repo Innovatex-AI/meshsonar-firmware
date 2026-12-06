@@ -121,7 +121,7 @@ void quick_open() {
   lv_obj_add_event_cb(sl, q_bright_cb, LV_EVENT_VALUE_CHANGED, nullptr);
   // four toggles
   static const char* const IC[QT_COUNT] = { MSI_POWER, MSI_WIFI, MSI_BLUETOOTH, MSI_ROTATE };
-  static const char* const NM[QT_COUNT] = { "Screen off", "Wi-Fi", "Bluetooth", "Rotation" };
+  static const char* const NM[QT_COUNT] = { "Sleep", "Wi-Fi", "BT", "Rotate" };   // short: the 14 px font cut "Screen off" and "Bluetooth" in portrait
   int cols = w >= 260 ? 4 : 2;
   int tw = (iw - (cols - 1) * 6) / cols;
   for (int i = 0; i < QT_COUNT; i++) {

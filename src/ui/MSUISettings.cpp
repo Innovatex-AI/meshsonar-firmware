@@ -650,6 +650,8 @@ static void st_tiles(lv_obj_t* body) {
 static lv_obj_t* st_back_btn = nullptr;
 static void st_fill() {
   if (st_back_btn) { if (st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
+  // the title moves left when there is no back arrow (it stayed indented where the hidden arrow was)
+  if (st_title) lv_obj_align(lv_obj_get_parent(st_title), LV_ALIGN_LEFT_MID, st_cat < 0 ? 10 : 46, 0);
   for (int i = 0; i < 42; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
   for (int i = 0; i < NCATS; i++) st_tv[i] = nullptr;
   st_about = nullptr; st_grp = nullptr;

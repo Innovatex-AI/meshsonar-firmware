@@ -24,6 +24,11 @@ Drive
 - "no GPS fix" on the drive bar opens the GPS page when tapped.
 - Collapsed drive bar is 40 px tall, easier to grab.
 
+Look
+- Platform colours: graphite page and panels, softer ink, and the shared status colours (ok green, amber, red).
+  Orange stays the main colour.
+- Status bar: the unread and drive marks move right of the clock, so "4:26 PM" no longer overlaps them.
+
 Touch and layout
 - Map markers have a larger touch area.
 - Contacts filter pills and the drive GPS hint reach 44 px touch areas; one cut Settings summary fixed

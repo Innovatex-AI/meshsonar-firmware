@@ -359,7 +359,7 @@ int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Batt
 static bool ss_on = false;
 static uint8_t ss_bright = 0;
 uint32_t tab_color(int i) {
-  switch (i) { case 0: return C_AREA_CHATS; case 1: return C_AREA_NODES; case 2: return C_AREA_DRIVE; case 3: return C_AREA_RADIO; default: return C_ACCENT; }
+  switch (i) { case 0: return C_AREA_CHATS; case 1: return C_AREA_NODES; case 2: return C_AREA_DRIVE; case 3: return C_AREA_RADIO; default: return C_M_ROOM; }   // blue, orange, green, amber, light blue
 }
 static void show_page(Page p, bool push);
 void nav_back();

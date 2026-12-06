@@ -12,6 +12,8 @@ Messages between the radio and the phone apps (MeshSonar app, the stock MeshCore
 - Works over Bluetooth and Wi-Fi, and across switching apps: whichever app connects next gets everything waiting.
 - Holds 256 messages; when full, the oldest channel message makes room first, then the oldest direct message.
 - Console: `inbox` shows what is waiting; `reboot` restarts after writing it.
+- Wi-Fi app link (port 5000) sends its answers again: since 0.4 it read the app's commands but never wrote a reply
+  (the socket's free-space check always said 0 on this framework).
 
 ## 2.1.0 (2026-12-06): miles, region-aware, drive polish
 Built on MeshCore companion v1.19.0 (unmodified). Tested on the Heltec V4; the V4-R8 build is the same code and not

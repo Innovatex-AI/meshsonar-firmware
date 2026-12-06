@@ -71,7 +71,9 @@ async def run_session(client, send, got, stop_after=None):
 async def ble_session(name, got, stop_after):
     from bleak import BleakScanner, BleakClient
     RX, TX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e", "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
-    dev = await BleakScanner.find_device_by_filter(lambda d, ad: bool(d.name) and name.lower() in d.name.lower(), timeout=15)
+    NUS = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    dev = await BleakScanner.find_device_by_filter(
+        lambda d, ad: NUS in [u.lower() for u in ad.service_uuids] and name.lower() in ((ad.local_name or d.name or "").lower()), timeout=20)
     if not dev: raise SystemExit(f"FAIL no Bluetooth radio named like {name!r} (is a phone connected to it?)")
     c = Client()
     async with BleakClient(dev, timeout=20) as b:

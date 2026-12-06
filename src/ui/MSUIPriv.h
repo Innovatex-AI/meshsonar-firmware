@@ -42,7 +42,7 @@ static const uint32_t NONE = 0xFFFFFFFF;
 extern UITask* T;
 extern MSDisplay* D;
 extern int SW, SH;   // SW = content width (landscape: the display width minus the nav rail)
-extern int DW, RAIL; // display width; nav rail width (46 in landscape, 0 in portrait)
+extern int DW, RAIL; // display width; nav rail width (48 in landscape, 0 in portrait)
 const int NAV_H = 40; // portrait bottom bar height
 inline int CH() { return SH - 18 - (RAIL ? 0 : NAV_H); }   // page height with the nav (rail: full height)
 inline int FH() { return SH - 18; }        // full page height
@@ -78,6 +78,18 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
 lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h);
 lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right);
 void nav_cb(lv_event_t* e);
+// v2 navigation (MSUI.cpp): back to the page you came from (the back stack); a tab root with nothing behind it stays
+void nav_back();
+// v2 Quick panel (MSUIQuick.cpp): opened by a tap on the status strip
+void quick_open();
+void quick_close();
+bool quick_is_open();
+bool quick_console(const char* cmd, const char* arg);   // serial "quick", "quick close"
+// Settings (MSUISettings.cpp): a group page is open / back to the group tiles
+bool settings_in_category();
+void settings_root();
+// Contacts (MSUINodes.cpp): 0 = People (chat contacts), 1 = Nodes (repeaters, rooms, sensors)
+void nodes_segment(int seg);
 // dense fact grids (GPS, Device info, Radio stats): a wrapping grid of cells, each a small muted key over a one-line
 // value (LONG_DOT, fixed height from the font line heights, so Large text never overlaps). Two cells per row; F_FULL
 // spans the row, F_WIDE is half in landscape and full width in portrait (values that need the room).
@@ -96,11 +108,12 @@ int  tile_h();
 lv_obj_t* tile_grid(lv_obj_t* parent, int w);
 lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_event_cb_t cb, void* ud,
                lv_obj_t** status_out = nullptr, const lv_font_t* icon_font = nullptr, uint32_t icon_color = C_ACCENT);
-void tile_set_status(lv_obj_t* st, const char* txt, bool hot = false);   // touches the label only when it changed
+void tile_set_status(lv_obj_t* st, const char* txt, bool hot = false);
+extern bool tiles_as_rows;   // v2 Tools list view: tile() makes a full-width 44 px row (icon, name, status) instead   // touches the label only when it changed
 bool tile_console(const char* cmd, const char* arg);   // serial: "tiles", "tile <n|name> [show]"
 const char* page_name(Page p);
 // launcher entries (MSUITools.cpp): every screen, shared by the Home and Tools grids
-enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_TRACE, L_RADIO, L_STATS, L_GPS,
+enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_RADIO, L_STATS, L_GPS,
               L_SENSORS, L_SONAR, L_WIFI, L_UPDATE, L_SETTINGS, L_ADVERT, L_FLOOD, L_SCREEN_OFF, L_COUNT };
 const char* launch_icon(int id);
 const char* launch_name(int id);
@@ -161,7 +174,7 @@ void build_link(); void refresh_link(bool lists);
 // Phase 6 tools (MSUIRfTools.cpp): noise floor, channel scan, Hear me, link budget; their Tools tiles; the visual trace
 void build_rftools(); void refresh_rftools();
 void rftools_loop(uint32_t now);                         // every UI loop: noise samples, scan steps, scan auto-stop
-void rftools_tiles(lv_obj_t* grid, int w);               // the four tiles on the Tools grid
+void rftools_tiles(lv_obj_t* grid, int w);               // the Noise floor tile on the Tools grid
 void rftools_tiles_refresh();
 bool rftools_console(const char* cmd, const char* arg);  // noise, scan, hearme, budget, tracevis, rftools
 lv_obj_t* trace_vis_create(lv_obj_t* parent, int w);     // contact page: the hop chain as coloured bars
@@ -236,11 +249,6 @@ void drive_ui_build(lv_obj_t* page);
 void drive_ui_tick(bool force);
 void drive_coverage_loop(uint32_t now, bool drive_tab);   // "Coverage now" samples (every UI loop, from map_loop)
 int drive_bar_height();
-// "Share position when moving" (MSUIBeacon.cpp, Settings > Privacy)
-const char* beacon_value();          // "Off", "Every 500 m"...
-void beacon_cycle();                 // Settings row tap: Off -> 500 m -> 1 km -> 5 km
-void beacon_tick(uint32_t now);      // every UI loop; checks every 5 s
-bool beacon_console(const char* cmd, const char* arg);   // serial "beacon"
 // Home (MSUIHome.cpp)
 void build_home(); void refresh_home();
 void home_loop();                 // sensor samples, network stats, nearest place

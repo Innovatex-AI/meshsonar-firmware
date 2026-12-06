@@ -25,11 +25,11 @@ static const char* ROUTE[4] = { "flood*", "flood", "direct", "direct*" };
 
 // ------------------------------------------------------------------ launcher entries (Home grid and Tools grid)
 static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool is (MSIcons.h)
-  MSI_CHATS, MSI_NODES, MSI_MAP, MSI_DISCOVER, MSI_PACKETS, MSI_TRACE, MSI_RADIO, MSI_STATS,
+  MSI_CHATS, MSI_NODES, MSI_MAP, MSI_DISCOVER, MSI_PACKETS, MSI_RADIO, MSI_STATS,
   MSI_GPS, MSI_SENSORS, MSI_SONAR, MSI_WIFI, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
-  "Chats", "Nodes", "Drive", "Discover", "Packets", "Trace", "Radio", "Radio stats", "GPS",
-  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert", "Advert flood", "Screen off" };
+  "Chats", "Contacts", "Map", "Discover nearby", "Packets", "Radio", "Radio stats", "GPS",
+  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert", "Advert (flood)", "Screen off" };
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
 
@@ -37,9 +37,11 @@ static lv_obj_t *tl_body, *tl_stats;
 enum { TS_NOISE, TS_LAST, TS_TX, TS_RX, TS_RECV, TS_ERR, TS_SENT, TS_BUDGET, TS_COUNT };
 static lv_obj_t* ts_v[TS_COUNT];
 static lv_obj_t* tl_st[L_COUNT];
-// Field tools only (0.4): radio and MeshSonar settings moved to Settings. Then Channel scan and Link budget
-// (MSUIRfTools.cpp) make a 3 x 3 grid; the noise-floor chart opens from Radio stats.
-static const uint8_t TOOLS[] = { L_NODES, L_DISCOVER, L_TRACE, L_RFMON, L_ADVERT, L_GPS, L_STATS };
+// v2 (5 Dec 2026): field tools only. Discover, Advert, Packets, then Noise floor (MSUIRfTools.cpp), Radio stats, GPS,
+// Sensors, and SOS last. Link budget, Channel scan and the Trace shortcut (it only jumped to Nodes) were dropped; Trace
+// is on each contact's page. A grid of tiles, or a list (the header button; NVS msui/tlist).
+static const uint8_t TOOLS[] = { L_DISCOVER, L_ADVERT, L_RFMON };
+static const uint8_t TOOLS2[] = { L_STATS, L_GPS, L_SENSORS };
 
 // Advert: one tile, two choices (nearby = zero hop, whole mesh = flood)
 static lv_obj_t* adv_pop = nullptr;
@@ -79,7 +81,6 @@ void launch_go(int id) {
     case L_MAP: showPage(P_MAP); break;
     case L_DISCOVER: open_discover(P_TOOLS); break;
     case L_RFMON: showPage(P_RFMON); break;
-    case L_TRACE: showPage(P_NODES); toast("Trace", "Tap a contact, then Trace: it shows the signal at every hop", -1); break;
     case L_RADIO: showPage(P_RADIO); break;
     case L_STATS: show_stats(); break;
     case L_GPS: showPage(P_GPS); break;
@@ -122,11 +123,6 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       else snprintf(out, n, "Nothing yet");
       break;
     }
-    case L_TRACE: {
-      const UITask::TraceResult& tr = T->lastTrace();
-      if (tr.at_ms) snprintf(out, n, "Last: %d hops", tr.len); else snprintf(out, n, "Pick a node");
-      break;
-    }
     case L_RADIO: snprintf(out, n, "%.3f MHz", pr->freq); break;
     case L_STATS: { const MSCmd::Reply* r = MSCmd::lastRadio(); if (r) snprintf(out, n, "Noise %d", r->noise_floor); else snprintf(out, n, "Tap to read"); break; }
     case L_GPS: {
@@ -163,21 +159,47 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
   }
 }
 
-// ------------------------------------------------------------------ Tools tab: every tool as a tile, radio stats below
+// ------------------------------------------------------------------ Tools tab: every tool as a tile (or a row), radio stats below
+static bool tl_list = false;
+static lv_obj_t* tl_mode_lbl = nullptr;
+static void tools_fill();
+static void tools_mode_cb(lv_event_t*) {
+  tl_list = !tl_list;
+  Preferences p; if (p.begin("msui", false)) { p.putBool("tlist", tl_list); p.end(); }
+  tools_fill();
+  refresh_tools();
+}
 void build_tools() {
+  { Preferences p; if (p.begin("msui", true)) { tl_list = p.getBool("tlist", false); p.end(); } }
   lv_obj_t* p = pages[P_TOOLS] = make_page(false);
-  tl_body = scroll_list(p, SW, CH());
+  lv_obj_t* h = box(p, SW, 40, C_BG);
+  lv_obj_t* t = label(h, &ms_font_15b, C_TEXT, "Tools");
+  lv_obj_align(t, LV_ALIGN_LEFT_MID, 10, 0);
+  lv_obj_t* mb = button(h, 76, 34, C_SURF_HI, C_TEXT, "", tools_mode_cb, nullptr);
+  lv_obj_align(mb, LV_ALIGN_RIGHT_MID, -4, 0);
+  lv_obj_set_ext_click_area(mb, 3);
+  tl_mode_lbl = lv_obj_get_child(mb, 0);
+  lv_obj_set_style_text_font(tl_mode_lbl, &ms_font_13, 0);
+  tl_body = scroll_list(p, SW, CH() - 40);
+  lv_obj_set_pos(tl_body, 0, 40);
   lv_obj_set_style_pad_all(tl_body, 6, 0);
+  lv_obj_set_style_pad_top(tl_body, 0, 0);
   lv_obj_set_style_pad_row(tl_body, 6, 0);
+  tools_fill();
+}
+static void tools_fill() {
+  lv_label_set_text(tl_mode_lbl, tl_list ? LV_SYMBOL_IMAGE " Grid" : LV_SYMBOL_LIST " List");
+  lv_obj_clean(tl_body);
   for (int i = 0; i < L_COUNT; i++) tl_st[i] = nullptr;
+  tiles_as_rows = tl_list;
   lv_obj_t* grid = tile_grid(tl_body, SW - 12);
-  int w = tile_w(SW - 12);
-  for (unsigned i = 0; i < sizeof(TOOLS); i++) {
-    int id = TOOLS[i];
-    tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, id == L_FLOOD ? C_BEACON : C_ACCENT);
-  }
-  rftools_tiles(grid, w);   // Noise floor, Channel scan, Hear me, Link budget (MSUIRfTools.cpp)
-  sos_tile(grid, w);        // last: rarely used (moved from Home)
+  if (tl_list) lv_obj_set_style_pad_row(grid, 4, 0);
+  int w = tl_list ? SW - 12 : tile_w(SW - 12);
+  for (int id : TOOLS) tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, C_ACCENT);
+  rftools_tiles(grid, w);   // Noise floor (MSUIRfTools.cpp)
+  for (int id : TOOLS2) tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, C_ACCENT);
+  sos_tile(grid, w);        // last: rarely used
+  tiles_as_rows = false;
   // radio statistics: a dense fact grid (the Radio stats tile scrolls it into view)
   tl_stats = box(tl_body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(tl_stats, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -187,12 +209,13 @@ void build_tools() {
   ts_v[TS_TX] = fact(g, F_HALF, "TX airtime");       ts_v[TS_RX] = fact(g, F_HALF, "RX airtime");
   ts_v[TS_RECV] = fact(g, F_WIDE, "Received (flood · direct)"); ts_v[TS_ERR] = fact(g, F_WIDE, "Receive errors");
   ts_v[TS_SENT] = fact(g, F_WIDE, "Sent (flood · direct)");     ts_v[TS_BUDGET] = fact(g, F_WIDE, "TX budget");
-  button(tl_stats, SW - 12, 34, C_SURF_HST, C_TEXT, "Noise floor: last hour and 24 h", [](lv_event_t*) { rftools_open(0); }, nullptr);
+  button(tl_stats, SW - 12, 40, C_SURF_HST, C_TEXT, "Noise floor: last hour and 24 h", [](lv_event_t*) { rftools_open(0); }, nullptr);
 }
 
 void refresh_tools() {
   char st[40]; bool hot;
-  for (unsigned i = 0; i < sizeof(TOOLS); i++) { launch_status(TOOLS[i], st, sizeof(st), &hot); tile_set_status(tl_st[TOOLS[i]], st, hot); }
+  for (int id : TOOLS) { launch_status(id, st, sizeof(st), &hot); tile_set_status(tl_st[id], st, hot); }
+  for (int id : TOOLS2) { launch_status(id, st, sizeof(st), &hot); tile_set_status(tl_st[id], st, hot); }
   rftools_tiles_refresh();
   const MSCmd::Reply* rr = MSCmd::lastRadio();
   const MSCmd::Reply* pp = MSCmd::lastPackets();
@@ -358,7 +381,7 @@ static void rf_row_cb(lv_event_t* e) {
   pa_show();
 }
 static bool rf_paused = false;
-static void rf_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
+static void rf_back(lv_event_t* e) { (void)e; nav_back(); }
 static void rf_pause(lv_event_t* e) {
   rf_paused = !rf_paused;
   lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e), 0), rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE);
@@ -484,7 +507,7 @@ static void rd_load() {
   e_freq = p->freq; e_bw = p->bw; e_sf = p->sf; e_cr = p->cr; e_tx = p->tx_power_dbm;
   rd_loaded = true;
 }
-static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; settings_return = -1; showPage(P_SETTINGS); }   // Settings > Radio (0.4)
+static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; settings_return = -1; nav_back(); }
 static void name_done(const char* n) { if (*n) { MSCmd::setName(n); toast("Name", "Saved. Send an advert so others see it.", -1); } }
 static void freq_done(const char* t) { float f = atof(t); if (f >= 150 && f <= 2500) { e_freq = f; refresh_radio(); } else toast("Frequency", "Enter MHz, e.g. 910.525", -1); }
 

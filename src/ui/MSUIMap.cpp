@@ -219,22 +219,33 @@ static bool mem_ok() {
 // beside the buttons. It used to be sized to its content with dots for overflow, and on a device with nothing loaded
 // LVGL cut it to a bare "..." (the text was dotted while the label still had no width). Now its width is measured
 // from the text and set explicitly, and the text is only touched when it changes.
-// map buttons (zoom in, out, locate) stacked on the map's right edge. 24 px (3.7 mm) was too small to hit in a car
-// (Andy, 2026-12-05): 40 px (6 mm) drawn, and the touch area reaches 6 px further round each.
-static const int MB = 40, MB_GAP = 6;
+// map buttons (zoom in, out, locate): v2 (Andy, 5 Dec 2026) 44 px, 8 px apart, a thumb column at the BOTTOM RIGHT of
+// the map just above the drive dock, locate lowest (it toggles follow, map_btn_cb). When the column does not fit above
+// the dock (landscape with the dock open) they go in a row along the bottom, locate on the right.
+static const int MB = 44, MB_GAP = 8;
 static bool map_btn_column() { return true; }
 static int map_btn_room() { return MB + 8; }    // width the buttons take on the right (cards, legend)
 static int map_chip_room() { return MB + 8; }
+static void map_align_buttons() {
+  int b = drive_bar_height() + 6;
+  bool row = 3 * MB + 2 * MB_GAP > MH - b - 4;
+  for (int i = 0; i < 3; i++) {
+    if (!m_btn[i]) continue;
+    int k = 2 - i;   // steps from the bottom-right corner: locate 0, minus 1, plus 2
+    if (row) lv_obj_align(m_btn[i], LV_ALIGN_BOTTOM_RIGHT, -4 - k * (MB + MB_GAP), -b);
+    else lv_obj_align(m_btn[i], LV_ALIGN_BOTTOM_RIGHT, -4, -b - k * (MB + MB_GAP));
+  }
+}
 static void map_place_buttons() {
   for (int i = 0; i < 4; i++) {
     if (!m_btn[i]) continue;
     if (i == 3) { lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }   // options: the Drive header gear (Drive settings > Map layers)
     lv_obj_set_size(m_btn[i], MB, MB);
-    lv_obj_set_style_radius(m_btn[i], 9, 0);
-    lv_obj_set_ext_click_area(m_btn[i], MB_GAP);
+    lv_obj_set_style_radius(m_btn[i], 10, 0);
+    lv_obj_set_ext_click_area(m_btn[i], MB_GAP / 2);
     lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_80, 0);
-    lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -4, 4 + i * (MB + MB_GAP));
   }
+  map_align_buttons();
 }
 static void map_update_chip() {
   if (!m_chip) return;
@@ -1340,10 +1351,7 @@ void map_opts_open() { opts_show(); }
 // the Drive dock at the bottom of the map changed height: attribution, scale bar and the node card stay above it
 void map_bottom_changed() {
   int b = drive_bar_height();
-  // the + / - / locate column fits above the Drive panel, else the three go in a row along the top
-  bool row = 4 + 3 * (MB + MB_GAP) > MH - b - 4;
-  for (int i = 0; i < 3; i++) if (m_btn[i])
-    lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, row ? -4 - (2 - i) * (MB + MB_GAP) : -4, row ? 4 : 4 + i * (MB + MB_GAP));
+  map_align_buttons();
   if (m_attr) lv_obj_align(m_attr, LV_ALIGN_BOTTOM_LEFT, 2, -1 - b - 8);
   if (m_scale) lv_obj_align(m_scale, LV_ALIGN_BOTTOM_LEFT, 6, -18 - b - 8);
   if (m_scale_lbl) lv_obj_align(m_scale_lbl, LV_ALIGN_BOTTOM_LEFT, 10, -25 - b - 8);

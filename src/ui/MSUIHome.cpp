@@ -1,7 +1,10 @@
-// Home: a glanceable dashboard (0.4 redesign, approved mockup).
+// Home: a glanceable dashboard (0.4 redesign, approved mockup). v2 (5 Dec 2026): no longer a tab. It is the idle clock
+// face: the whole panel (no status strip, no tab bar), shown when the screen times out with "Idle screen" on, and by the
+// console "page home". A tap on a dark/dim face only wakes it (back to the page you were on); awake, a card opens its
+// screen and a tap on the clock goes back.
 //  - top: big clock on the left; the date and "<nearest place> · ch busy N%" right-aligned beside it;
-//  - six cards, each opening its screen: Chats, Nodes, Mesh (packets per 5 min over the last hour), Radio, Drive and
-//    MeshSonar. Landscape 3 x 2, portrait 2 x 3, sized from SW / CH() (the content area, never the panel).
+//  - five cards, each opening its screen: Chats (two wide), Contacts, Radio, Drive and MeshSonar. Landscape 3 x 2,
+//    portrait 2 x 3. (The MESH packets card was dropped in v2; its counters still feed "ch busy".)
 // Every tool stays on the Tools page (the SOS tile lives there now). Built once per rotation / text size / theme; the
 // 2 s refresh only changes label text when it differs. The mesh figures come from MeshCore's own counters
 // (CMD_GET_STATS packets / radio, polled every 30 s): received packets and RX airtime, so they work with logging off.
@@ -150,15 +153,21 @@ static void big_set(Dash& d, const char* t, uint32_t color) {
 
 // ------------------------------------------------------------------ build
 void build_home() {
-  lv_obj_t* p = pages[P_HOME] = make_page(false);
-  h_body = box(p, SW, CH(), NONE);
-  const int pad = 6, gap = 6, iw = SW - 2 * pad;
-  bool pt = portrait();
+  // the whole panel, above the status strip and the tab bar (built after them)
+  lv_obj_t* p = pages[P_HOME] = box(scr, DW, SH, C_BG);
+  lv_obj_set_pos(p, 0, 0);
+  lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
+  const int W = DW, H = SH;
+  h_body = box(p, W, H, NONE);
+  const int pad = 6, gap = 6, iw = W - 2 * pad;
+  bool pt = H > W;
   // header: big clock left; date and place / channel busy right-aligned beside it
   int l52 = lh(&ms_font_52c), l15 = lh(&ms_font_15b), l11 = lh(&ms_font_11);
   int hh = l52 > l15 + l11 ? l52 : l15 + l11;
   lv_obj_t* hdr = box(h_body, iw, hh, NONE);
   lv_obj_set_pos(hdr, pad, pad - 2);
+  lv_obj_add_flag(hdr, LV_OBJ_FLAG_CLICKABLE);   // tap the clock: back to the page you were on
+  lv_obj_add_event_cb(hdr, [](lv_event_t*) { nav_back(); }, LV_EVENT_CLICKED, nullptr);
   h_time = label(hdr, &ms_font_52c, C_TEXT, "00:00");
   lv_obj_set_pos(h_time, 0, (hh - l52) / 2);
   int tw = lv_text_get_width("00:00", 5, &ms_font_52c, 0);
@@ -169,25 +178,28 @@ void build_home() {
   h_place = line(hdr, &ms_font_11, C_MUTED, rx, ry + l15, rw);
   lv_obj_set_style_text_align(h_place, LV_TEXT_ALIGN_RIGHT, 0);
   h_clock_ok = -1;
-  // the six cards
+  // five cards: Chats takes two cells
   int cols = pt ? 2 : 3, rows = pt ? 3 : 2;
   int gy = pad - 2 + hh + gap;
   int cw = (iw - (cols - 1) * gap) / cols;
-  int chh = (CH() - gy - pad - (rows - 1) * gap) / rows;
-  struct Def { const char* icon; const char* title; uint32_t color; lv_event_cb_t cb; void* ud; };
-  const Def defs[D_COUNT] = {
-    { MSI_CHATS, "CHATS", C_AREA_CHATS, chats_cb, nullptr },
-    { MSI_NODES, "NODES", C_AREA_NODES, nav_cb, (void*)(intptr_t)P_NODES },
-    { MSI_ACTIVITY, "MESH", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_RFMON },
-    { MSI_ANTENNA, "RADIO", C_AREA_RADIO, launch_cb, (void*)(intptr_t)L_STATS },
-    { MSI_CAR, "DRIVE", C_AREA_DRIVE, nav_cb, (void*)(intptr_t)P_MAP },
-    { MSI_WORLD_UP, cw < 100 ? "NETWORK" : "MESHSONAR", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_SONAR },
+  int chh = (H - gy - pad - (rows - 1) * gap) / rows;
+  struct Def { int id; const char* icon; const char* title; uint32_t color; lv_event_cb_t cb; void* ud; };
+  const Def defs[] = {
+    { D_CHATS, MSI_CHATS, "CHATS", C_AREA_CHATS, chats_cb, nullptr },
+    { D_NODES, MSI_NODES, "CONTACTS", C_AREA_NODES, nav_cb, (void*)(intptr_t)P_NODES },
+    { D_RADIO, MSI_ANTENNA, "RADIO", C_AREA_RADIO, launch_cb, (void*)(intptr_t)L_STATS },
+    { D_DRIVE, MSI_CAR, "DRIVE", C_AREA_DRIVE, nav_cb, (void*)(intptr_t)P_MAP },
+    { D_SONAR, MSI_WORLD_UP, cw < 100 ? "NETWORK" : "MESHSONAR", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_SONAR },
   };
-  for (int i = 0; i < D_COUNT; i++) {
-    int c = i % cols, r = i / cols;
-    // a column absorbs the rounding remainder so the grid ends flush with the right edge
-    int w = c == cols - 1 ? iw - c * (cw + gap) : cw;
-    make_dash(i, h_body, pad + c * (cw + gap), gy + r * (chh + gap), w, chh, defs[i].icon, defs[i].title, defs[i].color, defs[i].cb, defs[i].ud, i != D_MESH);
+  dc[D_MESH] = Dash{};
+  int cell = 0;
+  for (const Def& df : defs) {
+    int span = df.id == D_CHATS ? 2 : 1;
+    int c = cell % cols, r = cell / cols;
+    cell += span;
+    // a card that ends the row absorbs the rounding remainder so the grid ends flush with the right edge
+    int w = (c + span == cols) ? iw - c * (cw + gap) : span * cw + (span - 1) * gap;
+    make_dash(df.id, h_body, pad + c * (cw + gap), gy + r * (chh + gap), w, chh, df.icon, df.title, df.color, df.cb, df.ud, true);
   }
   // Chats: unread count pill in the header
   {
@@ -199,27 +211,6 @@ void build_home() {
     d.pill_l = label(d.pill, &ms_font_11, C_BG, "");
     lv_obj_center(d.pill_l);
     lv_obj_add_flag(d.pill, LV_OBJ_FLAG_HIDDEN);
-  }
-  // Mesh: packets per 5 min over the last hour, between the header and the line under it
-  {
-    Dash& d = dc[D_MESH];
-    int top = dash_top() + 1, bot = lv_obj_get_y(d.sub) - 2;
-    h_chart = lv_chart_create(d.k);
-    lv_obj_set_size(h_chart, d.w - 2 * BORDER_W - 12, bot - top > 8 ? bot - top : 8);
-    lv_obj_set_pos(h_chart, 6, top);
-    lv_obj_remove_flag(h_chart, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_opa(h_chart, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(h_chart, 0, 0);
-    lv_obj_set_style_pad_all(h_chart, 1, 0);
-    lv_obj_set_style_pad_column(h_chart, 2, 0);
-    lv_obj_set_style_radius(h_chart, 0, 0);
-    lv_chart_set_div_line_count(h_chart, 0, 0);
-    lv_chart_set_type(h_chart, LV_CHART_TYPE_BAR);
-    lv_obj_set_style_radius(h_chart, 2, LV_PART_ITEMS);
-    lv_chart_set_point_count(h_chart, SLOTS);
-    h_ser = lv_chart_add_series(h_chart, C(C_AREA_SONAR), LV_CHART_AXIS_PRIMARY_Y);
-    lv_chart_set_all_value(h_chart, h_ser, LV_CHART_POINT_NONE);
-    chart_seen = 0xFFFFFFFF;
   }
 }
 
@@ -317,8 +308,9 @@ static void card_nodes(int nheard) {
   lbl_color(d.sub, hh ? C_TEXT : C_MUTED);
 }
 
-static void card_mesh() {
+static __attribute__((unused)) void card_mesh() {   // v2: the MESH card is gone (console "home" still prints the counters)
   Dash& d = dc[D_MESH];
+  if (!d.k) return;
   char buf[64], snr[24] = "";
   mx_advance(millis());
   if (h_chart && chart_seen != mx_seq) {
@@ -402,7 +394,6 @@ void refresh_home() {
   refresh_header();
   card_chats();
   card_nodes(nheard);
-  card_mesh();
   card_radio();
   card_drive();
   card_sonar();
@@ -543,7 +534,7 @@ bool home_console(const char* cmd, const char* arg) {
 
 bool consoleExtra(const char* cmd, const char* arg) {
   return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) ||
-         MSScopes::console(cmd, arg) || sos_console(cmd, arg) || beacon_console(cmd, arg);
+         MSScopes::console(cmd, arg) || sos_console(cmd, arg) || quick_console(cmd, arg);
 }
 
 }  // namespace MSUI

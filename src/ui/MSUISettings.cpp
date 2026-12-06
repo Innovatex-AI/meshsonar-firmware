@@ -287,8 +287,10 @@ static void st_fill();
 static void st_back(lv_event_t* e) {
   (void)e;
   if (st_cat >= 0) { st_cat = -1; st_fill(); refresh_page(P_SETTINGS, false); }
-  else showPage(P_MORE);
+  else nav_back();
 }
+bool settings_in_category() { return st_cat >= 0; }
+void settings_root() { if (st_cat >= 0) st_back(nullptr); }
 
 static void pin_new_done(const char* t) {
   int n = strlen(t); bool digits = n >= 4 && n <= 8;
@@ -408,6 +410,7 @@ static void st_cb(lv_event_t* e) {
     case 37: settings_return = P_WIFI; showPage(P_WIFI); return;
     case 38: settings_return = P_SONAR; showPage(P_SONAR); return;
     case 39: settings_return = P_UPDATE; showPage(P_UPDATE); return;
+    case 41: showPage(P_INFO); return;
     case 32: promptText("Region code like cmh, empty = automatic", MSNetStats::manualRegion(), [](const char* t) {
                MSNetStats::setManualRegion(t);
                region_refresh_all();
@@ -452,7 +455,6 @@ static void st_cb(lv_event_t* e) {
       break;
     }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
-    case 40: beacon_cycle(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
@@ -612,7 +614,7 @@ static void st_tiles(lv_obj_t* body) {
   int top = stacked ? ih + nl : (ih > nl ? ih : nl);
   int need = (stacked ? 5 : 8) * 2 + top + 3 + l11;
   int rows = (NCATS + cols - 1) / cols;
-  int avail = (FH() - 34 - 12 - (rows - 1) * gap) / rows;
+  int avail = (CH() - 34 - 12 - (rows - 1) * gap) / rows;
   int h = (!portrait() && avail > need) ? avail : need;
   int pad = (h - (top + 3 + l11)) / 2;
   lv_obj_t* g = box(body, iw, LV_SIZE_CONTENT, NONE);
@@ -647,7 +649,7 @@ static void st_tiles(lv_obj_t* body) {
 
 static lv_obj_t* st_back_btn = nullptr;
 static void st_fill() {
-  if (st_back_btn) { if (RAIL && st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
+  if (st_back_btn) { if (st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
   for (int i = 0; i < 42; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
   for (int i = 0; i < NCATS; i++) st_tv[i] = nullptr;
   st_about = nullptr; st_grp = nullptr;
@@ -694,8 +696,7 @@ static void st_fill() {
       break;
     case 6:   // Privacy
       section(body, "POSITION");
-      row(body, 7, "Position in my adverts", true); row(body, 40, "Share position when moving");
-      note(body, "Sends an advert to nearby radios after you move that far, at most every 5 minutes, with a GPS fix, outside the Drive home zone, and only while Position in my adverts is Shared.");
+      row(body, 7, "Position in my adverts", true);
       section(body, "WHO CAN READ MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "CONTACTS"); row(body, 8, "Add new contacts");
@@ -706,6 +707,7 @@ static void st_fill() {
       row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
       break;
     case 8:   // Device
+      section(body, "ABOUT"); row(body, 41, "Device info");
       section(body, "SOFTWARE"); row(body, 39, "Updates");
       section(body, "INPUT"); row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
       note(body, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
@@ -723,10 +725,10 @@ void build_settings() {
   int l13 = lv_font_get_line_height(&ms_font_13);
   st_rh1 = l13 + 16 < 44 ? 44 : l13 + 16;
   st_rh2 = 2 * l13 + 14 < 46 ? 46 : 2 * l13 + 14;
-  lv_obj_t* p = pages[P_SETTINGS] = make_page(true);
+  lv_obj_t* p = pages[P_SETTINGS] = make_page(false);   // v2: a tab (the bar stays)
   lv_obj_t* hd = header(p, "Settings", st_back, nullptr, &st_title, nullptr);
   st_back_btn = lv_obj_get_child(hd, 0);
-  st_body = scroll_list(p, SW, FH() - 34);
+  st_body = scroll_list(p, SW, CH() - 34);
   lv_obj_set_pos(st_body, 0, 34);
   lv_obj_set_style_pad_all(st_body, 6, 0);
   lv_obj_set_style_pad_row(st_body, 4, 0);
@@ -863,7 +865,7 @@ void refresh_settings() {
   sv(37, !MSWifi::enabled() ? "Off" : MSWifi::connected() ? MSWifi::ssid() : "On, not connected");
   sv(38, MSUplink::shareModeName(MSUplink::shareMode()));
   sv(39, "v" MS_FW_VERSION);
-  sv(40, beacon_value());
+  sv(41, "Radio, connections, memory");
   // switch rows show their state (the value text stays set for the console and for "Fixed")
   sw_set(4, lock_set); sw_set(5, T->bleOn()); sw_set(7, p->advert_loc_policy != 0); sw_set(12, p->multi_acks != 0);
   sw_set(13, channel_banners); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
@@ -888,7 +890,7 @@ static lv_obj_t *gp_sub, *gp_hint, *gp_btn_on, *gp_btn_share;
 static lv_obj_t *gp_fix, *gp_age, *gp_sats, *gp_rx, *gp_lat, *gp_lon, *gp_alt, *gp_speed, *gp_head, *gp_time, *gp_clock, *gp_share, *gp_adv;
 static double sp_lat = 0, sp_lon = 0; static uint32_t sp_ms = 0; static float sp_kmh = -1, sp_deg = -1;
 
-static void gp_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
+static void gp_back(lv_event_t* e) { (void)e; nav_back(); }
 static void gp_toggle(lv_event_t* e) { (void)e; T->prefs()->gps_enabled = !T->prefs()->gps_enabled; the_mesh.applyGpsPrefs(); the_mesh.savePrefs(); refresh_page(P_GPS, false); }
 static void gp_share_cb(lv_event_t* e) {
   (void)e;
@@ -1028,7 +1030,7 @@ static const int SN_ROWS = 16;
 static lv_obj_t *sn_sub, *sn_foot;
 static lv_obj_t *sn_row[SN_ROWS], *sn_name[SN_ROWS], *sn_val[SN_ROWS];
 static uint32_t sn_read_ms = 0;
-static void sn_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
+static void sn_back(lv_event_t* e) { (void)e; nav_back(); }
 
 void build_sensors() {
   lv_obj_t* p = pages[P_SENSORS] = make_page(true);

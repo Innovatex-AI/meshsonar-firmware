@@ -224,7 +224,8 @@ static lv_obj_t* node_item(lv_obj_t* list, const NodeItem& it) {
 }
 
 // ------------------------------------------------------------------ list
-static lv_obj_t *n_list, *n_chip[6], *n_title, *n_live, *n_sortb;
+static lv_obj_t *n_list, *n_chip[6], *n_title, *n_live, *n_sortb, *n_seg[2];
+static int n_seg_i = 0;          // v2 Contacts: 0 People (chat contacts), 1 Nodes (repeaters, rooms, sensors)
 static int n_mode = 0;            // 0 all, 1 favourites, 2 companions, 3 repeaters, 4 rooms, 5 heard
 static int n_sort = 0;            // 0 last heard, 1 name, 2 distance, 3 hops (NVS msnodes/sort)
 static const char* SORT_SHORT[4] = { "Heard", "Name", "Distance", "Hops" };
@@ -241,6 +242,8 @@ static void node_cb(lv_event_t* e) {
   if (i >= 0 && i < n_count) open_contact(n_cache[i].id.pub_key);
 }
 static void chip_cb(lv_event_t* e) { n_mode = (int)(intptr_t) lv_event_get_user_data(e); refresh_nodes(); }
+void nodes_segment(int seg) { n_seg_i = seg ? 1 : 0; if ((n_mode == 3 || n_mode == 4) && n_seg_i == 0) n_mode = 0; if (pages[P_NODES]) refresh_nodes(); }
+static void seg_cb(lv_event_t* e) { nodes_segment((int)(intptr_t) lv_event_get_user_data(e)); }
 static void sort_cb(lv_event_t* e) { (void)e; n_sort = (n_sort + 1) % 4; sort_save(); refresh_nodes(); }
 // a full-width line above the cards (search, contact table nearly full, heard caption)
 static lv_obj_t* caption(const char* text, uint32_t color) {
@@ -259,31 +262,45 @@ static void disc_cb(lv_event_t* e) { (void)e; open_discover(P_NODES); }
 static void nodes_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }   // Nodes is opened from Tools or Home: back to that tab
 
 static lv_obj_t* pill(lv_obj_t* parent, const char* txt, lv_event_cb_t cb, void* ud) {
-  lv_obj_t* b = button(parent, LV_SIZE_CONTENT, 22, C_SURF_HI, C_MUTED, txt, cb, ud);
+  lv_obj_t* b = button(parent, LV_SIZE_CONTENT, 28, C_SURF_HI, C_MUTED, txt, cb, ud);
   lv_obj_set_style_pad_hor(b, 10, 0);
-  lv_obj_set_style_radius(b, 11, 0);
+  lv_obj_set_style_radius(b, 14, 0);
+  lv_obj_set_ext_click_area(b, 6);   // 40 px touch target
   lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &ms_font_11, 0);
   return b;
 }
 
 void build_nodes() {
   lv_obj_t* p = pages[P_NODES] = make_page(false);
-  // header: back, "Nodes · 82", "● 9 live", search, discover
-  lv_obj_t* h = box(p, SW, 32, C_BG);
-  (void)nodes_back;   // Nodes has its own nav button (0.4 redesign): no back arrow
-  lv_obj_t* db = button(h, 30, 26, C_ACCENT, C_ON_ACCENT, nullptr, disc_cb, nullptr);
-  lv_obj_center(label(db, &ms_icons_14, C_ON_ACCENT, MSI_DISCOVER));
+  // v2 Contacts header (40 px): [People | Nodes] segment, live count (when there is room), search, discover
+  lv_obj_t* h = box(p, SW, 40, C_BG);
+  (void)nodes_back;   // Contacts is a tab: no back arrow
+  lv_obj_t* db = button(h, 40, 34, C_ACCENT, C_ON_ACCENT, nullptr, disc_cb, nullptr);
+  lv_obj_center(label(db, &ms_icons_22, C_ON_ACCENT, MSI_DISCOVER));
   lv_obj_align(db, LV_ALIGN_RIGHT_MID, -4, 0);
-  lv_obj_t* sb = button(h, 30, 26, C_SURF_HI, C_MUTED, LV_SYMBOL_EYE_OPEN, search_cb, nullptr);
-  lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -38, 0);
+  lv_obj_set_ext_click_area(db, 3);
+  lv_obj_t* sb = button(h, 40, 34, C_SURF_HI, C_TEXT, nullptr, search_cb, nullptr);
+  lv_obj_center(label(sb, &ms_font_13, C_TEXT, LV_SYMBOL_EYE_OPEN));
+  lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -48, 0);
+  lv_obj_set_ext_click_area(sb, 3);
+  int segw = SW >= 260 ? 172 : 140;
+  lv_obj_t* seg = box(h, segw, 34, C_SURF_HI, 17);
+  lv_obj_align(seg, LV_ALIGN_LEFT_MID, 6, 0);
+  for (int i = 0; i < 2; i++) {
+    lv_obj_t* b = button(seg, segw / 2 - 2, 30, C_SURF_HI, C_MUTED, i ? "Nodes" : "People", seg_cb, (void*)(intptr_t)i);
+    lv_obj_set_style_radius(b, 15, 0);
+    lv_obj_set_pos(b, 2 + i * (segw / 2 - 2), 2);
+    lv_obj_set_ext_click_area(b, 4);
+    lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &ms_font_13, 0);
+    n_seg[i] = b;
+  }
   n_live = label(h, &ms_font_11, C_GOOD, "");
-  lv_obj_align(n_live, LV_ALIGN_RIGHT_MID, -72, 0);
-  n_title = label(h, &ms_font_15b, C_TEXT, "Nodes");
-  lv_obj_set_size(n_title, SW - 8 - 72 - 40, lv_font_get_line_height(&ms_font_15b)); lv_label_set_long_mode(n_title, LV_LABEL_LONG_DOT);
-  lv_obj_align(n_title, LV_ALIGN_LEFT_MID, 8, 0);
+  lv_obj_align(n_live, LV_ALIGN_RIGHT_MID, -94, 0);
+  if (SW - 6 - segw - 92 < 44) lv_obj_add_flag(n_live, LV_OBJ_FLAG_HIDDEN);   // portrait: no room beside the segment
+  n_title = nullptr;
   // filter pills (scroll sideways), then the sort pill
-  lv_obj_t* row = box(p, SW, 28, NONE);
-  lv_obj_set_pos(row, 0, 32);
+  lv_obj_t* row = box(p, SW, 36, NONE);
+  lv_obj_set_pos(row, 0, 40);
   lv_obj_set_style_pad_hor(row, 6, 0);
   flex(row, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -298,8 +315,9 @@ void build_nodes() {
   lv_obj_set_style_bg_opa(n_sortb, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_color(n_sortb, C(C_SURF_HST), 0);
   lv_obj_set_style_border_width(n_sortb, 1, 0);
-  n_list = scroll_list(p, SW, CH() - 62);
-  lv_obj_set_pos(n_list, 0, 62);
+  lv_obj_add_flag(n_chip[2], LV_OBJ_FLAG_HIDDEN);   // "People" is the segment now
+  n_list = scroll_list(p, SW, CH() - 76);
+  lv_obj_set_pos(n_list, 0, 76);
   if (!portrait()) {   // cards two across
     lv_obj_set_flex_flow(n_list, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_all(n_list, 6, 0);
@@ -347,6 +365,7 @@ static void refresh_heard() {
     AdvertPath& a = ap[ord[j]];
     ContactInfo* c = the_mesh.lookupContactByPubKey(a.pubkey_prefix, 6);
     int type = c ? c->type : heard_type(a.pubkey_prefix);
+    if ((type == ADV_TYPE_CHAT) != (n_seg_i == 0)) continue;   // v2: People or Nodes only
     double km = c && me && has_pos(*c) ? km_between(mylat, mylon, c->gps_lat / 1e6, c->gps_lon / 1e6) : -1;
     fmt_info(info, sizeof(info), a.path_len & 63, true, km, mylat, mylon, c ? c->gps_lat : 0, c ? c->gps_lon : 0);
     if (!c) { size_t o = strlen(info); snprintf(info + o, sizeof(info) - o, " · not a contact"); }
@@ -359,6 +378,12 @@ static void refresh_heard() {
 }
 
 void refresh_nodes() {
+  if (n_mode == 2) n_mode = 0;
+  for (int i : { 3, 4 }) { if (n_seg_i) lv_obj_remove_flag(n_chip[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(n_chip[i], LV_OBJ_FLAG_HIDDEN); }
+  for (int i = 0; i < 2; i++) {
+    lv_obj_set_style_bg_color(n_seg[i], C(i == n_seg_i ? C_ACCENT : C_SURF_HI), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(n_seg[i], 0), C(i == n_seg_i ? C_ON_ACCENT : C_MUTED), 0);
+  }
   for (int i = 0; i < 6; i++) {
     lv_obj_set_style_bg_color(n_chip[i], C(i == n_mode ? C_ACCENT : C_SURF_HI), 0);
     lv_obj_set_style_text_color(lv_obj_get_child(n_chip[i], 0), C(i == n_mode ? C_ON_ACCENT : C_MUTED), 0);
@@ -374,12 +399,14 @@ void refresh_nodes() {
   if (!n_cache || !n_idx || !n_km) return;
   // every contact once: the header counts (all and live), and the ones this filter shows
   n_count = 0;
-  int total = 0, live = 0;
+  int total = 0, live = 0, n_people = 0, n_nodes = 0;
   uint32_t now = rtc_clock.getCurrentTime();
   ContactsIterator it = the_mesh.startContactsIterator();
   ContactInfo c;
   while (it.hasNext(&the_mesh, c)) {
     if (c.type == ADV_TYPE_NONE && !c.name[0]) continue;   // MeshCore's temporary entry for a region request (until restart)
+    if (c.type == ADV_TYPE_CHAT) n_people++; else n_nodes++;
+    if ((c.type == ADV_TYPE_CHAT) != (n_seg_i == 0)) continue;   // the other segment
     total++;
     if (clock_ok() && c.lastmod && c.lastmod <= now && now - c.lastmod < LIVE_S) live++;
     if (n_count >= MAX_CONTACTS) continue;
@@ -390,14 +417,16 @@ void refresh_nodes() {
     if (n_search[0] && !strcasestr(c.name, n_search)) continue;
     n_cache[n_count++] = c;
   }
-  { char t[32]; snprintf(t, sizeof(t), "Nodes · %d", total); set_text(n_title, t);
+  { char t[32];
+    snprintf(t, sizeof(t), "People %d", n_people); set_text(lv_obj_get_child(n_seg[0], 0), t);
+    snprintf(t, sizeof(t), "Nodes %d", n_nodes); set_text(lv_obj_get_child(n_seg[1], 0), t);
     if (clock_ok()) { snprintf(t, sizeof(t), "%d live", live); set_text(n_live, t); }
     else set_text(n_live, "");
     lv_obj_set_style_text_color(n_live, C(live ? C_GOOD : C_MUTED), 0);
     // the title takes what the live count leaves (dots when the screen is narrow, never under it)
     const char* lt = lv_label_get_text(n_live);
     int lw = *lt ? lv_text_get_width(lt, strlen(lt), &ms_font_11, 0) + 8 : 0;
-    lv_obj_set_width(n_title, SW - 8 - 72 - lw - 4); }
+    (void)lw; }
   if (n_mode == 5) { refresh_heard(); return; }   // recently heard adverts, contacts or not
   double mylat, mylon; bool me = my_position(mylat, mylon);
   for (int i = 0; i < n_count; i++) {
@@ -477,7 +506,7 @@ void open_contact(const uint8_t* prefix) {
   showPage(P_CONTACT);
 }
 
-static void cd_back(lv_event_t* e) { (void)e; showPage(P_NODES); }
+static void cd_back(lv_event_t* e) { (void)e; nav_back(); }
 
 static void wait_ack(uint8_t cmd, const char* title, const char* ok_text) {
   ack_wait_cmd = cmd; ack_wait_seq = MSCmd::ackSeq(); ack_wait_t0 = millis();
@@ -927,8 +956,7 @@ void refresh_contact() {
     bool trace_ok_here = trace_ok && hops >= 0 && (rpt || hops > 0);
     if (rpt) {
       add_btn(cd_actions, A_LOGIN, li ? LV_SYMBOL_REFRESH " Log in again" : LV_SYMBOL_KEYBOARD " Log in", !li, req_ok);
-      add_btn(cd_actions, A_PING, LV_SYMBOL_LOOP " Ping", li, req_ok);
-      add_btn(cd_actions, A_STATUS, LV_SYMBOL_LIST " Status", false, req_ok);
+      add_btn(cd_actions, A_STATUS, LV_SYMBOL_LIST " Status", li, req_ok);   // v2: Ping dropped (it was a status request)
       add_btn(cd_actions, A_TELEM, LV_SYMBOL_CHARGE " Telemetry", false, req_ok);
       add_btn(cd_actions, A_NEIGH, LV_SYMBOL_SHUFFLE " Neighbours", false, req_ok);
       add_btn(cd_actions, A_TRACE, LV_SYMBOL_GPS " Trace", false, trace_ok_here);
@@ -1083,7 +1111,7 @@ static void dv_finish(uint32_t start) {
   list_dirty = true;
 }
 
-static void dv_back(lv_event_t* e) { (void)e; showPage(discover_back); }
+static void dv_back(lv_event_t* e) { (void)e; nav_back(); }
 static void dv_again(lv_event_t* e) { (void)e; discover_ack_new(); dv_begin(); refresh_discover(); }
 
 void build_discover() {

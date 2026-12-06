@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.1 (2026-12-06): no more missed messages
+Built on MeshCore companion v1.19.0 (unmodified). Updates over Wi-Fi from 2.0.0 and 2.1.0 (same flash layout).
+
+Messages between the radio and the phone apps (MeshSonar app, the stock MeshCore app and any other MeshCore app)
+- The radio keeps every message it receives in an inbox saved to flash until an app has it. Before, MeshCore kept them in
+  RAM only, so a restart, a flat battery or an update lost every message waiting for the phone.
+- A message is deleted from the radio only when the app asks for the next one, which proves it got it. Before, it was
+  deleted the moment it was handed out: a Bluetooth drop, a phone that suspended or closed the app, or a full send
+  buffer lost it for good. A message that was on its way when the link dropped is sent again on the next connect.
+- Works over Bluetooth and Wi-Fi, and across switching apps: whichever app connects next gets everything waiting.
+- Holds 256 messages; when full, the oldest channel message makes room first, then the oldest direct message.
+- Console: `inbox` shows what is waiting; `reboot` restarts after writing it.
+
 ## 2.1.0 (2026-12-06): miles, region-aware, drive polish
 Built on MeshCore companion v1.19.0 (unmodified). Tested on the Heltec V4; the V4-R8 build is the same code and not
 yet tested on hardware. Updates over Wi-Fi from 2.0.0 (same flash layout).

@@ -6,6 +6,8 @@
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <helpers/BaseSerialInterface.h>
+#include "MSInbox.h"
+#include "MSInboxCore.h"
 #include <helpers/MultiSerialInterface.h>
 #include "MSWifi.h"
 #include "MSRoute.h"
@@ -74,7 +76,9 @@ public:
 
   size_t writeFrame(const uint8_t src[], size_t len) override {
     if (len && !MSRoute::deliver(this, src)) return len;   // a reply to another link's command
-    return enqueue(src, len);
+    size_t w = enqueue(src, len);
+    MSInbox::onWrite(this, src, len, w == len);
+    return w;
   }
   size_t enqueue(const uint8_t src[], size_t len) {
     if (!isConnected() || len == 0 || len > MAX_FRAME_SIZE || !q) return 0;
@@ -85,6 +89,7 @@ public:
   }
 
   void drop_client() {
+    if (have_client) MSInbox::writeFailed(this);   // its unconfirmed message goes back (a new client can take over at once)
     if (client) client.stop();
     have_client = approved = asked = session_ok = false;
     ip = 0; addr[0] = 0; have_hdr = false; skip_left = 0; qn = 0;
@@ -146,6 +151,9 @@ public:
       reply_err(ERR_CODE_BAD_STATE);
       return 0;
     }
+    uint8_t r[MSInboxCore::FRAME_CAP];
+    size_t rn = MSInbox::onCommand(this, dest, h_len, r);   // SYNC_NEXT_MESSAGE: answered from the saved inbox
+    if (rn) { if (enqueue(r, rn) != rn) MSInbox::writeFailed(this); return 0; }
     MSRoute::onCommand(this, dest[0]);
     return h_len;
   }
@@ -163,6 +171,7 @@ void begin(MultiSerialInterface* mux) {
   L->q = (Link::Frame*) heap_caps_calloc(Link::QN, sizeof(Link::Frame), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!L->q) L->q = (Link::Frame*) calloc(Link::QN, sizeof(Link::Frame));
   L->ask = s_ask;
+  MSInbox::addLink(L);
 }
 
 void loop() {

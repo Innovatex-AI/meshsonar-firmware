@@ -51,7 +51,7 @@ void begin() {
   if (!store || !img) { Serial.println("INBOX no memory: MeshCore's own queue is used"); return; }
   box.begin(store, CAP);
   { char tmp[24]; snprintf(tmp, sizeof(tmp), "%s.tmp", PATH); if (!SPIFFS.exists(PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, PATH); }
-  File f = SPIFFS.open(PATH, FILE_READ);
+  File f = SPIFFS.exists(PATH) ? SPIFFS.open(PATH, FILE_READ) : File();
   if (f) {
     size_t n = f.read(img, Box::maxImage(CAP));
     f.close();

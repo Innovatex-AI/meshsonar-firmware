@@ -80,10 +80,10 @@ void test_amber_has_no_blue() {
   TEST_ASSERT_EQUAL_HEX16(0x1234, map565(CONTRAST, 0x1234));
 }
 
-// Dark is today's palette (theme.dart): unchanged
+// Dark: v2 layers (page / card / raised) with the app's accents
 void test_dark_is_the_app_palette() {
   const Pal& p = PALS[DARK];
-  TEST_ASSERT_EQUAL_HEX32(0x0A1620, p.bg); TEST_ASSERT_EQUAL_HEX32(0xE8F1F4, p.text); TEST_ASSERT_EQUAL_HEX32(0x3EE0CF, p.accent);
+  TEST_ASSERT_EQUAL_HEX32(0x070C11, p.bg); TEST_ASSERT_EQUAL_HEX32(0xF0F4F7, p.text); TEST_ASSERT_EQUAL_HEX32(0x3EE0CF, p.accent);
   TEST_ASSERT_EQUAL_HEX32(0xFF6B5B, p.danger); TEST_ASSERT_EQUAL_HEX32(0x5E7584, p.dim); TEST_ASSERT_EQUAL(1, p.border);
 }
 

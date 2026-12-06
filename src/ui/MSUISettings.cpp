@@ -150,6 +150,7 @@ static void clock_manual_done(const char* text) {
   toast("Clock set", "GPS, Wi-Fi or the phone app will correct it if they know better", -1);
 }
 void set_screen_timeout(uint32_t ms) { screen_timeout_ms = ms; save_settings(); }
+void settings_save_now() { save_settings(); }
 
 void apply_time_zone() { setenv("TZ", TZ_RULES[tz_idx], 1); tzset(); }
 

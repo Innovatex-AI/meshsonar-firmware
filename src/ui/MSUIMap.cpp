@@ -243,7 +243,10 @@ static void map_place_buttons() {
     lv_obj_set_size(m_btn[i], MB, MB);
     lv_obj_set_style_radius(m_btn[i], 10, 0);
     lv_obj_set_ext_click_area(m_btn[i], MB_GAP / 2);
-    lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_80, 0);
+    lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_COVER, 0);   // solid: at 80 % they vanished over the map
+    lv_obj_set_style_bg_color(m_btn[i], C(C_SURF_HI), 0);
+    lv_obj_set_style_border_width(m_btn[i], 1, 0);
+    lv_obj_set_style_border_color(m_btn[i], C(C_OUTLINE_V), 0);
   }
   map_align_buttons();
 }

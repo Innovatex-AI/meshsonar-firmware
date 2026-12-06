@@ -22,8 +22,15 @@ CACHE = os.path.expanduser(os.environ.get("MS_TILECACHE", "~/INX-Work/meshsonar-
 CACHE_MAXZ = int(os.environ.get("MS_TILECACHE_MAXZ", "14"))   # tiles above this zoom are not kept on disk (region builds)
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = os.path.join(HERE, "..", "assets", "fonts", "Barlow-SemiBold.ttf")
-MAPS_OFFSET = 0x610000
-MAPS_SIZE = 0x680000
+def _maps_partition():
+    """Offset and size of the 'maps' partition, read from the partition table this firmware is built with."""
+    csv = os.path.join(HERE, "..", "partitions_meshsonar_16MB.csv")
+    for line in open(csv):
+        f = [x.strip() for x in line.split("#")[0].split(",")]
+        if len(f) >= 5 and f[0] == "maps":
+            return int(f[3], 16), int(f[4], 16)
+    raise SystemExit("no maps partition in " + csv)
+MAPS_OFFSET, MAPS_SIZE = _maps_partition()   # v2: 0x590000, 5.5 MiB (0.4 and 0.3.1: 0x610000, 6.5 MB)
 
 # MeshSonar dark map palette (index -> RGB)
 PAL = [

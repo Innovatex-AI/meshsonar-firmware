@@ -98,9 +98,10 @@ void quick_open() {
   lv_obj_set_width(t, iw);
   // adverts: two wide buttons
   int hw = (iw - 6) / 2;
-  lv_obj_t* a1 = button(pn, hw, 44, C_ACCENT, C_ON_ACCENT, "Advert (zero hop)", q_advert, nullptr);
-  lv_obj_t* a2 = button(pn, iw - 6 - hw, 44, C_SURF_HST, C_TEXT, "Advert (flood)", q_advert, (void*)1);
-  for (lv_obj_t* a : { a1, a2 }) { lv_obj_t* l = lv_obj_get_child(a, 0); lv_obj_set_style_text_font(l, &ms_font_13, 0); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT); lv_obj_set_width(l, hw - 8); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); }
+  // two lines ("Advert" over "zero hop" / "flood"): one line was cut at 14 px in both orientations (uiaudit)
+  lv_obj_t* a1 = button(pn, hw, 48, C_ACCENT, C_ON_ACCENT, "Advert\nzero hop", q_advert, nullptr);
+  lv_obj_t* a2 = button(pn, iw - 6 - hw, 48, C_SURF_HST, C_TEXT, "Advert\nflood", q_advert, (void*)1);
+  for (lv_obj_t* a : { a1, a2 }) { lv_obj_t* l = lv_obj_get_child(a, 0); lv_obj_set_style_text_font(l, &ms_font_11, 0); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(l); }
   // brightness: icon, slider, percent (the slider's knob row is 40 px tall)
   lv_obj_t* br = box(pn, iw, 40, NONE);
   lv_obj_t* bi = label(br, &ms_icons_22, C_TEXT, MSI_BRIGHT);

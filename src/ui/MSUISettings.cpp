@@ -955,8 +955,8 @@ void refresh_gps() {
   bool on = np->gps_enabled && lp, fix = on && lp->isValid();
   char b[96], f[16];
   bool pt = portrait();   // portrait buttons are narrow: words only
-  lbl_set(lv_obj_get_child(gp_btn_on, 0), !lp ? "No GPS receiver" : np->gps_enabled ? (pt ? "Turn GPS off" : LV_SYMBOL_GPS "  Turn GPS off") : (pt ? "Turn GPS on" : LV_SYMBOL_GPS "  Turn GPS on"));
-  lbl_set(lv_obj_get_child(gp_btn_share, 0), np->advert_loc_policy ? (pt ? "Hide position" : LV_SYMBOL_EYE_CLOSE "  Hide my position") : (pt ? "Share position" : LV_SYMBOL_EYE_OPEN "  Share my position"));
+  lbl_set(lv_obj_get_child(gp_btn_on, 0), !lp ? "No GPS" : np->gps_enabled ? (pt ? "GPS off" : LV_SYMBOL_GPS " GPS off") : (pt ? "GPS on" : LV_SYMBOL_GPS " GPS on"));
+  lbl_set(lv_obj_get_child(gp_btn_share, 0), np->advert_loc_policy ? (pt ? "Hide position" : LV_SYMBOL_EYE_CLOSE " Hide position") : (pt ? "Share position" : LV_SYMBOL_EYE_OPEN " Share position"));
   // fix, age, receiver
   long sats = on ? lp->satellitesCount() : 0;
   if (!lp) { lbl_set(gp_fix, "No receiver"); lbl_color(gp_fix, C_MUTED); }

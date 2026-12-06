@@ -109,6 +109,8 @@ lv_obj_t* dash_card(lv_obj_t* parent, int w, int h, const char* icon, const char
   lv_obj_t* t = label(k, &ms_font_11, color, title);
   lv_obj_set_pos(t, 7 + 17, 4 + (14 - lv_font_get_line_height(&ms_font_11)) / 2);
   lv_obj_set_style_text_letter_space(t, w >= 110 ? 1 : 0, 0);   // narrow cards (landscape, beside the rail): no tracking
+  if (lv_text_get_width(title, strlen(title), lv_obj_get_style_text_font(t, 0), 1) > w - 30) lv_obj_set_style_text_letter_space(t, 0, 0);
+  lv_obj_set_width(t, w - 7 - 17 - 6); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);   // never past the card edge (uiaudit)
   if (title_out) *title_out = t;
   return k;
 }
@@ -140,6 +142,17 @@ void pressable(lv_obj_t* o) {
   lv_obj_set_style_bg_color(o, C(C_SURF_HST), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_STATE_PRESSED);
   lv_obj_set_ext_click_area(o, 4);
+  // every tappable thing gets a touch area of at least 44 px on its short side, whatever size it is drawn: the extra
+  // reaches past its edges (uiaudit found 80 targets under 40 px on 21 screens, 2026-12-06). Sizes are often set after
+  // this call, so it is worked out again whenever the object's size changes.
+  static auto fit = [](lv_obj_t* t) {
+    int32_t w = lv_obj_get_width(t), h = lv_obj_get_height(t), m = w < h ? w : h;
+    int32_t ext = m >= 44 ? 4 : (44 - m + 1) / 2;
+    if (ext > 12) ext = 12;
+    lv_obj_set_ext_click_area(t, ext);
+  };
+  lv_obj_add_event_cb(o, [](lv_event_t* e) { fit((lv_obj_t*) lv_event_get_target(e)); }, LV_EVENT_SIZE_CHANGED, nullptr);
+  fit(o);
 }
 
 lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const char* txt, lv_event_cb_t cb, void* ud) {
@@ -558,14 +571,20 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   lv_obj_set_style_border_width(h, 1, 0);
   lv_obj_t* b = button(h, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, back_cb, back_ud);
   lv_obj_align(b, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* col = box(h, SW - 52, 32, NONE);
-  lv_obj_align(col, LV_ALIGN_LEFT_MID, 46, 0);
+  // title and subtitle from the top edge (17 + 15 px at the v2 fonts fill the 33 px above the border; centred, the
+  // subtitle's lower edge was cut by the bar, uiaudit 2026-12-06). A header with no subtitle centres the title.
+  lv_obj_t* col = box(h, SW - 52, 33, NONE);
+  lv_obj_align(col, LV_ALIGN_TOP_LEFT, 46, 0);
   flex(col, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
   lv_obj_t* t = label(col, &ms_font_15b, C_TEXT, title);
   lv_obj_t* s = label(col, &ms_font_11, C_MUTED, "");
   // one line each, cut with dots: a wrapped subtitle (portrait, Large text) pushed the title out of the bar
   lv_obj_set_size(t, lv_pct(100), lv_font_get_line_height(&ms_font_15b)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
   lv_obj_set_size(s, lv_pct(100), lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+  // Large text: the bigger title and subtitle need more than the 33 px bar; the title steps down one size so both fit
+  if (lv_font_get_line_height(&ms_font_15b) + lv_font_get_line_height(&ms_font_11) > 33) {
+    lv_obj_set_style_text_font(t, &ms_font_13, 0); lv_obj_set_height(t, lv_font_get_line_height(&ms_font_13));
+  }
   if (title_out) *title_out = t;
   if (sub_out) *sub_out = s;
   return h;
@@ -676,7 +695,11 @@ static void nav_label_fit(lv_obj_t* l, int w) {
     lv_obj_set_style_text_letter_space(l, ls, 0);
     if (lv_text_get_width(t, strlen(t), &ms_font_11, ls) <= w - 2) break;
   }
-  lv_obj_set_width(l, w);
+  // still wider than the item ("Contacts" is 50 px at -2): let it spill a pixel or two over the item's edges rather
+  // than cut a letter (uiaudit, 2026-12-06)
+  int tw = lv_text_get_width(t, strlen(t), &ms_font_11, lv_obj_get_style_text_letter_space(l, 0));
+  lv_obj_set_width(l, tw + 1 > w ? tw + 1 : w);
+  lv_obj_add_flag(lv_obj_get_parent(l), LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
 }

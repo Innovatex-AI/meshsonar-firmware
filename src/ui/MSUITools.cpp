@@ -713,10 +713,12 @@ void build_radio() {
   lv_obj_t* ed = label(nr, &ms_font_11, C_ACCENT, LV_SYMBOL_EDIT " Rename");
   lv_obj_align(ed, LV_ALIGN_RIGHT_MID, -10, 0);
   lv_obj_t* pr = button(body, SW - 12, 34, C_SURF_HI, C_ACCENT, SW < 300 ? "Use the USA / Canada preset" : "Use the USA / Canada preset (910.525 MHz, BW 62.5, SF7, CR5)", step_cb, (void*)10);
-  lv_label_set_long_mode(lv_obj_get_child(pr, 0), LV_LABEL_LONG_DOT);
+  lv_label_set_long_mode(lv_obj_get_child(pr, 0), LV_LABEL_LONG_WRAP);   // wraps to two lines in portrait, never cut
   lv_obj_set_width(lv_obj_get_child(pr, 0), SW - 24);
+  lv_obj_set_style_text_align(lv_obj_get_child(pr, 0), LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_height(pr, LV_SIZE_CONTENT); lv_obj_set_style_pad_ver(pr, 8, 0); lv_obj_center(lv_obj_get_child(pr, 0));
   v_freq = stepper(body, "Frequency", 0, 1);
-  lv_obj_add_flag(v_freq, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(v_freq, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(v_freq, 12);   // 21 px tall: tap area 45
   lv_obj_add_event_cb(v_freq, step_cb, LV_EVENT_CLICKED, (void*)11);
   v_bw = stepper(body, "Bandwidth", 2, 3);
   v_sf = stepper(body, "Spreading factor", 4, 5);

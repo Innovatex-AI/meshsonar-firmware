@@ -349,7 +349,13 @@ void fmt_age(char* out, size_t n, uint32_t then) {
 void fmt_clock(char* out, size_t n, uint32_t t) {
   if (t < 1700000000UL) { snprintf(out, n, "--:--"); return; }
   time_t tt = t; struct tm lt; localtime_r(&tt, &lt);
-  snprintf(out, n, "%02d:%02d", lt.tm_hour, lt.tm_min);
+  if (clock_24) snprintf(out, n, "%02d:%02d", lt.tm_hour, lt.tm_min);
+  else snprintf(out, n, "%d:%02d", lt.tm_hour % 12 ? lt.tm_hour % 12 : 12, lt.tm_min);   // 12-hour (Settings > Clock)
+}
+// the status bar adds AM / PM in 12-hour mode
+static void fmt_clock_ampm(char* out, size_t n, uint32_t t) {
+  fmt_clock(out, n, t);
+  if (!clock_24 && t >= 1700000000UL) { time_t tt = t; struct tm lt; localtime_r(&tt, &lt); size_t l = strlen(out); snprintf(out + l, n - l, lt.tm_hour < 12 ? " AM" : " PM"); }
 }
 
 int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Battery
@@ -796,7 +802,7 @@ static void status_set(lv_obj_t* l, const char* t) {
 
 static void update_status() {
   char buf[64];
-  fmt_clock(buf, sizeof(buf), rtc_clock.getCurrentTime());
+  fmt_clock_ampm(buf, sizeof(buf), rtc_clock.getCurrentTime());
   lv_label_set_text(status_time, buf);
   int un = T->unread();
   if (un > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_ENVELOPE " %d", un > 99 ? 99 : un); else buf[0] = 0;

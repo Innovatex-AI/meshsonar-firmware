@@ -363,7 +363,7 @@ static void d_row(lv_obj_t* c, const char* k, const char* v, uint32_t col = C_TE
   lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
 }
 static void d_when(char* out, size_t n, uint32_t t) {
-  time_t tt = t; struct tm lt; localtime_r(&tt, &lt); strftime(out, n, "%a %b %d, %H:%M:%S", &lt);
+  time_t tt = t; struct tm lt; localtime_r(&tt, &lt); strftime(out, n, (clock_24 ? "%a %b %d, %H:%M:%S" : "%a %b %d, %I:%M:%S %p"), &lt);
 }
 static void d_path(char* out, size_t n, uint8_t path_len, const uint8_t* path, bool incoming) {
   int cnt = path_len & 63, sz = (path_len >> 6) + 1, k = 0; out[0] = 0;

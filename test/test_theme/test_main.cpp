@@ -83,7 +83,7 @@ void test_amber_has_no_blue() {
 // Dark: platform graphite tokens (2.1.0), accent still orange until the new one is chosen
 void test_dark_is_the_app_palette() {
   const Pal& p = PALS[DARK];
-  TEST_ASSERT_EQUAL_HEX32(0x0A0E13, p.bg); TEST_ASSERT_EQUAL_HEX32(0xE3E8EE, p.text); TEST_ASSERT_EQUAL_HEX32(0xFF8C42, p.accent);
+  TEST_ASSERT_EQUAL_HEX32(0x0A0E13, p.bg); TEST_ASSERT_EQUAL_HEX32(0xE3E8EE, p.text); TEST_ASSERT_EQUAL_HEX32(0xFF7A00, p.accent);
   TEST_ASSERT_EQUAL_HEX32(0xF2545B, p.danger); TEST_ASSERT_EQUAL_HEX32(0x5E6B7A, p.dim); TEST_ASSERT_EQUAL(1, p.border);
 }
 

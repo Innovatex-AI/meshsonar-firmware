@@ -26,7 +26,7 @@ Drive
 
 Look
 - Platform colours: graphite page and panels, softer ink, and the shared status colours (ok green, amber, red).
-  Orange stays the main colour.
+  Orange stays the main colour: signal orange #ff7a00, from the shared tokens (v2).
 - Status bar: the unread and drive marks move right of the clock, so "4:26 PM" no longer overlaps them.
 
 Touch and layout

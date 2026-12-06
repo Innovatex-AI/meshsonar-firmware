@@ -24,11 +24,32 @@ namespace MSWifi {
   int  scanResults(Net* out, int max);   // sorted strongest first; marks saved ones
 
   bool isSaved(const char* ssid);
-  void connectTo(const char* ssid, const char* pass);   // saves and connects; pass may be "" for open networks
-  void connectSaved(const char* ssid);
+  // joins (pass may be "" for an open network); the network is saved only once it has connected. Same as join(s, p).
+  void connectTo(const char* ssid, const char* pass);
+  void connectSaved(const char* ssid);   // a saved network, now (also ends a Disconnect)
   void forget(const char* ssid);
   int  savedCount();
   const char* savedSsid(int i);
+
+  // ---- for the Wi-Fi screen (MSUIWifi.cpp)
+  static const int MAX_SAVED = 5;
+  // why the last try on a network failed, as words (errText); kept per network until it connects
+  enum Err : uint8_t { E_NONE = 0, E_WRONG_PASSWORD, E_NOT_FOUND, E_NO_ANSWER };
+  const char* errText(uint8_t e);        // "Wrong password", "Network not found", "No answer from the router", ""
+  struct SavedInfo { char ssid[33]; bool hidden; bool inRange; bool secure; int8_t rssi; uint8_t err; };
+  bool savedInfo(int i, SavedInfo& out); // most recently connected first; inRange/rssi/secure from the last scan
+  uint8_t lastError(const char* ssid);   // saved or just tried; E_NONE when none
+  // join a network that is not saved yet (or a saved one with a new password). It is saved only after it connects;
+  // replace = a saved network to forget then (the list is full: MAX_SAVED); hidden = not in scans (auto-join tries it blind)
+  void join(const char* ssid, const char* pass, bool hidden = false, const char* replace = nullptr);
+  bool connecting();                     // a try is under way
+  const char* connectingSsid();
+  // the outcome of the last join(), once: 0 = nothing new, 1 = connected and saved, 2 = connected but not saved (list
+  // full), -Err = failed. ssid_out (33 bytes) gets the network's name.
+  int  takeJoinResult(char* ssid_out);
+  void disconnect();                     // drop the network and stay off it until a network is tapped or Wi-Fi is turned on
+  bool userDisconnected();
+  uint32_t lastScanMs();                 // millis() when the last scan finished (0 = never)
 }
 
 class WebServer;

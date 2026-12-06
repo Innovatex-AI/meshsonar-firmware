@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.1.0 (2026-12-06): miles, region-aware, drive polish
+Built on MeshCore companion v1.19.0 (unmodified). Tested on the Heltec V4; the V4-R8 build is the same code and not
+yet tested on hardware. Updates over Wi-Fi from 2.0.0 (same flash layout).
+
+Units and wording, matching the MeshSonar app and site
+- Distances in feet and miles everywhere: map scale, contacts, map node card, drive figures, home zone, map pack list,
+  RF tools (miles first, km in brackets). Altitude shows feet first.
+- "Announce" instead of "Advert" on the Quick panel and Tools; the packet log is now "Rx log".
+- 12-hour clock by default (24-hour stays in Settings); the idle clock and the Display summary follow it.
+- No Columbus defaults: region prompts and hashtag examples are neutral; the region comes from GPS or the map pack.
+
+Status and region
+- Status bar shows a GPS icon (green with a fix) and a Wi-Fi icon when connected.
+- The Quick panel title names the region the radio files under.
+- Settings > MeshSonar shows how many packets are waiting, and when they wait for a GPS fix.
+- Settings sections you open stay open after a restart.
+
+Drive
+- Start or stop a drive from the Quick panel (green Start, red Stop).
+- Starting a drive opens the map, follows you and zooms to street level.
+- The screen no longer sleeps during a drive.
+- "no GPS fix" on the drive bar opens the GPS page when tapped.
+- Collapsed drive bar is 40 px tall, easier to grab.
+
+Look
+- Platform colours: graphite page and panels, softer ink, and the shared status colours (ok green, amber, red).
+  Orange stays the main colour: signal orange #ff7a00, from the shared tokens (v2).
+- Status bar: the unread and drive marks move right of the clock, so "4:26 PM" no longer overlaps them.
+
+Touch and layout
+- Map markers have a larger touch area.
+- Contacts filter pills and the drive GPS hint reach 44 px touch areas; one cut Settings summary fixed
+  (uiaudit: 0 cut labels, 0 small targets on every screen in both orientations, map labels at the edge aside).
+- Chats: the "Not replied" filter is hidden (it never had anything in it on the radio).
+
 ## 2.0.0 (2026-12-06): version 2, like the phone app
 Built on MeshCore companion v1.19.0 (unmodified, MIT); MeshSonar firmware GPL-3.0. Tested on the Heltec V4; the
 V4-R8 build is the same code and is not yet tested on hardware.

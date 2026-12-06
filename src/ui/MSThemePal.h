@@ -1,7 +1,8 @@
 // MeshSonar colour themes (Settings > Theme), pure data and maths (no LVGL, no Arduino), so the native unit tests can
 // check every theme's contrast (test/test_theme). MSTheme.cpp copies the chosen palette into the MSUI colour variables.
 //
-//   Dark          the default. v2 (2026-12-06): deeper page colour and lighter cards with a visible outline, so the
+//   Dark          the default. 2.1.0: graphite ground, panels, ink and status colours from the platform tokens
+//                 (meshcore-insights docs/design/tokens.json). v2 (2026-12-06): deeper page colour and lighter cards with a visible outline, so the
 //                 layers read apart (Andy: "monochrome looking, no definition between stuff"). Oranges, greens
 //                 and blues only (Andy: "the teal and purple is ugly"): orange accent, blue chats and rooms, green
 //                 map and good signal, amber repeaters
@@ -29,11 +30,11 @@ struct Pal {
 
 static const Pal PALS[COUNT] = {
   { "Dark",
-    0x070C11, 0x131C26, 0x1C2834, 0x263443, 0x314254, 0xF0F4F7, 0x9AA8B5,
-    0xFF8C42, 0x1F0E00, 0x4A2810, 0xFFD3B0,
-    0xFF5D5D, 0xFFB547, 0x3FB950, 0x5BD67A, 0x5E7584,
-    0x4DA3FF, 0x8EC5FF, 0x8BE07A, 0x7BE07A, 0x6EC1FF,
-    0x3A4A5C, 1 },
+    0x0A0E13, 0x11161D, 0x18202A, 0x222B36, 0x222A35, 0xE3E8EE, 0x8D98A6,   // platform tokens v2: paper, surface, hairline, ink, slate
+    0xFF7A00, 0x1A0B00, 0x4A2400, 0xFFD0A8,   // signal orange and its text (tokens v2)
+    0xF2545B, 0xE8B10C, 0x2FC27D, 0x2FC27D, 0x5E6B7A,   // bad, warn, ok, ok, dim (status tokens v2)
+    0x6AAEE0, 0x8EC5FF, 0xC9D84A, 0x8FC35A, 0x5EA67A,   // info blue and the continuous ramp
+    0x2F5C9E, 1 },
   { "Amber night",
     0x000000, 0x140A00, 0x1F1000, 0x2E1800, 0x5A3000, 0xFFB000, 0xD08800,
     0xFF8000, 0x000000, 0x4A2200, 0xFFC800,

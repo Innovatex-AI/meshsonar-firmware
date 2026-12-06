@@ -181,7 +181,7 @@ static void fmt_dur(char* o, size_t n, uint32_t s) {
   else snprintf(o, n, "%uh %02um", (unsigned)(s / 3600), (unsigned)(s % 3600 / 60));
 }
 static void fmt_km(char* o, size_t n, uint32_t m) {
-  if (m < 1000) snprintf(o, n, "%u m", (unsigned)m); else snprintf(o, n, "%.1f km", m / 1000.0f);
+  fmt_us_dist(o, n, (double)m);
 }
 
 // a repeater named from your contacts when its path hash matches one (1-3 bytes of its key)
@@ -332,7 +332,7 @@ static void drive_sheet_fill() {
   row(3, LV_SYMBOL_WIFI, "Upload while driving", "To MeshSonar over Wi-Fi", s.upload_live ? "On" : "Off");
   snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving and on Wi-Fi", a);
   row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "After each ping: how well a repeater hears you", s.two_way ? "On" : "Off");
-  if (s.home_radius_m) snprintf(a, sizeof(a), "%u m", s.home_radius_m); else snprintf(a, sizeof(a), "Off");
+  if (s.home_radius_m) fmt_us_dist(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
   row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads near home (set where you are now)", a);
   row(9, LV_SYMBOL_EYE_CLOSE, "Skip covered spots", "No ping where MeshSonar shows coverage and you pinged within 300 m", s.smart ? "On" : "Off");
 
@@ -465,7 +465,7 @@ static void set_fig(lv_obj_t* v, lv_obj_t* sb, const char* val, uint32_t col, co
 }
 
 // ---- controls
-static void start_cb(lv_event_t* e) { (void)e; if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1); drive_ui_tick(true); }
+static void start_cb(lv_event_t* e) { (void)e; if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1); else map_follow_me(); drive_ui_tick(true); }   // a drive follows you on the map (2.1.0)
 static void stop_cb(lv_event_t* e) { (void)e; MSDrive::stop(); drive_ui_tick(true); }
 static void ping_cb(lv_event_t* e) {
   (void)e;
@@ -543,7 +543,7 @@ static void tint_stop(lv_obj_t* b) {
 static void live_build(lv_obj_t* pn) {
   int W = SW, H = d_ch;
   map_set_viewport(0, d_y0, W, H);   // the whole content area, both orientations
-  dk_hc = DK_HANDLE + 28;
+  dk_hc = DK_HANDLE + 30;   // 40 px: the collapsed dock is a tap target (uiaudit, 2.1.0)
   dk_he = DK_HANDLE + lh(&ms_font_22c) + lh(&ms_font_11) + 2 + lh(&ms_font_11) + 4 + 26 + 6;
   lv_obj_t* host = map_host();
   lv_obj_t* par = host ? host : pn;
@@ -686,7 +686,7 @@ static void live_tick() {
   else if (!lv.gps_fix || lv.fix_old) { snprintf(nv, sizeof(nv), "GPS"); nc = C_BEACON; }
   else if (lv.listening) { snprintf(nv, sizeof(nv), "now"); nc = C_ACCENT; }
   else if (lv.next_in_s >= 0) { snprintf(nv, sizeof(nv), "%d s", lv.next_in_s); snprintf(nk, sizeof(nk), "next"); }
-  else if (lv.metres_to_go > 0) { snprintf(nv, sizeof(nv), "%d m", lv.metres_to_go); snprintf(nk, sizeof(nk), "to go"); }
+  else if (lv.metres_to_go > 0) { fmt_us_dist(nv, sizeof(nv), lv.metres_to_go); snprintf(nk, sizeof(nk), "to go"); }
   else snprintf(nv, sizeof(nv), "—");
   if (!on) { hc = sc = C_MUTED; }   // not driving: the last drive's figures greyed
 
@@ -1302,6 +1302,8 @@ void drive_ui_build(lv_obj_t* page) {
   lv_obj_set_ext_click_area(gear, (40 - hh) / 2 > 0 ? (40 - hh) / 2 : 0);   // 40 px touch target
   d_right = label(hdr, &ms_font_11, C_MUTED, "");
   lv_obj_align(d_right, LV_ALIGN_RIGHT_MID, -42, 0);
+  lv_obj_add_flag(d_right, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(d_right, 14);   // "no GPS fix": tap for the GPS page (2.1.0)
+  lv_obj_add_event_cb(d_right, [](lv_event_t*) { showPage(P_GPS); }, LV_EVENT_CLICKED, nullptr);
   // tab row: the selected tab is a teal pill
   lv_obj_t* tr = box(page, SW, th, C_BG);
   lv_obj_set_pos(tr, 0, hh);

@@ -172,6 +172,7 @@ void build_chats() {
     lv_obj_set_style_pad_hor(c_chip[i], 9, 0);
     lv_obj_set_style_radius(c_chip[i], 12, 0);
   }
+  lv_obj_add_flag(c_chip[2], LV_OBJ_FLAG_HIDDEN);   // "Not replied": no companion app has it, and it hid the Direct / Channels chips (2.1.0)
   // mark everything read
   lv_obj_t* ra = button(h, 36, 28, C_SURF_HI, C_MUTED, MSI_CHECKS, readall_cb, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(ra, 0), &ms_icons_14, 0);
@@ -766,7 +767,7 @@ static void join_hashtag_done(const char* typed) {
   toast("Channel joined", name, -1);
   open_thread(1, key, name);
 }
-static void join_cb(lv_event_t* e) { (void)e; promptText("Hashtag channel to join, e.g. columbus", "#", join_hashtag_done); }
+static void join_cb(lv_event_t* e) { (void)e; promptText("Hashtag channel to join, e.g. your town", "#", join_hashtag_done); }
 
 static char pc_name[32];
 static void private_key_done(const char* hex) {
@@ -805,7 +806,7 @@ void build_newchat() {
 
 void refresh_newchat() {
   lv_obj_clean(nc_list);
-  lv_obj_t* r1 = list_row(nc_list, "#", C_ACCENT_CT, C_ON_ACCENT_CT, "Join a hashtag channel", "Public #name channels, e.g. #columbus", nullptr);
+  lv_obj_t* r1 = list_row(nc_list, "#", C_ACCENT_CT, C_ON_ACCENT_CT, "Join a hashtag channel", "Public #name channels for your area", nullptr);
   lv_obj_add_event_cb(r1, join_cb, LV_EVENT_CLICKED, nullptr);
   lv_obj_t* r2 = list_row(nc_list, LV_SYMBOL_EYE_CLOSE, C_SURF_HI, C_TEXT, "Add a private channel", "Name and the 32-character key", nullptr);
   lv_obj_add_event_cb(r2, private_cb, LV_EVENT_CLICKED, nullptr);

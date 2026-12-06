@@ -1,6 +1,6 @@
-// Tool icons (Tabler Icons, MIT, assets/icons/), converted with lv_font_conv 1.5.3 into src/fonts/ms_icons_22.c.
-// Regenerate: npx lv_font_conv@1.5.3 --no-compress --bpp 4 --size 22 --font assets/icons/tabler-icons.ttf -r <codes below>
-//   --format lvgl --lv-include lvgl.h -o src/fonts/ms_icons_22.c --lv-font-name ms_icons_22
+// Tool icons: Lucide 1.52.0 (ISC) drawn on the Tabler Icons codepoints below (names in the comments are the old Tabler
+// names; the Lucide icon for each is in tools/gen_fonts.sh). Regenerate src/fonts/ms_icons_14.c / ms_icons_22.c with
+// tools/gen_fonts.sh (lv_font_conv 1.5.3).
 #pragma once
 #include <lvgl.h>
 LV_FONT_DECLARE(ms_icons_22);

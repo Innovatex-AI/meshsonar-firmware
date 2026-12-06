@@ -179,6 +179,27 @@ void test_observer_fields() {
   JsonLite j; TEST_ASSERT_TRUE(j.parseObject(body, k)); TEST_ASSERT_NULL(j.get("hash"));
 }
 
+// stats.temp_c (board temperature, 0.1 degC): present when set, absent when NaN, valid JSON with the extra object too
+void test_status_temp_c() {
+  char ts[40]; MSPayload::isoTime(0, 0, ts, sizeof(ts));
+  MSPayload::Status s = { "Name", KEY, ts, "2.1.1", "Heltec V4 + Expansion Kit (MeshSonar)", 910.525f, 62.5f, 7, 5, 1, 4000, 2, "{\"fw\":\"2.1.1\"}" };
+  char body[800];
+  int n = MSPayload::statusBody(body, sizeof(body), s);
+  TEST_ASSERT_NULL(strstr(body, "temp_c"));
+  s.has_temp = true; s.temp_c = 41.26f;
+  n = MSPayload::statusBody(body, sizeof(body), s);
+  TEST_ASSERT_GREATER_THAN(0, n);
+  TEST_ASSERT_EQUAL((int)strlen(body), n);
+  check_body_common(body, n, KEY);
+  JsonLite j; j.parseObject(body, n);
+  TEST_ASSERT_EQUAL_CHAR('o', j.get("stats")->type);
+  TEST_ASSERT_NOT_NULL(strstr(j.get("stats")->raw.c_str(), "\"packets_received\":2,\"temp_c\":41.3}"));
+  TEST_ASSERT_EQUAL_CHAR('o', j.get("meshsonar")->type);
+  s.temp_c = -5.04f;
+  n = MSPayload::statusBody(body, sizeof(body), s);
+  TEST_ASSERT_NOT_NULL(strstr(body, "\"temp_c\":-5.0}"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_topics);
@@ -186,5 +207,6 @@ int main(int, char**) {
   RUN_TEST(test_observer_fields);
   RUN_TEST(test_status_meshsonar_extra);
   RUN_TEST(test_status_body);
+  RUN_TEST(test_status_temp_c);
   return UNITY_END();
 }

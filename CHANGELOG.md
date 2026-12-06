@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1 (test, not released): board temperature in the status message
+- The MQTT status message carries `stats.temp_c`: the ESP32-S3 internal sensor in degC, one decimal (for example
+  50.4). It reads the chip, so it runs well above the air temperature. The SX1262 has no temperature read that does not
+  stop reception, so it is not sent. Older ingests ignore the field.
+- Console `upstatus` prints the status message as the radio publishes it.
+
 ## 2.1.0 (2026-12-06): miles, region-aware, drive polish
 Built on MeshCore companion v1.19.0 (unmodified). Tested on the Heltec V4; the V4-R8 build is the same code and not
 yet tested on hardware. Updates over Wi-Fi from 2.0.0 (same flash layout).

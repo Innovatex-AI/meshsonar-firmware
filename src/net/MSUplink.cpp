@@ -108,6 +108,9 @@ static uint32_t backlog_max_s = BACKLOG_MAX_DEFAULT;
 
 // counters
 static uint32_t heard_total = 0, sent_total = 0, dropped = 0, logged = 0, gps_points = 0, pending_old = 0;
+static uint32_t lost_ram = 0;      // records the RAM buffer had no room for (the loop was blocked): counted, not silent
+static uint32_t bk_kept = 0;       // acks the range list had no room to split: the records stay pending (sent again later)
+static volatile uint32_t app_ack_ms = 0;   // last BK_ACK from a MeshSonar app (S7: the radio stays off MQTT meanwhile)
 static int8_t best_snr4 = -128;
 static uint16_t hour_bins[24]; static uint32_t hour_base = 0;   // hour_base = epoch hour of bin 23
 static uint32_t sent_times[64]; static int sent_idx = 0;        // for "sent in the last hour" (coarse)
@@ -161,13 +164,17 @@ static void fill_position(Rec& r) {
 }
 
 static int32_t last_lat = 0, last_lon = 0; static bool last_pos = false;   // last GPS fix this boot
-// a record may be filed under the current region: no position, or a position inside the region box (+0.5 deg margin)
-static bool rec_in_region(const Rec& r) {
+// One margin around a region box everywhere (R7): setRegion drops the region 0.2 deg outside the box, and records
+// count as in the region up to the same 0.2 deg.
+static const float REGION_MARGIN = 0.2f;
+// a record may be filed under the current region: no position, or a position inside the region box (+ margin)
+static bool ll_in_region(int32_t lat, int32_t lon) {
   if (!iata_code[0]) return false;
-  if (iata_explicit || region_manual || !region_bb_ok || (r.lat == 0 && r.lon == 0)) return true;
-  const float m = 0.5f; double la = r.lat / 1e6, lo = r.lon / 1e6;
+  if (iata_explicit || region_manual || !region_bb_ok || (lat == 0 && lon == 0)) return true;
+  const float m = REGION_MARGIN; double la = lat / 1e6, lo = lon / 1e6;
   return !(lo < region_bb[0] - m || lo > region_bb[2] + m || la < region_bb[1] - m || la > region_bb[3] + m);
 }
+static bool rec_in_region(const Rec& r) { return ll_in_region(r.lat, r.lon); }
 
 static RfPkt* rf_ring = nullptr; static volatile uint32_t rf_n = 0;   // PSRAM
 
@@ -221,7 +228,7 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
 
   if (share_on && iata_code[0] && rec_in_region(r)) MSBrokers::onPacket(r.ts, r.ms, r.snr4, r.rssi, r.raw, r.len);   // extra brokers: live only
   portENTER_CRITICAL(&q_mux);
-  if (pend_n < PEND_MAX) pend[pend_n++] = r;
+  if (pend_n < PEND_MAX) pend[pend_n++] = r; else lost_ram++;
   if (recent && r.shared && share_mode == SHARE_HANDOFF) {
     recent[recent_w] = r; recent_w = (recent_w + 1) % RECENT_N; if (recent_n < RECENT_N) recent_n++;
   }
@@ -296,7 +303,7 @@ static void bk_remove(uint32_t seq) {
     else if (seq == bk[i].from) bk[i].from++;
     else if (seq == bk[i].to) bk[i].to--;
     else if (nbk < MAX_RANGES) { memmove(&bk[i + 2], &bk[i + 1], (nbk - i - 1) * sizeof(Range)); bk[i + 1] = { seq + 1, bk[i].to }; bk[i].to = seq - 1; nbk++; }
-    else bk[i].from = seq + 1;   // no room to split: drop the lower part (rare)
+    else bk_kept++;   // no room to split: the record stays pending and is sent again later (the server drops the copy)
     bk_dirty = true;
     return;
   }
@@ -662,7 +669,7 @@ void loop() {
     if (r.lat || r.lon) {
       r.seq = next_seq++; r.ts = rtc_clock.getCurrentTime(); r.kind = 1; r.len = 0;
       portENTER_CRITICAL(&q_mux);
-      if (pend_n < PEND_MAX) pend[pend_n++] = r;
+      if (pend_n < PEND_MAX) pend[pend_n++] = r; else lost_ram++;
       portEXIT_CRITICAL(&q_mux);
       gps_points++;
     }
@@ -677,7 +684,9 @@ void loop() {
     bool edge = wifi_ok && !was_wifi; was_wifi = wifi_ok;
     // while the MeshSonar app on Bluetooth is taking the backlog (phone_live), the radio stays off MQTT: the broker
     // takes one session per radio key, and the app publishes as the radio
-    if (!batch && wifi_ok && !phone_live && nbk > 0 && jobs == 0 && !paused_for_job() &&
+    // S7: nor while a MeshSonar app (v2) acked a hand-off in the last 60 s: it is uploading as this radio
+    bool app_active = app_ack_ms && now - app_ack_ms < 60000;
+    if (!batch && wifi_ok && !phone_live && !app_active && nbk > 0 && jobs == 0 && !paused_for_job() &&
         (edge || last_batch == 0 || now - last_batch > 15UL * 60000 || (bk_count() > 200 && now - last_batch > 60000)) &&
         heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= 6144) {
       batch = true; batch_start = now; bk_file = 0; bk_off = 0; bk_next_pass = 0; bk_pass_done = false; bk_dirty = true;
@@ -685,7 +694,7 @@ void loop() {
       hb_start();
     }
     int h = 0; if (batch) MS_PROF("u.hbloop", h = hb_loop());   // HTTPS batch (MS_HTTPS_BATCH): 0 use the MQTT burst, 1 working, 2 finished
-    if (batch && (!wifi_ok || phone_live || h == 2 || (h == 0 && (bk_pass_done || nbk == 0) && nflight == 0) || now - batch_start > 10UL * 60000)) {
+    if (batch && (!wifi_ok || phone_live || (app_active && h != 1) || h == 2 || (h == 0 && (bk_pass_done || nbk == 0) && nflight == 0) || now - batch_start > 10UL * 60000)) {
       batch = false; last_batch = now ? now : 1;
       Serial.printf("UPLINK batch end, %lu left\n", (unsigned long)bk_count());
     }
@@ -804,6 +813,7 @@ void getStats(Stats& s) {
   s.sent_total = sent_total;
   s.sent_hour = (millis() - sent_hour_start > 3600000UL) ? 0 : sent_hour_count;
   s.dropped = dropped; s.logged = logged; s.pending_old = bk_count(); s.gps_points = gps_points;
+  s.lost = lost_ram; s.expired = 0; s.resent = bk_kept;
   s.best_snr4 = best_snr4; s.mqtt_connected = mq_up;
   static uint32_t lb = 0, lb_at = 0;
   if (millis() - lb_at > 10000 || lb_at == 0) { lb = log_bytes(); lb_at = millis(); }
@@ -895,6 +905,7 @@ static int cur_next(Cursor& c, HandRec& r, int budget) {
       if (r.seq < c.from || r.kind != 0 || !bk_has(r.seq)) continue;
       if ((hdr[15] & 0x80) && !(hdr[15] & 1)) { bk_remove(r.seq); continue; }   // not shared
       if (now - r.ts > 7 * 86400 - 600) { bk_remove(r.seq); continue; }       // older than the server takes
+      if (!ll_in_region(r.lat, r.lon)) continue;   // heard outside the current region: held, as on the MQTT paths (R3)
       c.mark_file = c.file; c.mark_off = at; c.mark_seq = r.seq;
       c.last_seq = r.seq; c.from = r.seq + 1;
       f.close();
@@ -1054,8 +1065,9 @@ uint32_t handoffAck(uint32_t a, uint32_t b) {
     else if (lo == bk[i].from) bk[i].from = hi + 1;
     else if (hi == bk[i].to) bk[i].to = lo - 1;
     else if (nbk < MAX_RANGES) { memmove(&bk[i + 2], &bk[i + 1], (nbk - i - 1) * sizeof(Range)); bk[i + 1] = { hi + 1, bk[i].to }; bk[i].to = lo - 1; nbk++; i++; }
-    else bk[i].from = hi + 1;   // no room to split: drop the lower part (rare)
+    else { bk_kept += hi - lo + 1; removed -= hi - lo + 1; }   // no room to split: kept pending, sent again later (counted)
   }
+  app_ack_ms = millis() | 1;
   if (removed) { sent_total += removed; backlog_sent += removed; bk_dirty = true; bk_save(); }
   return removed;
 }

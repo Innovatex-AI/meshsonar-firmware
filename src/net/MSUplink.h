@@ -16,6 +16,9 @@ namespace MSUplink {
   struct Stats {
     uint32_t heard_total, heard_hour, sent_total, sent_hour, dropped, logged, log_bytes, pending_old;
     uint32_t gps_points;
+    uint32_t lost;               // records lost with a count: RAM buffer full, or the journal reused a sector before upload
+    uint32_t expired;            // pending records older than the server takes (7 days less 10 min), dropped
+    uint32_t resent;             // acks that could not be recorded (sent again later, the server drops the copy)
     int8_t best_snr4;
     bool mqtt_connected;
   };

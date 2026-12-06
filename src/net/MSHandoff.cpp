@@ -348,7 +348,7 @@ public:
     uint32_t t0 = millis();
     for (int i = 0; i < rounds; i++) {
       size_t n = in->checkRecvFrame(dest);   // (the stock BLE link also sends its queued frames from here)
-      if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_FX_ABORT) { handle(dest, n); n = 0; }
+      if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_FX_ABORT) { ms_session = true; handle(dest, n); n = 0; }
       else if (n > 0) { MSRoute::onCommand(this, dest[0]); return n; }   // a MeshCore command: it replies this round, we wait
       if (!in->isConnected()) { reset(); was_web = false; if (MSUplink::phoneLive()) MSUplink::setPhoneLive(false); fx_link_lost(); return 0; }
       pump();
@@ -378,7 +378,11 @@ private:
   bool have_live = false;
   uint8_t lpart = 0, lparts = 0;
 
-  void reset() { st = IDLE; out_len = 0; have_rec = false; done_due = false; info_due = false; web_due = false; v2 = false; have_live = false; }
+  // S8: MeshSonar frames go only to a link that sent a MeshSonar command (0xE0-0xE7) in this connection. The official
+  // MeshCore app (or any other companion) never asked for WEB_INFO and must never get one unasked.
+  bool ms_session = false;
+
+  void reset() { ms_session = false; st = IDLE; out_len = 0; have_rec = false; done_due = false; info_due = false; web_due = false; v2 = false; have_live = false; }
 
   bool fx_turn = false;          // FX and the backlog take turns when both have frames
 
@@ -547,7 +551,7 @@ private:
     fx_turn = true;
     if (!have_rec) {   // between records: web server state (asked for, or it came up / went down)
       bool on = MSWeb::running() && MSWifi::connected();
-      if (web_due || on != was_web) { web_due = false; web_info(); return; }
+      if (web_due || (ms_session && on != was_web)) { web_due = false; web_info(); return; }
     }
     if (v2 && st == IDLE && !info_due) {   // v2: push each new packet with its seq and time (whole record, all parts)
       if (!have_live && MSUplink::liveAfter(live_seq, lrec)) { have_live = true; lpart = 0; lparts = lrec.len ? (uint8_t)((lrec.len + PART_MAX - 1) / PART_MAX) : 1; }

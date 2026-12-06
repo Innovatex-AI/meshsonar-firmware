@@ -208,10 +208,11 @@ void lbl_color(lv_obj_t* l, uint32_t c) {
 }
 
 // ------------------------------------------------------------------ launcher tiles (Home, Tools, More)
-int tile_cols() { return 3; }   // v2: 3 across in both (4 beside the 48 px rail cut the names at the larger fonts)
+int tile_cols() { return portrait() ? 2 : 3; }   // v2: 3 across beside the rail; 2 in portrait, as Settings (at 72 px wide "Searching" broke mid-word)
 int tile_w(int grid_w) { int c = tile_cols(); return (grid_w - (c - 1) * TILE_GAP) / c; }
 int tile_h() {   // icon, name and status line, from the font heights (v2 fonts are taller)
-  return 12 + lv_font_get_line_height(&ms_icons_22) + lv_font_get_line_height(&ms_font_13) + lv_font_get_line_height(&ms_font_11);
+  // the status gets two lines ("Nearby o...", "Heard 5..." were cut on one at 3 across)
+  return 12 + lv_font_get_line_height(&ms_icons_22) + lv_font_get_line_height(&ms_font_13) + 2 * lv_font_get_line_height(&ms_font_11);
 }
 
 lv_obj_t* tile_grid(lv_obj_t* parent, int w) {
@@ -263,10 +264,11 @@ lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_eve
   lv_label_set_long_mode(nm, two ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
   lv_obj_align(nm, LV_ALIGN_TOP_MID, 0, two ? ih - 2 : ih + 3);
   lv_obj_t* st = label(t, &ms_font_11, C_MUTED, "");
-  lv_obj_set_size(st, room, lv_font_get_line_height(&ms_font_11));
+  lv_obj_set_size(st, room, 2 * lv_font_get_line_height(&ms_font_11));
   lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
-  lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);
-  lv_obj_align(st, LV_ALIGN_BOTTOM_MID, 0, -2);
+  lv_obj_set_style_text_line_space(st, -2, 0);
+  lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);   // wraps to a second line, dots only past it
+  lv_obj_align(st, LV_ALIGN_TOP_MID, 0, (two ? ih - 2 + 2 * lv_font_get_line_height(f) - 2 : ih + 3 + lv_font_get_line_height(f)));
   if (status_out) *status_out = st;
   return t;
 }

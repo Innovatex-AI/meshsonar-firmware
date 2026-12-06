@@ -150,6 +150,18 @@ void test_buffers_too_small_fail_cleanly() {
   TEST_ASSERT_EQUAL(-1, MSToken::finish(tok, 100, 60, sig));
 }
 
+void test_payload_for_other_broker() {
+  char pl[400];
+  int n = MSToken::payloadFor(pl, sizeof(pl), "AB", 1000, "0.4.0", nullptr, "mqtt-us-v1.letsmesh.net", 3300);
+  TEST_ASSERT_GREATER_THAN(0, n);
+  TEST_ASSERT_NOT_NULL(strstr(pl, "\"aud\":\"mqtt-us-v1.letsmesh.net\""));
+  TEST_ASSERT_NOT_NULL(strstr(pl, "\"exp\":4300"));
+  char a[400], b[400];   // MeshSonar's own payload is payloadFor with its audience and lifetime
+  MSToken::payload(a, sizeof(a), "AB", 1000, "0.4.0", nullptr);
+  MSToken::payloadFor(b, sizeof(b), "AB", 1000, "0.4.0", nullptr, MSToken::AUD, MSToken::LIFETIME_S);
+  TEST_ASSERT_EQUAL_STRING(a, b);
+}
+
 int main(int, char**) {
   unsigned char seed[32];
   for (int i = 0; i < 32; i++) seed[i] = (unsigned char)(i * 7 + 3);
@@ -162,5 +174,6 @@ int main(int, char**) {
   RUN_TEST(test_normalize_key);
   RUN_TEST(test_b64url_known_vectors);
   RUN_TEST(test_buffers_too_small_fail_cleanly);
+  RUN_TEST(test_payload_for_other_broker);
   return UNITY_END();
 }

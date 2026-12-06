@@ -1,7 +1,9 @@
 // MeshSonar BLE hand-off: see MSHandoff.h and docs/handoff-protocol.md.
+#include "MSRoute.h"
 #include "MSHandoff.h"
 #include "MSMapDl.h"    // Wi-Fi map download (same partition)
 #include "MSUplink.h"
+#include "MSJournal.h"
 #include "MSWifi.h"
 #include "MSOta.h"
 #include "../ui/MSMapIndex.h"
@@ -22,7 +24,7 @@ enum : uint8_t {
   CMD_BK_INFO = 0xE0, CMD_BK_GET = 0xE1, CMD_BK_ACK = 0xE2, CMD_WEB_OPEN = 0xE3,
   CMD_FX_BEGIN = 0xE4, CMD_FX_DATA = 0xE5, CMD_FX_END = 0xE6, CMD_FX_ABORT = 0xE7,
   PUSH_BK_INFO_RESP = 0xE8, PUSH_BK_REC = 0xE9, PUSH_BK_DONE = 0xEA, PUSH_WEB_INFO = 0xEB,
-  PUSH_FX_STATUS = 0xEC, PUSH_FX_DATA = 0xED,
+  PUSH_FX_STATUS = 0xEC, PUSH_FX_DATA = 0xED, PUSH_LIVE_REC = 0xEE,
 };
 static const size_t FRAME_MAX = 176, REC_HDR = 25, PART_MAX = FRAME_MAX - REC_HDR;   // 151 raw bytes per part
 static const uint32_t PUSH_GAP_MS = 70;   // the stock BLE link sends one queued frame per 60 ms: leave its queue room
@@ -49,8 +51,6 @@ enum : uint8_t {
 static const size_t FX_DATA_HDR = 5, FX_DATA_MAX = 170 - FX_DATA_HDR;   // FX_DATA frames are at most 170 bytes: 165 data bytes (app PROTOCOL.md s18)
 static const uint32_t FX_SECTOR = 4096, FX_ACK_EVERY = 4096;
 static const uint32_t FX_IDLE_ABORT_MS = 10UL * 60UL * 1000UL;   // a partial upload nobody resumes is dropped after 10 min
-static const char* LOG_BIN = "/mslog.bin";   // MSUplink.cpp LOG_PATH / LOG_OLD
-static const char* LOG_OLD = "/mslog.old";
 static const char* SD_PACK = "/maps/map.msmp";   // MSMapPack.cpp
 static const char* SD_TMP = "/maps/map.tmp";
 
@@ -268,9 +268,9 @@ static void fx_commit() {   // after FX_END with every byte here; the VERIFY sta
   Serial.printf("FX done: %s\n", fx.msg);
 }
 
-// ---------------------------------------------------------------- download: the packet log, /mslog.old then /mslog.bin
-static uint32_t file_size(const char* p) { File f = SPIFFS.open(p, FILE_READ); uint32_t n = f ? f.size() : 0; if (f) f.close(); return n; }
-
+// ---------------------------------------------------------------- download: the packet log
+// Streamed from the journal (MSJournal, partition "mslog") in the old "mslog-v1" byte format, oldest record first, so
+// the app's offline analyzer reads it unchanged.
 static void fx_begin_log() {
   if (fx_open() && fx_upload()) { fx.err = FE_BUSY; fx_status("An upload is running: send FX_ABORT first."); return; }
   bool changed = fx.pack_changed;
@@ -278,28 +278,19 @@ static void fx_begin_log() {
   fx = Fx();
   fx.pack_changed = changed;
   fx.kind = FX_LOG; fx.last_rx = millis();
-  MSUplink::flushNow();
-  fx.old_sz = file_size(LOG_OLD); fx.bin_sz = file_size(LOG_BIN);
-  fx.total = fx.old_sz + fx.bin_sz;
+  fx.total = MSJournal::exportBegin();
   fx.buf = (uint8_t*)ps_malloc_(FX_SECTOR);
   if (!fx.buf) { fx_fail(FE_MEMORY, "Not enough memory for the transfer."); return; }
   fx.state = fx.total ? FS_READY : FS_DONE;   // READY (total = log size) goes out first, then the data from offset 0
   fx_status(fx.total ? "Sending the packet log" : "The packet log is empty");
-  Serial.printf("FX log download %lu + %lu bytes\n", (unsigned long)fx.old_sz, (unsigned long)fx.bin_sz);
+  Serial.printf("FX log download %lu bytes\n", (unsigned long)fx.total);
 }
 
-static bool fx_fill() {   // read-ahead at fx.off (never across the two files)
-  bool in_old = fx.off < fx.old_sz;
-  if (file_size(LOG_OLD) != fx.old_sz || file_size(LOG_BIN) < fx.bin_sz) {   // the log rotated meanwhile
-    fx_fail(FE_LOG_CHANGED, "The log rotated during the download. Start it again.");
-    return false;
-  }
-  File f = SPIFFS.open(in_old ? LOG_OLD : LOG_BIN, FILE_READ);
-  uint32_t at = in_old ? fx.off : fx.off - fx.old_sz, end = in_old ? fx.old_sz : fx.bin_sz;
-  uint32_t want = end - at; if (want > FX_SECTOR) want = FX_SECTOR;
-  bool ok = f && f.seek(at) && f.read(fx.buf, want) == want;
-  if (f) f.close();
-  if (!ok) { fx_fail(FE_WRITE, "Could not read the log."); return false; }
+static bool fx_fill() {   // read-ahead at fx.off
+  uint32_t want = fx.total - fx.off; if (want > FX_SECTOR) want = FX_SECTOR;
+  int got = MSJournal::exportRead(fx.off, fx.buf, want);
+  if (got < 0) { fx.buf_n = 0; return false; }   // the journal is busy: next round
+  if ((uint32_t)got != want) { fx_fail(FE_LOG_CHANGED, "The log changed during the download. Start it again."); return false; }
   fx.buf_base = fx.off; fx.buf_n = want;
   return true;
 }
@@ -333,7 +324,10 @@ public:
   bool isConnected() const override { return in->isConnected(); }
   void loop() override { in->loop(); }
   bool isWriteBusy() const override { return in->isWriteBusy(); }
-  size_t writeFrame(const uint8_t src[], size_t len) override { return in->writeFrame(src, len); }
+  size_t writeFrame(const uint8_t src[], size_t len) override {
+    if (len && !MSRoute::deliver(this, src)) return len;   // a reply to another link's command (MSRoute)
+    return in->writeFrame(src, len);
+  }
 
   size_t checkRecvFrame(uint8_t dest[]) override {
     fx_tick();
@@ -344,8 +338,8 @@ public:
     uint32_t t0 = millis();
     for (int i = 0; i < rounds; i++) {
       size_t n = in->checkRecvFrame(dest);   // (the stock BLE link also sends its queued frames from here)
-      if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_FX_ABORT) { handle(dest, n); n = 0; }
-      else if (n > 0) return n;              // a MeshCore command: it replies this round, we wait
+      if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_FX_ABORT) { ms_session = true; handle(dest, n); n = 0; }
+      else if (n > 0) { MSRoute::onCommand(this, dest[0]); return n; }   // a MeshCore command: it replies this round, we wait
       if (!in->isConnected()) { reset(); was_web = false; if (MSUplink::phoneLive()) MSUplink::setPhoneLive(false); fx_link_lost(); return 0; }
       pump();
       if (millis() - t0 > 12) break;
@@ -367,8 +361,18 @@ private:
   bool done_due = false;
   // web info pushes on change
   bool was_web = false, web_due = false, info_due = false;
+  // hand off v2: live record pushes
+  bool v2 = false;
+  uint32_t live_seq = 0;
+  MSUplink::HandRec lrec;
+  bool have_live = false;
+  uint8_t lpart = 0, lparts = 0;
 
-  void reset() { st = IDLE; out_len = 0; have_rec = false; done_due = false; info_due = false; web_due = false; }
+  // S8: MeshSonar frames go only to a link that sent a MeshSonar command (0xE0-0xE7) in this connection. The official
+  // MeshCore app (or any other companion) never asked for WEB_INFO and must never get one unasked.
+  bool ms_session = false;
+
+  void reset() { ms_session = false; st = IDLE; out_len = 0; have_rec = false; done_due = false; info_due = false; web_due = false; v2 = false; have_live = false; }
 
   bool fx_turn = false;          // FX and the backlog take turns when both have frames
 
@@ -396,7 +400,7 @@ private:
     if (fx.commit_due) { fx.commit_due = false; fx_commit(); return fx_frame(); }
     if (fx.kind == FX_LOG && fx.state == FS_RECV) {
       if (fx.off >= fx.total) { fx.state = FS_DONE; fx_free_bufs(); fx_status("Packet log sent: %lu bytes", (unsigned long)fx.total); return fx_frame(); }
-      if (fx.off < fx.buf_base || fx.off >= fx.buf_base + fx.buf_n) { if (!fx_fill()) return fx_frame(); }
+      if (fx.off < fx.buf_base || fx.off >= fx.buf_base + fx.buf_n) { if (!fx_fill()) return fx.state == FS_RECV ? false : fx_frame(); }   // busy journal: next round
       uint32_t take = fx.buf_base + fx.buf_n - fx.off; if (take > fx.chunk) take = fx.chunk;
       out[0] = PUSH_FX_DATA; put32(out + 1, fx.off);
       memcpy(out + FX_DATA_HDR, fx.buf + (fx.off - fx.buf_base), take);
@@ -427,7 +431,19 @@ private:
     switch (f[0]) {
       case CMD_BK_INFO:
         info_due = true;   // answered when no transfer is running (pump)
-        MSUplink::setPhoneLive(MSUplink::shareMode() == MSUplink::SHARE_HANDOFF);
+        if (n >= 2 && f[1] >= 2) {
+          // v2 app (journal + ack): every packet stays in the backlog until the app acks it, and each new one is pushed
+          // at once as PUSH_LIVE_REC with the radio's seq and time. A packet published live and later from the backlog
+          // carries the same timestamp, so the server's key drops the second copy. Nothing is lost while the app is in
+          // the background.
+          if (!v2) live_seq = MSUplink::newestSeq();
+          v2 = true;
+          MSUplink::setPhoneLive(false);
+        } else {
+          // v1 app (0.49 and older): it publishes LOG_RX live itself, so records heard now are not backlog
+          v2 = false;
+          MSUplink::setPhoneLive(MSUplink::shareMode() == MSUplink::SHARE_HANDOFF);
+        }
         break;
       case CMD_BK_GET: {
         if (n < 6) break;
@@ -493,9 +509,20 @@ private:
     }
   }
 
+  // BK_REC layout (docs/handoff-protocol.md), also used for PUSH_LIVE_REC
+  void rec_frame(uint8_t code, const MSUplink::HandRec& r, uint8_t pt, uint8_t pts) {
+    size_t off = (size_t)pt * PART_MAX, take = r.len > off ? r.len - off : 0;
+    if (take > PART_MAX) take = PART_MAX;
+    out[0] = code; put32(out + 1, r.seq); put32(out + 5, r.ts); put16(out + 9, r.ms);
+    put32(out + 11, (uint32_t)r.lat); put32(out + 15, (uint32_t)r.lon);
+    out[19] = (uint8_t)r.snr4; out[20] = (uint8_t)r.rssi; out[21] = r.kind; out[22] = pt; out[23] = pts; out[24] = r.len;
+    if (take) memcpy(out + REC_HDR, r.raw + off, take);
+    out_len = REC_HDR + take;
+  }
+
   void info_resp(uint32_t oldest_ts) {
     out[0] = PUSH_BK_INFO_RESP;
-    put32(out + 1, MSUplink::pendingCount()); put32(out + 5, oldest_ts);
+    put32(out + 1, MSUplink::phonePending()); put32(out + 5, oldest_ts);
     put32(out + 9, MSUplink::pendingFirst()); put32(out + 13, MSUplink::pendingLast());
     uint8_t m = MSUplink::shareMode();   // bitmask: 0x01 radio uploads over its own Wi-Fi, 0x02 hand off to the phone
     out[17] = m == MSUplink::SHARE_HANDOFF ? 0x03 : m == MSUplink::SHARE_LIVE ? 0x01 : 0x00;
@@ -503,7 +530,8 @@ private:
     // when the phone has no region picked; older apps ignore the extra bytes
     const char* ia = MSUplink::iata();
     memcpy(out + 18, ia && strlen(ia) == 3 ? ia : "\0\0\0", 3);
-    out_len = 21;
+    out[21] = 2;   // hand-off protocol version this radio speaks (2: journal + live records); older apps ignore it
+    out_len = 22;
   }
 
   void pump() {
@@ -513,7 +541,15 @@ private:
     fx_turn = true;
     if (!have_rec) {   // between records: web server state (asked for, or it came up / went down)
       bool on = MSWeb::running() && MSWifi::connected();
-      if (web_due || on != was_web) { web_due = false; web_info(); return; }
+      if (web_due || (ms_session && on != was_web)) { web_due = false; web_info(); return; }
+    }
+    if (v2 && st == IDLE && !info_due) {   // v2: push each new packet with its seq and time (whole record, all parts)
+      if (!have_live && MSUplink::liveAfter(live_seq, lrec)) { have_live = true; lpart = 0; lparts = lrec.len ? (uint8_t)((lrec.len + PART_MAX - 1) / PART_MAX) : 1; }
+      if (have_live) {
+        rec_frame(PUSH_LIVE_REC, lrec, lpart, lparts);
+        if (++lpart >= lparts) { have_live = false; live_seq = lrec.seq; }
+        return;
+      }
     }
     if (st == IDLE && info_due) {
       info_due = false;
@@ -541,11 +577,8 @@ private:
       if (have_rec) {
         size_t off = (size_t)part * PART_MAX, take = rec.len > off ? rec.len - off : 0;
         if (take > PART_MAX) take = PART_MAX;
-        out[0] = PUSH_BK_REC; put32(out + 1, rec.seq); put32(out + 5, rec.ts); put16(out + 9, rec.ms);
-        put32(out + 11, (uint32_t)rec.lat); put32(out + 15, (uint32_t)rec.lon);
-        out[19] = (uint8_t)rec.snr4; out[20] = (uint8_t)rec.rssi; out[21] = rec.kind; out[22] = part; out[23] = parts; out[24] = rec.len;
-        if (take) memcpy(out + REC_HDR, rec.raw + off, take);
-        out_len = REC_HDR + take;
+        (void)take;
+        rec_frame(PUSH_BK_REC, rec, part, parts);
         if (++part >= parts) { have_rec = false; sent++; last_sent = rec.seq; }
         return;
       }

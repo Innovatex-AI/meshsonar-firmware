@@ -21,7 +21,7 @@ jobs:
       - name: Fetch MeshCore tags (the pin check needs them)
         run: git -C core/MeshCore fetch --force --tags --depth=1 origin 'refs/tags/*:refs/tags/*'
       - name: MeshCore is an unmodified official tag
-        run: EXPECTED_TAG=companion-v1.18.0 scripts/check-core-pin.sh
+        run: EXPECTED_TAG=companion-v1.19.0 scripts/check-core-pin.sh
       - name: MeshCore companion files equal the pinned tag
         run: scripts/diff-companion.sh --stat
       - name: Licences (no GPL text, clean-room string check)
@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [meshsonar_heltec_v4_touch, meshsonar_heltec_v4_r8_touch, meshsonar_heltec_v4_touch_wifi]
+        env: [meshsonar_heltec_v4_touch, meshsonar_heltec_v4_r8_touch]
     steps:
       - uses: actions/checkout@v4
         with:

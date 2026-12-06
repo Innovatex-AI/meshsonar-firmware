@@ -24,4 +24,8 @@ namespace MSPlaces {
   // nearest place in the embedded list; false if the list is empty
   bool nearest(double lat, double lon, const char** name, const char** state, float* km);
   int  count();
+  // the table itself (sorted by latitude, 1/100 degree), for the map's town names
+  const int16_t* lats();
+  const int16_t* lons();
+  const char* name(int i);
 }

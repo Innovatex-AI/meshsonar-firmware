@@ -82,6 +82,6 @@ Each board build checks its own feed and only accepts images with its own board 
 Region packs for every US MeshSonar region are published in the shared `/firmware/maps/` folder (`release.py --map-dir`,
 default `dist/maps` from `tools/regionpacks.py`), with `index.json` (web flasher) and `index.txt` (the radio). The
 Install manifests write the default pack (`--default-region cmh`, or `--map-pack` when there is no `--map-dir`) from
-`../maps/` at the `maps` partition offset (0x610000); the Update manifests write no map, so Update keeps the radio's
+`../maps/` at the `maps` partition offset (0x590000 from 2.0.0; 0x610000 before); the Update manifests write no map, so Update keeps the radio's
 map. The flasher page's area picker rewrites either manifest in the browser to write the chosen region's pack, or none.
 `<board>/partitions.json` gives the page the partition offset and size. More in `docs/map-packs.md`.

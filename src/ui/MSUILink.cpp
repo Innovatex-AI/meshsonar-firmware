@@ -31,7 +31,7 @@ static void link_rebuild() { lk_built_sig = -1; lv_async_call(async_rebuild, nul
 static void link_back(lv_event_t* e) {
   (void)e;
   if (lk_mode == 1) { lk_mode = 0; link_rebuild(); return; }
-  showPage(P_SETTINGS);
+  nav_back();
 }
 
 // "ABCD EF01": the first 8 hex digits of a key, as the website lists it
@@ -129,8 +129,8 @@ static void act_cb(lv_event_t* e) {
   switch (id) {
     case 0: lk_mode = 1; link_rebuild(); break;
     case 1: promptText("Your radio's key (or its first 8+ characters)", "", typed_done); break;
-    case 2: askYesNo("Unlink this radio?", "It stops naming an owner when it logs in to MeshSonar. An owner you already accepted stays until you release it on the website.",
-                     "Unlink", "Keep", unlink_answer, nullptr); break;
+    case 2: askHold("Unlink this radio?", "It stops naming an owner when it logs in to MeshSonar. An owner you already accepted stays until you release it on the website.",
+                    "unlink", [](void*) { unlink_answer(true, nullptr); }, nullptr); break;
     case 3: MSUplink::setShare(true); link_rebuild(); break;
   }
 }
@@ -221,7 +221,7 @@ static void rebuild() {
   }
   build_status(lk_body);
   section(lk_body, MSUplink::linked() ? "CHANGE" : "LINK THIS RADIO");
-  action_row(lk_body, 0, "Pick my radio from contacts", C_TEXT);
+  action_row(lk_body, 0, "Pick from contacts", C_TEXT);
   action_row(lk_body, 1, "Type my radio's key", C_TEXT);
   if (MSUplink::linked()) action_row(lk_body, 2, "Unlink", C_DANGER);
   if (!MSUplink::shareOn()) action_row(lk_body, 3, "Turn on sharing with MeshSonar", C_ACCENT);

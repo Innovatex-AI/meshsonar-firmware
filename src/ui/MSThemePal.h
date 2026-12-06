@@ -1,0 +1,81 @@
+// MeshSonar colour themes (Settings > Theme), pure data and maths (no LVGL, no Arduino), so the native unit tests can
+// check every theme's contrast (test/test_theme). MSTheme.cpp copies the chosen palette into the MSUI colour variables.
+//
+//   Dark          the default. v2 (2026-12-06): deeper page colour and lighter cards with a visible outline, so the
+//                 layers read apart (Andy: "monochrome looking, no definition between stuff"). Oranges, greens
+//                 and blues only (Andy: "the teal and purple is ugly"): orange accent, blue chats and rooms, green
+//                 map and good signal, amber repeaters
+//   Amber night   amber and red on black with no blue at all, for night driving (keeps night vision, no glare)
+//   High contrast white on black, cyan accent, white 2 px outlines on cards and buttons (bright sun, weak eyes)
+//
+// Contrast rule (WCAG 2.x relative luminance): body text pairs >= 4.5:1, the deliberately dim "old" colour >= 3:1.
+#pragma once
+#include <stdint.h>
+#include <math.h>
+
+namespace MSTheme {
+
+enum Id : uint8_t { DARK = 0, AMBER = 1, CONTRAST = 2, COUNT = 3 };
+
+struct Pal {
+  const char* name;
+  uint32_t bg, surf, surf_hi, surf_hst, outline, text, muted;
+  uint32_t accent, on_accent, accent_ct, on_accent_ct;
+  uint32_t danger, beacon, heard, good, dim;
+  uint32_t chat, room, sensor, ack, chan;   // map marker and pulse kinds (MSUIMap)
+  uint32_t chart_bar;                       // sonar chart bars that are not the current hour
+  uint8_t border;                           // card / button outline width in px
+};
+
+static const Pal PALS[COUNT] = {
+  { "Dark",
+    0x070C11, 0x131C26, 0x1C2834, 0x263443, 0x314254, 0xF0F4F7, 0x9AA8B5,
+    0xFF8C42, 0x1F0E00, 0x4A2810, 0xFFD3B0,
+    0xFF5D5D, 0xFFB547, 0x3FB950, 0x5BD67A, 0x5E7584,
+    0x4DA3FF, 0x8EC5FF, 0x8BE07A, 0x7BE07A, 0x6EC1FF,
+    0x3A4A5C, 1 },
+  { "Amber night",
+    0x000000, 0x140A00, 0x1F1000, 0x2E1800, 0x5A3000, 0xFFB000, 0xD08800,
+    0xFF8000, 0x000000, 0x4A2200, 0xFFC800,
+    0xFF3000, 0xFFD000, 0xE6C200, 0xF0D000, 0xA06A00,
+    0xFFC000, 0xFF7000, 0xE0E000, 0xE0E000, 0xFF9800,
+    0x5A3000, 1 },
+  { "High contrast",
+    0x000000, 0x000000, 0x141414, 0x2A2A2A, 0xFFFFFF, 0xFFFFFF, 0xE0E0E0,
+    0x00F0FF, 0x000000, 0x004A55, 0xFFFFFF,
+    0xFF6060, 0xFFD000, 0x50FF70, 0x50FF70, 0xB8B8B8,
+    0x60B8FF, 0xC8A0FF, 0x90FF80, 0x90FF80, 0xD090FF,
+    0x707070, 2 },
+};
+
+inline const char* name(int t) { return (t >= 0 && t < COUNT) ? PALS[t].name : "?"; }
+
+// WCAG 2.x relative luminance of 0xRRGGBB, 0..1
+inline double channel_lin(uint32_t c8) {
+  double c = c8 / 255.0;
+  return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+inline double luminance(uint32_t rgb) {
+  return 0.2126 * channel_lin((rgb >> 16) & 0xFF) + 0.7152 * channel_lin((rgb >> 8) & 0xFF) + 0.0722 * channel_lin(rgb & 0xFF);
+}
+// contrast ratio 1..21 (order does not matter)
+inline double contrast(uint32_t a, uint32_t b) {
+  double la = luminance(a), lb = luminance(b);
+  if (la < lb) { double t = la; la = lb; lb = t; }
+  return (la + 0.05) / (lb + 0.05);
+}
+
+// The offline map is 4-bit tiles with a 16-colour RGB565 palette (MSMapPack). Amber night recolours that palette:
+// each colour's brightness becomes an amber of the same brightness (red = Y, green = 0.55 Y, no blue). Other themes keep
+// the map's own colours.
+inline uint16_t map565(int theme, uint16_t c) {
+  if (theme != AMBER) return c;
+  int r = ((c >> 11) & 0x1F) * 255 / 31, g = ((c >> 5) & 0x3F) * 255 / 63, b = (c & 0x1F) * 255 / 31;
+  int y = (r * 54 + g * 183 + b * 19) >> 8;            // Rec. 709 weights, 0..255
+  int ar = y, ag = (y * 141) >> 8;                       // 0.55
+  return (uint16_t)(((ar >> 3) << 11) | ((ag >> 2) << 5));
+}
+// the map view's background (no tile) as 0xRRGGBB
+inline uint32_t map_bg(int theme) { return theme == AMBER ? 0x0C0600 : (theme == CONTRAST ? 0x000000 : 0x0D1B26); }
+
+}  // namespace MSTheme

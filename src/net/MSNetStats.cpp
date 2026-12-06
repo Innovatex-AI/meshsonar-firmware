@@ -4,6 +4,7 @@
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include "MSMapNet.h"
+#include "MSRegions.h"
 #include <esp_http_client.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
@@ -46,6 +47,8 @@ void refreshIfOlder(uint32_t sec) {
   force = true;
 }
 void refreshNow() { force = true; }
+static bool pos_gps = false;
+void setPositionGps(bool gps) { pos_gps = gps; }
 void forgetRegion() { need_region = true; force = true; }
 const char* manualRegion() { return manual; }
 void setManualRegion(const char* in) {
@@ -83,7 +86,16 @@ void setPosition(bool valid, double lat, double lon) {
   if (!loaded) load();
   bool was = pos_valid;
   pos_valid = valid; pos_lat = lat; pos_lon = lon;
-  if (!valid || manual[0]) return;   // a region the owner picked never changes by itself
+  if (valid && manual[0] && pos_gps && cur.slug[0] && (strcasecmp(cur.slug, manual) == 0 || strcasecmp(cur.code, manual) == 0)) {
+    // a region set by hand used to hold for ever: Andy's V4 kept "ord" (set in Chicago) for a day in Columbus. A GPS
+    // fix more than ~100 km outside that region now hands the choice back to the position.
+    const float m = 1.0f;
+    if (lon < cur.bbox[0] - m || lon > cur.bbox[2] + m || lat < cur.bbox[1] - m || lat > cur.bbox[3] + m) {
+      Serial.printf("NETSTATS GPS fix %.3f,%.3f is far outside the region set by hand (%s): back to automatic\n", lat, lon, manual);
+      setManualRegion("");
+    }
+  }
+  if (!valid || manual[0]) return;   // a region the owner picked holds while the radio is in or near it
   if (!was && region_by_code) need_region = true;   // first position: pick by position rather than by code
   if (cur.slug[0] && !region_by_code) {
     const float m = 0.2f;   // about 20 km outside the box: the radio has moved to another region
@@ -136,6 +148,7 @@ static bool ends(const char* t, const char* suf) { size_t a = strlen(t), b = str
 
 static void region_done(Scan& s) {
   if (!s.slug[0] || s.nb != 4) return;
+  MSRegions::collectAdd(s.code, s.bb);   // the radio keeps every region's box for offline use (MSRegions)
   if (s.want_slug[0] && !s.by_slug && (strcasecmp(s.slug, s.want_slug) == 0 || strcasecmp(s.code, s.want_slug) == 0)) {
     s.by_slug = true; strcpy(s.m_code, s.code); strcpy(s.m_slug, s.slug); strcpy(s.m_name, s.name); memcpy(s.m_bb, s.bb, sizeof(s.bb));
   }
@@ -197,7 +210,9 @@ static bool resolve_region() {
   strncpy(sc->want, MSUplink::iata(), sizeof(sc->want) - 1);
   strncpy(sc->want_slug, manual, sizeof(sc->want_slug) - 1);
   char url[96]; snprintf(url, sizeof(url), "%s/v1/regions", HOST);
+  MSRegions::collectBegin();
   int st = http_get(url, scan_chunk, sc);
+  if (st == 200 && sc->done) MSRegions::collectCommit(rtc_clock.getCurrentTime());   // whole list read (up to "groups")
   if (st != 200) { snprintf(task_state, sizeof(task_state), st < 0 ? "Can't reach MeshSonar" : "MeshSonar answered %d", st); return false; }
   const char *c, *sl, *nm; const float* bb;
   if (manual[0]) {
@@ -293,7 +308,10 @@ static void fetch_task(void*) {
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   bool ok = true;
   task_state[0] = 0;
-  if (need_region || !work.slug[0]) { ok = resolve_region(); if (ok) need_region = false; }
+  // the region list is also read when the radio's saved copy (MSRegions) is missing or a day old
+  uint32_t t = rtc_clock.getCurrentTime();
+  bool table_old = MSRegions::count() == 0 || (t > 1700000000 && t - MSRegions::savedAt() > 86400);
+  if (need_region || !work.slug[0] || table_old) { ok = resolve_region(); if (ok) need_region = false; }
   if (ok) ok = fetch_summary();
   task_ok = ok;
   task_hw = uxTaskGetStackHighWaterMark(nullptr);
@@ -307,6 +325,12 @@ static void fetch_task(void*) {
 void loop() {
   if (!loaded) load();
   uint32_t now = millis();
+  // the uplink files packets under this region: by position or by hand only (by code is our own IATA, circular)
+  { // a region set by hand counts only once the loaded region is that one (before, a stale saved region was used)
+    bool man_ok = manual[0] && (strcasecmp(cur.slug, manual) == 0 || strcasecmp(cur.code, manual) == 0);
+    bool trusted = cur.slug[0] && !need_region && (manual[0] ? man_ok : !region_by_code);
+    MSUplink::setRegion(cur.code, cur.bbox, trusted, manual[0] != 0);
+  }
   if (task_done) {
     task_done = false; task_running = false; done_ms = now;
     if (task_ok) {

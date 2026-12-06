@@ -1,3 +1,6 @@
+#include <esp_task_wdt.h>
+#include "MSFsWriter.h"
+#include "MSBoard.h"
 #include "UITask.h"
 #include "MSUI.h"
 #include "MSConsole.h"
@@ -5,6 +8,7 @@
 #include "MSHandoff.h"
 #include "MSRetry.h"
 #include "MSCmd.h"
+#include "MSScopes.h"
 #include "MSTcp.h"
 #include "MSSd.h"
 #include "MSDrive.h"
@@ -74,6 +78,8 @@ MSMsgX* UITask::xFor(uint32_t id) {
 }
 void UITask::xLoad() {
   if (!_x) return;
+  { char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", MSX_PATH);   // a background replace cut short by a power loss
+    if (!SPIFFS.exists(MSX_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, MSX_PATH); }
   File f = SPIFFS.open(MSX_PATH, "r");
   if (!f) return;
   if (f.size() == (size_t)(4 + MSX_N * sizeof(MSMsgX))) {
@@ -85,11 +91,13 @@ void UITask::xLoad() {
 void UITask::xSaveIfDue() {
   if (!_x || !_x_dirty_ms || millis() - _x_dirty_ms < 5000) return;
   _x_dirty_ms = 0;
-  File f = SPIFFS.open(MSX_PATH, "w");
-  if (!f) return;
-  uint32_t head = _x_head; f.write((const uint8_t*)&head, 4);
-  f.write((const uint8_t*)_x, MSX_N * sizeof(MSMsgX));
-  f.close();
+  // written by the background writer (MSFsWriter): a 1-2 s SPIFFS stall here froze the screen and the mesh
+  size_t n = 4 + MSX_N * sizeof(MSMsgX);
+  uint8_t* b = (uint8_t*) heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!b) { _x_dirty_ms = millis(); return; }
+  uint32_t head = _x_head; memcpy(b, &head, 4); memcpy(b + 4, _x, MSX_N * sizeof(MSMsgX));
+  if (!MSFs::replace(MSX_PATH, b, n)) _x_dirty_ms = millis();   // queue full: try again in 5 s
+  heap_caps_free(b);
 }
 static void x_from_packet(MSMsgX* x, mesh::Packet* pkt) {
   if (!x || !pkt) return;
@@ -101,7 +109,21 @@ static void x_from_packet(MSMsgX* x, mesh::Packet* pkt) {
 }
 
 // ------------------------------------------------------------------ start-up
-void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
+void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+                   void* /*mesh: the_mesh global is used*/, uint32_t /*ble_pin*/, const char* /*fw_version*/,
+                   const char* /*fw_build_date*/) {
+  _interfaceManager = serial;
+  MSBoard::begin();   // board facts, FEM type, restart record (before anything that can crash)
+  MSFs::begin();      // flash writes off the main loop
+  // Main-loop watchdog: if the loop (UI, mesh, drive) ever stops for 20 s the radio restarts by itself and Device info
+  // shows "task watchdog" with the page it was on, instead of hanging until someone presses reset. 20 s, not the 5 s
+  // default: the heaviest normal work in the loop (message store compaction, Bluetooth file writes) takes a few seconds.
+  esp_task_wdt_init(20, true);
+  enableLoopWDT();
+  // USB serial (HWCDC) keeps the framework's 100 ms write timeout: it is bounded (a write never waits longer for a
+  // computer that stops reading). 10 ms was tried and makes HWCDC drop data whenever the computer pauses for >10 ms.
+  // Large output (screenshots) goes through MSUI shot_write, which gives up after 2 s without progress.
+  _recent = (AdvertPath*) calloc(RECENT_N, sizeof(AdvertPath));
   // malloc() of 1 KB and up prefers PSRAM (the default threshold is 4 KB); internal RAM is kept for Wi-Fi, Bluetooth and DMA
   heap_caps_malloc_extmem_enable(128);
   s_self = this;
@@ -159,40 +181,41 @@ MSMessage* UITask::findById(uint32_t id) {
   return nullptr;
 }
 
+// Message store writes go through the background writer (MSFsWriter, in order): appends, update records and the
+// compaction (the whole ring as one fresh file) never stall the main loop. The file size is tracked here.
+static int32_t s_msg_file = -1;
 void UITask::persistAdd(const MSMessage& m) {
-  File f = SPIFFS.open(MSG_PATH, FILE_APPEND);
-  if (!f) return;
-  if (f.size() > MSG_FILE_MAX) {   // compact: rewrite the ring (newest MS_MAX_MESSAGES) as one fresh file
-    f.close();
-    File g = SPIFFS.open("/msgs.tmp", FILE_WRITE);
-    if (g) {
-      for (int i = 0; i < _msg_count; i++) { const MSMessage* x = message(i); if (x->id == m.id) continue; g.write('M'); g.write((const uint8_t*)x, sizeof(MSMessage)); }
-      g.close();
-      SPIFFS.remove(MSG_PATH);
-      SPIFFS.rename("/msgs.tmp", MSG_PATH);
+  if (s_msg_file < 0) { File f = SPIFFS.open(MSG_PATH, FILE_READ); s_msg_file = f ? (int32_t)f.size() : 0; if (f) f.close(); }
+  if ((size_t)s_msg_file > MSG_FILE_MAX) {   // compact: the ring (newest MS_MAX_MESSAGES) as one fresh file
+    size_t n = (size_t)_msg_count * (1 + sizeof(MSMessage));
+    uint8_t* b = (uint8_t*) heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (b) {
+      size_t o = 0;
+      for (int i = 0; i < _msg_count; i++) { const MSMessage* x = message(i); if (x->id == m.id) continue; b[o++] = 'M'; memcpy(b + o, x, sizeof(MSMessage)); o += sizeof(MSMessage); }
+      if (MSFs::replace(MSG_PATH, b, o)) s_msg_file = (int32_t)o;
+      heap_caps_free(b);
     }
-    f = SPIFFS.open(MSG_PATH, FILE_APPEND);
-    if (!f) return;
   }
-  f.write('M');
-  f.write((const uint8_t*)&m, sizeof(MSMessage));
-  f.close();
+  uint8_t rec[1 + sizeof(MSMessage)];
+  rec[0] = 'M'; memcpy(rec + 1, &m, sizeof(MSMessage));
+  if (MSFs::append(MSG_PATH, rec, sizeof(rec))) s_msg_file += sizeof(rec);
 }
 
 void UITask::persistUpdate(const MSMessage& m) {
-  File f = SPIFFS.open(MSG_PATH, FILE_APPEND);
-  if (!f) return;
   uint8_t u[16];
   u[0] = 'U';
   memcpy(u + 1, &m.id, 4);
   u[5] = m.status; u[6] = m.attempt; u[7] = m.flags;
   memcpy(u + 8, &m.timeout_ms, 4);
   memcpy(u + 12, &m.ack, 4);
-  f.write(u, 16);
-  f.close();
+  if (MSFs::append(MSG_PATH, u, 16)) s_msg_file += 16;
 }
 
 void UITask::loadStore() {
+  // A compaction writes /msgs.tmp, removes the store, then renames: a power cut between the last two steps leaves only
+  // the complete .tmp. Finish the rename so the history is not lost.
+  if (!SPIFFS.exists(MSG_PATH) && SPIFFS.exists("/msgs.tmp")) SPIFFS.rename("/msgs.tmp", MSG_PATH);
+  { char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", MSG_PATH); if (!SPIFFS.exists(MSG_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, MSG_PATH); }
   File f = SPIFFS.open(MSG_PATH, FILE_READ);
   if (!f) return;
   MSMessage tmp;
@@ -295,7 +318,18 @@ int UITask::unreadFor(uint8_t kind, const uint8_t* key) const {
   return n;
 }
 
+uint16_t UITask::battMv() {
+  static uint16_t mv = 0; static uint32_t at = 0;
+  if (!_board) return 0;
+  if (!at || millis() - at > 20000) { mv = _board->getBattMilliVolts(); at = millis() | 1; }
+  return mv;
+}
+
+// Unread count, cached until something changes (_seq: a message added, read marks moved, a status change). It loops
+// over all 300 messages in PSRAM against up to 64 read marks, and the status bar, nav badge and Home asked every second.
 int UITask::unread() const {
+  static uint32_t c_seq = 0xFFFFFFFF, c_at = 0; static int c_n = 0;
+  if (c_seq == _seq && millis() - c_at < 5000) return c_n;
   int n = 0;
   for (int i = 0; i < _msg_count; i++) {
     const MSMessage* m = message(i);
@@ -304,6 +338,7 @@ int UITask::unread() const {
     uint8_t ck = convKindOf(m->kind);
     if (m->id > readMark(ck, m->key)) n++;
   }
+  c_seq = _seq; c_at = millis(); c_n = n;
   return n;
 }
 
@@ -459,7 +494,19 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const c
 void UITask::onQueueSizeChanged(int msgcount) { (void)msgcount; _seq++; }
 
 void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) {
-  (void)contact; (void)is_new; (void)path_len; (void)path;
+  (void)is_new;
+  if (_recent && path && mesh::Packet::isValidPathLen(path_len)) {   // as MeshCore 1.18 MyMesh::onDiscoveredContact
+    AdvertPath* p = _recent;
+    uint32_t oldest = 0xFFFFFFFF;
+    for (int i = 0; i < RECENT_N; i++) {
+      if (memcmp(_recent[i].pubkey_prefix, contact.id.pub_key, sizeof(AdvertPath::pubkey_prefix)) == 0) { p = &_recent[i]; break; }
+      if (_recent[i].recv_timestamp < oldest) { oldest = _recent[i].recv_timestamp; p = &_recent[i]; }
+    }
+    memcpy(p->pubkey_prefix, contact.id.pub_key, sizeof(p->pubkey_prefix));
+    strncpy(p->name, contact.name, sizeof(p->name) - 1); p->name[sizeof(p->name) - 1] = 0;
+    p->recv_timestamp = the_mesh.getRTCClock()->getCurrentTime();
+    p->path_len = mesh::Packet::copyPath(p->path, path, path_len);
+  }
   _seq++;
   MSUI::onEvent(MSUI::EV_NODES);
 }
@@ -480,6 +527,7 @@ void UITask::onACKRecv(uint32_t ack_crc) {
 }
 
 void UITask::onControlDataRecv(const mesh::Packet* pkt) {
+  MSScopes::onControl(pkt);   // region discovery (its own tag)
   if (pkt->payload_len < 14 || (pkt->payload[0] & 0xF0) != CTL_TYPE_NODE_DISCOVER_RESP) return;
   if (memcmp(&pkt->payload[2], &_disc_tag, 4) != 0) return;
   for (int i = 0; i < _ndisc; i++) if (memcmp(_disc[i].prefix, &pkt->payload[6], 8) == 0) return;
@@ -510,17 +558,30 @@ void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, ui
 }
 
 // ------------------------------------------------------------------ outgoing
+static_assert(MAX_TEXT_LEN == MSRetry::MESHCORE_MAX_TEXT, "MSRetry::attemptFits assumes MeshCore's MAX_TEXT_LEN");
+
+// One try of an outgoing DM (MSRetry: the cycle counts in m->flags, the wire attempt number in m->attempt).
 bool UITask::sendAttempt(MSMessage* m) {
   ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
   if (c == nullptr) { m->status = MS_FAILED; return false; }
-  if (MSRetry::floodThisAttempt(m->attempt)) the_mesh.resetPathTo(*c);   // last try: forget the stored route and flood, like the official app
+  MSRetry::Cycle cy = MSRetry::unpack(m->flags);
+  MSRetry::Plan plan = MSRetry::next(cy, c->out_path_len != OUT_PATH_UNKNOWN);
+  if (plan == MSRetry::P_FAIL || !MSRetry::attemptFits(m->attempt, strlen(m->text))) { m->status = MS_FAILED; return false; }
+  if (plan == MSRetry::P_RESET_FLOOD) the_mesh.resetPathTo(*c);   // the stored route failed 3 times: forget it and flood
   uint32_t expected_ack = 0, est_timeout = 0;
   int rc = the_mesh.sendMessage(*c, m->ts, m->attempt, m->text, expected_ack, est_timeout);
   m->ack = expected_ack;
   m->sent_ms = millis();
-  m->timeout_ms = MSRetry::timeoutFor(est_timeout);   // firmware estimate plus 20 %
-  if (rc == MSG_SEND_FAILED) m->status = MS_FAILED;
-  else m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+  if (rc == MSG_SEND_FAILED) { m->status = MS_FAILED; m->timeout_ms = 0; }
+  else {
+    m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+    MSRetry::count(cy, rc == MSG_SEND_SENT_FLOOD);
+    m->flags = MSRetry::pack(m->flags, cy);
+    uint32_t rnd = 0; the_mesh.getRNG()->random((uint8_t*)&rnd, sizeof(rnd));
+    m->timeout_ms = MSRetry::waitFor(est_timeout, MSRetry::tries(cy) - 1, rnd);   // estimate +20 %, growing, jittered
+  }
+  Serial.printf("DM %s try %d (%s, attempt %u): %s, wait %lu ms\n", m->peer, MSRetry::tries(cy), plan == MSRetry::P_RESET_FLOOD ? "route reset" : "send",
+                m->attempt, rc == MSG_SEND_FAILED ? "failed" : rc == MSG_SEND_SENT_FLOOD ? "flood" : "direct", (unsigned long)m->timeout_ms);
   if (MSMsgX* x = xFor(m->id)) {
     x->route = rc == MSG_SEND_SENT_FLOOD ? 1 : rc == MSG_SEND_FAILED ? 0 : 2;
     x->path_len = 0xFF;
@@ -542,6 +603,8 @@ bool UITask::sendDM(const uint8_t* key_prefix, const char* text) {
   strncpy(m->peer, c->name, sizeof(m->peer) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
   m->ts = rtc_clock.getCurrentTimeUnique();
+  MSRetry::Cycle cy = {}; cy.no_auto = !_auto_retry;
+  m->flags = MSRetry::pack(0, cy);
   bool ok = sendAttempt(m);
   persistAdd(*m);
   markRead(0, key_prefix);   // writing in a conversation reads it
@@ -549,11 +612,18 @@ bool UITask::sendDM(const uint8_t* key_prefix, const char* text) {
   return ok;
 }
 
+// "Send again" on a failed DM: a new cycle with the same timestamp and text, so a receiver that did get an earlier try
+// (only the ACK was lost) drops it as a repeat. The attempt number goes on counting so the packet is new on the air.
+// A text too long for MeshCore's extra attempt byte (over 158 bytes) after 4 tries gets a new timestamp instead.
 bool UITask::resend(uint32_t id) {
   MSMessage* m = findById(id);
   if (!m || m->kind != MK_DM_OUT) return false;
-  m->attempt = 0;
-  m->ts = rtc_clock.getCurrentTimeUnique();
+  if (m->status != MS_FAILED && m->status != MS_DELIVERED) return false;   // still trying
+  uint32_t nx = (uint32_t)m->attempt + 1;
+  if (MSRetry::attemptFits(nx, strlen(m->text))) m->attempt = (uint8_t)nx;
+  else { m->attempt = 0; m->ts = rtc_clock.getCurrentTimeUnique(); }
+  MSRetry::Cycle cy = {}; cy.no_auto = !_auto_retry;
+  m->flags = MSRetry::pack(m->flags, cy);
   bool ok = sendAttempt(m);
   persistUpdate(*m);
   _seq++;
@@ -570,7 +640,10 @@ bool UITask::sendChannel(int channel_idx, const char* text) {
   strncpy(m->sender, _prefs->node_name, sizeof(m->sender) - 1);
   strncpy(m->text, text, sizeof(m->text) - 1);
   m->ts = rtc_clock.getCurrentTimeUnique();
-  bool ok = the_mesh.sendGroupMessage(m->ts, d.channel, _prefs->node_name, m->text, strlen(m->text));
+  // a channel scope set on this radio (MSScopes) is applied here; otherwise MeshCore uses the radio's default scope
+  char scope[34]; MSScopes::Mode sm = MSScopes::channelScope(d.channel.secret, scope, sizeof(scope));
+  bool ok = sm == MSScopes::CH_DEFAULT ? the_mesh.sendGroupMessage(m->ts, d.channel, _prefs->node_name, m->text, strlen(m->text))
+                                       : MSScopes::sendGroup(sm, scope, m->ts, d.channel, _prefs->node_name, m->text);
   m->status = ok ? MS_SENT_FLOOD : MS_FAILED;
   m->sent_ms = millis();
   if (MSMsgX* x = xFor(m->id)) { x->route = 1; _x_dirty_ms = millis() | 1; }
@@ -627,9 +700,12 @@ void UITask::checkTimeouts() {
     }
     if (m->kind != MK_DM_OUT) continue;
     bool waiting = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
-    MSRetry::Action a = MSRetry::decide(waiting, m->attempt, now, m->sent_ms, m->timeout_ms);
+    MSRetry::Action a = MSRetry::decide(waiting, now, m->sent_ms, m->timeout_ms);
     if (a == MSRetry::WAIT) continue;
-    if (a == MSRetry::RETRY) { m->attempt++; sendAttempt(m); }   // retry: same text and timestamp, next attempt number
+    // the wait is over: another try when the policy has one (same text and timestamp, next attempt number)
+    ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
+    MSRetry::Plan plan = c ? MSRetry::next(MSRetry::unpack(m->flags), c->out_path_len != OUT_PATH_UNKNOWN) : MSRetry::P_FAIL;
+    if (plan != MSRetry::P_FAIL && m->attempt < 255) { m->attempt++; sendAttempt(m); }
     else m->status = MS_FAILED;
     persistUpdate(*m);
     _seq++;
@@ -749,21 +825,26 @@ static void wardriving_read_once() {
 }
 
 void UITask::loop() {
+  static uint32_t prev_end = 0;
+  uint32_t t0 = millis(), t;
+  if (prev_end) MSBoard::secAdd(MSBoard::SEC_MESH, t0 - prev_end);   // MeshCore's loop and the links, since our last pass
+  MSBoard::tick();
   cleanup_removed_once();
   wardriving_read_once();
 #ifdef BLE_PIN_CODE
   ble_pin_default_once();
 #endif
   static uint32_t next_check = 0;
-  if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
-  MSCmd::loop();   // one companion request at a time, with timeouts
-  MSConsole::loop();
-  MSUplink::loop();
-  MSTcp::loop();
-  MSDrive::loop(millis());
+  if (millis() > next_check) { MS_PROF("timeouts", checkTimeouts()); next_check = millis() + 500; }
+  t = millis(); MS_PROF("mscmd", MSCmd::loop()); MS_PROF("scopes", MSScopes::loop()); MS_PROF("sos", MSUI::sos_loop()); MSBoard::secAdd(MSBoard::SEC_CMD, millis() - t);
+  MSConsole::loop();   // not timed: console commands (page, shot) are diagnostics   // one companion request at a time
+  t = millis(); MSUplink::loop(); MSBoard::secAdd(MSBoard::SEC_UPLINK, millis() - t);
+  t = millis(); MSTcp::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
+  t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);
   if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
-  xSaveIfDue();
-  MSUI::loop();
+  t = millis(); xSaveIfDue(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
+  t = millis(); MSUI::loop(); MSBoard::secAdd(MSBoard::SEC_UI, millis() - t);
+  prev_end = millis();
 }
 
 // A repeater re-sending one of our channel messages: same encrypted payload, so decrypt it with the channel key and match
@@ -811,4 +892,31 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
     MSUI::onEvent(MSUI::EV_MESSAGE);
     return;
   }
+}
+
+// ------------------------------------------------------------------ MeshCore 1.19 replacements
+static int ms_sort_by_recent(const void* a, const void* b) {
+  uint32_t ta = ((const AdvertPath*) a)->recv_timestamp, tb = ((const AdvertPath*) b)->recv_timestamp;
+  return ta < tb ? 1 : (ta > tb ? -1 : 0);
+}
+
+int UITask::getRecentlyHeard(AdvertPath dest[], int max_num) {
+  if (!_recent) return 0;
+  if (max_num > RECENT_N) max_num = RECENT_N;
+  AdvertPath tmp[RECENT_N];
+  memcpy(tmp, _recent, sizeof(tmp));
+  qsort(tmp, RECENT_N, sizeof(tmp[0]), ms_sort_by_recent);
+  int n = 0;
+  for (int i = 0; i < max_num; i++) dest[n++] = tmp[i];
+  return n;
+}
+
+bool UITask::sendAdvert() {   // zero-hop self advert, as MeshCore 1.18 MyMesh::advert()
+  NodePrefs* p = the_mesh.getNodePrefs();
+  mesh::Packet* pkt = (p->advert_loc_policy == ADVERT_LOC_NONE)
+      ? the_mesh.createSelfAdvert(p->node_name)
+      : the_mesh.createSelfAdvert(p->node_name, ::sensors.node_lat, ::sensors.node_lon);
+  if (!pkt) return false;
+  the_mesh.sendZeroHop(pkt);
+  return true;
 }

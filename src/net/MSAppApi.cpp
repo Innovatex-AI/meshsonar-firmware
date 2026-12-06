@@ -9,6 +9,7 @@
 #include "MSWifi.h"
 #include "MSJOut.h"
 #include "MSUplink.h"
+#include "MSJournal.h"
 #include "MSOta.h"
 #include "MSToken.h"
 #include "MSMapIndex.h"
@@ -472,7 +473,7 @@ static void put_uplink(JOut& o) {
   o.key("log"); o.raw("{");
   o.kuint("heard", st.heard_total); o.kuint("heard_hour", st.heard_hour); o.kuint("sent", st.sent_total); o.kuint("sent_hour", st.sent_hour);
   o.kuint("pending", st.pending_old); o.kuint("backlog_sent", MSUplink::backlogSent()); o.kuint("backlog_max_s", MSUplink::backlogMax());
-  o.kuint("dropped", st.dropped); o.kuint("logged", st.logged); o.kuint("log_bytes", st.log_bytes); o.kuint("gps_points", st.gps_points);
+  o.kuint("dropped", st.dropped); o.kuint("logged", st.logged); o.kuint("log_bytes", st.log_bytes); o.kuint("gps_points", st.gps_points); o.kuint("lost", st.lost); o.kuint("expired", st.expired); o.kuint("no_position", st.resent);
   o.knum("best_snr", st.best_snr4 == -128 ? 0 : st.best_snr4 / 4);
   o.raw("}");
 }
@@ -480,7 +481,7 @@ static void put_uplink(JOut& o) {
 static void u_status(Ctx& c) {
   JOut& o = c.o;
   NodePrefs* pr = the_mesh.getNodePrefs();
-  int mv = MSUI::T ? MSUI::T->board()->getBattMilliVolts() : 0;
+  int mv = MSUI::T ? MSUI::T->battMv() : 0;
   o.raw("{");
   o.key("device"); o.raw("{");
   o.kstr("name", pr->node_name); o.kstr("key", key_hex); o.kstr("fw", MS_FW_VERSION); o.kstr("core", MS_CORE_VERSION);
@@ -539,9 +540,11 @@ static void h_uplink_set() {
 }
 
 // ================================================================== log (wardrive / packets)
-static const char* LOG_CUR = "/mslog.bin";
-static const char* LOG_OLD = "/mslog.old";
-static uint32_t file_size(const char* p) { File f = SPIFFS.open(p, FILE_READ); uint32_t n = f ? f.size() : 0; if (f) f.close(); return n; }
+// "current" is the journal (MSJournal, partition "mslog"), served in the same mslog-v1 bytes; "old" is the last SPIFFS
+// log of firmware 0.4 (read-only since the journal, absent on new radios).
+static const char* LOG_CUR = "journal";
+static const char* LOG_OLD = "/mslog.bin";
+static uint32_t file_size(const char* p) { if (p == LOG_CUR) return MSJournal::exportBegin(); File f = SPIFFS.open(p, FILE_READ); uint32_t n = f ? f.size() : 0; if (f) f.close(); return n; }
 
 static void u_log(Ctx& c) {
   JOut& o = c.o;
@@ -570,6 +573,24 @@ static void h_log_file() {
   if (!need_auth()) return;
   bool ok; const char* p = which_path(&ok);
   if (!ok) { send_err(400, "which is current or old."); return; }
+  if (p == LOG_CUR) {   // the journal, streamed in 4 KB pieces
+    uint32_t total = MSJournal::exportBegin();
+    if (!total) { send_err(404, "That log file is empty."); return; }
+    uint8_t* b = (uint8_t*)ps_alloc(4096);
+    if (!b) { send_err(503, "Out of memory."); return; }
+    srv->sendHeader("Content-Disposition", "attachment; filename=\"mslog.bin\"");
+    srv->sendHeader("Cache-Control", "no-store");
+    srv->setContentLength(total);
+    srv->send(200, "application/octet-stream", "");
+    for (uint32_t off = 0; off < total;) {
+      int n = MSJournal::exportRead(off, b, total - off > 4096 ? 4096 : total - off);
+      if (n < 0) { delay(5); continue; }
+      if (n == 0) break;
+      srv->sendContent((const char*)b, n); off += n;
+    }
+    free(b);
+    return;
+  }
   File f = SPIFFS.open(p, FILE_READ);
   if (!f || f.isDirectory()) { if (f) f.close(); send_err(404, "That log file is empty."); return; }
   char cd[64]; snprintf(cd, sizeof(cd), "attachment; filename=\"%s\"", p + 1);
@@ -619,16 +640,28 @@ static void h_log_records() {
   char* b = (char*)ps_alloc(cap); uint8_t* raw = (uint8_t*)ps_alloc(256);
   if (!b || !raw) { free(b); free(raw); send_err(503, "Out of memory."); return; }
   JOut o; o.init(b, cap);
-  File f = SPIFFS.open(p, FILE_READ);
-  uint32_t size = f ? f.size() : 0;
+  bool jr = p == LOG_CUR;
+  File f; if (!jr) f = SPIFFS.open(p, FILE_READ);
+  uint32_t size = jr ? MSJournal::exportBegin() : f ? (uint32_t)f.size() : 0;
   o.raw("{"); o.kstr("which", p == LOG_OLD ? "old" : "current"); o.kuint("size", size); o.kuint("off", off);
   o.key("records"); o.raw("[");
   uint32_t next = off; int n = 0; bool bad = false;
-  if (f && off < size) {
-    f.seek(off);
+  if ((jr || f) && off < size) {
+    if (!jr) f.seek(off);
     LogRec r;
     while (n < limit && o.n < cap - 1200) {
-      if (!read_rec(f, r, raw)) { if (next < size && size - next >= 24) bad = true; break; }
+      bool got;
+      if (jr) {   // journal: the same bytes, read through the export
+        uint8_t h[24];
+        got = MSJournal::exportRead(next, h, 24) == 24 && h[0] == 0xA5;
+        if (got) {
+          r.kind = h[1]; r.len = h[2]; r.snr4 = (int8_t)h[3];
+          memcpy(&r.seq, h + 4, 4); memcpy(&r.ts, h + 8, 4); memcpy(&r.ms, h + 12, 2);
+          r.rssi = (int8_t)h[14]; memcpy(&r.lat, h + 16, 4); memcpy(&r.lon, h + 20, 4);
+          got = !r.len || MSJournal::exportRead(next + 24, raw, r.len) == r.len;
+        }
+      } else got = read_rec(f, r, raw);
+      if (!got) { if (next < size && size - next >= 24) bad = true; break; }
       next += 24 + r.len;
       if (want >= 0 && r.kind != want) continue;
       put_rec(o, r, raw); n++;

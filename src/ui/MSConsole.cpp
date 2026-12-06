@@ -12,6 +12,7 @@
 #include "MSMapDl.h"
 #include "MSSd.h"
 #include "MSTcp.h"
+#include "MSInbox.h"
 #include "UITask.h"
 #include "MSUIPriv.h"
 #include "MSBuzzer.h"
@@ -258,6 +259,12 @@ static void run(char* cmd) {
     MSBoard::secPrint();
   } else if (strcmp(cmd, "loopreset") == 0) {
     MSBoard::loopResetStats(); Serial.println("OK");
+  } else if (strcmp(cmd, "inbox") == 0) {   // inbox: messages waiting for an app; inbox test N: N test messages; inbox save
+    if (arg && strncmp(arg, "test ", 5) == 0) Serial.printf("OK inbox test added=%d\n", MSInbox::injectTest(atoi(arg + 5)));
+    else if (arg && strcmp(arg, "save") == 0) { MSInbox::flush(); Serial.println("OK inbox save"); }
+    char b[200]; MSInbox::describe(b, sizeof(b)); Serial.println(b);
+  } else if (strcmp(cmd, "reboot") == 0) {   // restart (queued flash writes and the inbox are written first)
+    Serial.println("OK reboot"); Serial.flush(); delay(50); esp_restart();
   } else if (strcmp(cmd, "stats") == 0) {
     static const char* reasons[] = { "unknown", "power-on", "external", "software", "panic", "int-wdt", "task-wdt", "wdt", "deep-sleep", "brownout", "sdio", "usb", "jtag" };
     int rr = (int)esp_reset_reason();

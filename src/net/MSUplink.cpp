@@ -5,6 +5,7 @@
 #include "MSToken.h"
 #include "MSFsWriter.h"
 #include "MSRoute.h"
+#include "MSInbox.h"
 #include "MSBrokers.h"
 #include "MSPayload.h"
 #include "MSJournal.h"
@@ -280,11 +281,14 @@ public:
   size_t writeFrame(const uint8_t src[], size_t len) override {
     if (tap_debug) Serial.printf("TAP frame 0x%02X len %u\n", src[0], (unsigned)len);
     if (len > 3 && src[0] == 0x88) on_rx_frame(src, len);   // PUSH_CODE_LOG_RX_DATA: snr*4, rssi, raw packet
-    else if (len && MSRoute::deliver(this, src)) MSCmd::onFrame(src, len);   // replies to a phone app's commands are not ours
+    else if (len && MSRoute::deliver(this, src)) {            // replies to a phone app's commands are not ours
+      if (!MSInbox::tapFrame(src, len)) MSCmd::onFrame(src, len);   // the inbox's own pulls are not the UI's
+    }
     return len;
   }
   size_t checkRecvFrame(uint8_t dest[]) override {
     size_t n = MSCmd::takeFrame(dest);
+    if (n == 0) n = MSInbox::tapTake(dest);   // move MeshCore's RAM queue into the saved inbox (MSInbox.h)
     if (n > 0) MSRoute::onCommand(this, dest[0]);
     return n;
   }

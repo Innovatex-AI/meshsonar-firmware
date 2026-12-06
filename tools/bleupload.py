@@ -3,7 +3,9 @@
 docs/handoff-protocol.md (FX_BEGIN / FX_DATA / FX_END, FX_STATUS back). Same path the phone app uses.
 The first connect may make macOS ask for the radio's Bluetooth PIN.
 
-usage: tools/bleupload.py NAME_SUBSTRING FILE [--firmware] [--restart]
+usage: tools/bleupload.py NAME_SUBSTRING FILE [--firmware] [--restart] [--fast]
+--fast: write without response (v2 radios; the radio rewinds on a lost frame). Without it, every frame waits for its
+write response, which is safe on any radio but slow (about 1.6 KB/s from a Mac).
 """
 import asyncio, hashlib, struct, sys, time
 from bleak import BleakScanner, BleakClient
@@ -18,6 +20,7 @@ async def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     fw = "--firmware" in sys.argv
     restart = "--restart" in sys.argv
+    fast = "--fast" in sys.argv
     if len(args) < 2:
         print(__doc__); sys.exit(2)
     want, path = args[0].lower(), args[1]
@@ -73,7 +76,7 @@ async def main():
                     await asyncio.sleep(1); off = st["acked"]
                 continue
             part = data[off:off + CHUNK]
-            await c.write_gatt_char(NUS_RX, struct.pack("<BI", 0xE5, off) + part, response=True)
+            await c.write_gatt_char(NUS_RX, struct.pack("<BI", 0xE5, off) + part, response=not fast)
             off += len(part)
             if time.time() - last_print > 5:
                 last_print = time.time()
@@ -84,7 +87,7 @@ async def main():
                 off = st["rewind"]; st["rewind"] = None
                 while off < len(data):
                     part = data[off:off + CHUNK]
-                    await c.write_gatt_char(NUS_RX, struct.pack("<BI", 0xE5, off) + part, response=True)
+                    await c.write_gatt_char(NUS_RX, struct.pack("<BI", 0xE5, off) + part, response=not fast)
                     off += len(part)
             await asyncio.sleep(0.2)
         await c.write_gatt_char(NUS_RX, bytes([0xE6, 1 if restart else 0]), response=True)

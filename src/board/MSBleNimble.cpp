@@ -37,15 +37,8 @@ void MSBleNimble::begin(const char* prefix, char* name, uint32_t pin_code) {
 
   NimBLEDevice::init(dev_name);
   NimBLEDevice::setMTU(BLE_MAX_MTU);
-#ifdef MS_BLE_TEST_OPEN
-  // bench test builds only (never in a release env): no passkey, so a computer can run tools/inboxtest.py over
-  // Bluetooth without someone typing the PIN; the link, queues and disconnect handling are the same
-  NimBLEDevice::setSecurityAuth(false, false, false);
-  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
-#else
   NimBLEDevice::setSecurityAuth(true, true, true);   // bonding, MITM, secure connections
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
-#endif
   NimBLEDevice::setSecurityPasskey(pin_code);
   // phones use private addresses, so the identity key is needed to recognise them on reconnect
   NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
@@ -53,30 +46,20 @@ void MSBleNimble::begin(const char* prefix, char* name, uint32_t pin_code) {
 
   // like Bluefruit on nRF52: subscribing needs an authenticated link, so the phone's first request is
   // rejected with Insufficient Authentication and the phone starts pairing (Apple guidelines 11.10)
-#ifndef MS_BLE_TEST_OPEN
   ble_gatts_set_clt_cfg_perm_flags(BLE_ATT_F_READ | BLE_ATT_F_WRITE | BLE_ATT_F_WRITE_ENC | BLE_ATT_F_WRITE_AUTHEN);
-#endif
 
   pServer = NimBLEDevice::createServer();
   pServer->setCallbacks(this, false);
 
   NimBLEService* pService = pServer->createService(BLE_UART_SERVICE_UUID);
   pTxCharacteristic = pService->createCharacteristic(BLE_UART_TX_UUID,
-      NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY
-#ifndef MS_BLE_TEST_OPEN
-      | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN
-#endif
-      );
+      NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN | NIMBLE_PROPERTY::NOTIFY);
   // write with response, as MeshCore's Bluedroid interface (PROPERTY_WRITE, ESP_GATT_PERM_WRITE_ENC_MITM), plus write
   // without response (2026-12-05): with responses only, a map pack moved at 1.6 KB/s from a Mac (47 min for 4.4 MB);
   // file transfers may now stream without waiting per frame and rely on the FX offset rewind. Apps that write with
   // response are unchanged; the encryption requirement covers both.
   NimBLECharacteristic* pRxCharacteristic = pService->createCharacteristic(BLE_UART_RX_UUID,
-      NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
-#ifndef MS_BLE_TEST_OPEN
-      | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN
-#endif
-      );
+      NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
   pRxCharacteristic->setCallbacks(this);
   pTxCharacteristic->setCallbacks(this);   // for onSubscribe()
 
@@ -108,9 +91,6 @@ void MSBleNimble::onConnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo) {
   // don't rely on the phone to ask; once settled (even at 23) frames too big for it can be dropped
   auto done = [](uint16_t, const ble_gatt_error*, uint16_t, void* arg) { ((MSBleNimble*)arg)->_mtu_done = true; return 0; };
   if (ble_gattc_exchange_mtu(_conn_handle, done, this) != 0) _mtu_done = true;   // eg. the phone already did it
-#ifdef MS_BLE_TEST_OPEN
-  deviceConnected = true;   // no pairing step in bench test builds
-#endif
 }
 
 void MSBleNimble::onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) {

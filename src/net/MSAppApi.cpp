@@ -472,7 +472,7 @@ static void put_uplink(JOut& o) {
   o.key("log"); o.raw("{");
   o.kuint("heard", st.heard_total); o.kuint("heard_hour", st.heard_hour); o.kuint("sent", st.sent_total); o.kuint("sent_hour", st.sent_hour);
   o.kuint("pending", st.pending_old); o.kuint("backlog_sent", MSUplink::backlogSent()); o.kuint("backlog_max_s", MSUplink::backlogMax());
-  o.kuint("dropped", st.dropped); o.kuint("logged", st.logged); o.kuint("log_bytes", st.log_bytes); o.kuint("gps_points", st.gps_points);
+  o.kuint("dropped", st.dropped); o.kuint("logged", st.logged); o.kuint("log_bytes", st.log_bytes); o.kuint("gps_points", st.gps_points); o.kuint("lost", st.lost); o.kuint("expired", st.expired); o.kuint("resent", st.resent);
   o.knum("best_snr", st.best_snr4 == -128 ? 0 : st.best_snr4 / 4);
   o.raw("}");
 }

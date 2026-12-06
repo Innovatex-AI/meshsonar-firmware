@@ -5,6 +5,7 @@
 #include <MeshCore.h>
 #include <target.h>
 #include <SPIFFS.h>
+#include "../board/MSFsWriter.h"
 #include <esp_heap_caps.h>
 #include <math.h>
 
@@ -26,23 +27,21 @@ int count() { return n; }
 const Sample* at(int i) { if (!ring || i < 0 || i >= n) return nullptr; return &ring[(head - n + i + CAP) % CAP]; }
 uint32_t seq() { return s_seq; }
 
+// Writes go through the flash writer task (MSFs), not the main loop: a SPIFFS append here stalled the screen, touch
+// and the mesh for up to 680 ms every 5 minutes (profiled on Andy's V4, 2026-12-05).
 static void rewrite() {
-  File f = SPIFFS.open(PATH, FILE_WRITE);
-  if (!f) return;
-  f.write((const uint8_t*)&MAGIC, 4);
-  for (int i = 0; i < n; i++) f.write((const uint8_t*)at(i), sizeof(Sample));
-  f.close();
-  file_recs = n;
+  size_t bytes = 4 + (size_t)n * sizeof(Sample);
+  uint8_t* buf = (uint8_t*) heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!buf) return;
+  memcpy(buf, &MAGIC, 4);
+  for (int i = 0; i < n; i++) memcpy(buf + 4 + (size_t)i * sizeof(Sample), at(i), sizeof(Sample));
+  if (MSFs::replace(PATH, buf, bytes)) file_recs = n;
+  heap_caps_free(buf);   // MSFs copied it
 }
 
 static void append(const Sample& s) {
-  if (file_recs >= (uint32_t)CAP * 2) { rewrite(); return; }   // compact: keep the newest 24 h
-  File f = SPIFFS.open(PATH, SPIFFS.exists(PATH) ? FILE_APPEND : FILE_WRITE);
-  if (!f) return;
-  if (f.size() == 0) f.write((const uint8_t*)&MAGIC, 4);
-  f.write((const uint8_t*)&s, sizeof(s));
-  f.close();
-  file_recs++;
+  if (file_recs == 0 || file_recs >= (uint32_t)CAP * 2) { rewrite(); return; }   // new file, or compact to the newest 24 h
+  if (MSFs::append(PATH, &s, sizeof(s))) file_recs++;
 }
 
 void begin(SensorManager* sensors, mesh::MainBoard* board) {
@@ -100,6 +99,9 @@ void loop() {
 namespace MSPlaces {
 
 int count() { return MS_PLACES_COUNT; }
+const int16_t* lats() { return MS_PLACE_LAT; }
+const int16_t* lons() { return MS_PLACE_LON; }
+const char* name(int i) { return MS_PLACE_NAMES + MS_PLACE_NAME[i]; }
 
 bool nearest(double lat, double lon, const char** name, const char** state, float* km) {
   if (MS_PLACES_COUNT == 0) return false;

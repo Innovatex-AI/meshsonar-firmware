@@ -10,7 +10,7 @@
 #define LV_USE_STDLIB_SPRINTF   LV_STDLIB_CLIB
 
 #define LV_USE_OS   LV_OS_NONE
-#define LV_DEF_REFR_PERIOD  20
+#define LV_DEF_REFR_PERIOD  16
 #define LV_DPI_DEF 130
 
 #define LV_USE_LOG 0

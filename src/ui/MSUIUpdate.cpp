@@ -3,6 +3,7 @@
 // Offline map card: the map pack on the radio and a one-tap download of the pack for the radio's MeshSonar region or the
 // region it is in (MSMapDl, docs/map-packs.md); "Other areas" lists the rest, nearest first when the position is known. The work is in
 // src/net/MSOta.cpp; a 300 ms timer here keeps the page live and raises the banner / restart question / upload page.
+#include "MSBoard.h"
 #include "MSUIPriv.h"
 #include "MSOta.h"
 #include "MSWifi.h"
@@ -40,7 +41,7 @@ static void set_btn_colors(lv_obj_t* b, bool on) {
 }
 static void show(lv_obj_t* o, bool on) { if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
-static void update_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
+static void update_back(lv_event_t* e) { (void)e; if (settings_return == P_UPDATE) settings_return = -1; nav_back(); }
 static void chan_cb(lv_event_t* e) {
   bool b = lv_event_get_user_data(e) != nullptr;
   if (MSOta::busy() || b == MSOta::beta()) return;
@@ -186,12 +187,9 @@ static void build_maps_card(lv_obj_t* l, int W) {
   lv_obj_align(m_page, LV_ALIGN_CENTER, 0, 0);
   m_next = button(m_pager, 60, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_RIGHT, map_page_cb, (void*)1);
   lv_obj_align(m_next, LV_ALIGN_RIGHT_MID, 0, 0);
-  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED,
-#ifdef MS_HAS_SD
-    "Also: install a map from meshsonar.com/firmware over USB, or copy a pack to the microSD card as /maps/map.msmp.");
-#else
-    "Also: pick your area on meshsonar.com/firmware when you Install or Update over USB.");
-#endif
+  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED, MSBoard::caps().has_sd
+    ? "Also: install a map from meshsonar.com/firmware over USB, or copy a pack to the microSD card as /maps/map.msmp."
+    : "Also: pick your area on meshsonar.com/firmware when you Install or Update over USB.");
   lv_obj_set_width(sd, W - 18);
   lv_label_set_long_mode(sd, LV_LABEL_LONG_WRAP);
   m_last_state = -1; m_last_prog = -1;
@@ -371,9 +369,9 @@ void refresh_update(bool lists) {
   uint32_t vin = MSOta::validInSeconds();
   if (MSOta::pendingVerify())
     snprintf(t, sizeof(t), "MeshSonar firmware %s\nMeshCore core %s (unchanged)\nSlot %s · new: kept in %u s if it keeps running",
-             MS_FW_VERSION, FIRMWARE_VERSION, MSOta::runningSlot(), (unsigned)vin);
+             MS_FW_VERSION, MS_CORE_VERSION, MSOta::runningSlot(), (unsigned)vin);
   else
-    snprintf(t, sizeof(t), "MeshSonar firmware %s\nMeshCore core %s (unchanged)\nSlot %s", MS_FW_VERSION, FIRMWARE_VERSION, MSOta::runningSlot());
+    snprintf(t, sizeof(t), "MeshSonar firmware %s\nMeshCore core %s (unchanged)\nSlot %s", MS_FW_VERSION, MS_CORE_VERSION, MSOta::runningSlot());
   lv_label_set_text(u_this, t);
 
   set_btn_colors(u_stable, !MSOta::beta());
@@ -391,7 +389,12 @@ void refresh_update(bool lists) {
   }
 
   const char* line = MSOta::stateText();
-  if (!line[0]) line = MSOta::lastResult();
+  if (!line[0]) {
+    // the last over-the-air result, unless it is about another version (installed over USB since: stale and misleading)
+    const char* r = MSOta::lastResult();
+    bool stale = strncmp(r, "Updated to MeshSonar ", 21) == 0 && strncmp(r + 21, MS_FW_VERSION, strlen(MS_FW_VERSION)) != 0;
+    if (!stale) line = r;
+  }
   if (!line[0]) line = wifi ? "Tap Check now to see if there is a newer MeshSonar firmware." : "Connect to Wi-Fi (More > Wi-Fi) to check for updates.";
   lv_label_set_text(u_status, line);
 

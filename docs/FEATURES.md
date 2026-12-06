@@ -46,8 +46,8 @@
   Items 1-3 cannot be fixed without patching MeshCore, which this project does not do.
 
 ### Screen and text
-- Text size: Normal / Large. Large is the same Barlow faces generated with lv_font_conv 1.5.3 (11->13, 13->16,
-  15 bold->18 bold: `src/fonts/ms_font_*_l.c`). The three base font objects are writable so the glyph set is swapped
+- Text size: Normal / Large. Montserrat Medium/SemiBold on a 12/14/16/20 px scale (`tools/gen_fonts.sh`, lv_font_conv
+  1.5.3); Large is one step up (12->14, 14->16, 16 semibold->20 semibold: `src/fonts/ms_font_*_l.c`). The three base font objects are writable so the glyph set is swapped
   in place and every screen is rebuilt.
 - Idle screen: Turns off / Dim clock (black screen, big clock, unread count and battery at 5 % backlight). "Screen
   off" (More) and the IO button double tap always turn the screen fully off.
@@ -279,7 +279,8 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
 ## Map (src/ui/MSUIMap.cpp, src/ui/MSMvt.cpp, src/net/MSMapNet.cpp)
 
 - **Online tiles are vector tiles, rendered on the radio.** The MeshSonar basemap (`api.meshsonar.com/basemap/t/na-20261108/{z}/{x}/{y}.bin`) serves Mapbox Vector Tiles (protobuf), not PNG, so there is nothing for LVGL's PNG decoder to do. The firmware decodes the MVT itself and draws it in the offline pack's 16-colour palette with the same layers, order and line widths as `tools/mappack.py` (land use, parks, water, rivers, buildings at z14, boundaries, roads).
-- **No place names on online tiles.** The pack builder draws city names with a TrueType font on the computer. The radio has no font rasteriser for map text, so online tiles have no place-name labels. Marker names still show.
+- **No place names on online tiles.** The pack builder draws city names with a TrueType font on the computer. The radio has no font rasteriser for map text, so online tiles carry no names of their own.
+- **Town names where the tiles have none** (`MSUIMap.cpp` `place_labels_pick`, logic in `MSPlaceLabels.h`, tests `test/test_places`). Screen tiles that the pack does not hold at the current zoom (online tiles, no tile, an enlarged coarser tile) get names from the built-in GeoNames table (`MSPlacesData.h`, CC BY 4.0, credited in THIRD_PARTY_NOTICES.md). Only rows in the view's latitude band are read (binary search on the latitude-sorted table), at most 64 candidates, best-ranked first, no two overlapping, at most 10 (6 in portrait), clear of the chip and buttons. The table has no population, so places are ranked once (3.4 KB in PSRAM) by how many listed places lie within about 35 km; zoomed out (z7-9) lone small towns are left out. Picked only when the tile buffer is redrawn, drawn as text on a 60 % theme-background pill (readable in all three themes). Map options "Town names" On/Off (NVS `msmap/places`, default On).
 - **Online tiles only from zoom 11.** Basemap tiles below z11 are 70-200 KB each, too big to fetch and render in the PSRAM that is free at run time. Below z11 the map shows the pack (if any) or plain land. Each tile is only fetched when enough PSRAM is free for the download, the 32 KB tile and 12 KB of working memory, keeping 48 KB spare.
 - **No bounding-box query on the server.** MeshSonar's public `public-coverage` and `region-repeaters` endpoints take no bbox. The firmware asks for coverage at H3 resolution 8 with gzip (about 28 KB on the wire for CMH), parses it as a stream, and keeps cells within 80 km of the map centre (up to 2000) and up to 300 repeaters.
 - **Heard-packet pulses need "Log what this radio hears"** (MeshSonar page, on by default). Raw packets reach the firmware only through the capture tap. Sent, received, delivered (ACK) and channel pulses come from the message store and always work. Adverts from contacts with a position also pulse when the contact list updates.
@@ -418,3 +419,278 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
   display builds). A PIN the user set, including 123456, is kept. Settings shows the PIN; the More tab's Bluetooth tile
   shows it while no phone is connected; a new PIN is used by the next pairing without a restart.
 - **TX power**: the default is the maximum, 22 dBm (`LORA_TX_POWER`); a saved setting is kept.
+
+## 0.4 Phase 2 (2026-12-03): phone links, hand-off v2, upload region, Wi-Fi
+
+### Wi-Fi app link next to Bluetooth (src/net/MSTcp.*)
+- Every build: TCP port 5000 with MeshCore's framed companion protocol while Bluetooth stays on. MeshCore's
+  MultiSerialInterface sends every reply to every connected link, so the official MeshCore app and the MeshSonar app can
+  be connected at the same time (one over Bluetooth, one over Wi-Fi). The old Wi-Fi-only env is gone.
+- Trust: a new client address gets a screen prompt (Allow / Not now, 60 s, no answer = Not now). Allowed addresses are
+  remembered (NVS `mstcp/trust`, 8 max); hold the "App on Wi-Fi" card on the Wi-Fi page to forget them. Until allowed,
+  nothing the client sends reaches the mesh and nothing is sent to it.
+- Refused over Wi-Fi (answered RESP_CODE_ERR / bad state): private key export (23) and import (24), device PIN (37),
+  factory reset (51).
+- Compared with MeshCore's SerialWifiInterface (MIT) it is adapted from: 16-frame PSRAM send queue drained every pass
+  (stock: 4, one per pass: drops during a contact sync), a foreign or oversized frame is skipped without spinning,
+  the server restarts when Wi-Fi comes back. Console `tcp`.
+
+### Hand-off v2 (docs/handoff-protocol.md)
+- A v2 app (BK_INFO version 2) gets journal + live records: every packet stays in the backlog until acked and is pushed
+  at once as LIVE_REC (0xEE). Fixes packets lost while the app is in the background on Bluetooth. v1 apps unchanged.
+
+### Upload region (src/net/MSUplink.cpp, MSNetStats.cpp)
+- Packets are filed under the MeshSonar region picked from the position (confirmed by a GPS fix this boot), the region
+  set by hand (once it has loaded), or the code the app set. Nothing is uploaded until one is known; a packet logged
+  outside the region box (+0.5 degree) is held. Before 0.4 the default was CMH everywhere.
+
+### Wi-Fi joining (src/net/MSWifi.cpp)
+- Reconnect = scan, then join the strongest saved network in range (every 60 s while nothing is in range). The Wi-Fi
+  page shows the last scan. Before: blind tries every 30 s wiped the scan list ("No networks found" with 35 in range).
+
+### Robustness
+- 20 s task watchdog on the main loop (restart + Device info "Last restart: task watchdog" instead of a hang).
+- Console `screen off|on` runs the idle-sleep path for tests.
+
+## 0.4 Phase 3 (2026-12-03): observer standard
+
+### Packet JSON (src/net/MSPayload.cpp)
+- `len`, `packet_type`, `route` (F/D), `payload_len`, `hash` (16 hex), `path` (direct routes, lowercase hex per hop), all
+  strings, as agessaman/MeshCore's observer firmware; decoded from the raw bytes. The MeshSonar ingest checks `hash` and
+  `packet_type` against its own decode (vectors in test/test_payload, cross-checked with the ingest's decoder).
+
+### Also share with (src/net/MSBrokers.*)
+- MeshSonar page > "Also share with": pick a community analyzer (22 presets: LetsMesh US/EU, MeshMapper, CHIMesh,
+  regional CoreScope-style brokers; TLS + Ed25519 JWT only). 1 slot on the V4, 2 on the V4-R8. Off by default. Live
+  packets of the current region + status every 5 min; the backlog stays MeshSonar's. Console `broker [slot id|off]`.
+
+## 0.4 Phase 4 (2026-12-03): wardrive and links
+
+- Reply routing (src/net/MSRoute.h): replies go only to the link that asked; pushes to all; contact sync stays with its
+  link. Drives no longer pause or refuse while a phone app is connected (don't also drive from the app).
+- Two-way check (Drive settings, default On): after each ping's listen window, if >= 4 s remain before the next ping and
+  the 2 % airtime budget has room, a zero-hop discover; the best repeater (by its weaker direction) is uploaded as Drive
+  Format `neighbor` (local and remote SNR).
+- Home zone (Drive settings: Off / 200 m / 500 m / 1 km around where the radio is when set): no pings there, and stored
+  pings there are never uploaded (also older drives).
+- A ping needs a GPS fix from the last 5 s. Echoes louder than -30 dBm (a repeater in the same car) are ignored.
+- USB serial keep-alive (src/board/MSBoard.cpp): re-arms the HWCDC TX interrupt every second (Arduino-ESP32 2.0.17 leaves
+  it off after a computer stops reading mid-transfer, which silenced USB until a reset). `info` shows `usbstuck`.
+
+## 0.4 Phase 6 (2026-12-03): radio tools
+
+Four new tiles on the Tools tab open one page (`P_RFTOOLS`, console `page rftools`) in four views; the contact page's
+trace also draws as bars. Code: `src/ui/MSUIRfTools.cpp` (screens, tiles, console), `src/ui/MSRfTools.*` (noise ring and
+scan engine, the only code that touches the radio), `src/ui/MSRfMath.*` (pure maths, native tests in `test/test_rfmath`).
+Ideas from Saitama (GPL-3.0: spectrum, CAD channel scan), Faro (link budget), Meck (MIT: visual trace) and CAIRN (band
+scan with loud state and auto-stop, passive noise trend; ideas only). No code copied from any of them.
+
+### Noise floor (passive)
+- MeshCore's own noise floor (`radio_driver.getNoiseFloor()`, the Radio stats figure) is sampled once a minute into a
+  24 h ring (1440 bytes, PSRAM), from power-on (not kept over a restart). Charts: the last hour per minute and the last
+  24 h as hourly averages (newest bar in accent, bars 10 dB over the average in amber), plus now / lowest / average /
+  highest. Never touches the radio: the mesh is not paused.
+- Console: `noise` (now, 24 h summary, hourly averages, last 10 minutes), `noise sample` (take this minute's sample
+  now), `noise show` (open the view).
+
+### Channel scan (pauses the mesh)
+- Band from the mesh frequency: US 902-928 MHz in 26 x 1 MHz steps (902.5 ... 927.5), EU 863-870 MHz in 28 x 0.25 MHz,
+  433 MHz ISM in 7 x 0.25 MHz, anything else 26 x 1 MHz around the mesh frequency. Bars: average RSSI per channel, a tick
+  at the loudest sample, an amber dot where LoRa was heard, the mesh channel in accent. Quietest / loudest channel listed.
+- How it stays safe: MeshCore's loop and the UI loop share one task. Each step (one channel) runs inside the UI loop and
+  puts the radio back on the mesh frequency in receive before it returns, so MeshCore never runs while the radio is on a
+  scan channel and nothing can be sent anywhere but the mesh frequency. The scan never transmits. A step starts only when
+  the radio is idle in receive (no packet arriving, no interrupt pending, nothing being sent); a step keeps the radio away
+  25-45 ms, then the mesh gets 60 ms. While away, the radio listens with no interrupt line mapped (DIO1 mask 0), so
+  nothing heard on a scan channel can reach MeshCore. Only the frequency changes; SF, bandwidth, coding rate and TX power
+  are never written. At the stop the saved frequency is written back and all four are read back (`scan status` shows
+  `restored=1`).
+- Loud state: a red "MESH PAUSED" banner with the seconds left, the header turns red, the tile says "Scanning". Stops
+  after 60 s, on Stop, when the page is left (any other page, the IO button, a tile) and on `scan stop`. It refuses to
+  start while a drive runs (its echoes would be missed).
+- Activity mark: a real SX1262 CAD (channel activity detection at the mesh SF and bandwidth) is run on each channel,
+  with no interrupt line mapped and the IRQ register polled (MeshCore's own receive interrupt would otherwise take the
+  CAD-done interrupt for a packet), plus a LoRa preamble seen during the RSSI dwell. CAD needs about 4 symbols, so it
+  runs only when that fits in 40 ms (SF7-SF10 at 62.5 kHz, up to SF11 at 125 kHz); at slower settings (e.g. SF12 / 62.5
+  kHz, 65 ms symbols, over 250 ms per CAD) the scan is RSSI only and says so. Activity is only for LoRa at the mesh's own
+  SF and bandwidth; other modulations show as RSSI.
+- Console: `scan start` (opens the view and starts), `scan stop`, `scan status` (per channel avg / peak / sweeps /
+  activity, the longest step, steps skipped because a packet was arriving, the restore check).
+
+### Hear me
+- One zero-hop discovery through `UITask::startDiscovery` (the Discover machinery; the run also lands in Discover's
+  history). After the 8 s window, every repeater that answered: name, "They hear you" (the SNR the repeater measured on our
+  request) and "you hear them" (our SNR on its answer), sorted best first by the weaker direction, and a verdict from the
+  margin over what the current SF can decode (10 dB or more good, under 5 dB poor): Good two-way link / Usable two-way
+  link, little to spare / They hear you poorly / You hear them poorly / Weak both ways. Other node types are counted.
+- Console: `hearme` (sends, prints the answers after 8 s), `hearme show`.
+
+### Visual trace (contact page)
+- Under the existing trace text, the hop chain You > hop > ... > You as one bar per hop, its length and colour from the
+  SNR the receiving end measured (green >= 10 dB over the SF's decode floor, amber >= 5 dB, red below). Names come from
+  contacts (repeaters and rooms) by the 1-byte hash. Console: `tracevis` prints the chain with each bar's colour.
+
+### Link budget
+- Starts from this radio's settings: TX power (shown with the power at the antenna from `MSBoard::antennaDbm10`, the
+  GC1109 table), SF and bandwidth; gains default 2 dBi each, losses 1 dB; a fixed 10 dB reserve for fading (a stepper for it was cut to keep
+  the page to six controls). All adjustable for what-if, nothing saved. Results: receiver sensitivity (SX1262: -174 dBm/Hz + 10 log10 BW + 6 dB noise figure + SF decode floor,
+  e.g. SF7/62.5 kHz -127.5 dBm), EIRP, the largest path loss it can bridge (with and without the margin) and the
+  line-of-sight free-space range for both. The screen says real ground range is often a tenth of that.
+- Console: `budget` (this radio's settings) or `budget <chip dBm> <gain tx> <gain rx> <loss> <margin> <sf> <bw>`.
+### Drive exports from the radio's web page (src/net/MSWebDrives.cpp, src/drive/MSDriveExport.*)
+- Open the web page (Wi-Fi screen > Phone/computer transfer, or Drive sheet > MeshSonar > "Export drives"), then go to
+  `http://<radio ip>/drives` (also linked from `/`). The page asks for the 6-digit code shown on the Wi-Fi screen (and
+  in the Drive sheet's "Exports" row); five wrong codes lock the code out for 60 s. A paired app's token
+  (`Authorization: Bearer ...`) works instead: `GET /drives` lists the drives, `GET /drives/get?id=<8 hex>&fmt=csv|gpx|kml`
+  downloads one. With the code the list posts `code`, `id`, `fmt` to `POST /drives/get` (no code in the URL).
+- Every drive in the index (newest first, the running one too: what is on SPIFFS so far) gets CSV, GPX and KML buttons.
+  The file is named `drive-YYYYMMDD-HHMM-<id>.<ext>` (UTC start time). It is streamed with chunked HTTP from the SPIFFS
+  drive file one ping at a time (8 KB PSRAM out buffer + 6 KB row buffer + the cursor, ~18 KB PSRAM while a download runs,
+  freed after); the web task yields after every 8 KB. The web task reads only a copy of the drive list and home zone that
+  the UI loop refreshes every second under a lock, so the drive engine's working set is never touched from the web task.
+- Pings inside the Drive home zone (the rule the engine uses for pings and uploads, `MSDriveExport::inHomeZone`) are never
+  exported, also from drives recorded before the zone was set. Trail points (position only) are not exported.
+- Repeater names and positions come from contacts (repeaters whose key starts with the path hash).
+- **CSV** (MeshMapper import layout, as meshcore_cardputer writes it), header
+  `Time,Latitude,Longitude,Status,Repeater,Name,SNR,RSSI,RemoteSNR,Packet,Accuracy,RptLat,RptLon`, CRLF line ends:
+  - `Time` ISO 8601 UTC of the ping; `Latitude`/`Longitude` where the ping was sent (6 decimals);
+  - `Status` 5 = a repeater repeated the ping and we heard the repeat (one row per repeater; `SNR`/`RSSI` of the repeat
+    we heard, `Repeater` = first path hop as hex, 1-3 bytes); 0 = nothing repeated the ping (one row, `Repeater` empty);
+    6 = the two-way check answered (`Repeater` = 8-byte key prefix, `SNR` = our SNR of it, `RemoteSNR` = its SNR of us);
+  - `Name` the contact name (quoted when it holds a comma or quote); `Packet` the ping's packet hash (8 bytes hex);
+    `Accuracy` empty (the GPS gives no accuracy figure); `RptLat`/`RptLon` the repeater's advertised position or empty.
+- **GPX** 1.1: one track, one `trkpt` per ping with `<time>` and extensions in namespace
+  `https://meshsonar.com/xmlns/drive/1`: `ms:heard` (repeaters that repeated it), `ms:snr` (best SNR, dB, when heard),
+  `ms:repeaters` (their hex ids), `ms:twoway repeater= in= out=` (two-way check), `ms:manual` (a "Ping now" ping).
+- **KML** 2.2: one placemark per ping (name = UTC time, `TimeStamp`, description lists each repeater with its SNR and the
+  two-way result), coloured by the best SNR heard: green >= +5 dB, yellow -5 to +5 dB, red below -5 dB, grey = heard
+  nothing (the same grades as "Coverage now").
+- Console: `drive export <id|last> csv|gpx|kml [max pings, default 20]` prints the same output to the serial console
+  (and how many pings the home zone left out).
+
+### Skip covered spots (Smart pinging; Drive settings, default Off; console `drive set smart 0|1`)
+- When On, a due (automatic) ping is skipped when BOTH hold: the radio is inside a MeshSonar coverage cell that is shown
+  as covered (the coverage overlay MSMapNet fetched for the Map: the cell's heard share is 50 % or more, the Map's
+  covered colour), AND this drive already sent a ping within 300 m of here. Without overlay cells on the radio nothing
+  is skipped. Manual "Ping now" pings are never skipped.
+- "Inside a cell": the nearest cell centre, if it is no farther than one H3 edge length at the overlay's resolution
+  (res 8: 531 m). This is the hexagon's circumradius, so near a corner a point may count for the neighbouring cell.
+- A skipped ping counts for the schedule (the next ping is due one interval later, and the distance rule restarts
+  here), sends nothing, and shows "Covered spot: ping skipped". Skips are counted per drive (stored in the drive index,
+  shown in the Drive strip "N skipped", the Drive sheet, `drive status` and `drive list`).
+
+### Drive strip and sheet states
+- The strip has three lines (portrait 240x320 and landscape 320x240): the live state, the drive so far
+  ("12 pings · 75% heard · 3 skipped · 2.1 km · 12:03"), and a third line: "Home zone: no pings or uploads here" or
+  "GPS fix is old: waiting for a fresh one" (amber; line 1 turns amber too), else the last two-way check
+  "two-way: <repeater name, or its key hex> in X / out Y dB" (green) or "two-way: no repeater answered", else a hint.
+  The map's scale, card and attribution sit above the taller strip (`drive_bar_height()`).
+- The sheet shows the same states as rows under the drive numbers (Home zone, GPS fix is old, Two-way check with the
+  repeater name, both SNRs, its key hex and when), the skipped count, the "Skip covered spots" setting, and in the
+  MeshSonar section "Exports: open http://<ip>/drives on Wi-Fi" with the code while the web page is open, or an
+  "Export drives" row that opens it for 10 minutes when Wi-Fi is up.
+## 0.4 Phase 7 (2026-12-03): themes, keyboard accuracy, safety, backup
+
+### Themes (Settings > Screen and text > Theme; src/ui/MSThemePal.h, MSTheme.cpp)
+- **Dark** (default, the app's palette, unchanged), **Amber night** (amber and red on black, no blue at all, the map
+  recoloured to amber of the same brightness: keeps night vision while driving), **High contrast** (white on black, cyan
+  accent, 2 px white outlines on cards, buttons and keys: bright sun). Saved in NVS `msui/theme`; switching rebuilds every
+  screen (the text-size path) and re-initialises LVGL's theme. Console `theme [dark|amber|contrast]`.
+- Every theme is checked by test/test_theme with the WCAG 2.x formula: text, muted text and accent on every surface, the
+  labels on filled buttons and chips, status colours and map markers >= 4.5:1; the deliberately dim "old" colour >= 3:1;
+  Amber night has blue = 0 in every colour and in the recoloured map.
+
+### Keyboard accuracy (src/ui/MSKeySnap.h, MSUI.cpp compose)
+- Every key types on **lift**: the highlight and popover follow the finger, and the key under the finger when it comes up
+  is typed (LVGL used to type on touch-down and drop the key when the finger slid).
+- A touch in the gap between keys or in the edge padding **snaps to the nearest key**; lifting more than 14 px away from
+  every key types nothing (the way to cancel a press).
+- **Landscape rows are 41 px** (were 32): the top bar is one 28 px row (close, recipient, quick messages, Send) and the text
+  field one 28 px line. The chip row does not fit in landscape any more; the list button opens the same grouped quick
+  messages over the keyboard. Portrait is unchanged (rows 47 px, chips kept). Prompts, Wi-Fi password, compose, reply and
+  the CardKB are unchanged. Console `kbsnap` (rows, smallest row, snap counters) and `kbsnap X Y` (the key a touch types).
+
+### Safety
+- **Hold to confirm** (1 s, a red bar fills across the button; lifting early empties it): delete a chat, leave a channel,
+  remove a contact, forget a Wi-Fi network (was: instant on a long press), forget Wi-Fi apps, restart the radio, unlink the
+  MeshSonar account, and on a repeater's admin page Reboot and Clear stats. Typing "delete" / "remove" / "leave" /
+  "reboot" is gone. There is no factory-reset or erase action in the UI to guard. Console `hold`, `hold confirm|cancel`.
+- Every dialog (yes/no, pick list, hold) **ignores taps for 300 ms** after it opens, so a tap meant for the screen under
+  it (for example when "App on Wi-Fi" pops up) cannot answer it.
+- The safe answer is on the **left** in every dialog (checked: askYesNo, hold, pick list's Back).
+
+### Backup and restore (src/net/MSBackup.*, MSBackupFmt.*, the radio's web page)
+- More > Wi-Fi > Phone/computer transfer, then the page at the radio's address. The page now has one code field for all
+  actions, plus **Back up** (downloads `meshsonar-backup-<key>.json`) and **Restore** (choose the file, tick groups,
+  Restore). Same sign-in as the map upload: the code on the Wi-Fi screen or a paired app's token; 5 wrong codes lock
+  backup and restore for a minute.
+- In the file: settings by group (Screen, sounds and map; Drive; MeshSonar sharing and brokers; Region), channels (names
+  and keys), contacts (every field of MeshCore's contact record plus `advert`, MeshCore's own export of the signed advert),
+  the count of paired and trusted Wi-Fi apps, and the names of saved Wi-Fi networks. **Never** in it: the private key, Wi-Fi
+  passwords, app tokens, the lock PIN, the drive upload key. Restore writes only the allow-listed keys (a crafted file cannot
+  set a PIN or a token), checks types and ranges, adds or updates contacts (others stay) and sets channel slots.
+- Settings take effect after an automatic restart 8 s after the restore (MeshCore has saved the contacts by then). Wi-Fi
+  networks are listed only: without passwords they cannot be joined, so the page says to join them again.
+- Memory: the file is never held whole on the radio. The backup streams in 6 KB PSRAM pieces (about 12 contacts per UI
+  loop step); the page sends a restore in small requests (contacts 8 at a time), paced on MeshCore's command queue.
+- Console `backup` (what a backup holds now) and `backup settings` (prints the settings part).
+## 0.4 Phase 5 (2026-12-03): messaging and radio
+
+### DM auto-retry (src/ui/MSRetry.h, UITask::sendAttempt / checkTimeouts)
+- Settings > Direct messages > **Auto-retry DMs** (with Extra ACKs for DMs, moved there from Device and advanced) (default On, NVS `msui/dmretry`).
+- On: up to 3 tries on the contact's stored route (direct), then the route is forgotten (`resetPathTo`) and up to 2 floods.
+  A contact with no stored route gets the 2 floods only. If a route comes back after a flood, the next try goes direct
+  again (still at most 3 direct and 2 flood). Wait before each next try: MeshCore's own timeout estimate +20 %, times
+  1, 1.5, 2, 2.5, 3 for tries 1-5, plus 0-25 % random jitter. No ACK after the last try: "Not delivered".
+- Off: one try (direct if a route is stored, else flood), then "Not delivered" after the wait.
+- Before 0.4: always 3 tries, the third forgetting the route and flooding, each waiting the estimate +20 %.
+- Every try and "Send again" keep the message's timestamp and text, so a receiver that already has it drops the repeat
+  (MeshSonar and the phone apps dedupe on sender timestamp + text). MeshCore's attempt number goes up on every try (on
+  Send again too), so each packet is new on the air and has its own ACK; attempt numbers above 3 travel in an extra byte
+  that needs 2 bytes of room, so a text over 158 bytes stops at 4 tries and its Send again gets a new timestamp.
+- Bubble while trying: "direct 2/3", "flood 1/2" ("sent direct" / "sent by flood" with auto-retry off). Details: Tries
+  ("3 direct, 1 flood · auto-retry: up to 3 direct, then 2 flood"), seconds left until the next try or Not delivered,
+  the route used. Serial prints one `DM <name> try N ...` line per try.
+
+### Channel "Heard N" (UITask::onRawRx), checked
+- Counts every repeat of our post heard in the 2 minutes after sending (decrypted, timestamp and text match), like the
+  phone app. Bubble "heard N repeats" and Details "Heard N repeats · best SNR" now use the same words and number; Details
+  lists each repeater (hops, SNR, RSSI, seconds after sending). No repeat yet: "sent · no repeat heard yet".
+
+### Flood scopes / regions (src/ui/MSScopes.*, MSScope.h, MSUIScope.cpp)
+- MeshCore 1.19 gives the companion: a saved default scope (CMD_SET/GET_DEFAULT_FLOOD_SCOPE 63/64, NodePrefs
+  default_scope_name/key), a session-wide override for the phone app (CMD_SET_FLOOD_SCOPE_KEY 54, not saved), and
+  anonymous REGIONS requests to repeaters (CMD_SEND_ANON_REQ 57, type 1). It has **no per-channel scope** (MyMesh says
+  "TODO: have per-channel send_scope").
+- **Default scope**: Settings > Radio > Flood scope opens a list: None, the current scope, regions found nearby, Type a
+  region name..., Find regions nearby. Names are kept as `#name` (letters, digits, - _ ., up to 29; case kept); key =
+  first 16 bytes of SHA-256 of `#name`, as MeshCore's repeaters work it out. Fix: before 0.4 "ohio" typed without the
+  `#` was hashed without it, a key no repeater knew. Private `$` regions and `*` are refused (no key from the name).
+- **Per-channel scope** (our addition, since 1.19 has none): in a channel, the menu (top right) > Flood scope: Radio
+  default / None / a region. Posts written on this screen are then flooded with that region's transport code (or none)
+  through MeshCore's public `sendFlood`, the same packet `sendGroupMessage` makes. Posts sent from a phone app use the
+  app's own scope. The session override is not touched (it is the phone app's). Saved in NVS `msscope` by channel key;
+  the thread header shows "Channel · scope #x" / "Channel · no scope"; Details of a post shows the channel's scope.
+- **Find regions nearby**: a zero-hop discover (repeaters, full keys, 6 s), then a REGIONS request to each repeater
+  that answered (up to 8, one at a time, 2 min cap). A repeater in the contacts with no stored route first gets the
+  0-hop route (it answered from direct range; repeaters answer REGIONS only when sent direct). One not in the contacts
+  is a temporary MeshCore entry until restart (hidden from Nodes). The list opens again with the results.
+- Console: `scope`, `scope default <#name|none>`, `scope channel <slot> <default|none|#name>`, `scope scan`.
+
+### Radio settings safety (src/ui/MSBand.h, MSUITools.cpp)
+- Save (Tools > Radio) first checks: the whole channel (centre +/- half the bandwidth) inside **902-928 MHz**, TX power
+  from -9 to MAX_LORA_TX_POWER (22 dBm), a LoRa bandwidth, SF 5-12, CR 5-8. Refused with the reason, e.g.
+  "927.950 MHz with 125 kHz bandwidth uses 927.8875-928.0125 MHz: outside the US band (902-928 MHz). Not saved."
+  Only the US band is known: radios set to another band (EU 868) cannot save here.
+- **Try, then keep**: the new settings apply at once and "Keep these radio settings?" counts down 60 s. Keep: done.
+  Revert or no answer: the previous frequency, bandwidth, SF, CR and TX power go back. A restart before Keep also goes
+  back (previous settings in NVS `msradio/prev`). If MeshCore refused them (repeat on outside its allowed bands) the try
+  ends at once with a message.
+- Console: `radio`, `radio check <MHz> <kHz> [dBm]`, `radio try <MHz> <kHz> <SF> <CR> [dBm]`, `radio keep`,
+  `radio revert`.
+
+## Share position when moving (src/ui/MSUIBeacon.cpp, MSBeacon.h; Settings > Privacy)
+- Row "Share position when moving": Off (default) / Every 500 m / Every 1 km / Every 5 km, saved in NVS `msbeacon/dist` only when tapped.
+- Every 5 s the UI loop checks `MSBeacon::should_send`: a GPS fix, outside the Drive home zone (Drive settings), at least 5 minutes since the last one, and moved the chosen distance from where the last one was sent (the first fix only sets the start point). Then the normal self advert is sent zero-hop (`MSCmd::advert(false)`, the same call as the Advert tile's "Nearby"): nearby radios only, no mesh-wide flood every few minutes.
+- Nothing is sent while Privacy > "Position in my adverts" is Hidden; turning the row on while it is Hidden shows a toast saying so.
+- Unit tests: `test/test_places` (distance, interval, home zone, millis wrap).

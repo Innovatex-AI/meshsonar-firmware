@@ -3,14 +3,23 @@
 // conversations with unread counts, DM delivery with retries, and repeater/room replies.
 #pragma once
 
+class UITask;   // MeshCore 1.19: target.h (reached through MyMesh.h below) declares `extern UITask ui_task;`
+
 #include <MeshCore.h>
 #include <helpers/ui/DisplayDriver.h>
 #include <helpers/SensorManager.h>
 #include <helpers/MultiSerialInterface.h>
 #include <Arduino.h>
 
-#include "AbstractUITask.h"
-#include "NodePrefs.h"
+#include <helpers/ui/AbstractUITask.h>   // MeshCore 1.19: moved from examples/companion_radio
+#include <helpers/CompanionNodePrefs.h>  // MeshCore 1.19: NodePrefs moved here
+// MeshCore 1.19: MyMesh.h uses the variant's `sensors` global. target.h includes this header before it declares
+// `sensors`, so declare it here (same declaration as the Heltec V4 / V4-R8 target.h).
+#include <helpers/sensors/EnvironmentSensorManager.h>
+extern EnvironmentSensorManager sensors;
+#include "MyMesh.h"                       // the_mesh, MyMesh (1.18 got these through AbstractUITask.h)
+
+struct AdvertPath;   // MyMesh.h (complete in UITask.cpp; MyMesh.h -> target.h -> this header comes first)
 
 enum MsgKind : uint8_t { MK_DM_IN = 0, MK_DM_OUT = 1, MK_CH_IN = 2, MK_CH_OUT = 3, MK_ROOM_IN = 4, MK_CLI_IN = 5, MK_CLI_OUT = 6, MK_NOTE = 7 };   // MK_NOTE: a line written by this radio into a contact's thread (ping result)
 enum MsgStatus : uint8_t { MS_SENDING = 0, MS_SENT_FLOOD = 1, MS_SENT_DIRECT = 2, MS_DELIVERED = 3, MS_FAILED = 4, MS_HEARD = 5 };
@@ -19,8 +28,8 @@ struct MSMessage {
   uint32_t id;            // increasing, survives reboots
   uint8_t  kind;          // MsgKind
   uint8_t  status;        // MsgStatus (outgoing)
-  uint8_t  attempt;       // DM: 0..2
-  uint8_t  flags;         // bit0 deleted
+  uint8_t  attempt;       // DM: MeshCore attempt number of the newest try (0, 1, 2 ...; goes on counting on Send again)
+  uint8_t  flags;         // bit0 deleted; outgoing DM: bit1 auto-retry off, bits 2-3 floods, bits 4-5 direct tries (MSRetry)
   int8_t   snr4;          // incoming: SNR x4
   uint8_t  hops;
   uint8_t  key[6];        // DM/room/CLI: contact key prefix; channel: key[0] = channel index
@@ -65,15 +74,23 @@ struct MSConv {
 
 class UITask : public AbstractUITask {
 public:
-  UITask(mesh::MainBoard* board, MultiSerialInterface* serial) : AbstractUITask(board, serial) { }
+  // MeshCore 1.19: the variant's target.cpp builds the UI task as UITask(&board, &display); main.cpp then calls
+  // begin() with the interface manager, the mesh, the BLE PIN and the firmware strings.
+  UITask(mesh::MainBoard* board, DisplayDriver* display) : AbstractUITask(board, nullptr) { _display = display; }
 
-  void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs);
+  void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+             void* mesh, uint32_t ble_pin, const char* fw_version, const char* fw_build_date);
+
+  // MeshCore 1.19 removed MyMesh::getRecentlyHeard() and MyMesh::advert(); the UI keeps the same table itself
+  // (same eviction and order as 1.18's advert_paths) and builds the advert the way 1.18 did.
+  int getRecentlyHeard(AdvertPath dest[], int max_num);
+  bool sendAdvert();
 
   // AbstractUITask
   void notify(UIEventType t = UIEventType::none) override;
   void loop() override;
 
-  // MyMesh::Listener
+  // MeshEventListener (MeshCore 1.19)
   void onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) override;
   void onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& channel_details, const char* text) override;
   void onQueueSizeChanged(int msgcount) override;
@@ -86,6 +103,9 @@ public:
   SensorManager* sensors() const { return _sensors; }
   NodePrefs* prefs() const { return _prefs; }
   mesh::MainBoard* board() const { return _board; }
+  // Battery reading for the UI, at most one real read per 20 s. The V4 read waits 10 ms for the divider and takes 8 ADC
+  // samples, and the status bar, Home, Settings and the app API all asked for it every second or two (2026-12-05).
+  uint16_t battMv();
   bool bleOn() const { return isBluetoothEnabled(); }
   bool appConnected() const;
   void setBle(bool on) { if (on) enableBluetooth(); else disableBluetooth(); }
@@ -107,6 +127,9 @@ public:
   bool sendChannel(int channel_idx, const char* text);
   bool sendCLI(const uint8_t* key_prefix, const char* cmd);   // repeater/room admin command (reply arrives as MK_CLI_IN)
   bool resend(uint32_t msg_id);
+  // "Auto-retry DMs" (Settings, default On): MSRetry policy for DMs sent from now on
+  void setAutoRetry(bool on) { _auto_retry = on; }
+  bool autoRetry() const { return _auto_retry; }
   void addNote(const uint8_t* key_prefix, const char* peer, const char* text);   // local line in a contact's thread (MK_NOTE)
 
   // last trace / discovery results for the tools screens
@@ -132,8 +155,11 @@ public:
 private:
   MSMsgX* xFor(uint32_t id);   // finds or makes the record
   void xLoad(); void xSaveIfDue();
+  bool _auto_retry = true;
   MSMsgX* _x = nullptr; int _x_head = 0; uint32_t _x_dirty_ms = 0, _ch_listen_until = 0;
   DisplayDriver* _display = nullptr;
+  static const int RECENT_N = 16;
+  AdvertPath* _recent = nullptr;   // RECENT_N entries, allocated in begin()
   SensorManager* _sensors = nullptr;
   NodePrefs* _prefs = nullptr;
   MSMessage* _msgs = nullptr;

@@ -119,13 +119,14 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
     <li><b>No port in the list?</b> Hold the radio's <b>BOOT</b> button (also labelled PRG or USER), tap <b>RST</b> (reset), let go of BOOT, then press Install again.</li>
     <li>Wait for "Installation complete" (about a minute), then press <b>RST</b> on the radio or unplug it and plug it back in.</li>
     <li>The touch screen needs no calibration. If taps feel too eager or too slow, change <b>Settings &gt; Touch sensitivity</b>.</li>
-    <li>Pair the MeshCore app over Bluetooth with PIN <code>000000</code> (shown on the radio's More screen), or use the radio on its own.
+    <li>Pair the MeshCore app over Bluetooth with PIN <code>000000</code> (shown in Settings &gt; Phone and Wi-Fi), or use the radio on its own.
       A radio updated from an older version keeps the PIN it had.</li>
   </ol>
   <h3>Install or Update?</h3>
   <p class="muted"><b>Install</b> erases the whole radio first: its identity key, contacts, channels, messages, settings, Wi-Fi networks and
   maps are deleted and it gets a new identity. <b>Update</b> replaces only the firmware and keeps all of that; when the installer asks
-  "Erase device", leave it <b>unticked</b> and press Next. A radio already on Wi-Fi can also update itself: <b>More &gt; Updates &gt; Check now</b>.</p>
+  "Erase device", leave it <b>unticked</b> and press Next. A radio already on Wi-Fi can also update itself: <b>Settings &gt; Device &gt; Updates &gt; Check now</b>.</p>
+  <p><b>Coming from 0.3.1 or 0.4?</b> 2.0.0 uses a new flash layout, so update once over USB with <b>Update</b> on this page. Your identity, contacts, channels and settings are kept; the map pack for the area you pick is written again.</p>
 </div>
 
 <section class="radio" id="features" aria-labelledby="radio-h">
@@ -135,10 +136,10 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
   on its own touch screen, with no phone and no internet. With Wi-Fi it is also a MeshSonar observer, sharing what it hears
   to the live coverage maps on meshsonar.com. The phone app still works over Bluetooth whenever you want it.</p>
   <div class="facts">
-    <span><b>MeshCore v1.18.0</b>, unmodified (MIT)</span>
+    <span><b>MeshCore v1.19.0</b>, unmodified (MIT); MeshSonar firmware GPL-3.0</span>
     <span><b>Offline</b> maps, chat and logs</span>
     <span>Heltec V4: <b>tested</b></span>
-    <span>V4-R8: <b>tested</b></span>
+    <span>V4-R8: <b>builds, not yet tested on 2.0.0</b></span>
   </div>
 
   <div class="strip-wrap" id="shots-wrap">
@@ -174,7 +175,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
     <section>
       <h3><i>MAP</i>Drive and maps, offline</h3>
       <ul>
-        <li>The map lives in the radio's own flash: pick your MeshSonar region on this page (every US region has one) and Install or Update writes it, or download it on the radio over Wi-Fi in More &gt; Updates. Street level around the region's centre, the whole region at lower zoom.</li>
+        <li>The map lives in the radio's own flash: pick your MeshSonar region on this page (every US region has one) and Install or Update writes it, or download it on the radio over Wi-Fi in Settings &gt; Device &gt; Updates. Street level around the region's centre, the whole region at lower zoom.</li>
         <li>The Drive tab is the map plus a Start button: drive pings <code>#wardriving</code>, maps which repeaters echo it and uploads the drive to MeshSonar over Wi-Fi. The radio requests its own driver key the first time it is online, so there is nothing to type.</li>
         <li><b>Coverage now</b>: live SNR and RSSI of what the radio hears, with a 10-minute chart.</li>
         <li>Drag, zoom, centre on me; node markers, and pulses as packets are heard.</li>
@@ -196,7 +197,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
         <li>Logs every packet it hears to flash with time and GPS position, with no network needed: heard, sent, best SNR, repeaters heard, a 24-hour chart.</li>
         <li>Share live to MeshSonar over Wi-Fi: a secure connection, signed with the radio's own key, in the standard observer format.</li>
         <li>Wardrive mode adds a GPS point every 15 seconds.</li>
-        <li>Offline backlog: what it hears while out of range is kept and uploaded when it is back online, up to 7 days later, and is never shown as live traffic.</li>
+        <li>Offline log: everything it hears is kept in its own 1.5 MB log with the region it was heard in, and is only cleared once MeshSonar or the phone app confirms it, so a drive across regions uploads each part to the right place.</li>
         <li>Home shows your MeshSonar region's numbers: repeaters and companions active today, packets in 24 hours.</li>
         <li>Settings &gt; MeshSonar region: one region for Home, the map and repeater names (automatic, or a code you set). <b>Refresh region data</b> pulls repeater names and positions, coverage and the figures at once, and it refreshes by itself every 6 hours on Wi-Fi.</li>
       </ul>
@@ -211,7 +212,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
       <h3><i>OTA</i>Updates and web flasher</h3>
       <ul>
         <li>This page: Install or Update over USB from Chrome or Edge.</li>
-        <li>On the radio: More &gt; Updates &gt; Check now over Wi-Fi, Stable or Beta. Size, SHA-256 and board are checked before anything is switched.</li>
+        <li>On the radio: Settings &gt; Device &gt; Updates &gt; Check now over Wi-Fi, Stable or Beta. Size, SHA-256 and board are checked before anything is switched.</li>
         <li>Automatic rollback: if new firmware does not run for a minute, the radio goes back to the old one.</li>
         <li>A daily check shows a banner, and it never installs on its own. A .bin can also be uploaded from a browser.</li>
       </ul>
@@ -221,14 +222,14 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
       <ul>
         <li>Sounds for DMs, mentions, delivered and failed messages and low battery, with quiet hours. Uses the plug-in buzzer module, or flashes the screen.</li>
         <li>Lock screen with a PIN. While locked, banners only say "New message".</li>
-        <li>CardKB keyboard support, Normal or Large text, auto-rotate with a lock, and a dim-clock screensaver.</li>
-        <li>Up to 5 saved Wi-Fi networks, with Wi-Fi and Bluetooth running together. Plus time zones, battery calibration and touch sensitivity.</li>
-        <li>Bluetooth pairing PIN 000000 unless you change it, shown on the More screen.</li>
-        <li>Status bar: unread messages, newly heard repeaters, drive running, Bluetooth and battery.</li>
+        <li>CardKB keyboard support, Normal or Large text, 12- or 24-hour clock, auto-rotate with a lock, and a dim idle screen.</li>
+        <li>Wi-Fi like a phone: up to 5 saved networks, hidden networks, Disconnect and Forget, with Wi-Fi and Bluetooth running together. Plus time zones, battery calibration and touch sensitivity.</li>
+        <li>Bluetooth pairing PIN 000000 unless you change it, shown in Settings &gt; Phone and Wi-Fi.</li>
+        <li>Status bar: unread messages, newly heard repeaters, drive running, Bluetooth and battery. Tap it for the Quick panel.</li>
       </ul>
     </section>
   </div>
-  <p class="built">Built on unmodified <a href="https://github.com/meshcore-dev/MeshCore">MeshCore</a> companion v1.18.0 (MIT). MeshSonar adds only the screen, tools and uplink around it, so the
+  <p class="built">Built on unmodified <a href="https://github.com/meshcore-dev/MeshCore">MeshCore</a> companion v1.19.0 (MIT). MeshSonar adds only the screen, tools and uplink around it, so the
   radio's mesh behaviour is MeshCore's own. Screens are 320&times;240, shown here at 2&times;.</p>
 </section>
 
@@ -400,20 +401,16 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
 // straight from the repo (no list) every name is tried and missing ones are dropped quietly.
 (function () {
   var SHOTS = [
-    ['home.png', 'Home', 'Clock and nearest town, the newest unread message, nodes heard in the last hour, new repeaters and drive status.'],
-    ['chats.png', 'Chats', 'Direct messages and channels with filters, unread badges and delivery status, all from the screen.'],
-    ['nodes.png', 'Nodes', 'Contacts, repeaters and rooms with search and distance. Log in, status, telemetry, neighbours, CLI.'],
-    ['thread.png', 'Chat', 'Your posts show how many repeaters passed them on; replies show route, SNR and hops.'],
-    ['compose.png', 'Compose', 'Full keyboard with quick messages and emoji. The bottom-right key is a new line; only Send at the top sends.'],
-    ['contact.png', 'Contact', 'Distance, bearing and path, with Message, Telemetry and On map one tap away.'],
-    ['map.png', 'Drive', 'The offline map with a Start button: ping #wardriving, map which repeaters answer, upload to MeshSonar.'],
-    ['drive.png', 'Coverage now', 'Live SNR and RSSI of what the radio hears, with a 10-minute chart, and the drive summary.'],
-    ['discover.png', 'Discover', 'Nearby repeaters, how well each hears you and you hear it, with Ping and Trace.'],
-    ['tools.png', 'Tools', 'Nodes, Discover, Packets, Trace, Radio, Radio stats, GPS, Sensors, MeshSonar and adverts.'],
-    ['packets.png', 'Packets', 'Every packet the radio hears: type, route, hops, SNR and RSSI.'],
-    ['sonar.png', 'MeshSonar', 'Log, share live and wardrive. Heard, sent and waiting backlog, with a 24 h chart.'],
-    ['settings.png', 'Settings', 'Screen, lock PIN, sounds and quiet hours, Bluetooth, time zone, who can read your position.'],
-    ['region.png', 'MeshSonar region', 'One region for Home, map and repeater names. Refresh region data any time; it also updates itself every 6 hours on Wi-Fi.']
+    ['chats.png', 'Chats', 'Opens on your chats, like the phone app: channels and direct messages, unread badges, filters and New message.'],
+    ['contacts.png', 'Contacts', 'People and Nodes, a compact list with favourites, filters and sort; distance, direction, signal and age on every row.'],
+    ['nodes.png', 'Nodes', 'Repeaters and rooms: log in for status, telemetry, neighbours and the command line.'],
+    ['map.png', 'Map and Drive', 'Offline map with big zoom and locate buttons. Start a drive to ping #wardriving and map which repeaters hear you.'],
+    ['tools.png', 'Tools', 'Discover, Advert, Packets, Noise floor, Radio stats, GPS, Sensors and SOS, as tiles or a list.'],
+    ['packets.png', 'Packets', 'Every packet the radio hears, with type, route, hops, SNR and RSSI. Pause to read.'],
+    ['settings.png', 'Settings', 'One list with a section per area: tap a header to open it. Radio, phone and Wi-Fi, messages, MeshSonar, display, alerts, privacy, clock.'],
+    ['quick.png', 'Quick panel', 'Tap the status bar: advert nearby or by flood, brightness, sleep, Wi-Fi, Bluetooth and rotation lock.'],
+    ['wifi.png', 'Wi-Fi', 'Like a phone: a switch, the connected network with Disconnect and Forget, saved and other networks, hidden networks.'],
+    ['home.png', 'Idle screen', 'When the screen dims: big clock, newest message, nodes, radio, drive and your MeshSonar region.']
   ];
   var MSc = window.MS || {}, base = (MSc.base || '') + 'shots/';
   var have = Array.isArray(MSc.shots) ? MSc.shots : null;

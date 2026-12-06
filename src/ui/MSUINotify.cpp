@@ -20,7 +20,10 @@ static const St P_LOW[] = { { 1000, 150 }, { 0, 150 }, { 1000, 150 }, { 0, 150 }
 static const St* const PATS[NE_COUNT] = { P_DM, P_CH, P_MEN, P_ACK, P_FAIL, P_LOW };
 static const uint8_t PAT_N[NE_COUNT] = { 3, 1, 5, 1, 3, 5 };
 static const uint8_t FLASHES[NE_COUNT] = { 2, 1, 3, 1, 2, 3 };
-static const uint32_t FLASH_COLOR[NE_COUNT] = { C_ACCENT, C_ACCENT, C_BEACON, C_ACCENT, C_DANGER, C_BEACON };
+static uint32_t flash_color(int ev) {   // read when the flash starts, so it follows the theme
+  const uint32_t c[NE_COUNT] = { C_ACCENT, C_ACCENT, C_BEACON, C_ACCENT, C_DANGER, C_BEACON };
+  return c[ev];
+}
 static const char* const EV_NAMES[NE_COUNT] = { "Direct messages", "Channel messages", "Mentions of me", "Delivered", "Not delivered", "Low battery" };
 
 // settings
@@ -76,10 +79,10 @@ static uint8_t fl_left = 0; static uint32_t fl_next = 0; static bool fl_lit = fa
 static void flash_start(int ev) {
   ui_wake();
   if (!fl_obj) {
-    fl_obj = box(lv_layer_top(), SW, SH, C_ACCENT);
+    fl_obj = box(lv_layer_top(), DW, SH, C_ACCENT);
     lv_obj_add_flag(fl_obj, LV_OBJ_FLAG_HIDDEN);
   }
-  fl_color = FLASH_COLOR[ev];
+  fl_color = flash_color(ev);
   fl_left = FLASHES[ev]; fl_lit = false; fl_next = millis();
 }
 
@@ -117,7 +120,7 @@ void notify_loop(uint32_t now) {
   static uint32_t next = 30000; static uint8_t warned = 0;   // 0 none, 1 at 15 %, 2 at 5 %
   if ((int32_t)(now - next) < 0) return;
   next = now + 30000;
-  int mv = T->board()->getBattMilliVolts();
+  int mv = T->battMv();
   if (mv < 2500) return;                     // no battery (USB only) or no reading
   int pct = batt_percent(mv);
   if (pct >= 25) { warned = 0; return; }
@@ -133,7 +136,7 @@ void notify_loop(uint32_t now) {
 // ------------------------------------------------------------------ page
 static lv_obj_t* nv[24];
 static lv_obj_t* nt_note;
-static void notify_back(lv_event_t* e) { (void)e; showPage(P_SETTINGS); }
+static void notify_back(lv_event_t* e) { (void)e; nav_back(); }
 
 static bool parse_hhmm(const char* t, uint16_t& out) {
   int h = -1, m = 0;

@@ -39,8 +39,13 @@ bool normalizeKey(const char* in, char out[65]) {
 }
 
 int payload(char* out, size_t n, const char* key_hex, uint32_t iat, const char* fw_version, const char* owner_hex) {
+  return payloadFor(out, n, key_hex, iat, fw_version, owner_hex, AUD, LIFETIME_S);
+}
+
+int payloadFor(char* out, size_t n, const char* key_hex, uint32_t iat, const char* fw_version, const char* owner_hex,
+               const char* aud, uint32_t lifetime_s) {
   int pl = snprintf(out, n, "{\"publicKey\":\"%s\",\"aud\":\"%s\",\"iat\":%lu,\"exp\":%lu,\"client\":\"meshsonar-fw/%s\"",
-                    key_hex, AUD, (unsigned long)iat, (unsigned long)(iat + LIFETIME_S), fw_version);
+                    key_hex, aud, (unsigned long)iat, (unsigned long)(iat + lifetime_s), fw_version);
   if (pl < 0 || (size_t)pl >= n) return -1;
   if (owner_hex && *owner_hex) {
     int k = snprintf(out + pl, n - pl, ",\"owner\":\"%s\"", owner_hex);

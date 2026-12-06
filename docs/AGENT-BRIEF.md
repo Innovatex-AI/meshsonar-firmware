@@ -12,7 +12,7 @@ MeshCore companion-v1.18.0 (git submodule `core/MeshCore`, MIT). Feature docs: `
 1. Never edit anything under `core/MeshCore` (no patches). Talk to MeshCore through `MSCmd` (companion command frames,
    see `src/ui/MSCmd.*` and `core/MeshCore/examples/companion_radio/MyMesh.cpp` for codes), the `UITask` listener
    hooks, `the_mesh` public methods, or `T->prefs()` / `T->sensors()` / `T->board()`.
-2. Clean room: no wadamesh code or assets. Libraries must be MIT/BSD/Apache/zlib-style, never GPL/LGPL. Record every new
+2. Licence: GPL-3.0 (from 0.4.0). Code from GPL-3.0/MIT/Apache projects may be reused with its notice and a credit; projects with no licence (CAIRN, MeshMesh-style NOASSERTION until checked) are ideas only. Record every new
    library or data set (name, version, licence, URL) in `THIRD_PARTY_NOTICES.md` (create the section if missing).
 3. Memory is tight: internal RAM is ~10 KB free with Wi-Fi + TLS + Bluetooth running. Put every buffer/table > 256 B in
    PSRAM (`heap_caps_malloc(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)`); no big stack arrays in tasks; no new FreeRTOS

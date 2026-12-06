@@ -19,19 +19,32 @@ LV_FONT_DECLARE(ms_font_52c);
 
 namespace MSUI {
 
-// MeshSonar app palette (theme.dart, dark)
-static const uint32_t C_BG = 0x0A1620, C_SURF = 0x0F1E2A, C_SURF_HI = 0x152836, C_SURF_HST = 0x1D3343;
-static const uint32_t C_OUTLINE_V = 0x263E4E, C_TEXT = 0xE8F1F4, C_MUTED = 0x9FB6C2;
-static const uint32_t C_ACCENT = 0x3EE0CF, C_ON_ACCENT = 0x00201C, C_ACCENT_CT = 0x0E4B47, C_ON_ACCENT_CT = 0xA8F5EB;
-static const uint32_t C_DANGER = 0xFF6B5B, C_BEACON = 0xFFB547;
-static const uint32_t C_HEARD = 0x3FB950;   // a drive ping heard (Map trail, Drive tab)
-static const uint32_t C_GOOD = 0x5BD67A, C_DIM = 0x5E7584;   // fresh (heard < 1 h) / old (heard > 3 days)
+// MeshSonar palette: the colours of the current theme (Settings > Theme, MSTheme.cpp / MSThemePal.h). Dark is the app's
+// palette (theme.dart); Amber night and High contrast swap these values and rebuild every screen.
+extern uint32_t C_BG, C_SURF, C_SURF_HI, C_SURF_HST;
+extern uint32_t C_OUTLINE_V, C_TEXT, C_MUTED;
+extern uint32_t C_ACCENT, C_ON_ACCENT, C_ACCENT_CT, C_ON_ACCENT_CT;
+extern uint32_t C_DANGER, C_BEACON;
+extern uint32_t C_HEARD;            // a drive ping heard (Map trail, Drive tab)
+extern uint32_t C_GOOD, C_DIM;      // fresh (heard < 1 h) / old (heard > 3 days)
+extern uint32_t C_M_CHAT, C_M_ROOM, C_M_SENSOR, C_M_ACK, C_M_CHAN;   // map marker / pulse kinds
+extern uint32_t C_CHART_BAR;        // Sonar chart: bars before the current hour
+extern int BORDER_W;                // card and button outline width (2 in High contrast)
+extern uint8_t theme_id;            // MSTheme::Id
+void theme_load();                  // from NVS (msui/theme); called by settings_load before the UI is built
+void theme_apply(int t);            // copy that palette into the colour variables (no save, no rebuild)
+void theme_set(int t);              // apply, save and rebuild every screen
+const char* theme_name(int t);
+const uint16_t* theme_map_pal(const uint16_t* pal16);   // the offline map's 16 RGB565 colours in this theme
+uint16_t theme_map_bg565();
 static const uint32_t NONE = 0xFFFFFFFF;
 
 extern UITask* T;
 extern MSDisplay* D;
-extern int SW, SH;
-inline int CH() { return SH - 18 - 36; }   // page height with nav bar
+extern int SW, SH;   // SW = content width (landscape: the display width minus the nav rail)
+extern int DW, RAIL; // display width; nav rail width (48 in landscape, 0 in portrait)
+const int NAV_H = 40; // portrait bottom bar height
+inline int CH() { return SH - 18 - (RAIL ? 0 : NAV_H); }   // page height with the nav (rail: full height)
 inline int FH() { return SH - 18; }        // full page height
 inline bool portrait() { return SH > SW; }
 extern lv_obj_t* scr;
@@ -43,6 +56,18 @@ extern uint32_t last_activity;
 lv_color_t C(uint32_t hex);
 lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius = 0);
 lv_obj_t* card(lv_obj_t* parent, int w, int h);
+// 0.4 redesign: one colour per area, used for card headers, row icons and accents everywhere
+#define C_AREA_CHATS  C_ACCENT     // orange: one main colour (Andy, 2026-12-06: "make orange the main color")
+#define C_AREA_NODES  C_ACCENT     // orange (contacts)
+#define C_AREA_RADIO  C_BEACON     // amber (radio, repeaters)
+#define C_AREA_DRIVE  C_GOOD       // green (drive, good signal)
+#define C_AREA_SONAR  C_ACCENT     // orange (MeshSonar, your own messages)
+uint32_t tab_color(int i);   // the five tabs' colours
+// a dashboard card: dark card with a coloured header (14 px icon + small caps title); children go below y = dash_top()
+lv_obj_t* dash_card(lv_obj_t* parent, int w, int h, const char* icon, const char* title, uint32_t color, lv_obj_t** title_out = nullptr);
+int dash_top();
+// a round coloured icon badge (rows: chats, nodes); size 26 by default
+lv_obj_t* icon_badge(lv_obj_t* parent, const char* icon, uint32_t color, int size = 26);
 lv_obj_t* label(lv_obj_t* parent, const lv_font_t* f, uint32_t color, const char* txt);
 void flex(lv_obj_t* o, lv_flex_flow_t flow, int gap, lv_flex_align_t main = LV_FLEX_ALIGN_START, lv_flex_align_t cross = LV_FLEX_ALIGN_CENTER);
 void pressable(lv_obj_t* o);
@@ -54,6 +79,18 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
 lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h);
 lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right);
 void nav_cb(lv_event_t* e);
+// v2 navigation (MSUI.cpp): back to the page you came from (the back stack); a tab root with nothing behind it stays
+void nav_back();
+// v2 Quick panel (MSUIQuick.cpp): opened by a tap on the status strip
+void quick_open();
+void quick_close();
+bool quick_is_open();
+bool quick_console(const char* cmd, const char* arg);   // serial "quick", "quick close"
+// Settings (MSUISettings.cpp): a group page is open / back to the group tiles
+bool settings_in_category();
+void settings_root();
+// Contacts (MSUINodes.cpp): 0 = People (chat contacts), 1 = Nodes (repeaters, rooms, sensors)
+void nodes_segment(int seg);
 // dense fact grids (GPS, Device info, Radio stats): a wrapping grid of cells, each a small muted key over a one-line
 // value (LONG_DOT, fixed height from the font line heights, so Large text never overlaps). Two cells per row; F_FULL
 // spans the row, F_WIDE is half in landscape and full width in portrait (values that need the room).
@@ -72,11 +109,12 @@ int  tile_h();
 lv_obj_t* tile_grid(lv_obj_t* parent, int w);
 lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_event_cb_t cb, void* ud,
                lv_obj_t** status_out = nullptr, const lv_font_t* icon_font = nullptr, uint32_t icon_color = C_ACCENT);
-void tile_set_status(lv_obj_t* st, const char* txt, bool hot = false);   // touches the label only when it changed
+void tile_set_status(lv_obj_t* st, const char* txt, bool hot = false);
+extern bool tiles_as_rows;   // v2 Tools list view: tile() makes a full-width 44 px row (icon, name, status) instead   // touches the label only when it changed
 bool tile_console(const char* cmd, const char* arg);   // serial: "tiles", "tile <n|name> [show]"
 const char* page_name(Page p);
 // launcher entries (MSUITools.cpp): every screen, shared by the Home and Tools grids
-enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_TRACE, L_RADIO, L_STATS, L_GPS,
+enum Launch { L_CHATS, L_NODES, L_MAP, L_DISCOVER, L_RFMON, L_RADIO, L_STATS, L_GPS,
               L_SENSORS, L_SONAR, L_WIFI, L_UPDATE, L_SETTINGS, L_ADVERT, L_FLOOD, L_SCREEN_OFF, L_COUNT };
 const char* launch_icon(int id);
 const char* launch_name(int id);
@@ -87,6 +125,8 @@ void open_discover(Page back_to);                            // starts a discove
 extern Page discover_back;                                   // where Discover's back arrow goes
 void refresh_page(Page p, bool lists);
 bool my_position(double& lat, double& lon);
+enum { POS_NONE, POS_GPS, POS_LAST_FIX, POS_SETTINGS, POS_MAP_PACK };
+int my_position_source();   // where the last my_position() came from
 // MeshSonar region data (Settings > Refresh region data): Home figures, then repeater names / positions and coverage
 void region_refresh_all();
 bool region_refreshing();
@@ -95,6 +135,8 @@ void hex6(const uint8_t* k, char* out);   // "A1B2C3D4E5F6"
 
 // text entry on the screen keyboard; done() gets the text (never called on cancel)
 void promptText(const char* title, const char* initial, void (*done)(const char* text));
+// password entry on the screen keyboard: masked, an eye to show it, Join; note = a line under the title (red when an error)
+void promptPassword(const char* title, const char* note, bool note_is_error, const char* initial, void (*done)(const char* text));
 // a short banner at the top of the screen; tap opens the conversation when kind >= 0
 void toast(const char* title, const char* text, int kind = -1, const uint8_t* key = nullptr, const char* name = nullptr);
 
@@ -132,8 +174,37 @@ void build_sensors(); void refresh_sensors();
 void build_notify(); void refresh_notify(bool lists);
 void build_update(); void refresh_update(bool lists);
 void build_link(); void refresh_link(bool lists);
+void build_wifi(); void refresh_wifi();   // MSUIWifi.cpp
+// Phase 6 tools (MSUIRfTools.cpp): noise floor, channel scan, Hear me, link budget; their Tools tiles; the visual trace
+void build_rftools(); void refresh_rftools();
+void rftools_loop(uint32_t now);                         // every UI loop: noise samples, scan steps, scan auto-stop
+void rftools_tiles(lv_obj_t* grid, int w);               // the Noise floor tile on the Tools grid
+void rftools_tiles_refresh();
+bool rftools_console(const char* cmd, const char* arg);  // noise, scan, hearme, budget, tracevis, rftools
+lv_obj_t* trace_vis_create(lv_obj_t* parent, int w);     // contact page: the hop chain as coloured bars
+void trace_vis_update(lv_obj_t* host, const uint8_t* key6);   // key6 nullptr = hide
 // modal yes/no question on the top layer; cb(true) on yes, cb(false) on no (or when it times out after timeout_ms, 0 = never)
+extern int settings_return;   // a page Settings opened (Radio, MeshSonar, Wi-Fi, Updates) goes back to Settings
+void rftools_open(int mode);   // MSUIRfTools.cpp: 0 noise floor, 1 channel scan, 2 hear me, 3 link budget
+void sos_tile(lv_obj_t* grid, int w);   // MSUISos.cpp: red SOS tile (Home)
+void sos_loop();
+bool sos_console(const char* cmd, const char* arg);
+void pickList(const char* title, const char* const* rows, int n, int current, void (*cb)(int));
 void askYesNo(const char* title, const char* text, const char* yes, const char* no, void (*cb)(bool yes, void* ud), void* ud, uint32_t timeout_ms = 0);
+// hold to confirm (destructive actions): Cancel on the left, "Hold to <action>" on the right must be held HOLD_MS while a
+// bar fills; cb(ud) runs only then. Every dialog (yes/no, pick list, hold) ignores taps for DIALOG_LOCK_MS after opening.
+static const uint32_t HOLD_MS = 1000, DIALOG_LOCK_MS = 300;
+void askHold(const char* title, const char* text, const char* action, void (*cb)(void* ud), void* ud);
+bool dialog_locked();
+bool hold_open();
+bool hold_console(const char* arg);   // serial: "hold" (test dialog), "hold confirm", "hold cancel"
+bool kb_console(const char* arg);     // serial: "kbsnap" (keyboard rows, snap counters), "kbsnap X Y" (key at a point)
+// flood scope pickers (MSUIScope.cpp): the radio's default scope, a channel's own scope (slot)
+void scope_pick_default();
+void scope_pick_channel(int slot);
+// Radio page try-then-keep (MSUITools.cpp): the 60 s "Keep these radio settings?" countdown, reverting when unanswered
+void radio_try_loop(uint32_t now);
+bool radio_console(const char* cmd, const char* arg);   // "radio ..." serial commands
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
 void set_screen_timeout(uint32_t ms);   // sets and saves (phone app API)
@@ -151,6 +222,8 @@ int  batt_percent(int mv);
 extern bool screensaver_on;                    // dim clock screen instead of turning the screen off
 extern uint8_t btn_double_action;              // IO button double tap: 0 none, 1 screen off, 2 send advert
 extern bool font_large;
+extern bool clock_24;                          // 24-hour (true) or 12-hour clock
+void settings_save_now();                      // writes the display settings (console "font save")
 void fonts_apply(bool large);                  // swaps the ms_font_11/13/15b glyph sets (rebuild the UI after)
 bool clock_set();                              // RTC year >= 2025
 const char* clock_source();                    // "GPS", "Internet (NTP)", "Phone app", "Mesh contacts", "Not set"
@@ -196,4 +269,14 @@ void share_card_picker(int kind, const uint8_t* key);   // pick a contact; its c
 void share_picker_close();
 void ping_repeater(const uint8_t* pub32);               // status request; the answer becomes a line in the repeater's thread
 bool ping_active(const uint8_t* prefix6);
+// Drive page (0.4, MSUIDrive.cpp / MSUIMap.cpp): the map view sized into the Live tab, the place nearest its centre,
+// and the "weak" rule for a heard ping (within 5 dB of what LoRa can decode at the radio's spreading factor)
+lv_obj_t* map_host();
+void map_set_viewport(int x, int y, int w, int h);
+void map_center_place(char* out, size_t n);
+bool drive_snr_weak(int8_t snr4);
+void map_opts_open();   // the map's layer options (from Drive settings)
+// Drive v2 (0.4): the dock at the bottom of the Drive map changed height (drive_bar_height()): the map moves its
+// attribution, scale bar and node card above it
+void map_bottom_changed();
 }

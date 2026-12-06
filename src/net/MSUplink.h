@@ -16,6 +16,9 @@ namespace MSUplink {
   struct Stats {
     uint32_t heard_total, heard_hour, sent_total, sent_hour, dropped, logged, log_bytes, pending_old;
     uint32_t gps_points;
+    uint32_t lost;               // records lost with a count: RAM buffer full, or the journal reused a sector before upload
+    uint32_t expired;            // pending records older than the server takes (7 days less 10 min), dropped
+    uint32_t resent;             // records heard with no position that no GPS fix placed in time (held, they expire)
     int8_t best_snr4;
     bool mqtt_connected;
   };
@@ -64,7 +67,11 @@ namespace MSUplink {
   bool wardriveOn();            // also log a GPS point every 15 s while moving
   void setWardrive(bool on);
   const char* iata();
-  void setIata(const char* code);
+  void setIata(const char* code);          // app API: file packets under this code (overrides the region pick)
+  // MSNetStats: the MeshSonar region picked by position or by hand (trusted), with its box. Until one is known (or set),
+  // nothing is uploaded; packets logged outside the box are held.
+  void setRegion(const char* code, const float bbox[4], bool trusted, bool manual);
+  bool regionKnown();
 
   const char* stateText();
   void setLiveWindow(uint32_t seconds);   // test: shorter live window to exercise the backlog path
@@ -89,11 +96,16 @@ namespace MSUplink {
   // BLE hand-off (MSHandoff, docs/handoff-protocol.md): read pending (shared, unsent) records from the flash log by seq,
   // and clear the ranges the phone uploaded. Arduino loop task only (same as loop()).
   struct HandRec { uint32_t seq, ts; uint16_t ms; int32_t lat, lon; int8_t snr4, rssi; uint8_t kind, len; uint8_t raw[184]; };
-  uint32_t pendingCount();
+  uint32_t pendingCount();                 // records waiting for MeshSonar (any region)
+  uint32_t phonePending();                 // of those, the ones a v1/v2 app can take (the current region)
   // while a MeshSonar app on BLE has done BK_INFO in Hand off mode it publishes live packets itself: records heard then are
   // logged with shared = 0 (not backlog). Cleared on disconnect.
   void setPhoneLive(bool on);
   bool phoneLive();
+  // Hand off v2: a record heard in Hand off mode with a seq above `seq`, from a 16-record RAM ring (it is also in the
+  // backlog until acked). newestSeq: the last seq given out.
+  bool liveAfter(uint32_t seq, HandRec& out);
+  uint32_t newestSeq();
   uint32_t pendingFirst();                 // 0 when none
   uint32_t pendingLast();
   uint32_t pendingAfter(uint32_t seq);     // pending with a seq above this

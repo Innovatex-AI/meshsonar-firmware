@@ -73,7 +73,7 @@ lv_obj_t* scr;
 static lv_obj_t *status_time, *status_icons, *status_ble, *status_unread, *status_newrpt, *status_drive;
 static lv_obj_t* nav; static lv_obj_t* nav_btn[7]; static lv_obj_t* nav_badge;
 lv_obj_t* pages[P_COUNT];
-Page cur_page = P_HOME;
+Page cur_page = P_CHATS;   // v2: boot to Chats, as the phone app
 static lv_obj_t *k_overlay, *k_ta, *k_kb, *k_to;
 
 static uint32_t last_seq = 0, last_list_refresh = 0, last_status = 0, last_label_refresh = 0;
@@ -207,8 +207,28 @@ lv_obj_t* tile_grid(lv_obj_t* parent, int w) {
 
 static int text_w(const char* t, const lv_font_t* f) { return lv_text_get_width(t, strlen(t), f, 0); }
 
+bool tiles_as_rows = false;
 lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_event_cb_t cb, void* ud,
                lv_obj_t** status_out, const lv_font_t* icon_font, uint32_t icon_color) {
+  if (tiles_as_rows) {   // list view: icon, name and status in a 44 px row
+    lv_obj_t* t = card(grid, w, 44);
+    pressable(t);
+    lv_obj_add_flag(t, LV_OBJ_FLAG_USER_1);
+    if (cb) lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t* ic = label(t, icon_font ? icon_font : &lv_font_montserrat_22, icon_color, icon);
+    lv_obj_align(ic, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_t* nm = label(t, &ms_font_13, C_TEXT, name);
+    lv_obj_align(nm, LV_ALIGN_LEFT_MID, 42, 0);
+    int nw = text_w(name, &ms_font_13);
+    lv_obj_t* st = label(t, &ms_font_11, C_MUTED, "");
+    int sw = w - 42 - nw - 20; if (sw < 20) sw = 20;
+    lv_obj_set_size(st, sw, lv_font_get_line_height(&ms_font_11));
+    lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);
+    lv_obj_align(st, LV_ALIGN_RIGHT_MID, -8, 0);
+    if (status_out) *status_out = st;
+    return t;
+  }
   int h = tile_h(), room = w - 6;
   lv_obj_t* t = card(grid, w, h);
   pressable(t);
@@ -316,33 +336,25 @@ void fmt_clock(char* out, size_t n, uint32_t t) {
 
 int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Battery
 
-// screen saver (Settings > When the screen times out: Dim clock): clock and unread on a dim screen instead of off
-static lv_obj_t *ss_ov = nullptr, *ss_time, *ss_info;
+// screen saver (Settings > Display > Idle screen): v2 shows the Home dashboard as the idle clock face on a dim screen
+// instead of turning the screen off. The page you were on is pushed on the back stack; waking goes back to it.
+static bool ss_on = false;
 static uint8_t ss_bright = 0;
-static void saver_update() {
-  if (!ss_ov) return;
-  char b[8]; fmt_clock(b, sizeof(b), rtc_clock.getCurrentTime());
-  lv_label_set_text(ss_time, b);
-  int u = T->unread();
-  if (u) lv_label_set_text_fmt(ss_info, LV_SYMBOL_ENVELOPE "  %d unread  ·  %d %%", u, batt_pct());
-  else lv_label_set_text_fmt(ss_info, "No new messages  ·  %d %%", batt_pct());
-}
+static void show_page(Page p, bool push);
+void nav_back();
 static void saver_show() {
-  if (ss_ov) lv_obj_delete(ss_ov);
-  ss_ov = box(lv_layer_top(), DW, SH, 0x000000);
-  ss_time = label(ss_ov, &ms_font_52c, C_MUTED, "--:--");
-  lv_obj_align(ss_time, LV_ALIGN_CENTER, 0, -14);
-  ss_info = label(ss_ov, &ms_font_13, C_MUTED, "");
-  lv_obj_align(ss_info, LV_ALIGN_CENTER, 0, 30);
-  saver_update();
-  lv_obj_align(ss_info, LV_ALIGN_CENTER, 0, 30);
+  if (ss_on) return;
+  ss_on = true;
+  if (cur_page != P_HOME) show_page(P_HOME, true);
+  lv_obj_move_foreground(pages[P_HOME]);
   ss_bright = D->getBrightness();
-  D->setBrightness(12);
+  D->setBrightness(24);
 }
 static void saver_hide() {
-  if (!ss_ov) return;
-  lv_obj_delete(ss_ov); ss_ov = nullptr;
+  if (!ss_on) return;
+  ss_on = false;
   D->setBrightness(ss_bright ? ss_bright : 192);
+  if (cur_page == P_HOME) nav_back();
 }
 
 static void wake() {
@@ -350,7 +362,7 @@ static void wake() {
   if (screen_off) {
     screen_off = false;
     setCpuFrequencyMhz(240);
-    if (ss_ov) saver_hide(); else D->turnOn();
+    if (ss_on) saver_hide(); else D->turnOn();
     lock_show();
     lv_obj_invalidate(lv_screen_active());
   }
@@ -454,33 +466,54 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
 static uint32_t tick_cb() { return millis(); }
 
 // ------------------------------------------------------------------ navigation
-// Portrait: bottom bar Home | Chats | Nodes | Drive | More. Landscape (0.4 redesign): a rail down the left side with
-// Home | Chats | Nodes | Drive | Tools | Settings | More (the screen is only 240 px tall, so the rail gives pages the
-// full height). Every other page belongs to the tab it was opened from (origin_tab):
-// that tab stays lit, and a back arrow that leads to the Tools or More hub returns to that tab instead (a screen opened
-// from a Home tile goes back to Home). Taps on the bar and the console "page" command go exactly where they say.
+// v2 (Andy, 5 Dec 2026): five tabs as the phone app, Chats | Contacts | Map | Tools | Settings. Portrait: a 40 px bottom
+// bar; landscape: a 48 px rail on the left (5 x 48 px). The radio boots to Chats. Home is no longer a tab: it is the
+// idle clock face (screen saver) and the console "page home".
+// Every other page is pushed on a back stack: a back arrow, the IO button and Esc return to the page you came from.
+// Showing a page that is already on the stack goes back to it (so the old fixed-parent back callbacks still land
+// right); showing a tab clears the stack. The page lit on the bar is the tab the stack started from.
+static void compose_close();
 void nav_cb(lv_event_t* e) { showPage((Page)(intptr_t)lv_event_get_user_data(e)); }
-static const Page NAV_P[5] = { P_HOME, P_CHATS, P_NODES, P_MAP, P_MORE };
-static const Page NAV_L[7] = { P_HOME, P_CHATS, P_NODES, P_MAP, P_TOOLS, P_SETTINGS, P_MORE };
-static const Page* NAV_PAGES = NAV_P;
-static int NAV_N = 5;
-static Page origin_tab = P_HOME;
+static const Page NAV_PAGES[5] = { P_CHATS, P_NODES, P_MAP, P_TOOLS, P_SETTINGS };
+static const int NAV_N = 5;
+static Page origin_tab = P_CHATS;
+static Page hist[16]; static int hist_n = 0;
 static bool is_tab(Page p) { for (int i = 0; i < NAV_N; i++) if (NAV_PAGES[i] == p) return true; return false; }
 void refresh_page(Page p, bool lists);
-static void show_page(Page p, bool exact);
+static void show_page(Page p, bool push);
 const char* page_name(Page p);
-static void tab_cb(lv_event_t* e) { show_page((Page)(intptr_t)lv_event_get_user_data(e), true); }
+static void tab_cb(lv_event_t* e) {
+  Page p = (Page)(intptr_t)lv_event_get_user_data(e);
+  if (p == P_SETTINGS && cur_page == P_SETTINGS) settings_root();   // the lit tab again: back to its top
+  hist_n = 0; show_page(p, false);
+}
 
-void showPage(Page p) { show_page(p, false); }
+void nav_back() {
+  if (quick_is_open()) { quick_close(); return; }
+  if (k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN)) { compose_close(); return; }
+  if (cur_page == P_SETTINGS && settings_in_category()) { settings_root(); return; }
+  if (hist_n > 0) { Page p = hist[--hist_n]; show_page(p, false); return; }
+  if (!is_tab(cur_page)) show_page(origin_tab, false);
+}
 
-static void show_page(Page p, bool exact) {
+void showPage(Page p) {
+  if (p == P_MORE) { nav_back(); return; }   // More is gone (v2): old "back to More" callbacks go back instead
+  for (int i = hist_n - 1; i >= 0; i--) if (hist[i] == p) { hist_n = i; show_page(p, false); return; }   // back to it
+  if (is_tab(p)) { hist_n = 0; show_page(p, false); return; }
+  show_page(p, true);
+}
+
+static void show_page(Page p, bool push) {
   if (p >= 0 && p < P_COUNT) { static char bc[24]; snprintf(bc, sizeof(bc), "page %s", page_name(p)); MSBoard::breadcrumb(bc); }
   if (p < 0 || p >= P_COUNT || !pages[p]) return;
-  if (!exact && !is_tab(cur_page) && (p == P_TOOLS || p == P_MORE) && origin_tab != p) p = origin_tab;
+  if (push && p != cur_page && pages[cur_page] && cur_page != P_HOME) {
+    if (hist_n == (int)(sizeof(hist) / sizeof(hist[0]))) { memmove(hist, hist + 1, sizeof(hist) - sizeof(hist[0])); hist_n--; }
+    hist[hist_n++] = cur_page;
+  }
   if (is_tab(p)) origin_tab = p;
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_SETTINGS || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS);
   if (full && !RAIL) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < NAV_N; i++) {
     bool on = NAV_PAGES[i] == origin_tab;
@@ -496,7 +529,14 @@ static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "
 const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] : "?"; }
 
 bool pageByName(const char* n) {
-  for (int i = 0; i < P_COUNT; i++) if (strcmp(n, PAGE_NAMES[i]) == 0) { wake(); show_page((Page)i, true); return true; }   // the console page command also wakes a dark or dimmed screen
+  wake();   // the console page command also wakes a dark or dimmed screen
+  if (strcmp(n, "quick") == 0) { quick_open(); return true; }
+  if (strcmp(n, "contacts") == 0 || strcmp(n, "people") == 0) { nodes_segment(0); hist_n = 0; show_page(P_NODES, false); return true; }
+  if (strcmp(n, "nodes") == 0) { nodes_segment(1); hist_n = 0; show_page(P_NODES, false); return true; }
+  if (strcmp(n, "drive") == 0) n = "map";
+  if (strcmp(n, "more") == 0) n = "tools";
+  if (strcmp(n, "back") == 0) { nav_back(); return true; }
+  for (int i = 0; i < P_COUNT; i++) if (strcmp(n, PAGE_NAMES[i]) == 0) { showPage((Page)i); return true; }
   return false;
 }
 
@@ -641,11 +681,13 @@ static void build_chrome() {
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   status_ble = label(sb, &ms_font_11, C_MUTED, "");
 
-  static const char* const ICON_L[7] = { MSI_HOME, MSI_CHATS, MSI_NODES, MSI_CAR, MSI_TOOLS, MSI_SETTINGS, MSI_DOTS };
-  static const char* const NAME_P[5] = { "Home", "Chats", "Nodes", "Drive", "More" };
-  static const char* const ICON_P[5] = { MSI_HOME, MSI_CHATS, MSI_NODES, MSI_CAR, MSI_DOTS };
-  if (RAIL) {
-    NAV_PAGES = NAV_L; NAV_N = 7;
+  // tap the status strip: the Quick panel (adverts, brightness, screen off, Wi-Fi, Bluetooth, rotation lock)
+  lv_obj_add_flag(sb, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(sb, [](lv_event_t*) { quick_open(); }, LV_EVENT_CLICKED, nullptr);
+
+  static const char* const ICONS[5] = { MSI_CHATS, MSI_NODES, MSI_MAP, MSI_TOOLS, MSI_SETTINGS };
+  static const char* const NAMES[5] = { "Chats", "Contacts", "Map", "Tools", "Settings" };
+  if (RAIL) {   // 5 x 48 px down the left side
     nav = box(scr, RAIL, SH, C_SURF);
     lv_obj_set_pos(nav, 0, 0);
     lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_RIGHT, 0);
@@ -653,19 +695,22 @@ static void build_chrome() {
     lv_obj_set_style_border_width(nav, 1, 0);
     int bh = SH / NAV_N;
     for (int i = 0; i < NAV_N; i++) {
-      lv_obj_t* b = box(nav, RAIL - 8, bh - 4, C_ACCENT, 10);
+      lv_obj_t* b = box(nav, RAIL - 1, bh, C_ACCENT, 8);
       lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
-      lv_obj_set_pos(b, 4, i * bh + 2);
+      lv_obj_set_pos(b, 0, i * bh);
       pressable(b);
       lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
-      lv_obj_t* l = label(b, &ms_icons_22, C_MUTED, ICON_L[i]);
-      lv_obj_center(l);
+      lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICONS[i]);
+      lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 4);
+      lv_obj_t* l = label(b, &ms_font_11, C_MUTED, NAMES[i]);
+      lv_obj_set_width(l, RAIL - 1); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+      lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+      lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -3);
       nav_btn[i] = b;
     }
     nav_badge = box(nav, 20, 14, C_ACCENT, 7);
-    lv_obj_set_pos(nav_badge, RAIL - 22, bh + 2);
-  } else {
-    NAV_PAGES = NAV_P; NAV_N = 5;
+    lv_obj_set_pos(nav_badge, RAIL - 22, 2);   // on the Chats item
+  } else {      // 5 x 48 px along the bottom
     nav = box(scr, SW, NAV_H, C_SURF);
     lv_obj_set_pos(nav, 0, SH - NAV_H);
     lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_TOP, 0);
@@ -677,14 +722,16 @@ static void build_chrome() {
       lv_obj_set_pos(b, i * bw, 0);
       pressable(b);
       lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
-      lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICON_P[i]);
+      lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICONS[i]);
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
-      lv_obj_t* l = label(b, &ms_font_11, C_MUTED, NAME_P[i]);
+      lv_obj_t* l = label(b, &ms_font_11, C_MUTED, NAMES[i]);
+      lv_obj_set_width(l, bw); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+      lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
       lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -1);
       nav_btn[i] = b;
     }
     nav_badge = box(nav, 20, 14, C_ACCENT, 7);
-    lv_obj_set_pos(nav_badge, bw + bw / 2 + 4, 1);
+    lv_obj_set_pos(nav_badge, bw / 2 + 6, 1);   // on the Chats item
   }
   lv_obj_t* bl = label(nav_badge, &ms_font_11, C_ON_ACCENT, "0");
   lv_obj_center(bl);
@@ -1312,56 +1359,8 @@ bool kb_console(const char* arg) {
 }
 
 // ------------------------------------------------------------------ more (device and settings) and info
-// The tools are on the Tools tab and the Home grid; More keeps the device items.
-enum { MO_SETTINGS, MO_BLE, MO_BRIGHT, MO_SCREEN, MO_INFO, MO_ROT, MO_CAL, MO_WIFI, MO_UPDATE, MO_COUNT };
-static lv_obj_t* mo_st[MO_COUNT];
-
-static void more_cb(lv_event_t* e) {
-  int id = (int)(intptr_t) lv_event_get_user_data(e);
-  switch (id) {
-    case MO_SETTINGS: showPage(P_SETTINGS); return;
-    case MO_BLE: T->setBle(!T->bleOn()); break;
-    case MO_BRIGHT: { uint8_t b = D->getBrightness(); b = b >= 250 ? 40 : (b < 110 ? 120 : (b < 190 ? 200 : 255)); D->setBrightness(b); break; }
-    case MO_SCREEN: sleep_screen(true); return;
-    case MO_INFO: showPage(P_INFO); return;
-    case MO_ROT: if (!IMU.isOk()) setRotation((rot + 1) % 4, true); else if (rot_locked) setAutoRotate(); else setRotation(rot, true); return;
-    case MO_WIFI: launch_go(L_WIFI); return;
-    case MO_UPDATE: showPage(P_UPDATE); return;
-  }
-  refresh_page(P_MORE, false);
-}
-
-static void build_more() {
-  lv_obj_t* p = pages[P_MORE] = make_page(false);
-  lv_obj_t* list = scroll_list(p, SW, CH());
-  lv_obj_set_style_pad_all(list, 6, 0);
-  lv_obj_set_style_pad_row(list, 6, 0);
-  lv_obj_t* grid = tile_grid(list, SW - 12);
-  int w = tile_w(SW - 12);
-  static const char* icons[MO_COUNT] = { MSI_SETTINGS, MSI_BLUETOOTH, MSI_BRIGHT, MSI_POWER, MSI_INFO,
-                                         MSI_ROTATE, MSI_CALIBRATE, MSI_WIFI, MSI_UPDATES };
-  static const char* names[MO_COUNT] = { "Settings", "Bluetooth", "Brightness", "Screen off", "Device info", "Rotation", "Calibrate",
-                                         "Wi-Fi", "Updates" };
-  for (int i = 0; i < MO_COUNT; i++) {
-    if (i == MO_CAL) { mo_st[i] = nullptr; continue; }   // no touch calibration: the mapping is fixed (MSTouch::map)
-    tile(grid, w, icons[i], names[i], more_cb, (void*)(intptr_t)i, &mo_st[i], &ms_icons_22, i == MO_SCREEN ? C_MUTED : C_ACCENT);
-  }
-}
-
-static void refresh_more() {
-  char b[48]; bool hot = false;
-  tile_set_status(mo_st[MO_SETTINGS], "All settings");
-  { char bs[24]; if (!T->bleOn()) snprintf(bs, sizeof(bs), "Off"); else if (T->appConnected()) snprintf(bs, sizeof(bs), "Connected");
-    else snprintf(bs, sizeof(bs), "PIN %06u", (unsigned)the_mesh.getBLEPin());
-    tile_set_status(mo_st[MO_BLE], bs, T->appConnected()); }
-  snprintf(b, sizeof(b), "%d %%", D->getBrightness() * 100 / 255);
-  tile_set_status(mo_st[MO_BRIGHT], b);
-  tile_set_status(mo_st[MO_SCREEN], "Saves power");
-  tile_set_status(mo_st[MO_INFO], "v" MS_FW_VERSION);
-  tile_set_status(mo_st[MO_ROT], !IMU.isOk() ? (rot & 1 ? "Portrait" : "Landscape") : (rot_locked ? "Locked" : "Auto"));
-  launch_status(L_WIFI, b, sizeof(b), &hot); tile_set_status(mo_st[MO_WIFI], b, hot);
-  launch_status(L_UPDATE, b, sizeof(b), &hot); tile_set_status(mo_st[MO_UPDATE], b, hot);
-}
+// v2: the More tab is gone. Its items moved to the Quick panel (MSUIQuick.cpp: Bluetooth, brightness, screen off,
+// rotation, Wi-Fi) and Settings (Device info, Wi-Fi, Updates).
 
 // Device info: a dense two-column table in groups, what people check first on top: Radio (name, key, frequency and
 // modulation, TX power, airtime, noise), Connections (Bluetooth and its PIN, phone app, Wi-Fi and IP, web page,
@@ -1373,7 +1372,7 @@ enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
        I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
 static lv_obj_t* i_v[I_COUNT];
 
-static void info_back(lv_event_t* e) { (void)e; showPage(P_MORE); }
+static void info_back(lv_event_t* e) { (void)e; nav_back(); }
 
 static void build_info() {
   lv_obj_t* p = pages[P_INFO] = make_page(true);
@@ -1667,7 +1666,7 @@ static void refresh_wifi() {
 static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap, *s_note;
 static lv_obj_t *s_brk_lbl[2], *s_brk_sub[2];   // "Also share with" (MSBrokers slots)
 
-static void sonar_back(lv_event_t* e) { (void)e; if (settings_return == P_SONAR) settings_return = -1; showPage(P_SETTINGS); }   // MeshSonar settings live in Settings (0.4)
+static void sonar_back(lv_event_t* e) { (void)e; if (settings_return == P_SONAR) settings_return = -1; nav_back(); }
 static void sonar_toggle(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i == 0) MSUplink::setCapture(!MSUplink::captureOn());
@@ -1815,7 +1814,6 @@ void refresh_page(Page p, bool lists) {
     case P_THREAD: if (lists) refresh_thread(); break;
     case P_NODES: if (lists) refresh_nodes(); break;
     case P_MAP: if (lists) refresh_map(); break;
-    case P_MORE: refresh_more(); break;
     case P_INFO: refresh_info(); break;
     case P_WIFI: refresh_wifi(); break;
     case P_SONAR: refresh_sonar(); break;
@@ -1845,13 +1843,13 @@ static void build_ui() {
   lv_obj_clean(scr);
   DW = lv_display_get_horizontal_resolution(disp);
   SH = lv_display_get_vertical_resolution(disp);
-  RAIL = DW > SH ? 46 : 0;   // landscape: nav rail on the left
+  RAIL = DW > SH ? 48 : 0;   // landscape: nav rail on the left (v2: 48 px, 5 items)
   SW = DW - RAIL;
   lv_obj_set_style_bg_color(scr, C(C_BG), 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < P_COUNT; i++) pages[i] = nullptr;
   build_chrome();
-  build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_more(); build_info(); build_wifi(); build_sonar();
+  build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_info(); build_wifi(); build_sonar();
   build_newchat(); build_contact(); build_tools(); build_rfmon(); build_radio(); build_discover();
   build_settings(); build_gps(); build_sensors();
   build_notify(); build_update(); build_link();
@@ -1964,23 +1962,8 @@ void begin(UITask* task, MSDisplay* display) {
   // no first-boot touch calibration: the mapping is fixed (MSTouch::map)
 }
 
-// IO button (GPIO 0): tap = back, hold 1 s = Home. A press on a dark screen only wakes it.
-static Page parent_of(Page p) {
-  switch (p) {
-    case P_THREAD: case P_NEWCHAT: return P_CHATS;
-    case P_CONTACT: return P_NODES;
-    case P_DISCOVER: return discover_back;
-    case P_NODES: case P_RFMON: case P_GPS: case P_SENSORS:
-    case P_RADIO: case P_SONAR: case P_RFTOOLS: return P_TOOLS;   // back to the tab it came from (show_page)
-    case P_INFO: case P_WIFI: case P_SETTINGS: case P_UPDATE: return P_MORE;
-    case P_NOTIFY: case P_LINK: return P_SETTINGS;
-    default: return P_HOME;                                    // the five tabs
-  }
-}
-static void button_back() {
-  if (!lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN)) compose_close();
-  else showPage(parent_of(cur_page));
-}
+// IO button (GPIO 0): tap = back (the back stack), hold 1 s = Chats. A press on a dark screen only wakes it.
+static void button_back() { nav_back(); }
 // double tap (Settings > IO button double tap): when an action is set, a single tap waits 350 ms for a second one
 static uint32_t btn_tap_pending = 0;
 static void button_double() {
@@ -1993,7 +1976,7 @@ static void button_poll(uint32_t now) {
   if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
-    if (!lock_active()) { compose_close(); showPage(P_HOME); }
+    if (!lock_active()) { compose_close(); showPage(P_CHATS); }
   } else if (!pressed && down) {
     down = false;
     if (!held && !woke && now - t0 > 30 && !lock_active()) {
@@ -2015,7 +1998,7 @@ bool keyInput(uint8_t c) {
   if (lock_active()) return lock_key(c);
   bool open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!open) {
-    if (c == 0x1B) { showPage(parent_of(cur_page)); return true; }
+    if (c == 0x1B) { nav_back(); return true; }
     if (cur_page == P_THREAD && c >= 0x20 && c < 0x7F) { thread_compose_open(); open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
     if (!open) return false;
   }
@@ -2097,13 +2080,12 @@ void loop() {
   }
   MS_PROF("webui", MSWeb::serviceUI());                              // phone app API calls that need UI/mesh data run here
   MS_PROF("home", home_loop());
-  MS_PROF("beacon", beacon_tick(now));                                // Share position when moving (MSUIBeacon.cpp)
   MS_PROF("chat", chat_loop());
   MS_PROF("nodes", nodes_loop(now));                                 // contact page answers and countdowns, discovery history
   MS_PROF("rftools", rftools_loop(now));                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)
   MS_PROF("radiotry", radio_try_loop(now));                             // Radio page: 60 s keep-or-revert after Save (MSUITools.cpp)
   MS_PROF("maploop", map_loop(now));                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
-  if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); MSBoard::subAdd("status", millis() - now); }
+  if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); MSBoard::subAdd("status", millis() - now); }
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;

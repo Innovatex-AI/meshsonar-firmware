@@ -420,7 +420,7 @@ static void lb_refresh() {
 }
 
 // ------------------------------------------------------------------ the page
-static void rt_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }
+static void rt_back(lv_event_t* e) { (void)e; nav_back(); }
 
 static void rt_build_mode() {
   if (!rt_body) return;
@@ -502,8 +502,9 @@ static lv_obj_t* rt_tile_st[RT_COUNT];
 void rftools_tiles(lv_obj_t* grid, int w) {
   // tiles for the tools that are not elsewhere: Noise floor opens from Radio stats; Hear me is the Discover page's
   // two-way verdict (console "hearme" keeps the test)
-  for (int i : { (int)RT_SCAN, (int)RT_BUDGET })
-    tile(grid, w, RT_ICON[i], RT_TILE[i], rt_tile_cb, (void*)(intptr_t)i, &rt_tile_st[i], &ms_icons_22, i == RT_SCAN ? C_BEACON : C_ACCENT);
+  // v2: only Noise floor (Channel scan and Link budget were dropped from the UI; console "scan" / "budget" remain)
+  for (int i = 0; i < RT_COUNT; i++) rt_tile_st[i] = nullptr;
+  tile(grid, w, RT_ICON[RT_NOISE], RT_TILE[RT_NOISE], rt_tile_cb, (void*)(intptr_t)RT_NOISE, &rt_tile_st[RT_NOISE], &ms_icons_22, C_ACCENT);
 }
 void rftools_tiles_refresh() {
   char b[32];

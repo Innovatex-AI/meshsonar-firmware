@@ -31,7 +31,7 @@ static void link_rebuild() { lk_built_sig = -1; lv_async_call(async_rebuild, nul
 static void link_back(lv_event_t* e) {
   (void)e;
   if (lk_mode == 1) { lk_mode = 0; link_rebuild(); return; }
-  showPage(P_SETTINGS);
+  nav_back();
 }
 
 // "ABCD EF01": the first 8 hex digits of a key, as the website lists it

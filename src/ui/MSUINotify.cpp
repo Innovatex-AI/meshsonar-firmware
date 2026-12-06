@@ -136,7 +136,7 @@ void notify_loop(uint32_t now) {
 // ------------------------------------------------------------------ page
 static lv_obj_t* nv[24];
 static lv_obj_t* nt_note;
-static void notify_back(lv_event_t* e) { (void)e; showPage(P_SETTINGS); }
+static void notify_back(lv_event_t* e) { (void)e; nav_back(); }
 
 static bool parse_hhmm(const char* t, uint16_t& out) {
   int h = -1, m = 0;

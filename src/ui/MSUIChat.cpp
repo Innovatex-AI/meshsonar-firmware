@@ -16,7 +16,7 @@ namespace MSUI {
 static int t_kind = 0;            // 0 = contact (DM or room), 1 = channel
 static uint8_t t_key[6];
 static char t_name[32];
-static Page t_back = P_CHATS;
+
 static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login, *t_bell, *t_extra, *t_field_lbl;
 static lv_obj_t *c_list, *c_chip[5];
 static int c_filter = 0;          // 0 all, 1 unread, 2 unread and not replied, 3 direct, 4 channels
@@ -38,7 +38,6 @@ bool thread_is_open(int kind, const uint8_t* key) {
 void open_thread(int kind, const uint8_t* key, const char* name) {
   t_kind = kind; memcpy(t_key, key, 6);
   strncpy(t_name, name ? name : "", sizeof(t_name) - 1); t_name[sizeof(t_name) - 1] = 0;
-  if (cur_page != P_THREAD) t_back = cur_page;
   t_unread_open = T->unreadFor(kind, key);
   t_scroll_unread = t_unread_open > 0;
   T->markRead(kind, key);
@@ -272,7 +271,7 @@ void refresh_chats() {
 }
 
 // ------------------------------------------------------------------ thread
-static void thread_back(lv_event_t* e) { (void)e; showPage(t_back == P_THREAD ? P_CHATS : t_back); }
+static void thread_back(lv_event_t* e) { (void)e; nav_back(); }   // v2: the back stack
 static void thread_info(lv_event_t* e) { (void)e; if (t_kind == 0) open_contact(t_key); }
 static void compose_cb(lv_event_t* e) { (void)e; compose_open_for_thread(t_name); }
 // declared in MSUIPriv.h; the hardware keyboard opens the thread's compose when typing starts (weak: one definition wins)
@@ -795,7 +794,7 @@ static void private_name_done(const char* name) {
   promptText("Channel key (32 hex characters)", "", private_key_done);
 }
 static void private_cb(lv_event_t* e) { (void)e; promptText("Private channel name", "", private_name_done); }
-static void nc_back(lv_event_t* e) { (void)e; showPage(P_CHATS); }
+static void nc_back(lv_event_t* e) { (void)e; nav_back(); }
 
 void build_newchat() {
   lv_obj_t* p = pages[P_NEWCHAT] = make_page(true);

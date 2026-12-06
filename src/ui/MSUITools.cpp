@@ -437,7 +437,7 @@ void build_rfmon() {
     rf_sig[i] = label(r, &ms_font_11, C_MUTED, "");
     lv_obj_set_size(rf_sig[i], SW - 16, l11); lv_label_set_long_mode(rf_sig[i], LV_LABEL_LONG_DOT); lv_obj_set_pos(rf_sig[i], 8, 2 + l13);
     lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    pressable(r);   // was a bare clickable flag: no pressed colour, 38 px touch area
     lv_obj_add_event_cb(r, rf_row_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
   rf_empty = label(rf_list, &ms_font_13, C_MUTED, "");

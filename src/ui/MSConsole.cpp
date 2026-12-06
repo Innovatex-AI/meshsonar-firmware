@@ -211,6 +211,10 @@ static void run(char* cmd) {
     } else MSMapDl::consoleStatus();
   } else if (strcmp(cmd, "ota") == 0) {
     MSOta::console(arg ? arg : "status");
+  } else if (strcmp(cmd, "upstatus") == 0) {   // the MQTT status message as the radio publishes it
+    static char sb[800];
+    int n = MSUplink::statusJson(sb, sizeof(sb));
+    if (n > 0) Serial.printf("UPSTATUS %s\n", sb); else Serial.println("ERR upstatus");
   } else if (strcmp(cmd, "up") == 0) {
     MSUplink::Stats st; MSUplink::getStats(st);
     Serial.printf("UP %s heard=%lu sent=%lu toupload=%lu backlog_sent=%lu logged=%lu log=%luKB\n", MSUplink::stateText(),

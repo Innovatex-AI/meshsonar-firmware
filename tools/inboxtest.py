@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end test of the radio's message inbox (firmware 2.1.1+) on a real radio, from a computer.
+"""End-to-end test of the radio's message inbox (firmware 2.1.2+) on a real radio, from a computer.
 
 N test messages are put in the radio's inbox while no app is connected (console "inbox test N"), the radio is restarted
 (optional), then an app connects over Bluetooth or Wi-Fi and syncs the way every MeshCore app does (DEVICE_QUERY 3,

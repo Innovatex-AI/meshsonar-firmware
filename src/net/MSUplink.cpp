@@ -517,7 +517,8 @@ static int hb_loop();
 // ------------------------------------------------------------------ migration from the 0.4 SPIFFS log
 // Once (NVS msup/jmig): records still pending in /msbk.bin ranges are copied from /mslog.old and /mslog.bin into the
 // journal, with their region looked up from their own position (pending when they have none). The old files are left
-// in place (read-only from now on); the console command "uplink oldlog rm" can delete them.
+// in place, read-only (the Wi-Fi API still serves /mslog.bin as "old"); deleting them to free ~2.4 MB of SPIFFS is
+// left for Andy to decide.
 static void import_old_log() {
   Preferences p;
   if (p.begin("msup", true)) { bool done = p.getBool("jmig", false); p.end(); if (done) return; }

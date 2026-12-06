@@ -4,8 +4,15 @@
     regionpacks.py regions                      refresh tools/maps/us-regions.json from https://meshsonar.com/v1/regions
     regionpacks.py build --out dist/maps        build <slug>-<basemap>.msmp for every region, then the catalog
     regionpacks.py build --out dist/maps --only cmh,day,cvg
+    regionpacks.py build --out dist/maps-slim --jobs 6                 slim style, whole region at zoom 8-13
     regionpacks.py catalog --out dist/maps      rewrite index.json / index.txt from the packs already in --out
+    regionpacks.py trim --out dist/maps-slim  cut built slim packs to --budget-mb (default BUDGET_MB) in build order
     regionpacks.py report --out dist/maps       write docs/map-packs-regions.md (the region table) from index.json
+
+Style (--style, default slim; Andy, Dec 5 2026, "slim whole region"): slim packs carry roads, water and state/county
+lines only (no text: the radio draws town names), over the WHOLE region at zoom 8-13 (every street; mappack.plan_region_whole, centre out until
+the budget if a region is too big), and are named <slug>-<basemap>-slim.msmp; full-style packs keep the old name <slug>-<basemap>.msmp. The names differ
+because packs are cached for a year by name, so a rebuilt pack must never reuse an old pack's name.
 
 Each pack is made by tools/mappack.py (plan_region): zooms 8-10 over the whole region, 11-14 outward from the region's
 centre, then 11-13 out to the rest of the region, until the budget (the 'maps' partition, 6.5 MB) is used. Packs that
@@ -32,10 +39,10 @@ HERE = Path(__file__).resolve().parent
 REGIONS = HERE / "maps" / "us-regions.json"
 REGIONS_URL = "https://meshsonar.com/v1/regions"
 BASEMAP = "20261108"                      # the basemap build in mappack.TILE_URL (na-20261108)
-MAPS_PARTITION = 0x680000                 # partitions_meshsonar_16MB.csv
+MAPS_PARTITION = 0x580000                 # V4 flash layout from Dec 6 2026: maps 0x590000 +0x580000 (5.5 MiB); was 0x680000
 MAX_COMPRESSED = 40000                    # MSMapPack.cpp: largest tile the reader takes
 MAX_TILES = 200000                        # MSMapIndex.h
-BUDGET_MB = 6.45                          # the maps partition is 6.5 MB (0x680000); leave room for the index
+BUDGET_MB = 5.45                          # the maps partition is 5.5 MB (0x580000); leave room for the index
 
 
 def is_us(r: dict) -> bool:
@@ -84,18 +91,30 @@ def load_regions(only: str | None) -> list[dict]:
     return rows
 
 
-def pack_name(r: dict) -> str:
-    return f"{r['slug']}-{BASEMAP}.msmp"
+STYLE = "slim"                            # set from --style
 
 
-def build_one(r: dict, out: str, budget_mb: float) -> tuple[str, dict | None, str]:
+def pack_name(r: dict, style: str | None = None) -> str:
+    style = style or STYLE
+    return f"{r['slug']}-{BASEMAP}.msmp" if style == "full" else f"{r['slug']}-{BASEMAP}-{style}.msmp"
+
+
+def build_one(r: dict, out: str, budget_mb: float, style: str = "slim",
+              tiles_from: str | None = None) -> tuple[str, dict | None, str]:
     os.environ.setdefault("MS_TILECACHE_MAXZ", "10")
     sys.path.insert(0, str(HERE))
     import mappack  # noqa: E402  (per process; reads the cache settings above)
-    dst = Path(out) / pack_name(r)
+    dst = Path(out) / pack_name(r, style)
     tmp = dst.with_suffix(".part")
-    args = argparse.Namespace(lat=r["lat"], lon=r["lon"], bbox=r["bbox"], name=short_name(r), zmin=8, zmax=14,
-                              default_zoom=12, budget_mb=budget_mb, out=str(tmp), preview=None, preview_zoom=13, quiet=True)
+    src = None
+    if tiles_from:
+        src = Path(tiles_from) / pack_name(r, "full")
+        if not src.exists():
+            return r["slug"], None, f"no {src} to take the tiles from"
+    args = argparse.Namespace(lat=r["lat"], lon=r["lon"], bbox=r["bbox"], name=short_name(r), zmin=8,
+                              zmax=13 if style == "slim" else 14,
+                              default_zoom=12, budget_mb=budget_mb, out=str(tmp), preview=None, preview_zoom=13, quiet=True,
+                              style=style, tiles_from=str(src) if src else None)
     t0 = time.time()
     try:
         info = mappack.build(args)
@@ -132,7 +151,7 @@ def cmd_catalog(a) -> None:
         rows.append({"slug": r["slug"], "code": r["code"], "name": name, "lat": r["lat"], "lon": r["lon"], "bbox": r["bbox"],
                      "file": p.name, **h})
     rows.sort(key=lambda x: x["name"].lower())
-    (out / "index.json").write_text(json.dumps({"basemap": BASEMAP, "attribution": "Map data (c) OpenStreetMap contributors, ODbL",
+    (out / "index.json").write_text(json.dumps({"basemap": BASEMAP, "style": STYLE, "attribution": "Map data (c) OpenStreetMap contributors, ODbL",
                                                 "regions": rows}, indent=1) + "\n")
     with (out / "index.txt").open("w") as f:
         for x in rows:
@@ -178,6 +197,54 @@ def cmd_report(a) -> None:
     print(f"report: {len(cat)} regions, {total / 1048576:.0f} MB -> {dst}")
 
 
+def cmd_trim(a) -> None:
+    """Cut slim packs already in --out down to --budget-mb, keeping exactly the tiles a fresh build with that budget would
+    keep (mappack.plan_region_whole order, stop at the first tile over budget). No tile is fetched or drawn again."""
+    import struct
+    sys.path.insert(0, str(HERE))
+    import mappack
+    out = Path(a.out)
+    budget = int(a.budget_mb * 1024 * 1024)
+    n_cut = 0
+    for r in load_regions(a.only):
+        p = out / pack_name(r, "slim")
+        if not p.exists():
+            continue
+        d = p.read_bytes()
+        if len(d) <= budget:
+            continue
+        n, io = struct.unpack_from("<II", d, 12)
+        have = {}
+        for i in range(n):
+            k, off, ln = struct.unpack_from("<III", d, io + 12 * i)
+            have[k] = d[off:off + ln]
+        plan = mappack.plan_region_whole(r["lat"], r["lon"], r["bbox"], 8, 13)
+        used = 256 + 12 * len(plan)
+        entries, blobs, zs = [], [], []
+        for z, x, y in plan:
+            k = (z << 28) | (x << 14) | y
+            if k not in have:
+                break                     # the old build stopped here
+            b = have[k]
+            if used + len(b) > budget:
+                break
+            entries.append((k, len(b)))
+            blobs.append(b)
+            zs.append(z)
+            used += len(b)
+        lat, lon = struct.unpack_from("<ii", d, 24)
+        name = d[36:60].split(b"\0")[0].decode()
+        pack = mappack.pack_bytes(entries, blobs, min(zs), max(zs), lat / 1e6, lon / 1e6, d[32], name, mappack.PAL_SLIM)
+        assert pack[64:128] == d[64:128] and pack[:4] == b"MSMP"
+        tmp = p.with_suffix(".part")
+        tmp.write_bytes(pack)
+        os.replace(tmp, p)
+        n_cut += 1
+        print(f"{r['slug']}: {len(d) / 1048576:.2f} -> {len(pack) / 1048576:.2f} MB, {n} -> {len(entries)} tiles", flush=True)
+    print(f"trimmed {n_cut} packs to {a.budget_mb} MB")
+    cmd_catalog(a)
+
+
 def cmd_build(a) -> None:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -185,7 +252,7 @@ def cmd_build(a) -> None:
     print(f"{len(todo)} packs to build -> {out} ({a.jobs} at a time)", flush=True)
     failed = []
     with ProcessPoolExecutor(max_workers=a.jobs) as ex:
-        futs = [ex.submit(build_one, r, str(out), a.budget_mb) for r in todo]
+        futs = [ex.submit(build_one, r, str(out), a.budget_mb, a.style, a.tiles_from) for r in todo]
         for i, fu in enumerate(as_completed(futs), 1):
             slug, info, msg = fu.result()
             if info is None:
@@ -199,7 +266,9 @@ def cmd_build(a) -> None:
 
 
 def main() -> None:
+    global STYLE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--style", choices=("slim", "full"), default="slim", help="pack style and file names (default slim)")
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("regions")
     b = sp.add_parser("build")
@@ -208,12 +277,18 @@ def main() -> None:
     b.add_argument("--jobs", type=int, default=3)
     b.add_argument("--budget-mb", type=float, default=BUDGET_MB)
     b.add_argument("--force", action="store_true", help="rebuild packs that already exist")
+    b.add_argument("--tiles-from", help="folder of full-style packs: build each region's exact tiles again (same coverage)")
     c = sp.add_parser("catalog")
     c.add_argument("--out", required=True)
+    t = sp.add_parser("trim")
+    t.add_argument("--out", required=True)
+    t.add_argument("--only")
+    t.add_argument("--budget-mb", type=float, default=BUDGET_MB)
     r = sp.add_parser("report")
     r.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"regions": cmd_regions, "build": cmd_build, "catalog": cmd_catalog, "report": cmd_report}[a.cmd](a)
+    STYLE = a.style
+    {"regions": cmd_regions, "build": cmd_build, "trim": cmd_trim, "catalog": cmd_catalog, "report": cmd_report}[a.cmd](a)
 
 
 if __name__ == "__main__":

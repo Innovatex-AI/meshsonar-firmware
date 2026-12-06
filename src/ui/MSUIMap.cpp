@@ -270,22 +270,26 @@ static void map_update_chip() {
   if (m_attr) { if (PACK.isOpen() || online_on()) lv_obj_remove_flag(m_attr, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(m_attr, LV_OBJ_FLAG_HIDDEN); }
 }
 
-// metric scale bar at the centre latitude: the longest round distance that fits in 90 px
+// scale bar at the centre latitude: the longest round distance that fits in 90 px
 static void map_update_scale() {
   if (!m_scale) return;
   double lat, lon; world_to_ll(mcx, mcy, mz, lat, lon);
   double m_per_px = 40075016.686 * cos(lat * M_PI / 180.0) / world_n();
-  static const int steps[] = { 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000 };
-  int m = steps[0];
-  for (int i = 0; i < (int)(sizeof(steps) / sizeof(steps[0])); i++) { if (steps[i] / m_per_px > 90) break; m = steps[i]; }
-  int px = (int)lround(m / m_per_px);
+  // feet and miles, as the app and site (2.1.0): round steps in feet up to 1000 ft, then miles
+  static const float ft_steps[] = { 20, 50, 100, 200, 500, 1000 };
+  static const float mi_steps[] = { 0.25f, 0.5f, 1, 2, 5, 10, 20, 50, 100, 200 };
+  float best_m = ft_steps[0] * 0.3048f; int m = 0;   // m: an id for the step (feet when < 10000, else miles x 10000)
+  for (float f : ft_steps) { if (f * 0.3048f / m_per_px > 90) break; best_m = f * 0.3048f; m = (int)f; }
+  for (float mi : mi_steps) { if (mi * 1609.344f / m_per_px > 90) break; best_m = mi * 1609.344f; m = 10000 + (int)(mi * 100); }
+  int px = (int)lround(best_m / m_per_px);
   if (px < 4) px = 4;
   static int last_m = 0;
   if (px == m_scale_px && m == last_m) return;
   m_scale_px = px; last_m = m;
   lv_obj_set_width(m_scale, px);
   char t[16];
-  if (m >= 1000) snprintf(t, sizeof(t), "%d km", m / 1000); else snprintf(t, sizeof(t), "%d m", m);
+  if (m >= 10000) { float mi = (m - 10000) / 100.0f; if (mi < 1) snprintf(t, sizeof(t), "%.2g mi", mi); else snprintf(t, sizeof(t), "%d mi", (int)mi); }
+  else snprintf(t, sizeof(t), "%d ft", m);
   lv_label_set_text(m_scale_lbl, t);
 }
 static void style_follow_btn() {
@@ -821,7 +825,7 @@ static void dist_text(double lat, double lon, char* out, size_t n) {
   double brg = atan2(dx, dy) * 180.0 / M_PI;
   if (brg < 0) brg += 360.0;
   const char* d = dirs[(int)floor((brg + 22.5) / 45.0) & 7];
-  if (km < 1) snprintf(out, n, " · %d m %s", (int)(km * 1000), d); else snprintf(out, n, " · %.1f km %s", km, d);
+  char ds[16]; fmt_us_dist(ds, sizeof(ds), km * 1000.0); snprintf(out, n, " · %s %s", ds, d);
 }
 
 // a node has a stored path (Trace goes out along it and back), and is a kind that answers a trace
@@ -962,6 +966,9 @@ static void map_view_cb(lv_event_t* e) {
   }
 }
 
+static void center_me(bool follow);
+// a drive starts: follow the radio, at street level (zoom 14) unless the map is already closer
+void map_follow_me() { if (mz < 14) map_set_zoom(14); center_me(true); }
 static void center_me(bool follow) {
   double la, lo;
   if (my_position(la, lo)) {
@@ -1010,7 +1017,7 @@ static void opt_cb(lv_event_t* e) {
     case 3: opt.coverage = !opt.coverage; break;
     case 4: opt.rpts = !opt.rpts; break;
     case 5: if (!opt.follow) { center_me(true); } else opt.follow = false; style_follow_btn(); break;
-    case 6: promptText("MeshSonar region (e.g. cmh)", MSMapNet::region(), region_done); return;
+    case 6: promptText("MeshSonar region code (3 letters)", MSMapNet::region(), region_done); return;
     case 7: { double la, lo; world_to_ll(mcx, mcy, mz, la, lo); MSMapNet::fetchOverlays(la, lo); break; }
     case 8: opt.trail = !opt.trail; break;
     case 9: opt.places = !opt.places; reset_tiles(); break;
@@ -1246,6 +1253,7 @@ static void make_marker(int node, double nx, double ny) {
   mk.node = node; mk.lbl = nullptr;
   mk.o = box(m_marks, 30, 30, NONE);
   lv_obj_add_flag(mk.o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_ext_click_area(mk.o, 7);   // 44 px to tap (2.1.0)
   lv_obj_add_flag(mk.o, LV_OBJ_FLAG_EVENT_BUBBLE);   // drags that start on a marker still pan the map
   lv_obj_add_event_cb(mk.o, mark_cb, LV_EVENT_CLICKED, (void*)(intptr_t)node);
   if (node < 0) {   // you

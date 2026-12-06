@@ -5,6 +5,8 @@
 #include "MSIcons.h"
 #include "MSCmd.h"
 #include "MSWifi.h"
+#include "MSDrive.h"
+#include "MSUplink.h"
 #include "MSImu.h"
 
 namespace MSUI {
@@ -40,7 +42,7 @@ static void q_advert(lv_event_t* e) {
   bool flood = lv_event_get_user_data(e) != nullptr;
   quick_close();
   MSCmd::advert(flood);
-  toast(flood ? "Advert (flood)" : "Advert (zero hop)", flood ? "Sent by flood across the mesh" : "Sent to nodes in direct range", -1);
+  toast(flood ? "Announce to the mesh" : "Announce nearby", flood ? "Sent by flood across the mesh" : "Sent to nodes in direct range", -1);   // the app's words (2.1.0)
 }
 
 static void q_tile_cb(lv_event_t* e) {
@@ -94,13 +96,17 @@ void quick_open() {
   flex(pn, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(pn, 6, 0);
   int iw = w - 12;
-  lv_obj_t* t = label(pn, &ms_font_11, C_MUTED, "QUICK SETTINGS");
+  // the title names the region the radio files under (from GPS or the map pack), so a wrong region is seen at a glance
+  char qt[40];
+  const char* rc = MSUplink::regionKnown() ? MSUplink::iata() : "";
+  if (rc && rc[0]) snprintf(qt, sizeof(qt), "QUICK SETTINGS · %s", rc); else snprintf(qt, sizeof(qt), "QUICK SETTINGS");
+  lv_obj_t* t = label(pn, &ms_font_11, C_MUTED, qt);
   lv_obj_set_width(t, iw);
   // adverts: two wide buttons
   int hw = (iw - 6) / 2;
   // two lines ("Advert" over "zero hop" / "flood"): one line was cut at 14 px in both orientations (uiaudit)
-  lv_obj_t* a1 = button(pn, hw, 48, C_ACCENT, C_ON_ACCENT, "Advert\nzero hop", q_advert, nullptr);
-  lv_obj_t* a2 = button(pn, iw - 6 - hw, 48, C_SURF_HST, C_TEXT, "Advert\nflood", q_advert, (void*)1);
+  lv_obj_t* a1 = button(pn, hw, 48, C_ACCENT, C_ON_ACCENT, "Announce\nnearby", q_advert, nullptr);
+  lv_obj_t* a2 = button(pn, iw - 6 - hw, 48, C_SURF_HST, C_TEXT, "Announce\nto mesh", q_advert, (void*)1);
   for (lv_obj_t* a : { a1, a2 }) { lv_obj_t* l = lv_obj_get_child(a, 0); lv_obj_set_style_text_font(l, &ms_font_11, 0); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(l); }
   // brightness: icon, slider, percent (the slider's knob row is 40 px tall)
   lv_obj_t* br = box(pn, iw, 40, NONE);
@@ -147,9 +153,21 @@ void quick_open() {
     q_tile[i] = k;
   }
   // Wi-Fi networks (the Wi-Fi page)
-  lv_obj_t* wn = button(pn, iw, 40, C_SURF_HI, C_TEXT, "Wi-Fi networks", [](lv_event_t*) {
+  // Wi-Fi networks and a drive button side by side (2.1.0: start or stop a drive without leaving the page you are on)
+  int bw2 = (iw - 6) / 2;
+  lv_obj_t* br2 = box(pn, iw, 40, NONE);
+  flex(br2, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_t* wn = button(br2, bw2, 40, C_SURF_HI, C_TEXT, "Wi-Fi networks", [](lv_event_t*) {
     quick_close(); settings_return = -1; if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); }, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(wn, 0), &ms_font_13, 0);
+  bool drv = MSDrive::state() != MSDrive::IDLE;
+  lv_obj_t* db = button(br2, iw - 6 - bw2, 40, drv ? C_DANGER : C_GOOD, C_ON_ACCENT, drv ? LV_SYMBOL_STOP " Stop drive" : LV_SYMBOL_PLAY " Start drive", [](lv_event_t*) {
+    quick_close();
+    if (MSDrive::state() != MSDrive::IDLE) MSDrive::stop();
+    else if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1);
+    else { showPage(P_MAP); map_follow_me(); }
+  }, nullptr);
+  lv_obj_set_style_text_font(lv_obj_get_child(db, 0), &ms_font_13, 0);
   q_refresh();
 }
 

@@ -28,8 +28,8 @@ static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool 
   MSI_CHATS, MSI_NODES, MSI_MAP, MSI_DISCOVER, MSI_PACKETS, MSI_RADIO, MSI_STATS,
   MSI_GPS, MSI_SENSORS, MSI_SONAR, MSI_WIFI, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
-  "Chats", "Contacts", "Map", "Discover", "Packets", "Radio", "Radio stats", "GPS",
-  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert", "Advert (flood)", "Screen off" };
+  "Chats", "Contacts", "Map", "Discover", "Rx log", "Radio", "Radio stats", "GPS",
+  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Announce", "Announce (flood)", "Screen off" };   // app words (2.1.0)
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
 
@@ -49,8 +49,8 @@ static void adv_close() { if (adv_pop) { lv_obj_delete(adv_pop); adv_pop = nullp
 static void adv_pick(lv_event_t* e) {
   int k = (int)(intptr_t) lv_event_get_user_data(e);
   adv_close();
-  if (k == 1) { MSCmd::advert(false); toast("Advert", "Sent to nodes in direct range (zero hop)", -1); }
-  else if (k == 2) { MSCmd::advert(true); toast("Advert", "Sent by flood across the mesh", -1); }
+  if (k == 1) { MSCmd::advert(false); toast("Announce", "Sent to nodes in direct range (zero hop)", -1); }
+  else if (k == 2) { MSCmd::advert(true); toast("Announce", "Sent by flood across the mesh", -1); }
 }
 static void adv_open() {
   adv_close();
@@ -90,7 +90,7 @@ void launch_go(int id) {
     case L_UPDATE: showPage(P_UPDATE); break;
     case L_SETTINGS: showPage(P_SETTINGS); break;
     case L_ADVERT: adv_open(); break;
-    case L_FLOOD: MSCmd::advert(true); toast("Advert", "Sent by flood across the mesh", -1); break;
+    case L_FLOOD: MSCmd::advert(true); toast("Announce", "Sent by flood across the mesh", -1); break;
     case L_SCREEN_OFF: ui_sleep(); break;
   }
 }
@@ -395,7 +395,7 @@ void build_rfmon() {
   static bool listening = false;
   if (!listening) listening = MSUplink::addRawListener(rf_raw);
   lv_obj_t* p = pages[P_RFMON] = make_page(true);
-  lv_obj_t* h = header(p, "Packets", rf_back, nullptr, nullptr, &rf_sub);
+  lv_obj_t* h = header(p, "Rx log", rf_back, nullptr, nullptr, &rf_sub);   // the app's name for it (2.1.0)
   lv_obj_set_width(rf_sub, SW - 100); lv_label_set_long_mode(rf_sub, LV_LABEL_LONG_DOT);
   lv_obj_t* b = button(h, 40, 28, C_SURF_HI, C_TEXT, rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE, rf_pause, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);

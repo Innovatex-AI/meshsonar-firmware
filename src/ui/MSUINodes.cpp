@@ -39,9 +39,7 @@ static const char* compass(double deg) {
   return n[(int)((deg + 22.5) / 45.0) % 8];
 }
 static void fmt_dist(char* out, size_t n, double km) {
-  if (km < 1.0) snprintf(out, n, "%d m", (int)(km * 1000 + 0.5));
-  else if (km < 100) snprintf(out, n, "%.1f km", km);
-  else snprintf(out, n, "%d km", (int)(km + 0.5));
+  fmt_us_dist(out, n, km * 1000.0);
 }
 static bool has_pos(const ContactInfo& c) { return c.gps_lat || c.gps_lon; }
 // out_path_len: bits 0-5 = hops, bits 6-7 = hash size - 1 (MeshCore 1.18 multi-byte path hashes); 0xFF = no path
@@ -312,7 +310,8 @@ void build_nodes() {
   lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
   static const char* names[6] = { "All", "Fav", "People", "Repeaters", "Rooms", "Heard" };
   static const int order[6] = { 0, 3, 2, 4, 1, 5 };   // All / Repeaters / People / Rooms / Fav / Heard
-  for (int j = 0; j < 6; j++) { int i = order[j]; n_chip[i] = pill(row, names[i], chip_cb, (void*)(intptr_t)i); }
+  for (int j = 0; j < 6; j++) { int i = order[j]; n_chip[i] = pill(row, names[i], chip_cb, (void*)(intptr_t)i); lv_obj_set_ext_click_area(n_chip[i], 4); }
+  lv_obj_set_ext_click_area(row, 4);   // 36 px bar + 4 above and below = a 44 px target (uiaudit)
   sort_load();
   n_sortb = pill(row, "Sort", sort_cb, nullptr);
   lv_obj_set_style_bg_opa(n_sortb, LV_OPA_TRANSP, 0);

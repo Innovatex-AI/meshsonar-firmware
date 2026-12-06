@@ -62,7 +62,9 @@ lv_obj_t* card(lv_obj_t* parent, int w, int h);
 #define C_AREA_RADIO  C_BEACON     // amber (radio, repeaters)
 #define C_AREA_DRIVE  C_GOOD       // green (drive, good signal)
 #define C_AREA_SONAR  C_ACCENT     // orange (MeshSonar, your own messages)
-uint32_t tab_color(int i);   // the five tabs' colours
+uint32_t tab_color(int i);
+void fmt_us_dist(char* out, size_t n, double meters);   // feet under 0.1 mi, then miles (MSUI)
+void map_follow_me();   // centre on the radio and follow it (MSUIMap)   // the five tabs' colours
 // a dashboard card: dark card with a coloured header (14 px icon + small caps title); children go below y = dash_top()
 lv_obj_t* dash_card(lv_obj_t* parent, int w, int h, const char* icon, const char* title, uint32_t color, lv_obj_t** title_out = nullptr);
 int dash_top();

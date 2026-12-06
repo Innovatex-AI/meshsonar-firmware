@@ -242,11 +242,13 @@ static void refresh_header() {
   }
   if (ok) {
     time_t tt = now; struct tm lt; localtime_r(&tt, &lt);
-    snprintf(buf, sizeof(buf), "%02d:%02d", lt.tm_hour, lt.tm_min);
+    if (clock_24) snprintf(buf, sizeof(buf), "%02d:%02d", lt.tm_hour, lt.tm_min);   // the idle clock follows Settings > Clock (2.1.0)
+    else snprintf(buf, sizeof(buf), "%d:%02d", lt.tm_hour % 12 ? lt.tm_hour % 12 : 12, lt.tm_min);
     lbl_set(h_time, buf);
     char mon[8]; strftime(mon, sizeof(mon), "%b", &lt);
     char wd[8]; strftime(wd, sizeof(wd), "%a", &lt);
-    snprintf(buf, sizeof(buf), "%s, %s %d", wd, mon, lt.tm_mday);
+    if (clock_24) snprintf(buf, sizeof(buf), "%s, %s %d", wd, mon, lt.tm_mday);
+    else snprintf(buf, sizeof(buf), "%s %s, %s %d", lt.tm_hour < 12 ? "AM" : "PM", wd, mon, lt.tm_mday);
     lbl_set(h_date, buf);
   } else lbl_set(h_date, "Clock not set");
   int busy = mx_busy_pct();

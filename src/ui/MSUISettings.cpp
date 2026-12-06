@@ -34,7 +34,7 @@ uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
 bool screensaver_on = false;
 uint8_t btn_double_action = 0;
 bool font_large = false;
-bool clock_24 = true;   // Settings > Clock > 24-hour clock (off: 12-hour, 1:05 PM)
+bool clock_24 = false;   // Settings > Clock > 24-hour clock; 12-hour (1:05 PM) by default, as the app (2.1.0)
 static int tz_idx = 0;
 static uint8_t lock_hash[8]; static bool lock_set = false; static bool locked = false;
 
@@ -168,7 +168,7 @@ void settings_load() {
     screensaver_on = p.getBool("saver", false);
     btn_double_action = p.getUChar("btn2", 0) % 3;
     font_large = p.getBool("fontl", false);
-    clock_24 = p.getBool("c24", true);
+    clock_24 = p.getBool("c24", false);
     T->setAutoRetry(p.getBool("dmretry", true));   // Auto-retry DMs (MSRetry), default On
     p.end();
   }
@@ -414,7 +414,7 @@ static void st_cb(lv_event_t* e) {
     case 38: settings_return = P_SONAR; showPage(P_SONAR); return;
     case 39: settings_return = P_UPDATE; showPage(P_UPDATE); return;
     case 41: showPage(P_INFO); return;
-    case 32: promptText("Region code like cmh, empty = automatic", MSNetStats::manualRegion(), [](const char* t) {
+    case 32: promptText("Region code (3 letters), empty = automatic", MSNetStats::manualRegion(), [](const char* t) {
                MSNetStats::setManualRegion(t);
                region_refresh_all();
                refresh_page(P_SETTINGS, false);
@@ -658,14 +658,23 @@ static void st_fill();
 // list; each section is a header row (icon, name, a one-line summary, chevron) that opens its settings below it.
 // Which sections are open is kept while the radio runs.
 static bool st_open[16];
+static bool st_open_loaded = false;
+static void st_open_load() {   // which sections were open, kept across restarts (2.1.0)
+  if (st_open_loaded) return; st_open_loaded = true;
+  Preferences p; if (!p.begin("msui", true)) return;
+  uint16_t m = p.getUShort("stopen", 0); p.end();
+  for (int i = 0; i < 16; i++) st_open[i] = (m >> i) & 1;
+}
 static void st_hdr_cb(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   st_open[i] = !st_open[i];
+  { uint16_t m = 0; for (int k = 0; k < 16; k++) if (st_open[k]) m |= 1 << k; Preferences p; if (p.begin("msui", false)) { p.putUShort("stopen", m); p.end(); } }
   int32_t y = lv_obj_get_scroll_y(st_body);
   st_fill(); refresh_page(P_SETTINGS, false);
   lv_obj_scroll_to_y(st_body, y, LV_ANIM_OFF);
 }
 static void st_list(lv_obj_t* body) {
+  st_open_load();
   int l11 = lv_font_get_line_height(&ms_font_11), l15 = lv_font_get_line_height(&ms_font_15b);
   int h = 8 + l15 + l11 + 8; if (h < 48) h = 48;
   for (int i = 0; i < NCATS; i++) {
@@ -803,11 +812,14 @@ static void st_tile_values() {
   if (MSUplink::shareOn()) {
     const MSNetStats::Data& d = MSNetStats::data();
     const char* code = d.code[0] ? d.code : MSUplink::iata();
-    if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
+    uint32_t w = MSUplink::pendingCount();   // what is waiting, and why when it is held (2.1.0)
+    if (code && code[0] && !MSUplink::regionKnown()) snprintf(b, sizeof(b), "%s · %lu wait for GPS", code, (unsigned long)w);
+    else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · sharing · %lu waiting", code, (unsigned long)w);
+    else if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
   } else snprintf(b, sizeof(b), "Sharing off");
   lbl_set(st_tv[3], b);
   // Display: theme and brightness
-  snprintf(b, sizeof(b), "%s · %d%%", theme_name(theme_id), D->getBrightness() * 100 / 255); lbl_set(st_tv[4], b);
+  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), D->getBrightness() * 100 / 255, clock_24 ? "24h" : "12h"); lbl_set(st_tv[4], b);
   // Sounds and alerts: the notification settings (MSUINotify saves them in NVS "msntf"; read at most every 5 s)
   {
     static uint32_t read_at = 0; static bool alerts = true;
@@ -1023,7 +1035,7 @@ void refresh_gps() {
     snprintf(b, sizeof(b), "%.6f", la); lbl_set(gp_lat, b);
     snprintf(b, sizeof(b), "%.6f", lo); lbl_set(gp_lon, b);
     long am = lp->getAltitude() / 1000;
-    snprintf(b, sizeof(b), "%ld m · %ld ft", am, (long)lroundf(am * 3.28084f)); lbl_set(gp_alt, b);
+    snprintf(b, sizeof(b), "%ld ft · %ld m", (long)lroundf(am * 3.28084f), am); lbl_set(gp_alt, b);
     uint32_t now = millis();
     if (!sp_ms || now - sp_ms > 30000) { sp_lat = la; sp_lon = lo; sp_ms = now; sp_kmh = -1; sp_deg = -1; }
     else if (now - sp_ms >= 4000) {

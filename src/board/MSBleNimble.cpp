@@ -54,9 +54,12 @@ void MSBleNimble::begin(const char* prefix, char* name, uint32_t pin_code) {
   NimBLEService* pService = pServer->createService(BLE_UART_SERVICE_UUID);
   pTxCharacteristic = pService->createCharacteristic(BLE_UART_TX_UUID,
       NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN | NIMBLE_PROPERTY::NOTIFY);
-  // write with response only, as MeshCore's Bluedroid interface (PROPERTY_WRITE, ESP_GATT_PERM_WRITE_ENC_MITM)
+  // write with response, as MeshCore's Bluedroid interface (PROPERTY_WRITE, ESP_GATT_PERM_WRITE_ENC_MITM), plus write
+  // without response (2026-12-05): with responses only, a map pack moved at 1.6 KB/s from a Mac (47 min for 4.4 MB);
+  // file transfers may now stream without waiting per frame and rely on the FX offset rewind. Apps that write with
+  // response are unchanged; the encryption requirement covers both.
   NimBLECharacteristic* pRxCharacteristic = pService->createCharacteristic(BLE_UART_RX_UUID,
-      NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
+      NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
   pRxCharacteristic->setCallbacks(this);
   pTxCharacteristic->setCallbacks(this);   // for onSubscribe()
 

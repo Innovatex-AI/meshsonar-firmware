@@ -805,6 +805,11 @@ static void update_status() {
   char buf[64];
   fmt_clock_ampm(buf, sizeof(buf), rtc_clock.getCurrentTime());
   lv_label_set_text(status_time, buf);
+  {   // the unread / new / drive marks start after the clock: "12:45 PM" is wider than "12:45" (2.1.0, 12-hour default)
+    int mx = 6 + (int)lv_text_get_width(buf, strlen(buf), &ms_font_11, 0) + 10;
+    lv_obj_t* mid = lv_obj_get_parent(status_unread);
+    if (lv_obj_get_x(mid) != mx) { lv_obj_set_x(mid, mx); lv_obj_set_width(mid, LV_MAX(40, SW - 106 - mx)); }
+  }
   int un = T->unread();
   if (un > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_ENVELOPE " %d", un > 99 ? 99 : un); else buf[0] = 0;
   status_set(status_unread, buf);

@@ -131,15 +131,15 @@ def main():
         time.sleep(2)
     r = asyncio.run(session(got, None))
     print(f"final session: {r}, {len(got)} received in total")
-    run_ids = sorted({g.split('-')[0] for g in got})
-    mine = [g for g in got]
-    uniq = list(dict.fromkeys(mine))
+    uniq = list(dict.fromkeys(got))
+    runs = {}
+    for u in uniq: runs.setdefault(u.split("-")[0], []).append(int(u.split("-")[1]))
+    in_order = all(v == sorted(v) for v in runs.values())
     after, line = inbox(fd)
     print("radio after:", line)
-    ok = len(uniq) >= a.n and after == 0 and [int(u.split('-')[1]) for u in uniq] == sorted(int(u.split('-')[1]) for u in uniq)
-    print(f"RESULT {'PASS' if ok else 'FAIL'}: sent {a.n}, received {len(uniq)} distinct ({len(mine) - len(uniq)} repeats, "
-          f"{drops} drops), in order: {[int(u.split('-')[1]) for u in uniq] == sorted(int(u.split('-')[1]) for u in uniq)}, "
-          f"left on the radio: {after}")
+    ok = len(uniq) >= waiting and after == 0 and in_order
+    print(f"RESULT {'PASS' if ok else 'FAIL'}: {waiting} waiting on the radio ({a.n} added now), {len(uniq)} distinct received "
+          f"({len(got) - len(uniq)} repeats after {drops} drops), in order: {in_order}, left on the radio: {after}")
     sys.exit(0 if ok else 1)
 
 if __name__ == "__main__":

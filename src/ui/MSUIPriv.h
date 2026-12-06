@@ -121,6 +121,8 @@ void hex6(const uint8_t* k, char* out);   // "A1B2C3D4E5F6"
 
 // text entry on the screen keyboard; done() gets the text (never called on cancel)
 void promptText(const char* title, const char* initial, void (*done)(const char* text));
+// password entry on the screen keyboard: masked, an eye to show it, Join; note = a line under the title (red when an error)
+void promptPassword(const char* title, const char* note, bool note_is_error, const char* initial, void (*done)(const char* text));
 // a short banner at the top of the screen; tap opens the conversation when kind >= 0
 void toast(const char* title, const char* text, int kind = -1, const uint8_t* key = nullptr, const char* name = nullptr);
 
@@ -158,6 +160,7 @@ void build_sensors(); void refresh_sensors();
 void build_notify(); void refresh_notify(bool lists);
 void build_update(); void refresh_update(bool lists);
 void build_link(); void refresh_link(bool lists);
+void build_wifi(); void refresh_wifi();   // MSUIWifi.cpp
 // Phase 6 tools (MSUIRfTools.cpp): noise floor, channel scan, Hear me, link budget; their Tools tiles; the visual trace
 void build_rftools(); void refresh_rftools();
 void rftools_loop(uint32_t now);                         // every UI loop: noise samples, scan steps, scan auto-stop

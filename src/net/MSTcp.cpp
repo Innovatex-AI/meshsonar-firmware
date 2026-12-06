@@ -6,6 +6,8 @@
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <helpers/BaseSerialInterface.h>
+#include "MSInbox.h"
+#include "MSInboxCore.h"
 #include <helpers/MultiSerialInterface.h>
 #include "MSWifi.h"
 #include "MSRoute.h"
@@ -74,7 +76,9 @@ public:
 
   size_t writeFrame(const uint8_t src[], size_t len) override {
     if (len && !MSRoute::deliver(this, src)) return len;   // a reply to another link's command
-    return enqueue(src, len);
+    size_t w = enqueue(src, len);
+    MSInbox::onWrite(this, src, len, w == len);
+    return w;
   }
   size_t enqueue(const uint8_t src[], size_t len) {
     if (!isConnected() || len == 0 || len > MAX_FRAME_SIZE || !q) return 0;
@@ -85,6 +89,7 @@ public:
   }
 
   void drop_client() {
+    if (have_client) MSInbox::writeFailed(this);   // its unconfirmed message goes back (a new client can take over at once)
     if (client) client.stop();
     have_client = approved = asked = session_ok = false;
     ip = 0; addr[0] = 0; have_hdr = false; skip_left = 0; qn = 0;
@@ -95,6 +100,7 @@ public:
     if (n) {
       drop_client();   // one client at a time, the newest wins (as MeshCore's interface)
       client = n;
+      client.setTimeout(2);   // seconds: a client that stops reading cannot hold the loop longer than this per write
       have_client = true;
       ip = (uint32_t) client.remoteIP();
       snprintf(addr, sizeof(addr), "%s", client.remoteIP().toString().c_str());
@@ -105,13 +111,16 @@ public:
     if (have_client && !client.connected()) { Serial.printf("TCP client %s left\n", addr); drop_client(); }
   }
 
-  void flush() {   // send queued frames while the socket takes them, oldest first
+  void flush() {   // send queued frames, oldest first
+    // 2.1.1: arduino-esp32 2.0.x WiFiClient has no availableForWrite() (Print's returns 0), so the old "while the socket
+    // has room" check never sent a single frame: the Wi-Fi app link was mute. Each frame now goes out as one write (header
+    // and body together); the socket buffers it, and a write that does not complete means the client is gone.
     while (qn && have_client) {
-      int need = 3 + q[0].len;
-      if (client.availableForWrite() < need) break;
-      uint8_t hdr[3] = { '>', (uint8_t)(q[0].len & 0xFF), (uint8_t)(q[0].len >> 8) };
-      client.write(hdr, 3);
-      client.write(q[0].buf, q[0].len);
+      uint8_t b[3 + MAX_FRAME_SIZE];
+      b[0] = '>'; b[1] = (uint8_t)(q[0].len & 0xFF); b[2] = (uint8_t)(q[0].len >> 8);
+      memcpy(b + 3, q[0].buf, q[0].len);
+      size_t need = 3 + q[0].len;
+      if (client.write(b, need) != need) { Serial.printf("TCP client %s stopped taking data\n", addr); drop_client(); return; }
       qn--;
       memmove(q, q + 1, qn * sizeof(Frame));
     }
@@ -146,6 +155,9 @@ public:
       reply_err(ERR_CODE_BAD_STATE);
       return 0;
     }
+    uint8_t r[MSInboxCore::FRAME_CAP];
+    size_t rn = MSInbox::onCommand(this, dest, h_len, r);   // SYNC_NEXT_MESSAGE: answered from the saved inbox
+    if (rn) { if (enqueue(r, rn) != rn) MSInbox::writeFailed(this); return 0; }
     MSRoute::onCommand(this, dest[0]);
     return h_len;
   }
@@ -163,6 +175,7 @@ void begin(MultiSerialInterface* mux) {
   L->q = (Link::Frame*) heap_caps_calloc(Link::QN, sizeof(Link::Frame), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!L->q) L->q = (Link::Frame*) calloc(Link::QN, sizeof(Link::Frame));
   L->ask = s_ask;
+  MSInbox::addLink(L);
 }
 
 void loop() {

@@ -2,6 +2,7 @@
 // meshsonar-infra stack/broker/README.md: topic meshcore/<IATA>/<KEY>/<packets|status>, a JSON object whose string
 // origin_id equals the key, no retain, MQTT packet under 12 KB).
 #pragma once
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -39,6 +40,9 @@ namespace MSPayload {
     // (meshsonar-infra stack/ingest/src/normalise.ts) reads only the fields it knows, so this is stored in the capture and
     // ignored by the status row. nullptr or "" = not sent.
     const char* meshsonar_json;   // (aggregate init without it leaves it null)
+    // board temperature in degC, sent as "stats.temp_c" to 0.1 (ESP32-S3 die sensor: runs warmer than the air).
+    // Sent only when has_temp (aggregate init leaves it false). Additive: older ingests ignore it.
+    bool has_temp; float temp_c;
   };
   int  statusBody(char* out, size_t n, const Status& s);
   // the "meshsonar" object of the status message; returns length or -1

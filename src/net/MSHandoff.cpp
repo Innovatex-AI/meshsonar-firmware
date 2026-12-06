@@ -1,5 +1,7 @@
 // MeshSonar BLE hand-off: see MSHandoff.h and docs/handoff-protocol.md.
 #include "MSRoute.h"
+#include "MSInbox.h"
+#include "MSInboxCore.h"
 #include "MSHandoff.h"
 #include "MSMapDl.h"    // Wi-Fi map download (same partition)
 #include "MSUplink.h"
@@ -326,7 +328,9 @@ public:
   bool isWriteBusy() const override { return in->isWriteBusy(); }
   size_t writeFrame(const uint8_t src[], size_t len) override {
     if (len && !MSRoute::deliver(this, src)) return len;   // a reply to another link's command (MSRoute)
-    return in->writeFrame(src, len);
+    size_t w = in->writeFrame(src, len);
+    MSInbox::onWrite(this, src, len, w == len);
+    return w;
   }
 
   size_t checkRecvFrame(uint8_t dest[]) override {
@@ -339,8 +343,12 @@ public:
     for (int i = 0; i < rounds; i++) {
       size_t n = in->checkRecvFrame(dest);   // (the stock BLE link also sends its queued frames from here)
       if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_FX_ABORT) { ms_session = true; handle(dest, n); n = 0; }
-      else if (n > 0) { MSRoute::onCommand(this, dest[0]); return n; }   // a MeshCore command: it replies this round, we wait
-      if (!in->isConnected()) { reset(); was_web = false; if (MSUplink::phoneLive()) MSUplink::setPhoneLive(false); fx_link_lost(); return 0; }
+      else if (n > 0) {
+        size_t r = MSInbox::onCommand(this, dest, n, inbox_reply);   // SYNC_NEXT_MESSAGE: answered from the saved inbox
+        if (r) { if (in->writeFrame(inbox_reply, r) != r) MSInbox::writeFailed(this); return 0; }
+        MSRoute::onCommand(this, dest[0]); return n;   // a MeshCore command: it replies this round, we wait
+      }
+      if (!in->isConnected()) { MSInbox::writeFailed(this); reset(); was_web = false; if (MSUplink::phoneLive()) MSUplink::setPhoneLive(false); fx_link_lost(); return 0; }
       pump();
       if (millis() - t0 > 12) break;
     }
@@ -348,6 +356,7 @@ public:
   }
 
 private:
+  uint8_t inbox_reply[MSInboxCore::FRAME_CAP];
   enum State : uint8_t { IDLE, INFO, SEND } st = IDLE;
   uint8_t out[FRAME_MAX];
   size_t out_len = 0;           // a frame waiting for a free slot
@@ -598,6 +607,7 @@ void begin(MultiSerialInterface* mux, BaseSerialInterface* ble) {
   deco.in = ble;
   if (!mux->removeInterface(ble)) { deco.in = nullptr; return; }
   mux->addInterface(InterfaceType::Bluetooth, &deco);
+  MSInbox::addLink(&deco);
   Serial.println("HANDOFF ready on the Bluetooth link");
 }
 

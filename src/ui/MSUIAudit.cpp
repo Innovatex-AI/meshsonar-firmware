@@ -37,13 +37,14 @@ static void walk(lv_obj_t* o, int depth) {
       lv_area_t pa; if (par) lv_obj_get_coords(par, &pa);
       bool spill = par && !lv_obj_has_flag(par, LV_OBJ_FLAG_OVERFLOW_VISIBLE) && !lv_obj_has_flag(par, LV_OBJ_FLAG_SCROLLABLE) &&
                    (a.x2 > pa.x2 + 1 || a.x1 < pa.x1 - 1 || a.y2 > pa.y2 + 1);
-      if (m == LV_LABEL_LONG_WRAP && cw > 0 && chh > 0 && wz.y > chh + 2) {
+      bool multi = chh >= 2 * lv_font_get_line_height(f) - 2;   // a box of two or more lines wraps (DOT only past the last)
+      if ((m == LV_LABEL_LONG_WRAP || (m == LV_LABEL_LONG_DOT && multi)) && cw > 0 && chh > 0 && wz.y > chh + 2) {
         n_cut++;
         Serial.printf("CUT   x=%d y=%d w=%d lines need h=%d have %d \"%.40s\"\n", (int)a.x1, (int)a.y1, cw, (int)wz.y, chh, t);
       } else if (spill) {
         n_cut++;
         Serial.printf("CUT   x=%d y=%d w=%d outside its box \"%.40s\"\n", (int)a.x1, (int)a.y1, cw, t);
-      } else if ((m == LV_LABEL_LONG_DOT || m == LV_LABEL_LONG_CLIP) && one_line && sz.x > cw + 1 && cw > 0) {
+      } else if (!multi && (m == LV_LABEL_LONG_DOT || m == LV_LABEL_LONG_CLIP) && one_line && sz.x > cw + 1 && cw > 0) {
         n_cut++;
         Serial.printf("CUT   x=%d y=%d w=%d need=%d \"%.40s\"\n", (int)a.x1, (int)a.y1, cw, (int)sz.x, t);
       }

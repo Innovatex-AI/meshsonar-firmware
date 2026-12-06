@@ -608,15 +608,15 @@ static void st_tiles(lv_obj_t* body) {
   // (its short form when the full one does not fit) goes under it at 13 px, full width.
   int room = w - 10 - 22 - 6 - 8;
   const lv_font_t* nf = &ms_font_15b;   // a name that does not fit at 15 px uses its short form (per tile)
-  bool stacked = w < 110;
+  bool stacked = w < 130;   // portrait (111 px) too: beside the icon, "Messages" was cut to "Messa..." at the v2 fonts
   if (stacked) { nf = &ms_font_13; room = w - 16; }
   int nl = lv_font_get_line_height(nf);
   int top = stacked ? ih + nl : (ih > nl ? ih : nl);
-  int need = (stacked ? 5 : 8) * 2 + top + 3 + l11;
+  int need = (stacked ? 5 : 8) * 2 + top + 3 + 2 * l11;   // the value gets two lines (one line cut most of them)
   int rows = (NCATS + cols - 1) / cols;
   int avail = (CH() - 34 - 12 - (rows - 1) * gap) / rows;
   int h = (!portrait() && avail > need) ? avail : need;
-  int pad = (h - (top + 3 + l11)) / 2;
+  int pad = (h - (top + 3 + 2 * l11)) / 2;
   lv_obj_t* g = box(body, iw, LV_SIZE_CONTENT, NONE);
   flex(g, LV_FLEX_FLOW_ROW_WRAP, gap, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   for (int i = 0; i < NCATS; i++) {
@@ -640,8 +640,8 @@ static void st_tiles(lv_obj_t* body) {
       lv_obj_set_pos(nm, 10 + 22 + 6, pad + (top - nl) / 2);
     }
     lv_obj_t* v = label(t, &ms_font_11, C_MUTED, "");
-    lv_obj_set_size(v, w - (stacked ? 14 : 18), l11);
-    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(v, w - (stacked ? 14 : 18), 2 * l11);
+    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);   // wraps over two lines, dots only past the second
     lv_obj_set_pos(v, stacked ? 8 : 10, pad + top + 3);
     st_tv[i] = v;
   }
@@ -956,7 +956,7 @@ void refresh_gps() {
   char b[96], f[16];
   bool pt = portrait();   // portrait buttons are narrow: words only
   lbl_set(lv_obj_get_child(gp_btn_on, 0), !lp ? "No GPS" : np->gps_enabled ? (pt ? "GPS off" : LV_SYMBOL_GPS " GPS off") : (pt ? "GPS on" : LV_SYMBOL_GPS " GPS on"));
-  lbl_set(lv_obj_get_child(gp_btn_share, 0), np->advert_loc_policy ? (pt ? "Hide position" : LV_SYMBOL_EYE_CLOSE " Hide position") : (pt ? "Share position" : LV_SYMBOL_EYE_OPEN " Share position"));
+  lbl_set(lv_obj_get_child(gp_btn_share, 0), np->advert_loc_policy ? (pt ? "Hide position" : LV_SYMBOL_EYE_CLOSE " Hide position") : (pt ? "Share it" : LV_SYMBOL_EYE_OPEN " Share it"));
   // fix, age, receiver
   long sats = on ? lp->satellitesCount() : 0;
   if (!lp) { lbl_set(gp_fix, "No receiver"); lbl_color(gp_fix, C_MUTED); }
@@ -1017,7 +1017,7 @@ void refresh_gps() {
   if (!lp) snprintf(b, sizeof(b), "No GPS receiver on this board");
   else if (!np->gps_enabled) snprintf(b, sizeof(b), "Off: adverts use the advert position");
   else if (fix) snprintf(b, sizeof(b), "Fix · %ld satellites", sats);
-  else snprintf(b, sizeof(b), "Searching · %ld satellites seen", sats);
+  else snprintf(b, sizeof(b), "Searching · %ld satellites", sats);
   lbl_set(gp_sub, b);
   if (on && !fix) lv_obj_remove_flag(gp_hint, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(gp_hint, LV_OBJ_FLAG_HIDDEN);
 }

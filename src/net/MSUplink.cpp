@@ -415,6 +415,7 @@ static int build_status(char* body, size_t body_n) {
   NodePrefs* p = the_mesh.getNodePrefs();
   MSPayload::Status st = { name, key_hex, ts, MS_FW_VERSION, MS_MODEL_NAME, p->freq, p->bw, p->sf, p->cr,
                            (uint32_t)(millis() / 1000), (unsigned)board.getBattMilliVolts(), heard_total };
+  st.temp_c = temperatureRead(); st.has_temp = true;   // ESP32-S3 internal sensor (2.1.x test, Conditions)
   // MeshSonar identity and flags for the app and the server ("meshsonar" object, ignored by the ingest's status row).
   static char* extra = nullptr;
   const size_t EXTRA_N = 200;
@@ -423,6 +424,8 @@ static int build_status(char* body, size_t body_n) {
     st.meshsonar_json = extra;
   return MSPayload::statusBody(body, body_n, st);
 }
+
+int statusJson(char* out, size_t n) { return build_status(out, n); }
 
 static void publish_status() {
   char topic[96];

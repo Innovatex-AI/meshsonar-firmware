@@ -770,8 +770,10 @@ static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
   K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
   K_FN3,K_LET,(lv_buttonmatrix_ctrl_t)(9 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG) };
 
-static int k_mode = 0;            // 0 = message, 1 = Wi-Fi password, 2 = text prompt
-static char k_ssid[33] = "";
+static int k_mode = 0;            // 0 = message, 1 = password (masked, eye, Join), 2 = text prompt
+static char k_note[64] = "";      // password prompt: a line under the title (red when k_note_err)
+static bool k_note_err = false, k_reveal = false;
+static lv_obj_t* k_eye = nullptr; // password prompt: show / hide
 static char k_toname[40] = "";
 static char k_title[48] = "";
 static void (*k_done)(const char*) = nullptr;
@@ -826,15 +828,7 @@ static void compose_close() { lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
 
 static void compose_send() {
   const char* txt = lv_textarea_get_text(k_ta);
-  if (k_mode == 1) {
-    MSWifi::connectTo(k_ssid, txt ? txt : "");
-    lv_textarea_set_text(k_ta, "");
-    k_mode = 0;
-    compose_close();
-    showPage(P_WIFI);
-    return;
-  }
-  if (k_mode == 2) {
+  if (k_mode == 1 || k_mode == 2) {   // password or text prompt: hand the text to whoever asked
     static char buf[160];
     strncpy(buf, txt ? txt : "", sizeof(buf) - 1); buf[sizeof(buf) - 1] = 0;
     lv_textarea_set_text(k_ta, "");
@@ -930,17 +924,23 @@ static void compose_send_cb(lv_event_t* e) { (void)e; compose_send(); }
 
 static void compose_open(lv_event_t* e) {
   (void)e;
-  if (k_mode == 1) lv_label_set_text_fmt(k_to, "Password for %s", k_ssid);
+  if (k_mode == 1) lv_label_set_text_fmt(k_to, "%s%s%s", k_title, k_note[0] ? "\n" : "", k_note);
   else if (k_mode == 2) lv_label_set_text(k_to, k_title);
   else if (!clock_set()) lv_label_set_text_fmt(k_to, "To %s\n" LV_SYMBOL_WARNING " Clock not set: wrong send time", k_toname);
   else lv_label_set_text_fmt(k_to, "To %s", k_toname);
-  bool clk_warn = k_mode == 0 && !clock_set();   // the message would carry a 1970/2024 time stamp
-  lv_obj_set_style_text_color(k_to, C(clk_warn ? C_BEACON : C_MUTED), 0);
+  bool clk_warn = (k_mode == 0 && !clock_set()) || (k_mode == 1 && k_note[0]);   // the message would carry a 1970/2024 time stamp
+  lv_obj_set_style_text_color(k_to, C(k_mode == 1 && k_note_err ? C_DANGER : (clk_warn && k_mode == 0 ? C_BEACON : C_MUTED)), 0);
   lv_obj_set_pos(k_to, 50, portrait() ? (clk_warn ? 3 : 10) : (clk_warn ? 2 : 9));
-  lv_textarea_set_password_mode(k_ta, false);   // Wi-Fi passwords shown while typing: typos are the usual failure
+  // a password is hidden while typed (the eye shows it); the last key shows for a moment
+  lv_textarea_set_password_mode(k_ta, k_mode == 1 && !k_reveal);
+  if (k_eye) {
+    if (k_mode == 1) lv_obj_remove_flag(k_eye, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(k_eye, LV_OBJ_FLAG_HIDDEN);
+    if (lv_obj_get_child(k_eye, 0)) lv_label_set_text(lv_obj_get_child(k_eye, 0), k_reveal ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
+  }
+  lv_obj_set_width(k_to, SW - 50 - (k_mode == 1 || !portrait() ? 116 : 72));
   lv_textarea_set_one_line(k_ta, k_mode != 0);   // a message takes new lines; a password or name is one line
   if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
-  lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Wi-Fi password" : (k_mode == 2 ? "" : "Message"));
+  lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Password" : (k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
   if (k_qrow) { if (k_mode != 0) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); }
   if (k_qbtn) { if (k_mode != 0) lv_obj_add_flag(k_qbtn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qbtn, LV_OBJ_FLAG_HIDDEN); }
@@ -1128,6 +1128,16 @@ void compose_open_for_thread(const char* to_name) {
   compose_open(nullptr);
 }
 
+void promptPassword(const char* title, const char* note, bool note_is_error, const char* initial, void (*done)(const char* text)) {
+  k_mode = 1;
+  strncpy(k_title, title ? title : "", sizeof(k_title) - 1); k_title[sizeof(k_title) - 1] = 0;
+  strlcpy(k_note, note ? note : "", sizeof(k_note));
+  k_note_err = note_is_error; k_reveal = false;
+  k_done = done;
+  lv_textarea_set_text(k_ta, initial ? initial : "");
+  compose_open(nullptr);
+}
+
 void promptText(const char* title, const char* initial, void (*done)(const char* text)) {
   k_mode = 2;
   strncpy(k_title, title ? title : "", sizeof(k_title) - 1); k_title[sizeof(k_title) - 1] = 0;
@@ -1193,7 +1203,7 @@ static void build_compose() {
   k_overlay = box(scr, SW, SH, C_BG);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_CLICKABLE);
-  k_kb = nullptr; k_qrow = nullptr; k_qpanel = nullptr; k_send = nullptr; k_qbtn = nullptr;
+  k_kb = nullptr; k_qrow = nullptr; k_qpanel = nullptr; k_send = nullptr; k_qbtn = nullptr; k_eye = nullptr;
   bool por = portrait();
   int bar_h = por ? 30 : 28;
 
@@ -1210,6 +1220,12 @@ static void build_compose() {
     k_qbtn = button(k_overlay, 40, bar_h, C_ACCENT_CT, C_ON_ACCENT_CT, LV_SYMBOL_LIST, quick_more_cb, nullptr);
     lv_obj_set_pos(k_qbtn, SW - 112, 2);
   }
+  // password prompt: show / hide what is typed
+  k_eye = button(k_overlay, 44, bar_h, C_SURF_HI, C_TEXT, LV_SYMBOL_EYE_OPEN,
+                 [](lv_event_t*) { k_reveal = !k_reveal; lv_textarea_set_password_mode(k_ta, k_mode == 1 && !k_reveal);
+                                   lv_label_set_text(lv_obj_get_child(k_eye, 0), k_reveal ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN); }, nullptr);
+  lv_obj_set_pos(k_eye, SW - 116, por ? 3 : 2);
+  lv_obj_add_flag(k_eye, LV_OBJ_FLAG_HIDDEN);
 
   int ta_y = por ? 36 : 32, ta_h = por ? 52 : 28;
   k_ta = lv_textarea_create(k_overlay);
@@ -1519,149 +1535,7 @@ static void refresh_info() {
     snprintf(b, sizeof(b), "%d in the last hour", h1); lbl_set(i_v[I_HEARD1H], b); }
 }
 
-// ------------------------------------------------------------------ Wi-Fi page
-static lv_obj_t *w_switch_lbl, *w_state, *w_web, *w_list;
-static lv_obj_t* w_tcp = nullptr;   // Wi-Fi app link card
-static uint32_t w_sig = 0;
-static MSWifi::Net w_nets[16]; static int w_n = 0;
-static uint32_t w_forget_armed = 0; static int w_forget_idx = -1;
-
-static void wifi_back(lv_event_t* e) { (void)e; if (settings_return == P_WIFI) { settings_return = -1; showPage(P_SETTINGS); } else showPage(P_MORE); }
-static void wifi_toggle(lv_event_t* e) { (void)e; MSWifi::setEnabled(!MSWifi::enabled()); if (MSWifi::enabled()) MSWifi::startScan(); w_sig = 0; refresh_page(P_WIFI, true); }
-static void wifi_scan(lv_event_t* e) { (void)e; MSWifi::startScan(); w_sig = 0; refresh_page(P_WIFI, true); }
-
-static void wifi_net_cb(lv_event_t* e) {
-  int i = (int)(intptr_t) lv_event_get_user_data(e);
-  if (i < 0 || i >= w_n) return;
-  if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
-    if (!w_nets[i].saved) return;
-    // hold to confirm; the name is copied (the list can be rescanned while the dialog is open)
-    static char ssid[33]; strlcpy(ssid, w_nets[i].ssid, sizeof(ssid));
-    static char t[120]; snprintf(t, sizeof(t), "\"%s\" and its saved password are deleted from this radio.", ssid);
-    askHold("Forget this network?", t, "forget", [](void*) { MSWifi::forget(ssid); w_sig = 0; refresh_page(P_WIFI, true); }, nullptr);
-    return;
-  }
-  // a saved network that refused its password: tapping it asks for the password again (before, it retried the same one;
-  // the check looked for "Wrong password", text MSWifi never writes)
-  if (w_nets[i].saved && !MSWifi::passwordRefused(w_nets[i].ssid)) { MSWifi::connectSaved(w_nets[i].ssid); return; }
-  if (!w_nets[i].secure) { MSWifi::connectTo(w_nets[i].ssid, ""); return; }
-  strncpy(k_ssid, w_nets[i].ssid, 32); k_ssid[32] = 0;
-  k_mode = 1;
-  lv_textarea_set_text(k_ta, "");
-  compose_open(nullptr);
-}
-
-static void build_wifi() {
-  lv_obj_t* p = pages[P_WIFI] = make_page(true);
-  header(p, "Wi-Fi", wifi_back, nullptr, nullptr, nullptr);
-  lv_obj_t* body = scroll_list(p, SW, FH() - 34);
-  lv_obj_set_pos(body, 0, 34);
-  lv_obj_set_style_pad_all(body, 6, 0);
-  lv_obj_set_style_pad_row(body, 6, 0);
-
-  lv_obj_t* top = card(body, SW - 12, 44);
-  pressable(top);
-  lv_obj_add_event_cb(top, wifi_toggle, LV_EVENT_CLICKED, nullptr);
-  w_switch_lbl = label(top, &ms_font_13, C_TEXT, "");
-  lv_obj_align(w_switch_lbl, LV_ALIGN_TOP_LEFT, 10, 4);
-  w_state = label(top, &ms_font_11, C_MUTED, "");
-  lv_obj_set_width(w_state, SW - 40); lv_label_set_long_mode(w_state, LV_LABEL_LONG_DOT);
-  lv_obj_align(w_state, LV_ALIGN_BOTTOM_LEFT, 10, -4);
-
-  w_web = label(body, &ms_font_11, C_ON_ACCENT_CT, "");
-  lv_obj_set_width(w_web, SW - 12);
-  lv_label_set_long_mode(w_web, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_bg_color(w_web, C(C_ACCENT_CT), 0);
-  lv_obj_set_style_bg_opa(w_web, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(w_web, 8, 0);
-  lv_obj_set_style_pad_all(w_web, 8, 0);
-  pressable(w_web);   // "Phone/computer transfer": opens the radio's web server for 10 min idle, or closes it
-  lv_obj_add_event_cb(w_web, [](lv_event_t* e) { (void)e; if (MSWeb::isOpen()) MSWeb::close(); else MSWeb::open(10); refresh_page(P_WIFI, false); },
-                      LV_EVENT_CLICKED, nullptr);
-
-  // Wi-Fi app link (MSTcp): the MeshCore or MeshSonar app on <IP>:5000, next to Bluetooth. Hold to forget remembered apps.
-  w_tcp = label(body, &ms_font_11, C_TEXT, "");
-  lv_obj_set_width(w_tcp, SW - 12);
-  lv_label_set_long_mode(w_tcp, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_bg_color(w_tcp, C(C_SURF_HI), 0);
-  lv_obj_set_style_bg_opa(w_tcp, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(w_tcp, 8, 0);
-  lv_obj_set_style_pad_all(w_tcp, 8, 0);
-  pressable(w_tcp);
-  lv_obj_add_event_cb(w_tcp, [](lv_event_t* e) { (void)e;
-      if (!MSTcp::trustedCount()) return;
-      askHold("Forget Wi-Fi apps?", "Apps that connect over Wi-Fi will have to be allowed on this screen again.", "forget",
-              [](void*) { MSTcp::forgetTrusted(); toast("Wi-Fi apps", "Forgotten", -1); refresh_page(P_WIFI, false); }, nullptr);
-    }, LV_EVENT_LONG_PRESSED, nullptr);
-
-  lv_obj_t* hdr = box(body, SW - 12, 28, NONE);
-  lv_obj_t* hl = label(hdr, &ms_font_13, C_MUTED, "Networks · hold one to forget it");
-  lv_obj_set_size(hl, SW - 12 - 64, lv_font_get_line_height(&ms_font_13));   // stops short of Scan (Large text ran under it)
-  lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT);
-  lv_obj_align(hl, LV_ALIGN_LEFT_MID, 2, 0);
-  lv_obj_t* sb = button(hdr, 56, 26, C_SURF_HI, C_ACCENT, "Scan", wifi_scan, nullptr);
-  lv_obj_align(sb, LV_ALIGN_RIGHT_MID, 0, 0);
-  if (SW < 300) lv_label_set_text(hl, "Networks");
-
-  w_list = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(w_list, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  w_sig = 0;
-}
-
-static void refresh_wifi() {
-  bool on = MSWifi::enabled();
-  lv_label_set_text(w_switch_lbl, on ? LV_SYMBOL_WIFI "  Wi-Fi is on  (tap to turn off)" : LV_SYMBOL_WIFI "  Wi-Fi is off  (tap to turn on)");
-  char st[96];
-  if (MSWifi::connected()) snprintf(st, sizeof(st), "%s · %s · %d dBm%s", MSWifi::stateText(), MSWifi::ip().c_str(), MSWifi::rssi(), MSWifi::timeSynced() ? " · time set" : "");
-  else snprintf(st, sizeof(st), "%s", MSWifi::stateText());
-  lv_label_set_text(w_state, st);
-  if (MSWifi::connected()) {
-    if (MSWeb::busy()) lv_label_set_text_fmt(w_web, "Receiving map pack... %d %%", MSWeb::progress());
-    else if (MSWeb::isOpen())
-      lv_label_set_text_fmt(w_web, "Phone/computer transfer is on (closes after %u min idle, tap to close):\nopen  http://%s  and enter code  %s%s%s",
-                            (unsigned)MSWeb::minutesLeft(), MSWifi::ip().c_str(), MSWeb::code(), MSWeb::lastResult()[0] ? "\n" : "", MSWeb::lastResult());
-    else lv_label_set_text(w_web, LV_SYMBOL_UPLOAD "  Phone/computer transfer\nTap to open the radio's web page on this network (maps, backups, updates, the app over Wi-Fi) for 10 min.");
-    lv_obj_remove_flag(w_web, LV_OBJ_FLAG_HIDDEN);
-  } else lv_obj_add_flag(w_web, LV_OBJ_FLAG_HIDDEN);
-  if (MSWifi::connected() && MSTcp::listening()) {
-    char tb[200];
-    int nt = MSTcp::trustedCount();
-    if (MSTcp::clientConnected()) snprintf(tb, sizeof(tb), LV_SYMBOL_OK "  App on Wi-Fi: %s connected (Bluetooth stays on)", MSTcp::clientAddress());
-    else if (MSTcp::awaitingApproval()) snprintf(tb, sizeof(tb), "App on Wi-Fi: %s is waiting for you to allow it", MSTcp::clientAddress());
-    else snprintf(tb, sizeof(tb), "App on Wi-Fi: connect the MeshCore or MeshSonar app to  %s : %u", MSWifi::ip().c_str(), (unsigned)MSTcp::port());
-    if (nt) snprintf(tb + strlen(tb), sizeof(tb) - strlen(tb), "\n%d app%s remembered (hold to forget)", nt, nt == 1 ? "" : "s");
-    lv_label_set_text(w_tcp, tb);
-    lv_obj_remove_flag(w_tcp, LV_OBJ_FLAG_HIDDEN);
-  } else lv_obj_add_flag(w_tcp, LV_OBJ_FLAG_HIDDEN);
-
-  // rebuild the list only when it changed (rebuilding under a finger cancels the tap)
-  MSWifi::Net nets[16];
-  int n = on ? MSWifi::scanResults(nets, 16) : 0;
-  uint32_t sig = (uint32_t)n * 2654435761u ^ (MSWifi::scanning() ? 7 : 0) ^ (on ? 13 : 0) ^ (uint32_t)MSWifi::savedCount() * 31;
-  for (int i = 0; i < n; i++) for (const char* c = nets[i].ssid; *c; c++) sig = sig * 33 + *c + (nets[i].saved ? 5 : 0);
-  if (strncmp(MSWifi::stateText(), "Connected", 9) == 0) for (const char* c = MSWifi::ssid(); *c; c++) sig = sig * 31 + *c;
-  if (sig == w_sig) return;
-  w_sig = sig;
-  memcpy(w_nets, nets, sizeof(nets)); w_n = n;
-  lv_obj_clean(w_list);
-  if (!on) return;
-  if (n == 0) { label(w_list, &ms_font_13, C_MUTED, MSWifi::scanning() ? "Scanning..." : "No networks found. Tap Scan."); return; }
-  for (int i = 0; i < n; i++) {
-    bool cur = MSWifi::connected() && strcmp(MSWifi::ssid(), w_nets[i].ssid) == 0;
-    lv_obj_t* r = card(w_list, SW - 12, 40);
-    pressable(r);
-    lv_obj_add_event_cb(r, wifi_net_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    lv_obj_add_event_cb(r, wifi_net_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
-    lv_obj_t* t = label(r, &ms_font_13, cur ? C_ACCENT : C_TEXT, w_nets[i].ssid);
-    lv_obj_set_width(t, SW - 110); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, 10, 0);
-    char right[32];
-    int bars = w_nets[i].rssi > -55 ? 4 : w_nets[i].rssi > -65 ? 3 : w_nets[i].rssi > -75 ? 2 : 1;
-    snprintf(right, sizeof(right), "%s%s %d/4", cur ? "Connected · " : (w_nets[i].saved ? "Saved · " : ""), w_nets[i].secure ? LV_SYMBOL_EYE_CLOSE : "", bars);
-    lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right);
-    lv_obj_align(rl, LV_ALIGN_RIGHT_MID, -8, 0);
-  }
-}
+// Wi-Fi page: MSUIWifi.cpp (build_wifi, refresh_wifi)
 
 // ------------------------------------------------------------------ MeshSonar page: sharing switches and the on-device analyzer
 static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap, *s_note;

@@ -28,7 +28,7 @@ static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool 
   MSI_CHATS, MSI_NODES, MSI_MAP, MSI_DISCOVER, MSI_PACKETS, MSI_RADIO, MSI_STATS,
   MSI_GPS, MSI_SENSORS, MSI_SONAR, MSI_WIFI, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
-  "Chats", "Contacts", "Map", "Discover nearby", "Packets", "Radio", "Radio stats", "GPS",
+  "Chats", "Contacts", "Map", "Discover", "Packets", "Radio", "Radio stats", "GPS",
   "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert", "Advert (flood)", "Screen off" };
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }

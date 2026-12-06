@@ -195,9 +195,11 @@ void lbl_color(lv_obj_t* l, uint32_t c) {
 }
 
 // ------------------------------------------------------------------ launcher tiles (Home, Tools, More)
-int tile_cols() { return portrait() ? 3 : 4; }
+int tile_cols() { return 3; }   // v2: 3 across in both (4 beside the 48 px rail cut the names at the larger fonts)
 int tile_w(int grid_w) { int c = tile_cols(); return (grid_w - (c - 1) * TILE_GAP) / c; }
-int tile_h() { return 36 + 2 * lv_font_get_line_height(&ms_font_11); }   // 60 px (64 with large text)
+int tile_h() {   // icon, name and status line, from the font heights (v2 fonts are taller)
+  return 12 + lv_font_get_line_height(&ms_icons_22) + lv_font_get_line_height(&ms_font_13) + lv_font_get_line_height(&ms_font_11);
+}
 
 lv_obj_t* tile_grid(lv_obj_t* parent, int w) {
   lv_obj_t* g = box(parent, w, LV_SIZE_CONTENT, NONE);
@@ -239,13 +241,14 @@ lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_eve
   if (text_w(name, f) > room) f = &ms_font_11;
   bool two = text_w(name, f) > room;
   lv_obj_t* ic = label(t, icon_font ? icon_font : &lv_font_montserrat_22, icon_color, icon);
+  int ih = lv_font_get_line_height(&ms_icons_22);
   lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, two ? 0 : 3);
   lv_obj_t* nm = label(t, f, C_TEXT, name);
   if (two) lv_obj_set_width(nm, room); else lv_obj_set_size(nm, room, lv_font_get_line_height(f));   // one line: dots, never wrap
   lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_text_line_space(nm, -2, 0);
   lv_label_set_long_mode(nm, two ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
-  lv_obj_align(nm, LV_ALIGN_TOP_MID, 0, two ? 21 : 26);
+  lv_obj_align(nm, LV_ALIGN_TOP_MID, 0, two ? ih - 2 : ih + 3);
   lv_obj_t* st = label(t, &ms_font_11, C_MUTED, "");
   lv_obj_set_size(st, room, lv_font_get_line_height(&ms_font_11));
   lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
@@ -531,6 +534,7 @@ const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] :
 bool pageByName(const char* n) {
   wake();   // the console page command also wakes a dark or dimmed screen
   if (strcmp(n, "quick") == 0) { quick_open(); return true; }
+  quick_close();
   if (strcmp(n, "contacts") == 0 || strcmp(n, "people") == 0) { nodes_segment(0); hist_n = 0; show_page(P_NODES, false); return true; }
   if (strcmp(n, "nodes") == 0) { nodes_segment(1); hist_n = 0; show_page(P_NODES, false); return true; }
   if (strcmp(n, "drive") == 0) n = "map";
@@ -665,6 +669,17 @@ void onIncoming(const MSMessage* m) {
 }
 
 // ------------------------------------------------------------------ status bar and nav
+// a tab label in its 48 px item: tighter letters when the name is wide ("Contacts", "Settings" at the larger fonts)
+static void nav_label_fit(lv_obj_t* l, int w) {
+  const char* t = lv_label_get_text(l);
+  for (int ls = 0; ls >= -2; ls--) {
+    lv_obj_set_style_text_letter_space(l, ls, 0);
+    if (lv_text_get_width(t, strlen(t), &ms_font_11, ls) <= w - 2) break;
+  }
+  lv_obj_set_width(l, w);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+}
 static void build_chrome() {
   lv_obj_t* sb = box(scr, SW, 18, C_BG);
   lv_obj_set_pos(sb, RAIL, 0);
@@ -703,8 +718,7 @@ static void build_chrome() {
       lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICONS[i]);
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 4);
       lv_obj_t* l = label(b, &ms_font_11, C_MUTED, NAMES[i]);
-      lv_obj_set_width(l, RAIL - 1); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-      lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+      nav_label_fit(l, RAIL - 1);
       lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -3);
       nav_btn[i] = b;
     }
@@ -725,8 +739,7 @@ static void build_chrome() {
       lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICONS[i]);
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
       lv_obj_t* l = label(b, &ms_font_11, C_MUTED, NAMES[i]);
-      lv_obj_set_width(l, bw); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-      lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+      nav_label_fit(l, bw);
       lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -1);
       nav_btn[i] = b;
     }

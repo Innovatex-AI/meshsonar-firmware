@@ -70,7 +70,7 @@ static bool screen_off = false;
 
 // ---- UI objects (rebuilt on rotation) ----
 lv_obj_t* scr;
-static lv_obj_t *status_time, *status_icons, *status_ble, *status_unread, *status_newrpt, *status_drive;
+static lv_obj_t *status_time, *status_icons, *status_ble, *status_net, *status_unread, *status_newrpt, *status_drive;
 static lv_obj_t* nav; static lv_obj_t* nav_btn[7]; static lv_obj_t* nav_badge;
 lv_obj_t* pages[P_COUNT];
 Page cur_page = P_CHATS;   // v2: boot to Chats, as the phone app
@@ -736,6 +736,7 @@ static void build_chrome() {
   status_icons = label(sb, &ms_font_11, C_MUTED, "");
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
   status_ble = label(sb, &ms_font_11, C_MUTED, "");
+  status_net = label(sb, &ms_font_11, C_MUTED, "");   // GPS fix and Wi-Fi link (2.1.0)
 
   // tap the status strip: the Quick panel (adverts, brightness, screen off, Wi-Fi, Bluetooth, rotation lock)
   lv_obj_add_flag(sb, LV_OBJ_FLAG_CLICKABLE);
@@ -825,6 +826,14 @@ static void update_status() {
   lv_label_set_text(status_ble, T->bleOn() ? LV_SYMBOL_BLUETOOTH : "");
   lv_obj_set_style_text_color(status_ble, C(T->appConnected() ? C_ACCENT : C_MUTED), 0);
   lv_obj_align_to(status_ble, status_icons, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  {   // GPS (green with a fix) and Wi-Fi (shown while connected)
+    LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
+    bool fix = lp && lp->isValid(); bool wifi = MSWifi::connected();
+    char nb[24]; snprintf(nb, sizeof(nb), "%s%s%s", fix ? LV_SYMBOL_GPS : "", fix && wifi ? " " : "", wifi ? LV_SYMBOL_WIFI : "");
+    lv_label_set_text(status_net, nb);
+    lv_obj_set_style_text_color(status_net, C(fix ? C_GOOD : C_MUTED), 0);
+    lv_obj_align_to(status_net, status_ble, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  }
 
   int u = T->unread();
   if (u > 0 && cur_page != P_CHATS && cur_page != P_THREAD) {
@@ -1896,7 +1905,7 @@ static void button_back() { nav_back(); }
 static uint32_t btn_tap_pending = 0;
 static void button_double() {
   if (btn_double_action == 1) sleep_screen(true);
-  else if (btn_double_action == 2) { T->sendAdvert(); toast("Advert", "Sent", -1); }
+  else if (btn_double_action == 2) { T->sendAdvert(); toast("Announce", "Sent", -1); }
 }
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
@@ -1991,7 +2000,9 @@ void loop() {
   }
   if (yn_until && now > yn_until) yn_close(false);
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
-  if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open) sleep_screen();
+  // the screen stays on while a drive runs (2.1.0: it went dark on the road and hid the drive)
+  bool driving = MSDrive::state() == MSDrive::RUNNING;
+  if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open && !driving) sleep_screen();
   MS_PROF("imu", imu_poll());
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MS_PROF("wifi", MSWifi::loop());
@@ -2088,3 +2099,13 @@ void screenshot() {
 }
 
 }  // namespace MSUI
+
+// distances in US units, as the app and site show them: feet up to a tenth of a mile, then miles
+namespace MSUI {
+void fmt_us_dist(char* out, size_t n, double m) {
+  double mi = m / 1609.344;
+  if (mi < 0.1) snprintf(out, n, "%d ft", (int)(m * 3.28084 + 0.5));
+  else if (mi < 10) snprintf(out, n, "%.1f mi", mi);
+  else snprintf(out, n, "%d mi", (int)(mi + 0.5));
+}
+}   // namespace MSUI

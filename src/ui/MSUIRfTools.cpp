@@ -392,9 +392,9 @@ static void lb_build() {
 }
 
 static void fmt_km(char* b, size_t n, float km) {
-  if (km >= 100) snprintf(b, n, "%.0f km (%.0f mi)", km, km * 0.621371f);
-  else if (km >= 1) snprintf(b, n, "%.1f km (%.1f mi)", km, km * 0.621371f);
-  else snprintf(b, n, "%.0f m", km * 1000);
+  if (km >= 160) snprintf(b, n, "%.0f mi (%.0f km)", km * 0.621371f, km);
+  else if (km >= 1.6) snprintf(b, n, "%.1f mi (%.1f km)", km * 0.621371f, km);
+  else snprintf(b, n, "%.0f ft", km * 3280.84f);
 }
 
 static void lb_refresh() {

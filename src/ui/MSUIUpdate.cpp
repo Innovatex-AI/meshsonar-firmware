@@ -257,7 +257,7 @@ static void refresh_maps() {
     char t[80];
     float d = pos ? MSMapDl::distanceKm(i, la, lo) : -1;
     if (d == 0) snprintf(t, sizeof(t), "%s · here · %.1f MB", x->name, x->size / 1048576.0);
-    else if (d > 0) snprintf(t, sizeof(t), "%s · %.0f km · %.1f MB", x->name, d, x->size / 1048576.0);
+    else if (d > 0) { char ds[16]; fmt_us_dist(ds, sizeof(ds), d * 1000.0); snprintf(t, sizeof(t), "%s · %s · %.1f MB", x->name, ds, x->size / 1048576.0); }
     else snprintf(t, sizeof(t), "%s · %.1f MB", x->name, x->size / 1048576.0);
     lv_obj_t* b = button(m_list, lv_obj_get_width(m_pager) > 0 ? lv_obj_get_width(m_pager) : SW - 34, 34, i == m_pick ? C_ACCENT_CT : C_SURF_HI,
                          C_TEXT, t, map_pick_cb, (void*)(intptr_t)i);

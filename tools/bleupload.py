@@ -73,7 +73,7 @@ async def main():
                     await asyncio.sleep(1); off = st["acked"]
                 continue
             part = data[off:off + CHUNK]
-            await c.write_gatt_char(NUS_RX, struct.pack("<BI", 0xE5, off) + part, response=False)
+            await c.write_gatt_char(NUS_RX, struct.pack("<BI", 0xE5, off) + part, response=True)
             off += len(part)
             if time.time() - last_print > 5:
                 last_print = time.time()
@@ -84,7 +84,7 @@ async def main():
                 off = st["rewind"]; st["rewind"] = None
                 while off < len(data):
                     part = data[off:off + CHUNK]
-                    await c.write_gatt_char(NUS_RX, struct.pack("<BI", 0xE5, off) + part, response=False)
+                    await c.write_gatt_char(NUS_RX, struct.pack("<BI", 0xE5, off) + part, response=True)
                     off += len(part)
             await asyncio.sleep(0.2)
         await c.write_gatt_char(NUS_RX, bytes([0xE6, 1 if restart else 0]), response=True)

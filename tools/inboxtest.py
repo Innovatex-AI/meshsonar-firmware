@@ -68,6 +68,8 @@ async def run_session(client, send, got, stop_after=None):
         k += 1
         if stop_after is not None and k >= stop_after: return "dropped"
 
+PAIR_WAIT = 0
+
 async def ble_session(name, got, stop_after):
     from bleak import BleakScanner, BleakClient
     RX, TX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e", "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
@@ -76,10 +78,19 @@ async def ble_session(name, got, stop_after):
         lambda d, ad: NUS in [u.lower() for u in ad.service_uuids] and name.lower() in ((ad.local_name or d.name or "").lower()), timeout=20)
     if not dev: raise SystemExit(f"FAIL no Bluetooth radio named like {name!r} (is a phone connected to it?)")
     c = Client()
-    async with BleakClient(dev, timeout=20) as b:
-        await b.start_notify(TX, lambda _, d: c.on_frame(d))
-        r = await run_session(c, lambda f: b.write_gatt_char(RX, f, response=True), got, stop_after)
-    return r   # leaving the block drops the link at once, like a Bluetooth drop
+    deadline = time.time() + PAIR_WAIT
+    while True:
+        try:
+            async with BleakClient(dev, timeout=20) as b:
+                await b.start_notify(TX, lambda _, d: c.on_frame(d))
+                r = await run_session(c, lambda f: b.write_gatt_char(RX, f, response=True), got, stop_after)
+            return r   # leaving the block drops the link at once, like a Bluetooth drop
+        except Exception as e:
+            # the first connect from a computer that is not paired yet: macOS asks for the radio's PIN; keep
+            # trying until someone types it (--pair-wait seconds), then the bond makes later connects silent
+            if time.time() > deadline or got: raise
+            print(f"  Bluetooth connect failed ({e}); waiting for pairing (type the radio's PIN on this computer)", flush=True)
+            await asyncio.sleep(5)
 
 async def tcp_session(host, got, stop_after):
     reader, writer = await asyncio.open_connection(host, 5000)
@@ -102,7 +113,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("port"); ap.add_argument("--n", type=int, default=50); ap.add_argument("--reboot", action="store_true")
     ap.add_argument("--drops", type=int, default=2); ap.add_argument("--ble"); ap.add_argument("--tcp")
+    ap.add_argument("--pair-wait", type=int, default=0, help="seconds to keep retrying the first Bluetooth connect")
     a = ap.parse_args()
+    global PAIR_WAIT; PAIR_WAIT = a.pair_wait
     fd = console(a.port)
     before, line = inbox(fd)
     print("before:", line)

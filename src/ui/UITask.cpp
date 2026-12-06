@@ -318,7 +318,18 @@ int UITask::unreadFor(uint8_t kind, const uint8_t* key) const {
   return n;
 }
 
+uint16_t UITask::battMv() {
+  static uint16_t mv = 0; static uint32_t at = 0;
+  if (!_board) return 0;
+  if (!at || millis() - at > 20000) { mv = _board->getBattMilliVolts(); at = millis() | 1; }
+  return mv;
+}
+
+// Unread count, cached until something changes (_seq: a message added, read marks moved, a status change). It loops
+// over all 300 messages in PSRAM against up to 64 read marks, and the status bar, nav badge and Home asked every second.
 int UITask::unread() const {
+  static uint32_t c_seq = 0xFFFFFFFF, c_at = 0; static int c_n = 0;
+  if (c_seq == _seq && millis() - c_at < 5000) return c_n;
   int n = 0;
   for (int i = 0; i < _msg_count; i++) {
     const MSMessage* m = message(i);
@@ -327,6 +338,7 @@ int UITask::unread() const {
     uint8_t ck = convKindOf(m->kind);
     if (m->id > readMark(ck, m->key)) n++;
   }
+  c_seq = _seq; c_at = millis(); c_n = n;
   return n;
 }
 
@@ -823,8 +835,9 @@ void UITask::loop() {
   ble_pin_default_once();
 #endif
   static uint32_t next_check = 0;
-  if (millis() > next_check) { checkTimeouts(); next_check = millis() + 500; }
-  t = millis(); MSCmd::loop(); MSScopes::loop(); MSUI::sos_loop(); MSConsole::loop(); MSBoard::secAdd(MSBoard::SEC_CMD, millis() - t);   // one companion request at a time
+  if (millis() > next_check) { MS_PROF("timeouts", checkTimeouts()); next_check = millis() + 500; }
+  t = millis(); MS_PROF("mscmd", MSCmd::loop()); MS_PROF("scopes", MSScopes::loop()); MS_PROF("sos", MSUI::sos_loop()); MSBoard::secAdd(MSBoard::SEC_CMD, millis() - t);
+  MSConsole::loop();   // not timed: console commands (page, shot) are diagnostics   // one companion request at a time
   t = millis(); MSUplink::loop(); MSBoard::secAdd(MSBoard::SEC_UPLINK, millis() - t);
   t = millis(); MSTcp::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
   t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);

@@ -103,6 +103,9 @@ public:
   SensorManager* sensors() const { return _sensors; }
   NodePrefs* prefs() const { return _prefs; }
   mesh::MainBoard* board() const { return _board; }
+  // Battery reading for the UI, at most one real read per 20 s. The V4 read waits 10 ms for the divider and takes 8 ADC
+  // samples, and the status bar, Home, Settings and the app API all asked for it every second or two (2026-12-05).
+  uint16_t battMv();
   bool bleOn() const { return isBluetoothEnabled(); }
   bool appConnected() const;
   void setBle(bool on) { if (on) enableBluetooth(); else disableBluetooth(); }

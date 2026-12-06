@@ -1,6 +1,7 @@
 #include "MSBrokers.h"
 #include "MSBoard.h"
 #include "MSConsole.h"
+#include "../net/MSNetStats.h"
 #include "MSCmd.h"
 #include "MSUI.h"
 #include "MSTouch.h"
@@ -115,6 +116,12 @@ static void run(char* cmd) {
     MSTouch* t = MSUI::touch();
     if (arg && *arg >= '0' && *arg <= '2') t->setSensitivity(*arg - '0');
     Serial.printf("TSENS %d %s jumps_held=%lu\n", t->sensitivity(), MSTouch::sensitivityName(t->sensitivity()), (unsigned long)t->jumps());
+  } else if (strcmp(cmd, "tstat") == 0) {   // touch sampling: reads, queued changes, worst gap between reads, queue use
+    MSTouch::Stats st = MSUI::touch()->stats();
+    Serial.printf("TSTAT task=%s period=%lu samples=%lu events=%lu max_queued=%lu coalesced=%lu dropped=%lu max_gap=%lums stuck_events=%lu\n",
+                  st.period_ms ? "on" : "off", (unsigned long)st.period_ms, (unsigned long)st.samples, (unsigned long)st.events,
+                  (unsigned long)st.max_queued, (unsigned long)st.coalesced, (unsigned long)st.dropped, (unsigned long)st.max_gap_ms,
+                  (unsigned long)MSUI::touch()->stuckEvents());
   } else if (strcmp(cmd, "i2c") == 0) {
     uint8_t f[16];
     int n = MSUI::touch()->scanBus(f, 16);
@@ -178,6 +185,13 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "gpscmd") == 0 && arg && arg[0] == '$') {   // gpscmd $PCAS... : send a sentence to the GNSS receiver (checksum added)
     LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
     if (lp) { lp->sendSentence(arg); Serial.printf("OK gps sent %s\n", arg); } else Serial.println("ERR no GPS");
+  } else if (strcmp(cmd, "pos") == 0) {   // where the radio thinks it is, and why (region follows this)
+    LocationProvider* lp = T && T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
+    Serial.printf("POS gps_enabled=%d gps=%s valid=%d sats=%ld fix=%.5f,%.5f | sensors=%.5f,%.5f | prefs=%.5f,%.5f | manual_region=\"%s\" region=%s\n",
+                  T->prefs()->gps_enabled, lp ? "yes" : "none", lp ? (int)lp->isValid() : 0, lp ? (long)lp->satellitesCount() : 0L,
+                  lp ? lp->getLatitude() / 1e6 : 0.0, lp ? lp->getLongitude() / 1e6 : 0.0,
+                  T->sensors() ? T->sensors()->node_lat : 0.0, T->sensors() ? T->sensors()->node_lon : 0.0,
+                  T->prefs()->node_lat, T->prefs()->node_lon, MSNetStats::manualRegion(), MSNetStats::data().slug);
   } else if (strcmp(cmd, "logins") == 0 && arg && strcmp(arg, "clear") == 0) {   // forget every repeater/room login
     MSCmd::clearLogins();
     Serial.println("OK logins cleared");

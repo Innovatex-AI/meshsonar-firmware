@@ -82,6 +82,7 @@ struct Live {
 };
 const char* statusText();
 void live(Live& out);
+void totals(uint32_t& pings, uint32_t& heard);   // running counts only (cheap: for the status bar)
 
 // ---- current (or last) drive
 struct Stats {

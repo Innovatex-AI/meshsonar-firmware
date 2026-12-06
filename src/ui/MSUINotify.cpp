@@ -120,7 +120,7 @@ void notify_loop(uint32_t now) {
   static uint32_t next = 30000; static uint8_t warned = 0;   // 0 none, 1 at 15 %, 2 at 5 %
   if ((int32_t)(now - next) < 0) return;
   next = now + 30000;
-  int mv = T->board()->getBattMilliVolts();
+  int mv = T->battMv();
   if (mv < 2500) return;                     // no battery (USB only) or no reading
   int pct = batt_percent(mv);
   if (pct >= 25) { warned = 0; return; }

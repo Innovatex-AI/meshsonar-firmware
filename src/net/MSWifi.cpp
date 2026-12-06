@@ -20,7 +20,8 @@ static uint32_t next_try = 0, connect_started = 0, last_ntp = 0;
 static bool connecting = false, synced = false, scan_running = false, want_scan_join = false;
 static volatile int last_reason = 0;
 static int join_idx = 0;
-static uint8_t auth_fails = 0;   // auth failures in a row (reset on connect)
+static uint8_t auth_fails = 0;
+static uint8_t silent_fails = 0;   // tries that ended with no answer from the driver at all   // auth failures in a row (reset on connect)
 
 static void load() {
   Preferences p;
@@ -48,6 +49,9 @@ static void start_connect(const char* s, const char* pw) {
   WiFi.scanDelete();
   WiFi.disconnect(false, false);
   delay(50);
+  // still idle on Andy's V4 (5 Dec: "begin -> 6", then no event for 20 s, every try): restart the station itself
+  // after a failed try, which the driver answers again
+  if (silent_fails) { WiFi.mode(WIFI_OFF); delay(100); WiFi.mode(WIFI_STA); delay(100); }
   wl_status_t r = WiFi.begin(s, pw && *pw ? pw : nullptr);
   Serial.printf("WIFI begin '%s' -> %d (pass %d chars)\n", s, (int)r, pw ? (int)strlen(pw) : 0);
   connecting = true; connect_started = millis(); last_reason = 0;
@@ -86,6 +90,7 @@ const char* ssid() { return cur_ssid; }
 String ip() { return connected() ? WiFi.localIP().toString() : String(""); }
 int rssi() { return connected() ? WiFi.RSSI() : 0; }
 const char* stateText() { return state; }
+bool passwordRefused(const char* ssid) { return auth_fails >= 3 && ssid && strcmp(ssid, cur_ssid) == 0; }
 bool timeSynced() { return synced; }
 
 void startScan() {
@@ -204,6 +209,10 @@ void loop() {
       if (!join_best_from_scan()) { strcpy(state, nsaved ? "No saved network in range" : "Not connected"); next_try = now + 60000; }
     }
   }
+  // a join started just above (after the scan) set connect_started after "now" was read: "now - connect_started"
+  // then wrapped to ~4 billion, so the try was ended as "no answer" in the same pass and every join that followed a
+  // scan failed (Andy's V4, 5 Dec: Wi-Fi never came back). Read the time again.
+  now = millis();
   if (connecting) {
     wl_status_t st = WiFi.status();
     static uint32_t last_dbg = 0;
@@ -220,6 +229,7 @@ void loop() {
       // disconnect reason reported since this attempt began (last_reason), or 8 s of it, counts.
       connecting = false;
       int r = last_reason;
+      silent_fails = r == 0 ? silent_fails + 1 : 0;
       bool auth = r == 15 || r == 202 || r == 204 || r == 2 || (st == WL_CONNECT_FAILED && r != 0);
       // The first try after a boot often fails with an auth reason (202) on some routers and the second works
       // (Greg's R8, 2026-11-29). A saved network: retry in 5 s, and only call it a wrong password after 3 in a row.
@@ -229,7 +239,8 @@ void loop() {
       else if (r == 201) snprintf(state, sizeof(state), "%s not found", cur_ssid);
       else snprintf(state, sizeof(state), "No answer from %s (reason %d)", cur_ssid, r);
       WiFi.disconnect(false, false);
-      next_try = now + (auth && auth_fails < 3 ? 5000 : 30000);
+      // a refused password is not tried every 30 s for ever (it locked some routers out): every 5 min, and the Wi-Fi page asks for it again
+      next_try = now + (auth && auth_fails < 3 ? 5000 : (auth ? 300000 : 30000));
       if (auth && auth_fails < 3) join_idx = join_idx > 0 ? join_idx - 1 : 0;   // same network again
     }
   } else if (WiFi.status() != WL_CONNECTED) {

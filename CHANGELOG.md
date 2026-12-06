@@ -1,5 +1,47 @@
 # Changelog
 
+## 2.0.0 (2026-12-06): version 2, like the phone app
+Built on MeshCore companion v1.19.0 (unmodified, MIT); MeshSonar firmware GPL-3.0. Tested on the Heltec V4; the
+V4-R8 build is the same code and is not yet tested on hardware.
+
+Install: one USB update from 0.3.1 or 0.4 (new flash layout). Identity, contacts, channels and settings are kept;
+the map pack is written again. Radios on older versions are told to use the web flasher instead of updating over Wi-Fi.
+
+Navigation and look
+- Opens on Chats. Five tabs like the phone app: Chats, Contacts, Map, Tools, Settings (rail in landscape, bar in portrait).
+- Quick panel from the status bar: advert nearby or by flood, brightness, sleep, Wi-Fi, Bluetooth, rotation lock.
+- Back goes to where you came from. Home is now the idle screen when the display dims.
+- Contacts: one compact list with People / Nodes, filters (All, Fav, Heard, Repeaters, Rooms) and sort.
+- Tools: tiles or a list. Settings: one list with a collapsible section per area.
+- New look: orange as the one main colour, green for map, drive and GPS; darker page and outlined cards; Montserrat
+  text at 12/14/16/20 px and Lucide icons. Every tappable thing has a touch area of at least 44 px; no cut-off text
+  (checked on every screen in both orientations).
+- 12- or 24-hour clock (Settings > Clock and battery).
+- Removed: Link budget, Channel scan, repeater Ping (Status does it), the Trace shortcut, the Home Mesh card and
+  "Share position when moving".
+
+Touch and speed
+- Touch is read in its own task every 10 ms (as Meshtastic and wadamesh on the same panel), so a busy moment never
+  loses a tap; one dropped report no longer ends a press; scrolling starts after 20 px; long press 500 ms.
+- Repeated taps on one spot are no longer mistaken for a stuck screen protector.
+- Lag: the battery read, unread count and status bar no longer stall the screen every second; sensor-log saves moved
+  off the main loop (a 680 ms freeze every 5 minutes is gone).
+- Map: 44 px orange zoom and locate buttons at the bottom right; locate turns follow on and off; offline zoom stops one
+  step past the map pack (no blocky streets).
+
+Wi-Fi
+- A phone-style Wi-Fi screen: switch, connected network with Disconnect and Forget, saved and other networks, hidden
+  networks, masked password with show/hide. A network is saved only after it connects.
+- Fixed: Wi-Fi never came back after a drop (a join after a scan was cancelled at once); a refused password is asked
+  for again instead of retried every 30 s.
+
+Region and uplink
+- The region follows where the radio is: the last GPS fix is kept for 24 hours, the map pack's area is used when there
+  is no fix, and a region set by hand gives way to a GPS fix far outside it.
+- Offline log on its own 1.5 MB flash area. Every record keeps the region it was heard in and is cleared only after
+  MeshSonar (MQTT QoS 1, HTTPS batch) or the phone app confirms it; drives upload per region.
+- The official MeshCore app no longer receives MeshSonar frames it did not ask for.
+
 ## 0.4.0 (2026-12-04): flagship rebuild for the Heltec V4
 Licence: GPL-3.0 from this release (0.3.1 and earlier stay MIT). Built on MeshCore companion v1.19.0 (fixes a 1.18
 channel-message crash). Research behind it: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`.

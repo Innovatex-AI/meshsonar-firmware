@@ -9,6 +9,7 @@
 #include "MSTlsWdt.h"
 #include "UITask.h"
 #include "MSUplink.h"
+#include "MSRegions.h"
 #include "MSWifi.h"
 #include "MSNetGate.h"
 #include "MSCmd.h"
@@ -37,8 +38,24 @@ namespace MSDrive {
 
 // ------------------------------------------------------------------ constants
 static const char* CHANNEL = "#wardriving";
-static const char* URL_UPLOAD = "https://meshsonar.com/api/cmh/drive-upload";
-static const char* URL_KEY = "https://meshsonar.com/api/cmh/driver-request";
+// Per region (plan C, R6): /api/<region>/drive-upload, the region of the chunk's pings from the region table on the radio
+// (MSRegions); a chunk never mixes regions. Pings with no table entry go under the radio's current region, else cmh
+// (what every drive used before). NOT VERIFIED: that the server takes other regions than cmh on these routes.
+static char url_upload[72] = "https://meshsonar.com/api/cmh/drive-upload";
+static char url_key[72] = "https://meshsonar.com/api/cmh/driver-request";
+static char chunk_region[4] = "";
+static void ping_region(int32_t lat, int32_t lon, char out[4]) {
+  if (MSRegions::lookup(lat / 1e6, lon / 1e6, out)) return;
+  const char* c = MSUplink::iata();
+  if (c && strlen(c) == 3) { memcpy(out, c, 4); return; }
+  strcpy(out, "CMH");
+}
+static void set_urls(const char* code) {
+  char lc[4] = "cmh";
+  if (code && strlen(code) == 3) for (int i = 0; i < 3; i++) lc[i] = (char)tolower(code[i]);
+  snprintf(url_upload, sizeof(url_upload), "https://meshsonar.com/api/%s/drive-upload", lc);
+  snprintf(url_key, sizeof(url_key), "https://meshsonar.com/api/%s/driver-request", lc);
+}
 static const char* DIR = "/drv";
 static const char* INDEX_PATH = "/drv/index.bin";
 static const uint32_t IDX_MAGIC = 0x3149534D;    // "MSI1"
@@ -1083,6 +1100,9 @@ static bool build_step() {
       if (has_nb && bld.f.read((uint8_t*)&nb, sizeof(nb)) != sizeof(nb)) { bld.stop_off = bld.off; return true; }
       size_t rec_len = sizeof(r) + sizeof(EchoRec) * r.n_echo + (has_nb ? sizeof(NeighRec) : 0);
       if (in_home_zone(r.lat_e6, r.lon_e6)) { bld.off += rec_len; continue; }   // home zone (also older pings): never uploaded
+      { char rc[4]; ping_region(r.lat_e6, r.lon_e6, rc);   // one region per upload: a new region starts the next chunk
+        if (bld.n == 0) memcpy(chunk_region, rc, 4);
+        else if (strcmp(rc, chunk_region) != 0) { bld.stop_off = bld.off; return true; } }
       size_t mark = job.body.len;
       ping_json(job.body, r, er, bld.n == 0, has_nb ? &nb : nullptr);
       if (job.body.over) { job.body.over = false; job.body.len = mark; job.body.p[mark] = 0; return true; }
@@ -1107,6 +1127,8 @@ static void finish_build() {
   }
   if (bld.n == 0 && (!(idx[di].flags & F_ENDED) || (idx[di].flags & F_ENDSENT))) { free_buffers(); return; }
   job.kind = J_UPLOAD; job.id = bld.id; job.n = bld.n; job.end_off = bld.off; job.live = bld.live; job.pingless = bld.n == 0;
+  if (bld.n == 0 && !chunk_region[0]) { const char* c = MSUplink::iata(); if (c && strlen(c) == 3) memcpy(chunk_region, c, 4); }
+  set_urls(chunk_region);
   if (!launch_task()) { free_buffers(); job.kind = J_NONE; backoff_until = millis() + 30000; return; }
   set_up(job.pingless ? "Sending the drive's end time" : "Uploading %d pings", job.n);
 }
@@ -1137,7 +1159,7 @@ static void http_task(void*) {
   int status = -1;
   if (MSWifi::connected()) {
     esp_http_client_config_t cfg = {};
-    cfg.url = job.kind == J_KEY ? URL_KEY : URL_UPLOAD;
+    cfg.url = job.kind == J_KEY ? url_key : url_upload;
     cfg.method = HTTP_METHOD_POST;
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
     cfg.timeout_ms = 20000;

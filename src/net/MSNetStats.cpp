@@ -4,6 +4,7 @@
 #include "MSWifi.h"
 #include "MSUplink.h"
 #include "MSMapNet.h"
+#include "MSRegions.h"
 #include <esp_http_client.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
@@ -147,6 +148,7 @@ static bool ends(const char* t, const char* suf) { size_t a = strlen(t), b = str
 
 static void region_done(Scan& s) {
   if (!s.slug[0] || s.nb != 4) return;
+  MSRegions::collectAdd(s.code, s.bb);   // the radio keeps every region's box for offline use (MSRegions)
   if (s.want_slug[0] && !s.by_slug && (strcasecmp(s.slug, s.want_slug) == 0 || strcasecmp(s.code, s.want_slug) == 0)) {
     s.by_slug = true; strcpy(s.m_code, s.code); strcpy(s.m_slug, s.slug); strcpy(s.m_name, s.name); memcpy(s.m_bb, s.bb, sizeof(s.bb));
   }
@@ -208,7 +210,9 @@ static bool resolve_region() {
   strncpy(sc->want, MSUplink::iata(), sizeof(sc->want) - 1);
   strncpy(sc->want_slug, manual, sizeof(sc->want_slug) - 1);
   char url[96]; snprintf(url, sizeof(url), "%s/v1/regions", HOST);
+  MSRegions::collectBegin();
   int st = http_get(url, scan_chunk, sc);
+  if (st == 200 && sc->done) MSRegions::collectCommit(rtc_clock.getCurrentTime());   // whole list read (up to "groups")
   if (st != 200) { snprintf(task_state, sizeof(task_state), st < 0 ? "Can't reach MeshSonar" : "MeshSonar answered %d", st); return false; }
   const char *c, *sl, *nm; const float* bb;
   if (manual[0]) {
@@ -304,7 +308,10 @@ static void fetch_task(void*) {
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
   bool ok = true;
   task_state[0] = 0;
-  if (need_region || !work.slug[0]) { ok = resolve_region(); if (ok) need_region = false; }
+  // the region list is also read when the radio's saved copy (MSRegions) is missing or a day old
+  uint32_t t = rtc_clock.getCurrentTime();
+  bool table_old = MSRegions::count() == 0 || (t > 1700000000 && t - MSRegions::savedAt() > 86400);
+  if (need_region || !work.slug[0] || table_old) { ok = resolve_region(); if (ok) need_region = false; }
   if (ok) ok = fetch_summary();
   task_ok = ok;
   task_hw = uxTaskGetStackHighWaterMark(nullptr);

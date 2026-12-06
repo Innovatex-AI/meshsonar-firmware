@@ -175,7 +175,9 @@ static lv_obj_t* node_item(lv_obj_t* list, const NodeItem& it) {
   uint32_t col = it.contact ? type_area(it.type) : C_MUTED;
   char age[12]; fmt_age(age, sizeof(age), it.heard);
   int l11 = lv_font_get_line_height(&ms_font_11), l13 = lv_font_get_line_height(&ms_font_13), l15 = lv_font_get_line_height(&ms_font_15b);
-  if (portrait()) {
+  // a list in both orientations (Andy, 2026-12-06: the boxes were too big; "this page prob should be a list"); the
+  // landscape cards below stay for the Heard view and other callers that ask for them
+  if (true) {
     int h = l13 + l11 + 12; if (h < 40) h = 40;
     lv_obj_t* r = box(list, SW, h, NONE);
     pressable(r);

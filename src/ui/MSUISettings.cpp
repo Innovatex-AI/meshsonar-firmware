@@ -581,15 +581,15 @@ static lv_obj_t* st_about;
 // group's current values (refresh_settings, st_tile_values), worked out from the same prefs the rows show.
 struct StCat { const char* title; const char* short_title; const char* icon; uint32_t* color; };
 static const StCat CATS[] = {
-  { "Radio",              "Radio", MSI_ANTENNA,   &C_AREA_RADIO },
-  { "Phone and Wi-Fi",    "Phone", MSI_BLUETOOTH, &C_AREA_SONAR },
-  { "Messages",           "Messages", MSI_CHATS,     &C_AREA_CHATS },
+  { "Radio",              "Radio", MSI_ANTENNA,   &C_ACCENT },
+  { "Phone and Wi-Fi",    "Phone", MSI_BLUETOOTH, &C_ACCENT },
+  { "Messages",           "Messages", MSI_CHATS,     &C_ACCENT },
   { "MeshSonar",          "MeshSonar", MSI_WORLD_UP,  &C_AREA_DRIVE },
-  { "Display",            "Display", MSI_BRIGHT,    &C_AREA_RADIO },
-  { "Sounds and alerts",  "Alerts", MSI_BELL,      &C_AREA_CHATS },
-  { "Privacy",            "Privacy", MSI_LOCK,      &C_AREA_NODES },
-  { "Clock and battery",  "Clock", MSI_CLOCK,     &C_MUTED },
-  { "Device",             "Device", MSI_CPU,       &C_MUTED },
+  { "Display",            "Display", MSI_BRIGHT,    &C_ACCENT },
+  { "Sounds and alerts",  "Alerts", MSI_BELL,      &C_ACCENT },
+  { "Privacy",            "Privacy", MSI_LOCK,      &C_ACCENT },
+  { "Clock and battery",  "Clock", MSI_CLOCK,     &C_ACCENT },
+  { "Device",             "Device", MSI_CPU,       &C_ACCENT },
 };
 static const int NCATS = sizeof(CATS) / sizeof(CATS[0]);
 static lv_obj_t* st_tv[NCATS];   // each tile's value line

@@ -83,8 +83,8 @@ void test_amber_has_no_blue() {
 // Dark: v2 layers (page / card / raised) with the app's accents
 void test_dark_is_the_app_palette() {
   const Pal& p = PALS[DARK];
-  TEST_ASSERT_EQUAL_HEX32(0x070C11, p.bg); TEST_ASSERT_EQUAL_HEX32(0xF0F4F7, p.text); TEST_ASSERT_EQUAL_HEX32(0x3EE0CF, p.accent);
-  TEST_ASSERT_EQUAL_HEX32(0xFF6B5B, p.danger); TEST_ASSERT_EQUAL_HEX32(0x5E7584, p.dim); TEST_ASSERT_EQUAL(1, p.border);
+  TEST_ASSERT_EQUAL_HEX32(0x070C11, p.bg); TEST_ASSERT_EQUAL_HEX32(0xF0F4F7, p.text); TEST_ASSERT_EQUAL_HEX32(0xFF8C42, p.accent);
+  TEST_ASSERT_EQUAL_HEX32(0xFF5D5D, p.danger); TEST_ASSERT_EQUAL_HEX32(0x5E7584, p.dim); TEST_ASSERT_EQUAL(1, p.border);
 }
 
 int main(int, char**) {

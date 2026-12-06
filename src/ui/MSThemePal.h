@@ -2,7 +2,9 @@
 // check every theme's contrast (test/test_theme). MSTheme.cpp copies the chosen palette into the MSUI colour variables.
 //
 //   Dark          the default. v2 (2026-12-06): deeper page colour and lighter cards with a visible outline, so the
-//                 layers read apart (Andy: "monochrome looking, no definition between stuff"); accents unchanged
+//                 layers read apart (Andy: "monochrome looking, no definition between stuff"). Oranges, greens
+//                 and blues only (Andy: "the teal and purple is ugly"): orange accent, blue chats and rooms, green
+//                 map and good signal, amber repeaters
 //   Amber night   amber and red on black with no blue at all, for night driving (keeps night vision, no glare)
 //   High contrast white on black, cyan accent, white 2 px outlines on cards and buttons (bright sun, weak eyes)
 //
@@ -28,10 +30,10 @@ struct Pal {
 static const Pal PALS[COUNT] = {
   { "Dark",
     0x070C11, 0x131C26, 0x1C2834, 0x263443, 0x314254, 0xF0F4F7, 0x9AA8B5,
-    0x3EE0CF, 0x00201C, 0x0E4B47, 0xA8F5EB,
-    0xFF6B5B, 0xFFB547, 0x3FB950, 0x5BD67A, 0x5E7584,
-    0x5AA9FF, 0xB48CFF, 0x8BE07A, 0x7BE07A, 0xC07BFF,
-    0x2E5A66, 1 },
+    0xFF8C42, 0x1F0E00, 0x4A2810, 0xFFD3B0,
+    0xFF5D5D, 0xFFB547, 0x3FB950, 0x5BD67A, 0x5E7584,
+    0x4DA3FF, 0x8EC5FF, 0x8BE07A, 0x7BE07A, 0x6EC1FF,
+    0x3A4A5C, 1 },
   { "Amber night",
     0x000000, 0x140A00, 0x1F1000, 0x2E1800, 0x5A3000, 0xFFB000, 0xD08800,
     0xFF8000, 0x000000, 0x4A2200, 0xFFC800,

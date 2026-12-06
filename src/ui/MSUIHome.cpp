@@ -168,6 +168,7 @@ void build_home() {
   lv_obj_set_pos(hdr, pad, pad - 2);
   lv_obj_add_flag(hdr, LV_OBJ_FLAG_CLICKABLE);   // tap the clock: back to the page you were on
   lv_obj_add_event_cb(hdr, [](lv_event_t*) { nav_back(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_set_ext_click_area(hdr, 4);
   h_time = label(hdr, &ms_font_52c, C_TEXT, "00:00");
   lv_obj_set_pos(h_time, 0, (hh - l52) / 2);
   int tw = lv_text_get_width("00:00", 5, &ms_font_52c, 0);
@@ -186,10 +187,10 @@ void build_home() {
   struct Def { int id; const char* icon; const char* title; uint32_t color; lv_event_cb_t cb; void* ud; };
   const Def defs[] = {
     { D_CHATS, MSI_CHATS, "CHATS", C_AREA_CHATS, chats_cb, nullptr },
-    { D_NODES, MSI_NODES, "CONTACTS", C_AREA_NODES, nav_cb, (void*)(intptr_t)P_NODES },
+    { D_NODES, MSI_NODES, "NODES", C_AREA_NODES, nav_cb, (void*)(intptr_t)P_NODES },
     { D_RADIO, MSI_ANTENNA, "RADIO", C_AREA_RADIO, launch_cb, (void*)(intptr_t)L_STATS },
     { D_DRIVE, MSI_CAR, "DRIVE", C_AREA_DRIVE, nav_cb, (void*)(intptr_t)P_MAP },
-    { D_SONAR, MSI_WORLD_UP, cw < 100 ? "NETWORK" : "MESHSONAR", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_SONAR },
+    { D_SONAR, MSI_WORLD_UP, cw < 120 ? "REGION" : "MESHSONAR", C_AREA_SONAR, nav_cb, (void*)(intptr_t)P_SONAR },
   };
   dc[D_MESH] = Dash{};
   int cell = 0;
@@ -532,8 +533,9 @@ bool home_console(const char* cmd, const char* arg) {
   return false;
 }
 
+bool audit_console(const char* cmd, const char* arg);   // MSUIAudit.cpp
 bool consoleExtra(const char* cmd, const char* arg) {
-  return home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) ||
+  return audit_console(cmd, arg) || home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) ||
          MSScopes::console(cmd, arg) || sos_console(cmd, arg) || quick_console(cmd, arg);
 }
 

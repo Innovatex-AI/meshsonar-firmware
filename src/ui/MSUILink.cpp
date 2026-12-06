@@ -221,7 +221,7 @@ static void rebuild() {
   }
   build_status(lk_body);
   section(lk_body, MSUplink::linked() ? "CHANGE" : "LINK THIS RADIO");
-  action_row(lk_body, 0, "Pick my radio from contacts", C_TEXT);
+  action_row(lk_body, 0, "Pick from contacts", C_TEXT);
   action_row(lk_body, 1, "Type my radio's key", C_TEXT);
   if (MSUplink::linked()) action_row(lk_body, 2, "Unlink", C_DANGER);
   if (!MSUplink::shareOn()) action_row(lk_body, 3, "Turn on sharing with MeshSonar", C_ACCENT);

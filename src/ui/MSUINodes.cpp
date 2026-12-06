@@ -142,7 +142,8 @@ static bool node_snr(const uint8_t* prefix, int& snr4) {
 // type -> badge icon and area colour: repeaters amber, people purple, rooms teal, sensors the sensor colour
 static const char* type_icon(int t) { return t == ADV_TYPE_REPEATER ? MSI_TOWER : t == ADV_TYPE_ROOM ? MSI_CHATS : t == ADV_TYPE_SENSOR ? MSI_SENSORS : MSI_USER; }
 static uint32_t type_area(int t) { return t == ADV_TYPE_REPEATER ? C_AREA_RADIO : t == ADV_TYPE_ROOM ? C_AREA_SONAR : t == ADV_TYPE_SENSOR ? C_M_SENSOR : t < 0 ? C_MUTED : C_AREA_NODES; }
-static const char* type_caps(int t) { return t == ADV_TYPE_REPEATER ? "REPEATER" : t == ADV_TYPE_ROOM ? "ROOM" : t == ADV_TYPE_SENSOR ? "SENSOR" : t == ADV_TYPE_CHAT ? "PERSON" : t < 0 ? "UNKNOWN" : "NODE"; }
+// card badges: "REPEATER" in capitals (82 px at 12 px) ran under the age on node cards; mixed case fits (uiaudit)
+static const char* type_caps(int t) { return t == ADV_TYPE_REPEATER ? "Repeater" : t == ADV_TYPE_ROOM ? "Room" : t == ADV_TYPE_SENSOR ? "Sensor" : t == ADV_TYPE_CHAT ? "Person" : t < 0 ? "Unknown" : "Node"; }
 // signal level from the SNR's margin above this SF's floor (MSRf::snrQuality margins): 4 good, 3/2 fair, 1 poor
 static int sig_level(int snr4) {
   float m = snr4 / 4.0f - MSRf::snrLimit(T->prefs()->sf);
@@ -678,7 +679,8 @@ void build_contact() {
   // admin commands (logged in as admin): sent as CLI, the answers land in the command log and the thread
   cd_admin = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_admin, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  label(cd_admin, &ms_font_11, C_MUTED, "Admin (answers appear in the command log)");
+  { lv_obj_t* al = label(cd_admin, &ms_font_11, C_MUTED, "Admin (answers appear in the command log)");
+    lv_obj_set_width(al, SW - 12); lv_label_set_long_mode(al, LV_LABEL_LONG_WRAP); }
   cd_admin_grid = box(cd_admin, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_admin_grid, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_row(cd_admin_grid, 5, 0);

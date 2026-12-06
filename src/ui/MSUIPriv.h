@@ -62,6 +62,7 @@ lv_obj_t* card(lv_obj_t* parent, int w, int h);
 #define C_AREA_RADIO  C_BEACON     // amber (radio, repeaters)
 #define C_AREA_DRIVE  C_GOOD       // green (drive, good signal)
 #define C_AREA_SONAR  C_ACCENT     // teal (MeshSonar, your own messages)
+uint32_t tab_color(int i);   // the five tabs' colours
 // a dashboard card: dark card with a coloured header (14 px icon + small caps title); children go below y = dash_top()
 lv_obj_t* dash_card(lv_obj_t* parent, int w, int h, const char* icon, const char* title, uint32_t color, lv_obj_t** title_out = nullptr);
 int dash_top();
@@ -221,6 +222,7 @@ int  batt_percent(int mv);
 extern bool screensaver_on;                    // dim clock screen instead of turning the screen off
 extern uint8_t btn_double_action;              // IO button double tap: 0 none, 1 screen off, 2 send advert
 extern bool font_large;
+void settings_save_now();                      // writes the display settings (console "font save")
 void fonts_apply(bool large);                  // swaps the ms_font_11/13/15b glyph sets (rebuild the UI after)
 bool clock_set();                              // RTC year >= 2025
 const char* clock_source();                    // "GPS", "Internet (NTP)", "Phone app", "Mesh contacts", "Not set"

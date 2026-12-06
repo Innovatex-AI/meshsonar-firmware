@@ -504,7 +504,7 @@ void rftools_tiles(lv_obj_t* grid, int w) {
   // two-way verdict (console "hearme" keeps the test)
   // v2: only Noise floor (Channel scan and Link budget were dropped from the UI; console "scan" / "budget" remain)
   for (int i = 0; i < RT_COUNT; i++) rt_tile_st[i] = nullptr;
-  tile(grid, w, RT_ICON[RT_NOISE], RT_TILE[RT_NOISE], rt_tile_cb, (void*)(intptr_t)RT_NOISE, &rt_tile_st[RT_NOISE], &ms_icons_22, C_ACCENT);
+  tile(grid, w, RT_ICON[RT_NOISE], RT_TILE[RT_NOISE], rt_tile_cb, (void*)(intptr_t)RT_NOISE, &rt_tile_st[RT_NOISE], &ms_icons_22, C_BEACON);
 }
 void rftools_tiles_refresh() {
   char b[32];

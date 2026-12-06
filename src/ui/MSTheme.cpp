@@ -8,8 +8,8 @@
 namespace MSUI {
 
 // Dark values until theme_load() runs (static data, so they are valid before any constructor)
-uint32_t C_BG = 0x0A1620, C_SURF = 0x0F1E2A, C_SURF_HI = 0x152836, C_SURF_HST = 0x1D3343;
-uint32_t C_OUTLINE_V = 0x263E4E, C_TEXT = 0xE8F1F4, C_MUTED = 0x9FB6C2;
+uint32_t C_BG = 0x070C11, C_SURF = 0x131C26, C_SURF_HI = 0x1C2834, C_SURF_HST = 0x263443;
+uint32_t C_OUTLINE_V = 0x314254, C_TEXT = 0xF0F4F7, C_MUTED = 0x9AA8B5;
 uint32_t C_ACCENT = 0x3EE0CF, C_ON_ACCENT = 0x00201C, C_ACCENT_CT = 0x0E4B47, C_ON_ACCENT_CT = 0xA8F5EB;
 uint32_t C_DANGER = 0xFF6B5B, C_BEACON = 0xFFB547;
 uint32_t C_HEARD = 0x3FB950;

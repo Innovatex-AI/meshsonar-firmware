@@ -1310,7 +1310,7 @@ void drive_ui_build(lv_obj_t* page) {
   lv_point_t rp; lv_text_get_size(&rp, "Repeaters", &ms_font_13, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
   const char* TN[TAB_N] = { "Live", "Stats", rp.x + 12 <= tw ? "Repeaters" : "Rptrs", "History" };
   for (int i = 0; i < TAB_N; i++) {
-    d_tabs[i] = button(tr, tw, th - 4, C_ACCENT, C_MUTED, TN[i], tab_cb, (void*)(intptr_t)i);
+    d_tabs[i] = button(tr, tw, th - 4, C_AREA_DRIVE, C_MUTED, TN[i], tab_cb, (void*)(intptr_t)i);   // the Map tab's green
     lv_obj_set_style_radius(d_tabs[i], (th - 4) / 2, 0);
     lv_obj_set_pos(d_tabs[i], 4 + i * (tw + 4), 2);
   }

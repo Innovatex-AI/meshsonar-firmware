@@ -289,6 +289,11 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "batt") == 0) {
     int mv = T->board()->getBattMilliVolts();
     Serial.printf("BATT %d mV %d %% (empty %u mV, full %u mV)\n", mv, MSUI::batt_percent(mv), MSUI::batt_empty_mv, MSUI::batt_full_mv);
+  } else if (strcmp(cmd, "font") == 0 && arg && strncmp(arg, "save ", 5) == 0) {   // font save normal|large: as Settings > Text size
+    MSUI::font_large = strcmp(arg + 5, "large") == 0; MSUI::fonts_apply(MSUI::font_large); MSUI::settings_save_now(); MSUI::request_rebuild();
+    Serial.printf("OK font %s (saved)\n", MSUI::font_large ? "large" : "normal");
+  } else if (strcmp(cmd, "font") == 0 && !arg) {
+    Serial.printf("FONT %s\n", MSUI::font_large ? "large" : "normal");
   } else if (strcmp(cmd, "font") == 0 && arg) {
     MSUI::font_large = strcmp(arg, "large") == 0; MSUI::fonts_apply(MSUI::font_large); MSUI::request_rebuild();
     Serial.printf("OK font %s (not saved; Settings > Text size saves)\n", MSUI::font_large ? "large" : "normal");

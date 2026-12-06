@@ -180,27 +180,26 @@ void build_chats() {
   const int bar = 40;
   c_list = scroll_list(p, SW, CH() - 34 - bar);
   lv_obj_set_pos(c_list, 0, 34);
-  // "New message": teal-tinted, always reachable under the list
-  lv_obj_t* nb = box(p, SW - 16, 32, C_AREA_SONAR, 16);
-  lv_obj_set_style_bg_opa(nb, LV_OPA_20, 0);
-  lv_obj_set_style_border_color(nb, C(C_AREA_SONAR), 0);
+  // "New message": solid in the Chats blue (v2 look), always reachable under the list
+  lv_obj_t* nb = box(p, SW - 16, 32, C_AREA_CHATS, 16);
+  lv_obj_set_style_bg_opa(nb, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(nb, C(C_AREA_CHATS), 0);
   lv_obj_set_style_border_opa(nb, LV_OPA_60, 0);
   lv_obj_set_style_border_width(nb, 1, 0);
   lv_obj_set_pos(nb, 8, CH() - bar + 4);
   pressable(nb);
-  lv_obj_set_style_bg_color(nb, C(C_AREA_SONAR), LV_STATE_PRESSED);
-  lv_obj_set_style_bg_opa(nb, LV_OPA_40, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(nb, LV_OPA_70, LV_STATE_PRESSED);
   lv_obj_add_event_cb(nb, new_cb, LV_EVENT_CLICKED, nullptr);
   lv_obj_t* in = box(nb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, NONE);
   flex(in, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_center(in);
-  label(in, &ms_icons_14, C_AREA_SONAR, MSI_CHATS);
-  label(in, &ms_font_13, C_AREA_SONAR, "New message");
+  label(in, &ms_icons_14, C_ON_ACCENT, MSI_CHATS);
+  label(in, &ms_font_13, C_ON_ACCENT, "New message");
 }
 
 void refresh_chats() {
   for (int i = 0; i < 5; i++) {
-    lv_obj_set_style_bg_color(c_chip[i], C(i == c_filter ? C_ACCENT : C_SURF_HI), 0);
+    lv_obj_set_style_bg_color(c_chip[i], C(i == c_filter ? C_AREA_CHATS : C_SURF_HI), 0);   // the tab's colour (v2 look)
     lv_obj_set_style_text_color(lv_obj_get_child(c_chip[i], 0), C(i == c_filter ? C_ON_ACCENT : C_MUTED), 0);
   }
   conv_n = T->conversations(convs, 40, true);

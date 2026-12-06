@@ -276,7 +276,7 @@ void build_nodes() {
   // v2 Contacts header (40 px): [People | Nodes] segment, live count (when there is room), search, discover
   lv_obj_t* h = box(p, SW, 40, C_BG);
   (void)nodes_back;   // Contacts is a tab: no back arrow
-  lv_obj_t* db = button(h, 40, 34, C_ACCENT, C_ON_ACCENT, nullptr, disc_cb, nullptr);
+  lv_obj_t* db = button(h, 40, 34, C_AREA_NODES, C_ON_ACCENT, nullptr, disc_cb, nullptr);   // the tab's purple
   lv_obj_center(label(db, &ms_icons_22, C_ON_ACCENT, MSI_DISCOVER));
   lv_obj_align(db, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_ext_click_area(db, 3);
@@ -382,11 +382,11 @@ void refresh_nodes() {
   if (n_mode == 2) n_mode = 0;
   for (int i : { 3, 4 }) { if (n_seg_i) lv_obj_remove_flag(n_chip[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(n_chip[i], LV_OBJ_FLAG_HIDDEN); }
   for (int i = 0; i < 2; i++) {
-    lv_obj_set_style_bg_color(n_seg[i], C(i == n_seg_i ? C_ACCENT : C_SURF_HI), 0);
+    lv_obj_set_style_bg_color(n_seg[i], C(i == n_seg_i ? C_AREA_NODES : C_SURF_HI), 0);   // the tab's colour (v2 look)
     lv_obj_set_style_text_color(lv_obj_get_child(n_seg[i], 0), C(i == n_seg_i ? C_ON_ACCENT : C_MUTED), 0);
   }
   for (int i = 0; i < 6; i++) {
-    lv_obj_set_style_bg_color(n_chip[i], C(i == n_mode ? C_ACCENT : C_SURF_HI), 0);
+    lv_obj_set_style_bg_color(n_chip[i], C(i == n_mode ? C_AREA_NODES : C_SURF_HI), 0);
     lv_obj_set_style_text_color(lv_obj_get_child(n_chip[i], 0), C(i == n_mode ? C_ON_ACCENT : C_MUTED), 0);
   }
   { char t[24]; snprintf(t, sizeof(t), "Sort: %s", SORT_SHORT[n_sort]); lv_label_set_text(lv_obj_get_child(n_sortb, 0), t); }

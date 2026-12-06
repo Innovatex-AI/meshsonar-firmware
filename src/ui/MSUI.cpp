@@ -94,7 +94,7 @@ lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius) {
 }
 
 lv_obj_t* card(lv_obj_t* parent, int w, int h) {
-  lv_obj_t* o = box(parent, w, h, C_SURF, 8);
+  lv_obj_t* o = box(parent, w, h, C_SURF, 12);
   lv_obj_set_style_border_color(o, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(o, BORDER_W, 0);   // 2 px in High contrast
   return o;
@@ -358,6 +358,9 @@ int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Batt
 // instead of turning the screen off. The page you were on is pushed on the back stack; waking goes back to it.
 static bool ss_on = false;
 static uint8_t ss_bright = 0;
+uint32_t tab_color(int i) {
+  switch (i) { case 0: return C_AREA_CHATS; case 1: return C_AREA_NODES; case 2: return C_AREA_DRIVE; case 3: return C_AREA_RADIO; default: return C_ACCENT; }
+}
 static void show_page(Page p, bool push);
 void nav_back();
 static void saver_show() {
@@ -533,11 +536,15 @@ static void show_page(Page p, bool push) {
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
   bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS);
   if (full && !RAIL) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
+  // each tab has its own colour (Chats blue, Contacts purple, Map green, Tools amber, Settings teal), shown on the
+  // open tab as a tinted pill with coloured icon and name; the others stay grey (v2 look, 2026-12-06)
   for (int i = 0; i < NAV_N; i++) {
     bool on = NAV_PAGES[i] == origin_tab;
-    lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(on ? C_ACCENT : C_MUTED), 0);
-    if (lv_obj_get_child_count(nav_btn[i]) > 1) lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 1), C(on ? C_ACCENT : C_MUTED), 0);
-    lv_obj_set_style_bg_opa(nav_btn[i], on && RAIL ? LV_OPA_20 : LV_OPA_TRANSP, 0);
+    uint32_t col = tab_color(i);
+    lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(on ? col : C_MUTED), 0);
+    if (lv_obj_get_child_count(nav_btn[i]) > 1) lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 1), C(on ? col : C_MUTED), 0);
+    lv_obj_set_style_bg_color(nav_btn[i], C(col), 0);
+    lv_obj_set_style_bg_opa(nav_btn[i], on ? LV_OPA_20 : LV_OPA_TRANSP, 0);
   }
   cur_page = p;
   refresh_page(p, true);
@@ -706,8 +713,11 @@ static void nav_label_fit(lv_obj_t* l, int w) {
   lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
 }
 static void build_chrome() {
-  lv_obj_t* sb = box(scr, SW, 18, C_BG);
+  lv_obj_t* sb = box(scr, SW, 18, C_SURF);   // its own band with a line under it (it ran into the page before)
   lv_obj_set_pos(sb, RAIL, 0);
+  lv_obj_set_style_border_side(sb, LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_color(sb, C(C_OUTLINE_V), 0);
+  lv_obj_set_style_border_width(sb, 1, 0);
   status_time = label(sb, &ms_font_11, C_TEXT, "--:--");
   lv_obj_align(status_time, LV_ALIGN_LEFT_MID, 6, 0);
   // what changed while you were not looking: unread messages, newly heard repeaters, a drive in progress

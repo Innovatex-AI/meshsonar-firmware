@@ -25,7 +25,7 @@ All frames ride the normal MeshCore companion BLE characteristic. First byte is 
 | Off | Type | Field |
 |---|---|---|
 | 0 | u8 | `0xE8` |
-| 1 | u32 | pending_count (records in the backlog ranges) |
+| 1 | u32 | pending_count: records waiting **in the region at offset 18** (journal firmware: records of other regions are not offered to v1/v2 apps; they go by Wi-Fi batch, one POST per region) |
 | 5 | u32 | oldest_ts (UTC seconds of the oldest pending record; 0 when none) |
 | 9 | u32 | first_seq (start of the first range; 0 when none) |
 | 13 | u32 | last_seq (end of the last range; 0 when none) |
@@ -100,6 +100,12 @@ Sent after WEB_OPEN, and again on its own whenever the server comes up or goes d
   merged range covered them). Records older than 7 days less 10 minutes (what the server accepts) are dropped.
 - **Share mode Off:** BK_GET sends no records and answers BK_DONE at once (`remaining` still reports the backlog).
 - **Disconnect** aborts the transfer; un-acked records stay in the backlog.
+- **Journal firmware (v2 branch, partition `mslog`).** Every record carries its own region, decided when it is heard.
+  BK_GET returns only records of the region in BK_INFO_RESP; LIVE_REC is pushed only for those. BK_ACK marks the
+  records delivered in place (no range list, no limit on ranges). BK_DONE `remaining` is 0 once the reader reached the
+  end, else at least 1. v1 sessions no longer stop journalling (`shared` stays 1): the app's live copy and the later
+  backlog copy are deduplicated by the server key. WEB_INFO goes only to a link that sent a MeshSonar command (0xE0-0xE7)
+  in this connection.
 - **v1 session (app 0.49 and older): phone publishes live.** After a BK_INFO without a version in Hand off mode, the
   app publishes the live LOG_RX packets itself (QoS 0), so records heard while that BLE connection lasts are logged with
   `shared = 0` and never become backlog. Disconnect (or leaving Hand off) reverts. Known gap: a packet heard while that

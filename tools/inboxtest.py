@@ -31,7 +31,7 @@ def cmd(fd, c, want, wait=4.0):
     return ""
 
 def inbox(fd):
-    line = cmd(fd, "inbox", "INBOX")
+    line = cmd(fd, "inbox", "INBOX waiting")
     m = re.search(r"waiting=(\d+)", line)
     return (int(m.group(1)) if m else -1), line
 

@@ -46,8 +46,8 @@
   Items 1-3 cannot be fixed without patching MeshCore, which this project does not do.
 
 ### Screen and text
-- Text size: Normal / Large. Large is the same Barlow faces generated with lv_font_conv 1.5.3 (11->13, 13->16,
-  15 bold->18 bold: `src/fonts/ms_font_*_l.c`). The three base font objects are writable so the glyph set is swapped
+- Text size: Normal / Large. Montserrat Medium/SemiBold on a 12/14/16/20 px scale (`tools/gen_fonts.sh`, lv_font_conv
+  1.5.3); Large is one step up (12->14, 14->16, 16 semibold->20 semibold: `src/fonts/ms_font_*_l.c`). The three base font objects are writable so the glyph set is swapped
   in place and every screen is rebuilt.
 - Idle screen: Turns off / Dim clock (black screen, big clock, unread count and battery at 5 % backlight). "Screen
   off" (More) and the IO button double tap always turn the screen fully off.

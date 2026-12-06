@@ -1,11 +1,14 @@
 # MeshSonar 16 MB layout. nvs, otadata, spiffs (MeshCore identity, contacts, settings) and coredump keep the exact
 # offsets and sizes of Arduino's default_16MB.csv, so moving to this table keeps the radio's data.
-# The two app slots shrink from 6.25 MB to 3 MB each (firmware is ~1.7 MB) to free 6.5 MB for offline map packs.
+# v2 (Andy, 2026-12-05, "do a combo"): the app slots go from 3 MB to 2.75 MB each (the image is about 2.4 MB) and maps
+# from 6.5 to 5.5 MiB (packs are trimmed to 5.45 MiB), which frees 1.5 MiB for the offline log (mslog). spiffs and
+# coredump keep their offsets, so MeshCore's identity, contacts and settings survive the one USB reflash this needs.
 # Name,   Type, SubType,  Offset,   Size,     Flags
 nvs,      data, nvs,      0x9000,   0x5000,
 otadata,  data, ota,      0xe000,   0x2000,
-app0,     app,  ota_0,    0x10000,  0x300000,
-app1,     app,  ota_1,    0x310000, 0x300000,
-maps,     data, 0x40,     0x610000, 0x680000,
+app0,     app,  ota_0,    0x10000,  0x2C0000,
+app1,     app,  ota_1,    0x2D0000, 0x2C0000,
+maps,     data, 0x40,     0x590000, 0x580000,
+mslog,    data, 0x41,     0xB10000, 0x180000,
 spiffs,   data, spiffs,   0xc90000, 0x360000,
 coredump, data, coredump, 0xff0000, 0x10000,

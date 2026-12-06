@@ -196,8 +196,7 @@ static void tools_fill() {
   if (tl_list) lv_obj_set_style_pad_row(grid, 4, 0);
   int w = tl_list ? SW - 12 : tile_w(SW - 12);
   // each tool its own colour, so the grid is not one teal block (v2 look)
-  auto tcol = [](int id) -> uint32_t { switch (id) { case L_DISCOVER: return C_ACCENT; case L_ADVERT: return C_AREA_RADIO; case L_RFMON: return C_AREA_CHATS;
-    case L_STATS: return C_M_CHAN; case L_GPS: return C_AREA_DRIVE; case L_SENSORS: return C_DANGER; default: return C_ACCENT; } };
+  auto tcol = [](int id) -> uint32_t { return id == L_GPS ? C_AREA_DRIVE : C_ACCENT; };   // orange, GPS green (Andy: orange and green)
   for (int id : TOOLS) tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, tcol(id));
   rftools_tiles(grid, w);   // Noise floor (MSUIRfTools.cpp)
   for (int id : TOOLS2) tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, tcol(id));

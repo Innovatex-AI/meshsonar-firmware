@@ -57,7 +57,7 @@ lv_color_t C(uint32_t hex);
 lv_obj_t* box(lv_obj_t* parent, int w, int h, uint32_t bg, int radius = 0);
 lv_obj_t* card(lv_obj_t* parent, int w, int h);
 // 0.4 redesign: one colour per area, used for card headers, row icons and accents everywhere
-#define C_AREA_CHATS  C_M_CHAT     // blue
+#define C_AREA_CHATS  C_ACCENT     // orange: one main colour (Andy, 2026-12-06: "make orange the main color")
 #define C_AREA_NODES  C_ACCENT     // orange (contacts)
 #define C_AREA_RADIO  C_BEACON     // amber (radio, repeaters)
 #define C_AREA_DRIVE  C_GOOD       // green (drive, good signal)

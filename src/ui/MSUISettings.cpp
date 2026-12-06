@@ -34,6 +34,7 @@ uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
 bool screensaver_on = false;
 uint8_t btn_double_action = 0;
 bool font_large = false;
+bool clock_24 = true;   // Settings > Clock > 24-hour clock (off: 12-hour, 1:05 PM)
 static int tz_idx = 0;
 static uint8_t lock_hash[8]; static bool lock_set = false; static bool locked = false;
 
@@ -50,7 +51,7 @@ static void save_settings() {
   p.putUInt("scrto", screen_timeout_ms); p.putBool("chbn", channel_banners); p.putUChar("tz", tz_idx);
   p.putBool("lset", lock_set); p.putBytes("lhash", lock_hash, 8);
   p.putUShort("bempty", batt_empty_mv); p.putUShort("bfull", batt_full_mv);
-  p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("fontl", font_large);
+  p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("fontl", font_large); p.putBool("c24", clock_24);
   p.putBool("dmretry", T->autoRetry());
   p.end();
 }
@@ -167,6 +168,7 @@ void settings_load() {
     screensaver_on = p.getBool("saver", false);
     btn_double_action = p.getUChar("btn2", 0) % 3;
     font_large = p.getBool("fontl", false);
+    clock_24 = p.getBool("c24", true);
     T->setAutoRetry(p.getBool("dmretry", true));   // Auto-retry DMs (MSRetry), default On
     p.end();
   }
@@ -425,6 +427,7 @@ static void st_cb(lv_event_t* e) {
       return;
     case 17: showPage(P_LINK); return;
     case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
+    case 14: clock_24 = !clock_24; save_settings(); refresh_page(P_SETTINGS, false); return;
     case 34: {   // colour theme: a list, since the names say what each is for
       static const char* const TH[3] = { "Dark", "Amber night (red and amber, no blue)", "High contrast (white on black)" };
       pickList("Theme", TH, 3, theme_id, [](int i) { if (i >= 0 && i != theme_id) theme_set(i); });
@@ -433,7 +436,7 @@ static void st_cb(lv_event_t* e) {
     case 19: screensaver_on = !screensaver_on; save_settings(); break;
     case 20: {
       char b[24] = "";
-      if (clock_set()) { time_t tt = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&tt, &lt); strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &lt); }
+      if (clock_set()) { time_t tt = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&tt, &lt); strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &lt); }   // typed back in: always 24-hour
       promptText("Date and time (YYYY-MM-DD HH:MM, local)", b, clock_manual_done);
       return;
     }
@@ -649,6 +652,41 @@ static void st_tiles(lv_obj_t* body) {
 }
 
 static lv_obj_t* st_back_btn = nullptr;
+static void st_build_cat(lv_obj_t* body, int cat);
+static void st_fill();
+// v2 (Andy, 2026-12-06: "settings page prob needs to be a list too with collapsible headers for each section"): one
+// list; each section is a header row (icon, name, a one-line summary, chevron) that opens its settings below it.
+// Which sections are open is kept while the radio runs.
+static bool st_open[16];
+static void st_hdr_cb(lv_event_t* e) {
+  int i = (int)(intptr_t) lv_event_get_user_data(e);
+  st_open[i] = !st_open[i];
+  int32_t y = lv_obj_get_scroll_y(st_body);
+  st_fill(); refresh_page(P_SETTINGS, false);
+  lv_obj_scroll_to_y(st_body, y, LV_ANIM_OFF);
+}
+static void st_list(lv_obj_t* body) {
+  int l11 = lv_font_get_line_height(&ms_font_11), l15 = lv_font_get_line_height(&ms_font_15b);
+  int h = 8 + l15 + l11 + 8; if (h < 48) h = 48;
+  for (int i = 0; i < NCATS; i++) {
+    lv_obj_t* r = card(body, SW - 12, h);
+    pressable(r);
+    if (st_open[i]) { lv_obj_set_style_border_color(r, C(C_ACCENT), 0); }
+    lv_obj_add_event_cb(r, st_hdr_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_t* ic = label(r, &ms_icons_22, *CATS[i].color, CATS[i].icon);
+    lv_obj_align(ic, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_t* nm = label(r, &ms_font_15b, C_TEXT, CATS[i].title);
+    lv_obj_set_width(nm, SW - 12 - 44 - 34); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_obj_set_pos(nm, 42, 8);
+    lv_obj_t* v = label(r, &ms_font_11, C_MUTED, "");
+    lv_obj_set_width(v, SW - 12 - 44 - 34); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_obj_set_pos(v, 42, 8 + l15);
+    st_tv[i] = v;
+    lv_obj_t* ch = label(r, &ms_font_13, st_open[i] ? C_ACCENT : C_MUTED, st_open[i] ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT);
+    lv_obj_align(ch, LV_ALIGN_RIGHT_MID, -12, 0);
+    if (st_open[i]) { st_grp = nullptr; st_build_cat(body, i); st_grp = nullptr; }
+  }
+}
 static void st_fill() {
   if (st_back_btn) { if (st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
   // the title moves left when there is no back arrow (it stayed indented where the hidden arrow was)
@@ -660,12 +698,15 @@ static void st_fill() {
   lv_obj_scroll_to_y(st_body, 0, LV_ANIM_OFF);
   lv_label_set_text(st_title, st_cat < 0 ? "Settings" : CATS[st_cat].title);
   lv_obj_t* body = st_body;
-  switch (st_cat) {
-    case -1:
-      st_tiles(body);
-      break;
+  if (st_cat < 0) { st_list(body); return; }
+  st_build_cat(body, st_cat);
+}
+
+// one category's rows (its own page, or opened under its header in the list)
+static void st_build_cat(lv_obj_t* body, int cat) {
+  switch (cat) {
     case 0:   // Radio
-      section(body, "RADIO"); row(body, 36, "Name, frequency and power");
+      section(body, "RADIO"); row(body, 36, "Radio settings");   // was "Name, frequency and power": cut in portrait
       section(body, "MESH");
       row(body, 31, "Flood scope (region)"); row(body, 29, "Path hash size (outgoing)");
       row(body, 30, "Repeat packets (act as a repeater)", true);
@@ -705,7 +746,7 @@ static void st_fill() {
       section(body, "CONTACTS"); row(body, 8, "Add new contacts");
       break;
     case 7:   // Clock and battery
-      section(body, "CLOCK"); row(body, 20, "Clock"); row(body, 3, "Time zone");
+      section(body, "CLOCK"); row(body, 20, "Clock"); row(body, 14, "24-hour clock", true); row(body, 3, "Time zone");
       section(body, "BATTERY SCALE");
       row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
       break;
@@ -871,7 +912,7 @@ void refresh_settings() {
   sv(41, "Radio, connections, memory");
   // switch rows show their state (the value text stays set for the console and for "Fixed")
   sw_set(4, lock_set); sw_set(5, T->bleOn()); sw_set(7, p->advert_loc_policy != 0); sw_set(12, p->multi_acks != 0);
-  sw_set(13, channel_banners); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
+  sw_set(13, channel_banners); sw_set(14, clock_24); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
   sw_set(25, fem_on(), fem_adjustable());
   for (int i = 0; i < 42; i++) fit_row(i);
   st_tile_values();

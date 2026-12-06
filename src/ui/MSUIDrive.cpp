@@ -371,7 +371,7 @@ static void drive_sheet_fill() {
     for (int i = 0; i < nd && i < 12; i++) {
       MSDrive::DriveInfo di; if (!MSDrive::driveAt(i, di)) break;
       char when[24] = "?";
-      if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), "%a %b %d %H:%M", &lt); }
+      if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), (clock_24 ? "%a %b %d %H:%M" : "%a %b %d %I:%M %p"), &lt); }
       snprintf(a, sizeof(a), "%s%s", di.label[0] ? di.label : when, di.running ? " (now)" : "");
       fmt_dur(d2, sizeof(d2), di.end > di.start ? di.end - di.start : 0);
       snprintf(b, sizeof(b), "%u pings · %u%% heard · %s", (unsigned)di.pings, di.heard_pct, d2);
@@ -1234,7 +1234,7 @@ static void hist_fill() {
     lv_obj_set_style_pad_all(row, 0, 0); lv_obj_set_style_margin_left(row, 4, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
     char when[32] = "time not set";
-    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), "%b %d · %H:%M", &lt); }
+    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), (clock_24 ? "%b %d · %H:%M" : "%b %d · %I:%M %p"), &lt); }
     char a[48]; snprintf(a, sizeof(a), "%s%s", di.label[0] ? di.label : when, di.running ? " (now)" : "");
     char pc[8]; snprintf(pc, sizeof(pc), "%u%%", di.heard_pct);
     lv_obj_t* p = label(row, &ms_font_15b, di.pings == 0 ? C_MUTED : di.heard_pct >= 50 ? C_GOOD : di.heard_pct > 0 ? C_BEACON : C_DANGER, di.pings ? pc : "—");

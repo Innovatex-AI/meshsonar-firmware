@@ -243,10 +243,10 @@ static void map_place_buttons() {
     lv_obj_set_size(m_btn[i], MB, MB);
     lv_obj_set_style_radius(m_btn[i], 10, 0);
     lv_obj_set_ext_click_area(m_btn[i], MB_GAP / 2);
-    lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_COVER, 0);   // solid: at 80 % they vanished over the map
-    lv_obj_set_style_bg_color(m_btn[i], C(C_SURF_HI), 0);
-    lv_obj_set_style_border_width(m_btn[i], 1, 0);
-    lv_obj_set_style_border_color(m_btn[i], C(C_OUTLINE_V), 0);
+    lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_COVER, 0);   // solid orange with a dark icon: they stand out over any map
+    lv_obj_set_style_bg_color(m_btn[i], C(C_ACCENT), 0);
+    lv_obj_set_style_border_width(m_btn[i], 0, 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(m_btn[i], 0), C(C_ON_ACCENT), 0);
   }
   map_align_buttons();
 }
@@ -290,9 +290,10 @@ static void map_update_scale() {
 }
 static void style_follow_btn() {
   if (!m_btn[2]) return;
-  lv_obj_set_style_bg_color(m_btn[2], C(opt.follow ? C_ACCENT : C_SURF), 0);
-  lv_obj_set_style_border_width(m_btn[2], opt.follow ? 0 : 1, 0);
-  lv_obj_set_style_text_color(lv_obj_get_child(m_btn[2], 0), C(opt.follow ? C_ON_ACCENT : C_ACCENT), 0);
+  // orange like the other map buttons; green while it follows you (Andy: "map buttons need to be colored to stand out")
+  lv_obj_set_style_bg_color(m_btn[2], C(opt.follow ? C_GOOD : C_ACCENT), 0);
+  lv_obj_set_style_border_width(m_btn[2], 0, 0);
+  lv_obj_set_style_text_color(lv_obj_get_child(m_btn[2], 0), C(C_ON_ACCENT), 0);
 }
 
 // ------------------------------------------------------------------ layout: tiles, markers, pulses

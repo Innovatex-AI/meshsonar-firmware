@@ -326,7 +326,7 @@ static void pa_show() {
   lv_obj_set_scroll_dir(c, LV_DIR_VER);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   char v[420];
-  time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), "%a %b %d, %H:%M:%S", &lt);
+  time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), (clock_24 ? "%a %b %d, %H:%M:%S" : "%a %b %d, %I:%M:%S %p"), &lt);
   pa_row(c, "Heard", p.ts > 1700000000UL ? v : "Time not set");
   pa_row(c, "Route", PA_ROUTE[route]);
   if (!ok) { snprintf(v, sizeof(v), "Could not decode this packet (%d bytes kept)", len); pa_row(c, "Packet", v); return; }

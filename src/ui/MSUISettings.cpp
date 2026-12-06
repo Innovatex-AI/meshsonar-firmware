@@ -851,7 +851,7 @@ void refresh_settings() {
   }
   svf(21, "%.2f V", batt_empty_mv / 1000.0f);
   svf(22, "%.2f V", batt_full_mv / 1000.0f);
-  { int mv = T->board()->getBattMilliVolts(); svf(23, "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv)); }
+  { int mv = T->battMv(); svf(23, "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv)); }
   sv(24, p->rx_boosted_gain ? "Boosted" : "Power saving");
   sv(25, fem_adjustable() ? (fem_on() ? "On" : "Off") : "Fixed");
   { static const char* const HS[3] = { "1 byte", "2 bytes", "3 bytes" }; sv(29, HS[p->path_hash_mode % 3]); }

@@ -314,7 +314,7 @@ void fmt_clock(char* out, size_t n, uint32_t t) {
   snprintf(out, n, "%02d:%02d", lt.tm_hour, lt.tm_min);
 }
 
-int batt_pct() { return batt_percent(T->board()->getBattMilliVolts()); }   // scale: Settings > Battery
+int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Battery
 
 // screen saver (Settings > When the screen times out: Dim clock): clock and unread on a dim screen instead of off
 static lv_obj_t *ss_ov = nullptr, *ss_time, *ss_info;
@@ -396,19 +396,9 @@ static void ui_to_base(int ux, int uy, int& bx, int& by) {
 
 // "tstream on": every controller frame that differs from the last one, with the time, how many identical frames came
 // in between, and the interrupt count (to see whether the controller signals new data on PIN_TOUCH_INT)
-static bool tstream = false;
-void setTouchStream(bool on) { tstream = on; }
-static void touch_stream() {
-  if (!tstream) return;
-  static uint8_t prev[13]; static uint32_t reps = 0, prev_irq = 0;
-  const uint8_t* r = TOUCH.lastRaw();
-  uint32_t irq = MSTouch::irqCount();
-  if (memcmp(prev, r, 13) == 0 && irq == prev_irq) { reps++; return; }
-  Serial.printf("TS %lu rep=%lu irq=%lu(+%lu) pin=%d %02X %02X %02X %02X %02X %02X %02X %02X | %02X %02X %02X %02X\n",
-                (unsigned long)millis(), (unsigned long)reps, (unsigned long)irq, (unsigned long)(irq - prev_irq), digitalRead(PIN_TOUCH_INT),
-                r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]);
-  memcpy(prev, r, 13); reps = 0; prev_irq = irq;
-}
+// (the frames are printed by the sampling task, MSTouch::streamFrame)
+void setTouchStream(bool on) { TOUCH.setStream(on); }
+static bool wake_swallow = false;   // the contact that woke a dark screen: ignored until it lifts
 
 static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   (void)i;
@@ -425,9 +415,14 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   }
   if (inj_x >= 0) { inj_x = -1; data->state = LV_INDEV_STATE_RELEASED; return; }
 
-  int x = -1, y = -1;
-  bool down = TOUCH.read(x, y);
-  touch_stream();
+  // the sampling task queued every change since the last read (MSTouch::startTask); hand them to LVGL in order, all
+  // in this one read, so a tap made while the loop was busy still arrives as a press and a release
+  static MSTouch::Ev cur = { 0, 0, 0 };
+  MSTouch::Ev e; bool more = false;
+  if (TOUCH.next(e, more)) cur = e;
+  data->continue_reading = more;
+  int x = cur.x, y = cur.y;
+  bool down = cur.down;
   if (touch_log) {
     static uint8_t prev[13]; static int prev_int = -1;
     const uint8_t* r = TOUCH.lastRaw();
@@ -442,11 +437,16 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     last_touch_ms = millis();
     bool was_off = screen_off;
     wake();
-    if (was_off) { finger_down = false; data->state = LV_INDEV_STATE_RELEASED; return; }   // a tap on a dark screen only wakes it
+    // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
+    // held past one read pressed whatever was under it once the screen lit)
+    if (was_off) wake_swallow = true;
+    if (wake_swallow) { finger_down = false; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return; }
     finger_down = true;
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
   } else {
+    wake_swallow = false;
     finger_down = false;
+    data->point.x = x; data->point.y = y;
     data->state = LV_INDEV_STATE_RELEASED;
   }
 }
@@ -710,9 +710,9 @@ static void update_status() {
   if (nr > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_WIFI " +%d new", nr); else buf[0] = 0;
   status_set(status_newrpt, buf);
   if (MSDrive::state() == MSDrive::RUNNING) {
-    int n = MSDrive::pointCount(), pings = 0, heard = 0; MSDrive::Point pt;
-    for (int i = 0; i < n; i++) if (MSDrive::point(i, pt) && pt.ping) { pings++; if (pt.heard == 1) heard++; }
-    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " DRIVE %d/%d", heard, pings);
+    // the engine's running totals (before: every point of the drive was copied out of PSRAM once a second)
+    uint32_t pings = 0, heard = 0; MSDrive::totals(pings, heard);
+    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " DRIVE %lu/%lu", (unsigned long)heard, (unsigned long)pings);
   } else buf[0] = 0;
   status_set(status_drive, buf);
   int p = batt_pct();
@@ -1478,7 +1478,7 @@ static void refresh_info() {
   lbl_set(i_v[I_LOOP], b);
   lbl_set(i_v[I_FW], MS_FW_VERSION);
   lbl_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
-  { int mv = T->board()->getBattMilliVolts(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }
+  { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }
   { uint32_t m = now / 60000;
     if (m < 60) snprintf(b, sizeof(b), "%lu min", (unsigned long)m);
     else if (m < 1440) snprintf(b, sizeof(b), "%lu h %lu min", (unsigned long)(m / 60), (unsigned long)(m % 60));
@@ -1541,7 +1541,9 @@ static void wifi_net_cb(lv_event_t* e) {
     askHold("Forget this network?", t, "forget", [](void*) { MSWifi::forget(ssid); w_sig = 0; refresh_page(P_WIFI, true); }, nullptr);
     return;
   }
-  if (w_nets[i].saved && strncmp(MSWifi::stateText(), "Wrong password", 14) != 0) { MSWifi::connectSaved(w_nets[i].ssid); return; }
+  // a saved network that refused its password: tapping it asks for the password again (before, it retried the same one;
+  // the check looked for "Wrong password", text MSWifi never writes)
+  if (w_nets[i].saved && !MSWifi::passwordRefused(w_nets[i].ssid)) { MSWifi::connectSaved(w_nets[i].ssid); return; }
   if (!w_nets[i].secure) { MSWifi::connectTo(w_nets[i].ssid, ""); return; }
   strncpy(k_ssid, w_nets[i].ssid, 32); k_ssid[32] = 0;
   k_mode = 1;
@@ -1939,9 +1941,13 @@ void begin(UITask* task, MSDisplay* display) {
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(indev, touch_cb);
   // as Meshtastic's device-ui on the same kits: 10 px before a drag scrolls, 700 ms long press, a read every 20 ms
-  lv_indev_set_scroll_limit(indev, 10);
-  lv_indev_set_long_press_time(indev, 700);
-  lv_timer_set_period(lv_indev_get_read_timer(indev), 20);
+  // 2026-12-05, from wadamesh (same CHSC6x panel), whose users found Meshtastic's values made taps turn into small
+  // scrolls: a finger must move 20 px before a list scrolls, a long press is 500 ms, LVGL reads every 15 ms, and the
+  // panel is sampled every 10 ms off the loop (MSTouch.h)
+  lv_indev_set_scroll_limit(indev, 20);
+  lv_indev_set_long_press_time(indev, 500);
+  lv_timer_set_period(lv_indev_get_read_timer(indev), 15);
+  TOUCH.startTask(10);
 
   int start_rot = rot; rot = -1;
   static const lv_display_rotation_t R[4] = { LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270 };
@@ -2055,11 +2061,11 @@ static void touch_watch() {
 
 void loop() {
   uint32_t now = millis();
-  button_poll(now);
+  MS_PROF("button", button_poll(now));
   touch_watch();
-  MSKbd::poll(now);
-  notify_loop(now);
-  clock_watch(now);
+  MS_PROF("kbd", MSKbd::poll(now));
+  MS_PROF("notify", notify_loop(now));
+  MS_PROF("clock", clock_watch(now));
   if (rebuild_pending) {   // font size or theme changed: rebuild every screen (never from inside an LVGL event)
     rebuild_pending = false;
     bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -2075,10 +2081,10 @@ void loop() {
   if (yn_until && now > yn_until) yn_close(false);
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open) sleep_screen();
-  imu_poll();
+  MS_PROF("imu", imu_poll());
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
-  MSWifi::loop();
-  MSOta::loop();
+  MS_PROF("wifi", MSWifi::loop());
+  MS_PROF("ota", MSOta::loop());
   {   // Bluetooth file transfer (MSHandoff): progress banner, keep the screen on, then the outcome
     static int fx_last = -1; static uint32_t fx_shown = 0;
     char b[96];
@@ -2089,15 +2095,15 @@ void loop() {
     } else fx_last = -1;
     if (MSHandoff::takeResult(b, sizeof(b))) toast("Bluetooth transfer", b, -1);
   }
-  MSWeb::serviceUI();                              // phone app API calls that need UI/mesh data run here
-  home_loop();
-  beacon_tick(now);                                // Share position when moving (MSUIBeacon.cpp)
-  chat_loop();
-  nodes_loop(now);                                 // contact page answers and countdowns, discovery history
-  rftools_loop(now);                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)
-  radio_try_loop(now);                             // Radio page: 60 s keep-or-revert after Save (MSUITools.cpp)
-  map_loop(now);                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
-  if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); }
+  MS_PROF("webui", MSWeb::serviceUI());                              // phone app API calls that need UI/mesh data run here
+  MS_PROF("home", home_loop());
+  MS_PROF("beacon", beacon_tick(now));                                // Share position when moving (MSUIBeacon.cpp)
+  MS_PROF("chat", chat_loop());
+  MS_PROF("nodes", nodes_loop(now));                                 // contact page answers and countdowns, discovery history
+  MS_PROF("rftools", rftools_loop(now));                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)
+  MS_PROF("radiotry", radio_try_loop(now));                             // Radio page: 60 s keep-or-revert after Save (MSUITools.cpp)
+  MS_PROF("maploop", map_loop(now));                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
+  if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); if (ss_ov) saver_update(); MSBoard::subAdd("status", millis() - now); }
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;
@@ -2105,6 +2111,7 @@ void loop() {
   if (quiet && list_dirty && is_list_page(cur_page) && now - last_list_refresh > 500) {
     list_dirty = false; last_list_refresh = now;
     uint32_t t = millis(); refresh_page(cur_page, true); MSBoard::secAdd(MSBoard::SEC_UI_REFRESH, millis() - t);
+    MSBoard::subAdd(page_name(cur_page), millis() - t);
   }
   if (quiet && now - last_label_refresh > 2000) {
     last_label_refresh = now;

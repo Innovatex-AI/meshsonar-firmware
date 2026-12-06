@@ -136,16 +136,57 @@ static inline void norm_to_px(float nx, float ny, int& px, int& py) {
   px = (int)lround(nx * n - view_left()); py = (int)lround(ny * n - view_top());
 }
 
+// Where the radio is, best source first (2026-12-05: Andy's V4 stayed on Chicago for a day in Columbus, because with
+// no GPS fix indoors the only position was the one saved in Chicago, and the map pack he flashed was ignored):
+//   1. a GPS fix now;
+//   2. the last GPS fix, saved in flash, if it is under 24 h old;
+//   3. the position saved in Settings (the advert position), unless it is over 100 km from the installed map pack:
+//      then the pack's centre, since a radio carries the pack of where it is used.
+static int s_pos_src = POS_NONE;
+int my_position_source() { return s_pos_src; }
+static void save_last_fix(double lat, double lon) {
+  static double sl = 1000, so = 1000; static uint32_t at = 0;
+  uint32_t now = millis();
+  if (fabs(lat - sl) < 0.01 && fabs(lon - so) < 0.01 && at && now - at < 1800000) return;   // under ~1 km and 30 min
+  uint32_t ep = rtc_clock.getCurrentTime();
+  if (ep < 1700000000) return;   // clock not set yet: the age could not be judged later
+  sl = lat; so = lon; at = now | 1;
+  Preferences p;
+  if (p.begin("mspos", false)) { p.putDouble("lat", lat); p.putDouble("lon", lon); p.putUInt("ts", ep); p.end(); }
+}
+static bool load_last_fix(double& lat, double& lon) {
+  static bool loaded = false; static double ll = 0, lo2 = 0; static uint32_t ts = 0;
+  if (!loaded) {
+    loaded = true; Preferences p;
+    if (p.begin("mspos", true)) { ll = p.getDouble("lat", 0); lo2 = p.getDouble("lon", 0); ts = p.getUInt("ts", 0); p.end(); }
+  }
+  uint32_t ep = rtc_clock.getCurrentTime();
+  if (!ts || (!ll && !lo2) || ep < ts || ep - ts > 86400) return false;
+  lat = ll; lon = lo2; return true;
+}
 bool my_position(double& lat, double& lon) {
   LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-  if (lp && lp->isValid()) { lat = lp->getLatitude() / 1e6; lon = lp->getLongitude() / 1e6; return true; }
-  if (T->prefs()->node_lat != 0 || T->prefs()->node_lon != 0) { lat = T->prefs()->node_lat; lon = T->prefs()->node_lon; return true; }
+  if (lp && lp->isValid()) {
+    lat = lp->getLatitude() / 1e6; lon = lp->getLongitude() / 1e6;
+    save_last_fix(lat, lon);
+    s_pos_src = POS_GPS; return true;
+  }
+  if (load_last_fix(lat, lon)) { s_pos_src = POS_LAST_FIX; return true; }
+  bool set = T->prefs()->node_lat != 0 || T->prefs()->node_lon != 0;
+  if (PACK.isOpen() && (PACK.centerLat() != 0 || PACK.centerLon() != 0)) {
+    double dlat = (T->prefs()->node_lat - PACK.centerLat()) * 111.0;
+    double dlon = (T->prefs()->node_lon - PACK.centerLon()) * 111.0 * cos(PACK.centerLat() * M_PI / 180.0);
+    if (!set || dlat * dlat + dlon * dlon > 100.0 * 100.0) { lat = PACK.centerLat(); lon = PACK.centerLon(); s_pos_src = POS_MAP_PACK; return true; }
+  }
+  if (set) { lat = T->prefs()->node_lat; lon = T->prefs()->node_lon; s_pos_src = POS_SETTINGS; return true; }
+  s_pos_src = POS_NONE;
   return false;
 }
 
 static bool online_on() { return opt.online && MSWifi::connected(); }
 static int map_min_zoom() { return online_on() ? 6 : (PACK.isOpen() ? PACK.minZoom() : 6); }
-static int map_max_zoom() { return online_on() ? 16 : (PACK.isOpen() ? PACK.maxZoom() + 2 : 16); }
+// offline: one step past the pack (a tile enlarged 2x); two steps (4x) made streets blocky on the slim packs (2026-12-05)
+static int map_max_zoom() { return online_on() ? 16 : (PACK.isOpen() ? PACK.maxZoom() + 1 : 16); }
 static void map_center_on(double lat, double lon) { ll_to_world(lat, lon, mz, mcx, mcy); }
 static void reset_tiles() { m_fb_dirty = true; }
 
@@ -178,7 +219,9 @@ static bool mem_ok() {
 // beside the buttons. It used to be sized to its content with dots for overflow, and on a device with nothing loaded
 // LVGL cut it to a bare "..." (the text was dotted while the label still had no width). Now its width is measured
 // from the text and set explicitly, and the text is only touched when it changes.
-static const int MB = 24, MB_GAP = 4;   // map buttons (zoom in, out, locate) stacked on the map's right edge
+// map buttons (zoom in, out, locate) stacked on the map's right edge. 24 px (3.7 mm) was too small to hit in a car
+// (Andy, 2026-12-05): 40 px (6 mm) drawn, and the touch area reaches 6 px further round each.
+static const int MB = 40, MB_GAP = 6;
 static bool map_btn_column() { return true; }
 static int map_btn_room() { return MB + 8; }    // width the buttons take on the right (cards, legend)
 static int map_chip_room() { return MB + 8; }
@@ -187,7 +230,8 @@ static void map_place_buttons() {
     if (!m_btn[i]) continue;
     if (i == 3) { lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }   // options: the Drive header gear (Drive settings > Map layers)
     lv_obj_set_size(m_btn[i], MB, MB);
-    lv_obj_set_style_radius(m_btn[i], 7, 0);
+    lv_obj_set_style_radius(m_btn[i], 9, 0);
+    lv_obj_set_ext_click_area(m_btn[i], MB_GAP);
     lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_80, 0);
     lv_obj_align(m_btn[i], LV_ALIGN_TOP_RIGHT, -4, 4 + i * (MB + MB_GAP));
   }
@@ -797,7 +841,7 @@ static void card_show(int kind, int idx) {
     if (!my_position(la, lo)) return;
     LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
     snprintf(title, sizeof(title), "%s (you)", T->prefs()->node_name);
-    snprintf(sub, sizeof(sub), "%s · %.5f, %.5f", lp && lp->isValid() ? "GPS fix" : "Position set in Settings", la, lo);
+    snprintf(sub, sizeof(sub), "%s · %.5f, %.5f", (const char*[]){ "Position", "GPS fix", "Last GPS fix", "Position set in Settings", "Map pack area (no GPS fix yet)" }[my_position_source()], la, lo);
     dot = C_ACCENT;
   } else if (kind == 3) {   // the pin
     if (!pin_on) return;
@@ -923,7 +967,10 @@ static void map_btn_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   if (id == 0) map_zoom(+1, MW / 2, MH / 2);
   else if (id == 1) map_zoom(-1, MW / 2, MH / 2);
-  else if (id == 2) center_me(true);
+  else if (id == 2) {   // locate: first tap centres and follows, a tap while following stops following (it never could)
+    if (!opt.follow) center_me(true); else { opt.follow = false; opts_save(); }
+    style_follow_btn();
+  }
   else opts_show();
   map_update_chip();
 }

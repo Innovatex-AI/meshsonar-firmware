@@ -1,4 +1,5 @@
 #include "MSUplink.h"
+#include "../board/MSBoard.h"
 #include "MSWifi.h"
 #include "MSCmd.h"
 #include "MSToken.h"
@@ -648,9 +649,9 @@ void begin(MultiSerialInterface* mux) {
 
 void loop() {
   uint32_t now = millis();
-  MSBrokers::loop();
+  MS_PROF("u.brokers", MSBrokers::loop());
   { Rec pr; fill_position(pr); if (pr.lat || pr.lon) { last_lat = pr.lat; last_lon = pr.lon; last_pos = true; } }
-  if (now - last_flush > 30000 || pend_n > PEND_MAX / 2) { last_flush = now; flush_log(); }
+  if (now - last_flush > 30000 || pend_n > PEND_MAX / 2) { last_flush = now; MS_PROF("u.flushlog", flush_log()); }
 
   // wardrive: a GPS point every 15 s while the fix is valid
   static uint32_t last_pt = 0;
@@ -683,7 +684,7 @@ void loop() {
       Serial.printf("UPLINK batch start, %lu to upload\n", (unsigned long)bk_count());
       hb_start();
     }
-    int h = batch ? hb_loop() : 0;   // HTTPS batch (MS_HTTPS_BATCH): 0 use the MQTT burst, 1 working, 2 finished
+    int h = 0; if (batch) MS_PROF("u.hbloop", h = hb_loop());   // HTTPS batch (MS_HTTPS_BATCH): 0 use the MQTT burst, 1 working, 2 finished
     if (batch && (!wifi_ok || phone_live || h == 2 || (h == 0 && (bk_pass_done || nbk == 0) && nflight == 0) || now - batch_start > 10UL * 60000)) {
       batch = false; last_batch = now ? now : 1;
       Serial.printf("UPLINK batch end, %lu left\n", (unsigned long)bk_count());
@@ -694,13 +695,13 @@ void loop() {
     want = share_mode == SHARE_LIVE && wifi_ok && !paused_for_job();
   }
   if (want && !iata_code[0]) { want = false; if (!client) strcpy(state, "Waiting for the MeshSonar region (GPS + Wi-Fi, or Settings > MeshSonar region)"); }
-  if (want && !client) mqtt_start();
+  if (want && !client) MS_PROF("u.mqttstart", mqtt_start());
   if (!want && client) { mqtt_stop(); if (share_mode != SHARE_HANDOFF) strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
   if (client && rtc_clock.getCurrentTime() + 600 > token_exp) { mqtt_stop(); }   // new token before the old one expires
   if (client && mq_up) {
-    drain_queue();
-    bk_step();
-    if (last_status == 0 || now - last_status > 300000) { last_status = now ? now : 1; publish_status(); }
+    MS_PROF("u.drain", drain_queue());
+    MS_PROF("u.bkstep", bk_step());
+    if (last_status == 0 || now - last_status > 300000) { last_status = now ? now : 1; MS_PROF("u.status", publish_status()); }
   }
 }
 

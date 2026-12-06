@@ -9,6 +9,7 @@
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSHomeData.h"
+#include "../board/MSBoard.h"
 #include "MSNetStats.h"
 #include "MSMapNet.h"
 #include "MSWifi.h"
@@ -459,21 +460,22 @@ static void region_loop(uint32_t now) {
 void home_loop() {
   static bool started = false; static uint32_t next_pos = 0;
   if (!started) { started = true; forget_old_prefs(); MSSensorLog::begin(T->sensors(), T->board()); }
-  MSSensorLog::loop();
+  MS_PROF("h.sensorlog", MSSensorLog::loop());
   uint32_t now = millis();
-  mx_poll(now);
+  MS_PROF("h.mx", mx_poll(now));
   if ((int32_t)(now - next_pos) >= 0) {
     next_pos = now + 10000;
     double la, lo;
     bool ok = my_position(la, lo);
+    MSNetStats::setPositionGps(ok && my_position_source() == POS_GPS);
     MSNetStats::setPosition(ok, la, lo);
-    if (ok && (fabs(la - near_lat) > 0.005 || fabs(lo - near_lon) > 0.005)) { near_lat = la; near_lon = lo; update_near(la, lo); }
+    if (ok && (fabs(la - near_lat) > 0.005 || fabs(lo - near_lon) > 0.005)) { near_lat = la; near_lon = lo; MS_PROF("h.near", update_near(la, lo)); }
     if (!ok) near_text[0] = near_short[0] = 0, near_lat = near_lon = 1000;
   }
-  MSNetStats::loop();
+  MS_PROF("h.netstats", MSNetStats::loop());
   static Page shown = P_HOME; static bool was = false;
   bool busy = region_refreshing();
-  region_loop(now);
+  MS_PROF("h.region", region_loop(now));
   if (cur_page == P_SETTINGS && (busy != was || shown != cur_page)) refresh_page(P_SETTINGS, false);
   was = busy; shown = cur_page;
 }
@@ -528,6 +530,10 @@ bool home_console(const char* cmd, const char* arg) {
   }
   if (strcmp(cmd, "net") == 0) {   // net | net refresh | net region
     if (arg && strcmp(arg, "region") == 0) { MSNetStats::forgetRegion(); Serial.println("OK region will be picked again"); }
+    else if (arg && strncmp(arg, "region ", 7) == 0) {   // net region auto | net region <slug>: the region set by hand
+      MSNetStats::setManualRegion(strcmp(arg + 7, "auto") == 0 ? "" : arg + 7);
+      Serial.printf("OK region %s\n", MSNetStats::manualRegion()[0] ? MSNetStats::manualRegion() : "automatic (from the position)");
+    }
     else if (arg && strcmp(arg, "refresh") == 0) { MSNetStats::refreshNow(); Serial.println("OK refresh queued"); }
     else Serial.printf("NET %s busy=%d\n", MSNetStats::stateText(), MSNetStats::busy());
     return true;

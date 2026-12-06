@@ -167,12 +167,25 @@ void tick() {
 }
 static uint32_t sec_max[SEC_N], sec_slow[SEC_N];
 void secAdd(Sec s, uint32_t ms) { if (ms > sec_max[s]) sec_max[s] = ms; if (ms > 100) sec_slow[s]++; }
-void secReset() { memset(sec_max, 0, sizeof(sec_max)); memset(sec_slow, 0, sizeof(sec_slow)); }
+static const int SUB_N = 40;
+static struct { const char* name; uint32_t max, slow, total, n; } subs[SUB_N]; static int sub_n = 0;
+void subAdd(const char* name, uint32_t ms) {
+  int i = 0;
+  for (; i < sub_n; i++) if (subs[i].name == name || strcmp(subs[i].name, name) == 0) break;
+  if (i == sub_n) { if (sub_n == SUB_N) return; subs[sub_n].name = name; sub_n++; }
+  if (ms > subs[i].max) subs[i].max = ms;
+  if (ms > 100) subs[i].slow++;
+  subs[i].total += ms; subs[i].n++;
+}
+void secReset() { memset(sec_max, 0, sizeof(sec_max)); memset(sec_slow, 0, sizeof(sec_slow)); for (int i = 0; i < sub_n; i++) { subs[i].max = subs[i].slow = subs[i].total = subs[i].n = 0; } }
 void secPrint() {
   static const char* N[SEC_N] = { "mesh", "cmd", "uplink", "tcp", "drive", "save", "ui", "ui.refresh", "ui.draw", "ui.map" };
   Serial.print("PROF");
   for (int i = 0; i < SEC_N; i++) Serial.printf(" %s=%lu/%lu", N[i], (unsigned long)sec_max[i], (unsigned long)sec_slow[i]);
   Serial.println("   (slowest ms / passes over 100 ms)");
+  for (int i = 0; i < sub_n; i++)
+    if (subs[i].n) Serial.printf("PROFSUB %-16s max=%lu slow=%lu avg_us=%lu n=%lu\n", subs[i].name, (unsigned long)subs[i].max,
+                                 (unsigned long)subs[i].slow, (unsigned long)(subs[i].total * 1000ULL / subs[i].n), (unsigned long)subs[i].n);
   Serial.printf("PROF flash writer: slowest job %lu ms, waiting %lu, dropped %lu (off the main loop)\n",
                 (unsigned long)MSFs::slowestMs(), (unsigned long)MSFs::pending(), (unsigned long)MSFs::dropped());
 }

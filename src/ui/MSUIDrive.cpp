@@ -1293,14 +1293,15 @@ void drive_ui_build(lv_obj_t* page) {
   // header: "Drive · 0:42 · 18.4 mi" and GPS / speed, settings
   lv_obj_t* hdr = box(page, SW, hh, C_BG);
   lv_obj_set_pos(hdr, 0, 0);
-  lv_obj_t* ic = label(hdr, &ms_icons_14, C_AREA_DRIVE, MSI_CAR); lv_obj_align(ic, LV_ALIGN_LEFT_MID, 6, 0);
-  d_title = label(hdr, &ms_font_15b, C_TEXT, "Drive");
+  lv_obj_t* ic = label(hdr, &ms_icons_14, C_AREA_DRIVE, MSI_MAP); lv_obj_align(ic, LV_ALIGN_LEFT_MID, 6, 0);
+  d_title = label(hdr, &ms_font_15b, C_TEXT, "Map");
   lv_obj_set_width(d_title, SW - 26 - 110); lv_label_set_long_mode(d_title, LV_LABEL_LONG_DOT);
   lv_obj_align(d_title, LV_ALIGN_LEFT_MID, 24, 0);
-  lv_obj_t* gear = button(hdr, 30, hh, C_BG, C_TEXT, LV_SYMBOL_SETTINGS, sheet_open_cb, nullptr);
+  lv_obj_t* gear = button(hdr, 40, hh, C_BG, C_TEXT, LV_SYMBOL_SETTINGS, sheet_open_cb, nullptr);
   lv_obj_align(gear, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_set_ext_click_area(gear, (40 - hh) / 2 > 0 ? (40 - hh) / 2 : 0);   // 40 px touch target
   d_right = label(hdr, &ms_font_11, C_MUTED, "");
-  lv_obj_align(d_right, LV_ALIGN_RIGHT_MID, -32, 0);
+  lv_obj_align(d_right, LV_ALIGN_RIGHT_MID, -42, 0);
   // tab row: the selected tab is a teal pill
   lv_obj_t* tr = box(page, SW, th, C_BG);
   lv_obj_set_pos(tr, 0, hh);
@@ -1356,7 +1357,7 @@ void drive_ui_tick(bool force) {
   char a[64], du[16], mi[16];
   bool pz = MSDrive::paused();
   if (on) { fmt_dur(du, sizeof(du), st.duration_s); fmt_mi(mi, sizeof(mi), st.distance_m); snprintf(a, sizeof(a), "%s · %s · %s", pz ? "Paused" : "Drive", du, mi); }
-  else snprintf(a, sizeof(a), "Drive");
+  else snprintf(a, sizeof(a), "Map");   // v2: one Map tab; the title says Drive while driving
   lbl_set(d_title, a); lbl_color(d_title, pz ? C_BEACON : C_TEXT);
   float mph;
   if (!lv.gps_fix) { snprintf(a, sizeof(a), "no GPS fix"); lbl_color(d_right, C_BEACON); }

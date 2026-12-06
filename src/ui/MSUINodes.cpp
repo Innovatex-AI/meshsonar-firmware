@@ -418,8 +418,12 @@ void refresh_nodes() {
     n_cache[n_count++] = c;
   }
   { char t[32];
-    snprintf(t, sizeof(t), "People %d", n_people); set_text(lv_obj_get_child(n_seg[0], 0), t);
-    snprintf(t, sizeof(t), "Nodes %d", n_nodes); set_text(lv_obj_get_child(n_seg[1], 0), t);
+    for (int i = 0; i < 2; i++) {   // "People 14" when it fits the half, else "People"
+      lv_obj_t* l = lv_obj_get_child(n_seg[i], 0);
+      snprintf(t, sizeof(t), "%s %d", i ? "Nodes" : "People", i ? n_nodes : n_people);
+      if (lv_text_get_width(t, strlen(t), &ms_font_13, 0) > lv_obj_get_width(n_seg[i]) - 8) snprintf(t, sizeof(t), "%s", i ? "Nodes" : "People");
+      set_text(l, t);
+    }
     if (clock_ok()) { snprintf(t, sizeof(t), "%d live", live); set_text(n_live, t); }
     else set_text(n_live, "");
     lv_obj_set_style_text_color(n_live, C(live ? C_GOOD : C_MUTED), 0);

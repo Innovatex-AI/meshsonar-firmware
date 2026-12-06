@@ -129,7 +129,8 @@ void quick_open() {
     pressable(k);
     lv_obj_add_event_cb(k, q_tile_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* ic = label(k, &ms_icons_22, C_TEXT, IC[i]);
-    lv_obj_t* nm = label(k, &ms_font_11, C_TEXT, NM[i]);
+    static const char* const NM4[QT_COUNT] = { "Sleep", "Wi-Fi", "BT", "Rotate" };   // 4 across: short names
+    lv_obj_t* nm = label(k, &ms_font_11, C_TEXT, cols == 4 ? NM4[i] : NM[i]);
     q_state[i] = label(k, &ms_font_11, C_MUTED, "");
     if (cols == 4) {   // icon on top, name, state
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
@@ -138,13 +139,14 @@ void quick_open() {
     } else {           // icon left, name and state stacked beside it
       lv_obj_align(ic, LV_ALIGN_LEFT_MID, 8, 0);
       lv_obj_align(nm, LV_ALIGN_TOP_LEFT, 38, 8);
-      lv_obj_set_width(q_state[i], tw - 44); lv_label_set_long_mode(q_state[i], LV_LABEL_LONG_DOT);
+      lv_obj_set_size(q_state[i], tw - 44, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(q_state[i], LV_LABEL_LONG_DOT);
+      lv_obj_set_size(nm, tw - 44, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
       lv_obj_align(q_state[i], LV_ALIGN_BOTTOM_LEFT, 38, -8);
     }
     q_tile[i] = k;
   }
   // Wi-Fi networks (the Wi-Fi page)
-  lv_obj_t* wn = button(pn, iw, 40, C_SURF_HI, C_TEXT, "Wi-Fi networks and phone transfer", [](lv_event_t*) {
+  lv_obj_t* wn = button(pn, iw, 40, C_SURF_HI, C_TEXT, "Wi-Fi networks", [](lv_event_t*) {
     quick_close(); settings_return = -1; if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); }, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(wn, 0), &ms_font_13, 0);
   q_refresh();

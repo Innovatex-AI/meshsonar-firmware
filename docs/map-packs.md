@@ -14,7 +14,7 @@ On the R8 + Expansion Kit V2 a pack can also be read from `/maps/map.msmp` on th
 Andy picked "slim, whole region" for every region (comparison: https://claude.ai/artifact/9hHytDxmY99XcWVtjaRuNA). A
 slim pack draws roads (highways from zoom 8, every street from 13), lakes and rivers and state/county lines; no text
 (the radio draws town names itself; names baked into tiles were blown up 4x at offline zoom 15 on the V4), no land use, parks, buildings, rail, paths or neighbourhood names. It covers the whole region (box plus 15 km) at zoom
-8-13 (`mappack.plan_region_whole`); a region too big for the 6.45 MB budget gets zoom 8-12 whole and zoom 13 from the
+8-13 (`mappack.plan_region_whole`); a region too big for the 5.45 MB budget (maps partition 5.5 MB in the Dec 6 2026 V4 layout, 0x590000 +0x580000) gets zoom 8-12 whole and zoom 13 from the
 centre out. There are no zoom 14 tiles: the radio enlarges zoom 13 for zoom 14 and 15 offline, and with Wi-Fi it still
 draws online zoom 14 tiles. Columbus: 4.57 MB, against 6.41 MB for the full-style pack that had street level only
 about 30 km round downtown. Same MSMP format 1, no firmware change. Its palette keeps the index meaning of `src/ui/MSMvt.cpp`, because the radio draws online
@@ -27,6 +27,7 @@ old `<slug>-20261108.msmp` files stay on the server (the website's static Instal
 `cmh-20261108.msmp`).
 
     regionpacks.py build --out dist/maps-slim --jobs 6
+    regionpacks.py trim --out dist/maps-slim --budget-mb 5.45     # cut built packs to a smaller budget, same result as a rebuild
 
 ## Regions
 

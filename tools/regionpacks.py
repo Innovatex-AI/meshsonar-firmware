@@ -6,6 +6,7 @@
     regionpacks.py build --out dist/maps --only cmh,day,cvg
     regionpacks.py build --out dist/maps-slim --jobs 6                 slim style, whole region at zoom 8-13
     regionpacks.py catalog --out dist/maps      rewrite index.json / index.txt from the packs already in --out
+    regionpacks.py trim --out dist/maps-slim  cut built slim packs to --budget-mb (default BUDGET_MB) in build order
     regionpacks.py report --out dist/maps       write docs/map-packs-regions.md (the region table) from index.json
 
 Style (--style, default slim; Andy, Dec 5 2026, "slim whole region"): slim packs carry roads, water and state/county
@@ -38,10 +39,10 @@ HERE = Path(__file__).resolve().parent
 REGIONS = HERE / "maps" / "us-regions.json"
 REGIONS_URL = "https://meshsonar.com/v1/regions"
 BASEMAP = "20261108"                      # the basemap build in mappack.TILE_URL (na-20261108)
-MAPS_PARTITION = 0x680000                 # partitions_meshsonar_16MB.csv
+MAPS_PARTITION = 0x580000                 # V4 flash layout from Dec 6 2026: maps 0x590000 +0x580000 (5.5 MiB); was 0x680000
 MAX_COMPRESSED = 40000                    # MSMapPack.cpp: largest tile the reader takes
 MAX_TILES = 200000                        # MSMapIndex.h
-BUDGET_MB = 6.45                          # the maps partition is 6.5 MB (0x680000); leave room for the index
+BUDGET_MB = 5.45                          # the maps partition is 5.5 MB (0x580000); leave room for the index
 
 
 def is_us(r: dict) -> bool:
@@ -196,6 +197,54 @@ def cmd_report(a) -> None:
     print(f"report: {len(cat)} regions, {total / 1048576:.0f} MB -> {dst}")
 
 
+def cmd_trim(a) -> None:
+    """Cut slim packs already in --out down to --budget-mb, keeping exactly the tiles a fresh build with that budget would
+    keep (mappack.plan_region_whole order, stop at the first tile over budget). No tile is fetched or drawn again."""
+    import struct
+    sys.path.insert(0, str(HERE))
+    import mappack
+    out = Path(a.out)
+    budget = int(a.budget_mb * 1024 * 1024)
+    n_cut = 0
+    for r in load_regions(a.only):
+        p = out / pack_name(r, "slim")
+        if not p.exists():
+            continue
+        d = p.read_bytes()
+        if len(d) <= budget:
+            continue
+        n, io = struct.unpack_from("<II", d, 12)
+        have = {}
+        for i in range(n):
+            k, off, ln = struct.unpack_from("<III", d, io + 12 * i)
+            have[k] = d[off:off + ln]
+        plan = mappack.plan_region_whole(r["lat"], r["lon"], r["bbox"], 8, 13)
+        used = 256 + 12 * len(plan)
+        entries, blobs, zs = [], [], []
+        for z, x, y in plan:
+            k = (z << 28) | (x << 14) | y
+            if k not in have:
+                break                     # the old build stopped here
+            b = have[k]
+            if used + len(b) > budget:
+                break
+            entries.append((k, len(b)))
+            blobs.append(b)
+            zs.append(z)
+            used += len(b)
+        lat, lon = struct.unpack_from("<ii", d, 24)
+        name = d[36:60].split(b"\0")[0].decode()
+        pack = mappack.pack_bytes(entries, blobs, min(zs), max(zs), lat / 1e6, lon / 1e6, d[32], name, mappack.PAL_SLIM)
+        assert pack[64:128] == d[64:128] and pack[:4] == b"MSMP"
+        tmp = p.with_suffix(".part")
+        tmp.write_bytes(pack)
+        os.replace(tmp, p)
+        n_cut += 1
+        print(f"{r['slug']}: {len(d) / 1048576:.2f} -> {len(pack) / 1048576:.2f} MB, {n} -> {len(entries)} tiles", flush=True)
+    print(f"trimmed {n_cut} packs to {a.budget_mb} MB")
+    cmd_catalog(a)
+
+
 def cmd_build(a) -> None:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -231,11 +280,15 @@ def main() -> None:
     b.add_argument("--tiles-from", help="folder of full-style packs: build each region's exact tiles again (same coverage)")
     c = sp.add_parser("catalog")
     c.add_argument("--out", required=True)
+    t = sp.add_parser("trim")
+    t.add_argument("--out", required=True)
+    t.add_argument("--only")
+    t.add_argument("--budget-mb", type=float, default=BUDGET_MB)
     r = sp.add_parser("report")
     r.add_argument("--out", required=True)
     a = ap.parse_args()
     STYLE = a.style
-    {"regions": cmd_regions, "build": cmd_build, "catalog": cmd_catalog, "report": cmd_report}[a.cmd](a)
+    {"regions": cmd_regions, "build": cmd_build, "trim": cmd_trim, "catalog": cmd_catalog, "report": cmd_report}[a.cmd](a)
 
 
 if __name__ == "__main__":

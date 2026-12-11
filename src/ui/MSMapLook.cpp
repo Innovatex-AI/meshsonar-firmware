@@ -17,6 +17,8 @@ LV_FONT_DECLARE(ms_plex_mono_11);
 LV_FONT_DECLARE(ms_plex_mono_13);
 LV_FONT_DECLARE(ms_plex_mono_15);
 
+using namespace MSUI;
+
 namespace MSMapLook {
 
 // ---- the website's Map Definition (symbols.set.sets): sprite points

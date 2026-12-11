@@ -207,7 +207,7 @@ static void rebuild() {
     load_picks();
     wrap_label(lk_body, &ms_font_13, C_TEXT, "Which radio is yours? The one your phone uses with the MeshSonar app.", SW - 20);
     if (npicks == 0) {
-      wrap_label(lk_body, &ms_font_13, C_MUTED, "No companion radios heard yet. Send an advert from your radio, or go back and type its key.", SW - 20);
+      wrap_label(lk_body, &ms_font_13, C_MUTED, "No companion radios heard yet. Announce your radio, or go back and type its key.", SW - 20);
       return;
     }
     for (int i = 0; i < npicks; i++) {

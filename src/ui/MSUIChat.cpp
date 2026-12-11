@@ -464,12 +464,18 @@ static void show_details(const MSMessage* m) {
   }
 }
 
-// Long-press any message: a small menu (Reply, Copy to message, Resend, Details) instead of one hidden gesture.
+// Long-press any message: a small menu (Reply, Copy to message, Resend, Details, Delete) instead of one hidden gesture.
 static uint32_t menu_id = 0;
 static void menu_close() { if (t_menu) { lv_obj_delete(t_menu); t_menu = nullptr; } }
 static const MSMessage* msg_by_id(uint32_t id) {
   for (int i = T->messageCount() - 1; i >= 0; i--) { const MSMessage* m = T->message(i); if (m->id == id) return m; }
   return nullptr;
+}
+static uint32_t del_id = 0;
+static void del_done(void*) {
+  if (T->deleteMessage(del_id)) toast("Message", "Deleted", -1);
+  del_id = 0;
+  refresh_thread();
 }
 static void menu_btn(lv_event_t* e) {
   int act = (int)(intptr_t) lv_event_get_user_data(e);
@@ -483,6 +489,11 @@ static void menu_btn(lv_event_t* e) {
     compose_open_with(t_name, m->text);
   } else if (act == 2) {
     T->resend(m->id); refresh_thread();
+  } else if (act == 4) {
+    del_id = m->id;
+    bool flying = (m->kind == MK_DM_OUT) && (m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT);
+    askHold("Delete this message?", flying ? "It is still being sent: the radio stops trying and deletes it here. Whoever already got it keeps their copy."
+                                           : "It is deleted from this radio. Whoever else has it keeps their copy.", "delete", del_done, nullptr);
   } else {
     show_details(m);
   }
@@ -508,6 +519,7 @@ static void msg_hold_cb(lv_event_t* e) {
   button(c, bw, 34, C_SURF_HST, C_TEXT, LV_SYMBOL_COPY " Copy to message", menu_btn, (void*)1);
   if (out && m->status == MS_FAILED && m->kind == MK_DM_OUT) button(c, bw, 34, C_SURF_HST, C_TEXT, LV_SYMBOL_REFRESH " Send again", menu_btn, (void*)2);
   button(c, bw, 34, C_SURF_HST, C_TEXT, LV_SYMBOL_LIST " Details", menu_btn, (void*)3);
+  button(c, bw, 34, C_SURF_HST, C_DANGER, LV_SYMBOL_TRASH " Delete", menu_btn, (void*)4);
 }
 
 // header icon button (14 px Tabler icon)
@@ -837,7 +849,7 @@ void refresh_newchat() {
     lv_obj_t* r = list_row(nc_list, tg, C_SURF_HST, ci.type == ADV_TYPE_ROOM ? C_ACCENT : C_TEXT, ci.name, sub, age);
     lv_obj_add_event_cb(r, nc_contact_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
-  if (nc_n == 0) { lv_obj_t* l = label(nc_list, &ms_font_13, C_MUTED, "No contacts yet. They appear when their adverts are heard."); lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0); }
+  if (nc_n == 0) { lv_obj_t* l = label(nc_list, &ms_font_13, C_MUTED, "No contacts yet. They appear when they announce themselves."); lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0); }
 }
 
 }  // namespace MSUI

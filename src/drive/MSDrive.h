@@ -56,9 +56,14 @@ struct Settings {
                              // repeater's SNR both ways (Drive Format "neighbor"), when 4 s are left before the next ping
   uint16_t home_radius_m;    // 0 = off; no pings within this distance of the home point, and none uploaded from there
   int32_t home_lat_e6, home_lon_e6;
-  bool smart;                // default off: "Skip covered spots" (Smart pinging): a due ping is skipped where MeshSonar's
-                             // coverage overlay (MSMapNet) already shows the spot as covered AND this drive pinged within
-                             // 300 m; no overlay data = never skipped. Manual pings are never skipped.
+  bool smart;                // default on (2.2.0, as the app): Smart pinging, MeshMapper's Hybrid mode. Where MeshSonar's
+                             // coverage overlay (MSMapNet) shows the spot as covered, or this drive already had two pings
+                             // heard by 2+ repeaters within 250 m, an automatic ping is a zero-hop discover instead of a
+                             // #wardriving flood: only repeaters in direct range answer and nothing is re-sent across the
+                             // mesh. No answer = a gap after all, so the flood goes out at once. At most one discover per
+                             // 30 s (repeaters answer 4 per 2 minutes). Manual pings always flood.
+  bool notes;                // default on (2.2.0, as the app): now and then a ping carries a short MeshSonar line with the
+                             // region's map link (MSPingNotes.h): first and last ping of a drive, one every 12-18 min
 };
 Settings settings();
 void setSettings(const Settings& s);
@@ -92,7 +97,7 @@ struct Stats {
   bool has_snr;              // best / median valid (at least one echo)
   int8_t best_snr4, median_snr4;   // over every echo heard (SNR x4)
   int repeaters;             // distinct repeaters heard
-  uint32_t skipped;          // due pings skipped by "Skip covered spots"
+  uint32_t skipped;          // floods saved in covered spots (2.2.0 Smart pinging discovers; 2.1 skips)
   uint32_t tw_asked, tw_answered;   // two-way checks run / answered by a repeater
   bool tw_asked_known;       // false for a drive read back from storage (the file keeps the answers only)
 };
@@ -144,7 +149,7 @@ struct DriveInfo {
   bool synced;               // every ping and the end time are on MeshSonar
   bool running;
   char label[24];
-  uint32_t skipped;          // pings skipped by "Skip covered spots"
+  uint32_t skipped;          // floods saved in covered spots (2.2.0 Smart pinging discovers; 2.1 skips)
   uint32_t dist_m;           // distance driven (index)
   uint32_t waiting;          // pings not yet confirmed by MeshSonar
 };

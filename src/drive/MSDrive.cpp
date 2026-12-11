@@ -1148,7 +1148,7 @@ static void ping_json(Buf& b, const PingRec& r, const EchoRec* er, bool first, c
     b.add(",\"hops\":%u,\"path\":null,\"delay_ms\":%u}", er[k].meta >> 2, er[k].delay_ms);
   }
   // A Smart pinging discover a repeater answered: that repeater heard us directly, so it is a hop-1 echo and the ping
-  // is heard (outcome "echo"), as on the radio's own map and as the app (1.0.11) and MeshMapper's DISC upload it. Up to
+  // is heard (outcome "echo"), as on the radio's own map and as the app (1.0.12) and MeshMapper's DISC upload it. Up to
   // 2.2.1 it went up with no echoes and outcome "no_reply"; the server repairs those (site migration 0200).
   bool disc_heard = (r.flags & PF_DISC) && nb;
   if (disc_heard) {

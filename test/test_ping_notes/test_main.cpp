@@ -26,7 +26,7 @@ void test_city_from_region_names() {
 }
 
 void test_render_fills_city_and_link() {
-  char o[MSPingNotes::LINE_MAX];
+  char o[MSPingNotes::NOTE_MAX];
   TEST_ASSERT_TRUE(render("Propagation for {city} right now: {url}/propagation", "Austin", "aus.meshsonar.com", o, sizeof(o)));
   TEST_ASSERT_EQUAL_STRING("Propagation for Austin right now: aus.meshsonar.com/propagation", o);
   char small[10];
@@ -35,7 +35,7 @@ void test_render_fills_city_and_link() {
 
 void test_every_note_fits_a_ping() {
   // "MS:" + 10 + space + note, after "name: " (32) must stay inside MeshCore's 160-byte channel text
-  char o[MSPingNotes::LINE_MAX];
+  char o[MSPingNotes::NOTE_MAX];
   for (int i = 0; i < COUNT; i++) {
     TEST_ASSERT_TRUE(render(CATALOGUE[i].t, "Abcdefghijklmnopqrstuv", "abcdefghijkl.meshsonar.com", o, sizeof(o)));
     TEST_ASSERT_TRUE(32 + 2 + 14 + strlen(o) <= 160);
@@ -44,7 +44,7 @@ void test_every_note_fits_a_ping() {
 
 void test_start_note_then_gap_and_heard_rule() {
   Planner p; p.begin(0, fake_rnd);
-  char o[MSPingNotes::LINE_MAX];
+  char o[MSPingNotes::NOTE_MAX];
   TEST_ASSERT_TRUE(p.next(0, true, "Austin", "aus.meshsonar.com", o, sizeof(o)));   // first ping: a start note
   TEST_ASSERT_EQUAL(START, CATALOGUE[p.pending].kind);
   p.sent(0); p.result(2);
@@ -65,14 +65,14 @@ void test_gap_is_12_to_18_minutes() {
 
 void test_no_city_uses_city_free_notes_only() {
   Planner p; p.begin(0, fake_rnd);
-  char o[MSPingNotes::LINE_MAX];
+  char o[MSPingNotes::NOTE_MAX];
   TEST_ASSERT_TRUE(p.next(0, true, "", "meshsonar.com", o, sizeof(o)));
   TEST_ASSERT_EQUAL_STRING("Coverage drive starting. Who hears this? meshsonar.com", o);
 }
 
 void test_notes_off_and_no_repeats() {
   Planner p; p.begin(0, fake_rnd);
-  char o[MSPingNotes::LINE_MAX];
+  char o[MSPingNotes::NOTE_MAX];
   TEST_ASSERT_FALSE(p.next(0, false, "Austin", "x", o, sizeof(o)));
   uint32_t used = 0;
   uint32_t t = 0;
@@ -90,7 +90,7 @@ void test_notes_off_and_no_repeats() {
 
 void test_end_note_only_after_10_minutes() {
   Planner p; p.begin(0, fake_rnd);
-  char o[MSPingNotes::LINE_MAX];
+  char o[MSPingNotes::NOTE_MAX];
   TEST_ASSERT_FALSE(p.end(9 * MIN, true, "Austin", "x", o, sizeof(o)));
   TEST_ASSERT_TRUE(p.end(11 * MIN, true, "Austin", "x", o, sizeof(o)));
   TEST_ASSERT_EQUAL(END, CATALOGUE[p.pending].kind);

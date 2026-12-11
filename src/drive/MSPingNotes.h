@@ -51,7 +51,7 @@ static const uint32_t MIN_GAP_MS = 12UL * 60 * 1000, MAX_GAP_MS = 18UL * 60 * 10
 static const uint32_t MIN_DRIVE_FOR_END_MS = 10UL * 60 * 1000;
 static const uint32_t MAX_HOLD_MS = 10UL * 60 * 1000;
 static const size_t MAX_CITY = 22;
-static const size_t LINE_MAX = 96;   // the longest note with a 22-letter city and a long region host fits
+static const size_t NOTE_MAX = 96;   // the longest note with a 22-letter city and a long region host fits
 
 inline bool needsCity(const char* t) { return strstr(t, "{city}") != nullptr; }
 

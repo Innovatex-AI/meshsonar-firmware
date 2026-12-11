@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.2.0 (2026-12-11): caught up with the app
+Built on MeshCore companion v1.19.0 (unmodified). Updates over Wi-Fi from 2.0.0, 2.1.x (same flash layout).
+
+Driving, matching the MeshSonar app 1.0.11
+- Smart pinging is now the app's hybrid mode, on by default: where MeshSonar's coverage map already shows the spot as
+  covered (or this drive had two well-heard pings within 250 m), the radio checks nearby repeaters with one quiet
+  zero-hop discover instead of flooding #wardriving. Only repeaters in direct range answer and nothing is repeated
+  across the mesh. When no repeater answers, the spot is a gap after all and the full ping goes out at once. At most
+  one check every 30 s (repeaters answer 4 per 2 minutes). Manual pings always flood. Before, the setting ("Skip
+  covered spots", off by default) just left the ping out.
+- MeshSonar notes in pings, on by default (Drive > Settings > MeshSonar notes): the first and last ping of a drive,
+  and about one every 12 to 18 minutes, carry a short line with your area's map link (for example
+  aus.meshsonar.com). The same 20 notes as the app; a due note waits for a ping a repeater heard; no note repeats in a
+  drive; no city name unless the region's name is a plain place name. The ping still starts with MS:<tag>.
+- Drive uploads work in every region. Since 2.0 the radio sent drives outside Columbus to /api/<region>/drive-upload,
+  an address the server never had, so they never uploaded. Every upload now goes to the one MeshSonar API address,
+  and the server files each ping under the region it was taken in.
+
+Chats, matching the app
+- Delete one message: hold a message, then Delete. A direct message still being sent stops trying first. Deleted
+  messages stay deleted (a resend from the sender is not shown again).
+
+Wording, matching the app and meshsonar.com
+- "Announce" instead of "Advert" on every screen: Nodes (Announced recently, repeater admin Announce / Announce
+  nearby), Tools (Announce your radio), the packet list, packet types and filter chips, Settings (Position when
+  announcing, Announced position), contacts and link help. Console commands and protocol names keep "advert".
+
 ## 2.1.2 (2026-12-06): no more missed messages
 Built on MeshCore companion v1.19.0 (unmodified). Updates over Wi-Fi from 2.0.0, 2.1.0 and 2.1.1 (same flash layout).
 

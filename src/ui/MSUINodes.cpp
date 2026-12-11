@@ -337,7 +337,7 @@ static void heard_tap(lv_event_t* e) {
   const uint8_t* p = (const uint8_t*) lv_event_get_user_data(e);
   ContactInfo* c = the_mesh.lookupContactByPubKey(p, 6);
   if (c) open_contact(c->id.pub_key);
-  else toast("Not a contact yet", "Its advert was heard but it is not in your contacts", -1);
+  else toast("Not a contact yet", "It announced itself but it is not in your contacts", -1);
 }
 
 // "1 hop · 3.4 mi NE" (distance and bearing only when both positions are known)
@@ -359,7 +359,7 @@ static void refresh_heard() {
   if (n_sort == 1) std::sort(ord, ord + k, [](int a, int b) { return strcasecmp(ap[a].name, ap[b].name) < 0; });
   else if (n_sort == 3) std::sort(ord, ord + k, [](int a, int b) { return (ap[a].path_len & 63) < (ap[b].path_len & 63); });
   else std::sort(ord, ord + k, [](int a, int b) { return ap[a].recv_timestamp > ap[b].recv_timestamp; });
-  char ct[64]; snprintf(ct, sizeof(ct), "Adverts heard recently: %d%s", k, n_sort == 2 ? " (no distance: newest first)" : "");
+  char ct[64]; snprintf(ct, sizeof(ct), "Announced recently: %d%s", k, n_sort == 2 ? " (no distance: newest first)" : "");
   caption(ct, C_MUTED);
   double mylat, mylon; bool me = my_position(mylat, mylon);
   char info[64];
@@ -553,7 +553,7 @@ static void do_trace() {
   ContactInfo* c = cd_contact();
   if (!c) return;
   int hops = path_hops(*c), sz = path_sz(*c);
-  if (hops < 0) { toast("Trace", "No path to this node yet: message it or wait for its advert", -1); return; }
+  if (hops < 0) { toast("Trace", "No path to this node yet: message it or wait until it announces", -1); return; }
   uint8_t path[UITask::TRACE_MAX]; int n = 0;
   bool rpt = c->type == ADV_TYPE_REPEATER;
   // a trace hop is a 1-byte hash: the first byte of each (1 to 3 byte) path hash, which is the first key byte
@@ -628,7 +628,7 @@ static void action_cb(lv_event_t* e) {
       double la, lo;
       if (!my_position(la, lo)) { toast("Position", "No GPS fix and no position in Settings", -1); return; }
       static char t[120];
-      snprintf(t, sizeof(t), "Set %s's advertised position to %.5f, %.5f (this radio's %s)?", c->name, la, lo,
+      snprintf(t, sizeof(t), "Set %s's announced position to %.5f, %.5f (this radio's %s)?", c->name, la, lo,
                T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid() ? "GPS fix" : "Settings position");
       askYesNo("Set position", t, "Set", "Cancel", pos_yes, nullptr);
       return;
@@ -989,8 +989,8 @@ void refresh_contact() {
       lv_obj_clean(cd_admin_grid);
       add_btn(cd_admin_grid, AD_CLOCK, "Clock", false, true);
       if (clock_ok()) add_btn(cd_admin_grid, AD_SYNC, "Sync clock", false, true);
-      add_btn(cd_admin_grid, AD_ADVERT, "Advert", false, true);
-      add_btn(cd_admin_grid, AD_ZEROHOP, "Advert 0-hop", false, true);
+      add_btn(cd_admin_grid, AD_ADVERT, "Announce", false, true);
+      add_btn(cd_admin_grid, AD_ZEROHOP, "Announce nearby", false, true);
       add_btn(cd_admin_grid, AD_VER, "Version", false, true);
       add_btn(cd_admin_grid, AD_RADIO, "Radio", false, true);
       add_btn(cd_admin_grid, AD_TX, "TX power", false, true);
@@ -1175,7 +1175,7 @@ static void dv_open(lv_event_t* e) {
   const uint8_t* k = (const uint8_t*) lv_event_get_user_data(e);
   ContactInfo* c = the_mesh.lookupContactByPubKey(k, 8);
   if (c) open_contact(c->id.pub_key);
-  else toast("Not a contact yet", "It answered, but its advert is not in your contacts", -1);
+  else toast("Not a contact yet", "It answered, but it is not in your contacts yet", -1);
 }
 static void dv_ping(lv_event_t* e) {
   const uint8_t* k = (const uint8_t*) lv_event_get_user_data(e);

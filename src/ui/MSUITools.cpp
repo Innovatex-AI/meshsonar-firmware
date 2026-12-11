@@ -19,7 +19,7 @@
 
 namespace MSUI {
 
-static const char* PTYPE[16] = { "Request", "Response", "Text", "ACK", "Advert", "Channel", "Chan data", "Anon req",
+static const char* PTYPE[16] = { "Request", "Response", "Text", "ACK", "Announce", "Channel", "Chan data", "Anon req",
                                  "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw" };
 static const char* ROUTE[4] = { "flood*", "flood", "direct", "direct*" };
 
@@ -61,7 +61,7 @@ static void adv_open() {
   lv_obj_t* c = box(adv_pop, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
   lv_obj_center(c); lv_obj_set_style_pad_all(c, 8, 0);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  label(c, &ms_font_13, C_TEXT, "Send an advert");
+  label(c, &ms_font_13, C_TEXT, "Announce your radio");
   int bw = SW - 56;
   button(c, bw, 38, C_ACCENT, C_ON_ACCENT, "Nearby (zero hop)", adv_pick, (void*)1);
   button(c, bw, 38, C_SURF_HST, C_TEXT, "Whole mesh (flood)", adv_pick, (void*)2);
@@ -256,7 +256,7 @@ void refresh_tools() {
 // first line, SNR, RSSI, size and the last hop on the second. The rows are made once and only their text changes; the
 // page refreshes with the 2 s label refresh (and at once when a chip is tapped).
 enum { G_ALL, G_ADVERT, G_TEXT, G_ACK, G_PATH, G_TRACE, G_OTHER, G_COUNT };
-static const char* G_NAME[G_COUNT] = { "All", "Advert", "Text", "ACK", "Path", "Trace", "Other" };
+static const char* G_NAME[G_COUNT] = { "All", "Announce", "Text", "ACK", "Path", "Trace", "Other" };
 static volatile uint32_t rf_count[G_COUNT];
 static int rf_filter = G_ALL;
 static int pkt_group(int type) {
@@ -301,7 +301,7 @@ static void pa_row(lv_obj_t* c, const char* k, const char* v) {
   lv_obj_t* l = label(r, &ms_font_13, C_TEXT, v);
   lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
 }
-static const char* PA_TYPE[16] = { "Request", "Response", "Direct message", "Acknowledgement", "Advert", "Group text",
+static const char* PA_TYPE[16] = { "Request", "Response", "Direct message", "Acknowledgement", "Announce", "Group text",
   "Group data", "Anonymous request", "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw custom" };
 static const char* PA_ROUTE[4] = { "Flood with transport codes", "Flood", "Direct", "Direct with transport codes" };
 static void pa_show() {
@@ -348,7 +348,7 @@ static void pa_show() {
     char key[16]; snprintf(key, sizeof(key), "%02X%02X%02X%02X%02X%02X", pk.payload[0], pk.payload[1], pk.payload[2], pk.payload[3], pk.payload[4], pk.payload[5]);
     int k = snprintf(v, sizeof(v), "%s · %s · key %s", ap.hasName() ? ap.getName() : "(no name)", KIND[kd], key);
     if (ap.hasLatLon()) snprintf(v + k, sizeof(v) - k, "\nPosition %.5f, %.5f", ap.getLat(), ap.getLon());
-    pa_row(c, "Advert", v);
+    pa_row(c, "Announce", v);
   } else if (type == PAYLOAD_TYPE_GRP_TXT && pk.payload_len > PATH_HASH_SIZE + CIPHER_MAC_SIZE) {
     bool shown = false;
     for (int i = 0; i < MAX_GROUP_CHANNELS && !shown; i++) {
@@ -510,7 +510,7 @@ static void rd_load() {
   rd_loaded = true;
 }
 static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; settings_return = -1; nav_back(); }
-static void name_done(const char* n) { if (*n) { MSCmd::setName(n); toast("Name", "Saved. Send an advert so others see it.", -1); } }
+static void name_done(const char* n) { if (*n) { MSCmd::setName(n); toast("Name", "Saved. Announce your radio so others see it.", -1); } }
 static void freq_done(const char* t) { float f = atof(t); if (f >= 150 && f <= 2500) { e_freq = f; refresh_radio(); } else toast("Frequency", "Enter MHz, e.g. 910.525", -1); }
 
 static void step_cb(lv_event_t* e) {

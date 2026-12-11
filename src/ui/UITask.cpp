@@ -400,6 +400,15 @@ void UITask::deleteConversation(uint8_t kind, const uint8_t* key) {
   _seq++;
 }
 
+bool UITask::deleteMessage(uint32_t msg_id) {
+  MSMessage* m = findById(msg_id);
+  if (!m || (m->flags & 1)) return false;
+  m->flags |= 1;   // the same mark a deleted conversation uses: lists, counts and retries skip it
+  persistUpdate(*m);
+  _seq++;
+  return true;
+}
+
 // ------------------------------------------------------------------ incoming
 void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) {
   // the sender retries until it hears our ACK, and MeshCore delivers each retry again: drop repeats
@@ -694,6 +703,7 @@ void UITask::checkTimeouts() {
   uint32_t now = millis();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
+    if (m->flags & 1) continue;   // deleted: no more tries, no failure later
     if (m->kind == MK_CLI_OUT) {   // commands are not retried (a repeat could run twice): no reply in time = failed
       if ((m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT) && m->timeout_ms && now - m->sent_ms > m->timeout_ms) {
         m->status = MS_FAILED; persistUpdate(*m); _seq++; MSUI::onEvent(MSUI::EV_MESSAGE);

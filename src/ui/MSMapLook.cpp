@@ -34,8 +34,9 @@ static const uint32_t ST_RGB[4] = { PLAIN, 0x5AB0EE, 0xF0B440, 0x8B95A3 };   // 
 static const uint32_t INKS[INK_COUNT] = { 0xF4F6F8, 0xC3CCD6, 0xFFD9B3, 0xF4F6F8 };
 static const uint32_t HASH = 0xFF7A00, HALO = 0x0B0F14;
 static const float SIZES[SIZE_COUNT] = { 0.85f, 1.0f, 1.25f, 1.5f };
-// the site's sprite points to this screen's pixels at size M: a Beacon pin is 28 px tall, a hexagon 21 px across
-static const float BASE = 0.6f;
+// the site's sprite points to this screen's pixels at size M: a Beacon pin is 32 px tall, a hexagon 25 px across (checked in an
+// LVGL 9.2.2 render of this file: at 0.6 the tower glyph lost its waves on a 2.8" screen)
+static const float BASE = 0.7f;
 
 Look look = { BEACON, SIZE_M, SHOW_BOTH, STYLE_PILL, FONT_PLEX_SANS, INK_WHITE, SIZE_M };
 
@@ -194,7 +195,7 @@ static void glyph(lv_layer_t* L, uint8_t role, uint32_t col, float x, float y, f
     d.bg_opa = LV_OPA_TRANSP; d.radius = (int)lroundf(1.2f * u) + 1; d.border_width = w; d.border_color = C(rgb(col)); d.border_opa = mul(LV_OPA_COVER);
     lv_area_t ar = { (int32_t)lroundf(X(6)), (int32_t)lroundf(Y(8.5f)), (int32_t)lroundf(X(18)), (int32_t)lroundf(Y(15)) };
     lv_draw_rect(L, &d, &ar);
-    tri(L, X(9), Y(14.6f), X(12.2f), Y(14.6f), X(8.6f), Y(17.6f), col);
+    tri(L, X(8.6f), Y(14.4f), X(12.6f), Y(14.4f), X(8.2f), Y(18.4f), col);   // the speech-bubble tail, a touch larger than the site's so it shows at 12 px
   } else if (role == ROLE_OBSERVER) {
     disc(L, X(12), Y(16.5f), 1.9f * u + 0.3f, col);
     arc(L, X(12), Y(16.5f), 4.4f * u, 220, 320, col, w);

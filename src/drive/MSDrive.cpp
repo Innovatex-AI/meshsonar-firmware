@@ -1147,6 +1147,14 @@ static void ping_json(Buf& b, const PingRec& r, const EchoRec* er, bool first, c
     if (er[k].rssi != RSSI_NONE && er[k].rssi <= 0) b.add("%d", er[k].rssi); else b.add("null");
     b.add(",\"hops\":%u,\"path\":null,\"delay_ms\":%u}", er[k].meta >> 2, er[k].delay_ms);
   }
+  // A Smart pinging discover a repeater answered: that repeater heard us directly, so it is a hop-1 echo and the ping
+  // is heard (outcome "echo"), as on the radio's own map and as the app (1.0.11) and MeshMapper's DISC upload it. Up to
+  // 2.2.1 it went up with no echoes and outcome "no_reply"; the server repairs those (site migration 0200).
+  bool disc_heard = (r.flags & PF_DISC) && nb;
+  if (disc_heard) {
+    char rk[17]; hex(rk, nb->prefix, 8);
+    b.add("%s{\"repeater\":\"%s\",\"snr_db\":%.2f,\"rssi_dbm\":null,\"hops\":1,\"path\":null,\"delay_ms\":null}", r.n_echo ? "," : "", rk, nb->snr_in4 / 4.0);
+  }
   b.add("]");
   if (nb) {   // Drive Format "neighbor": { repeater, local_snr_db, local_rssi_dbm, remote_snr_db }
     char rk[17]; hex(rk, nb->prefix, 8);
@@ -1156,7 +1164,7 @@ static void ping_json(Buf& b, const PingRec& r, const EchoRec* er, bool first, c
   if (r.flags & PF_DISC) b.add(",\"tx_epoch_s\":null,\"wire_tag\":null,\"tx_dbm\":%d", r.tx_dbm);   // a discover: nothing on the channel
   else b.add(",\"tx_epoch_s\":%lu,\"wire_tag\":\"%s\",\"tx_dbm\":%d", (unsigned long)r.tx_epoch, tag, r.tx_dbm);
   if (r.window_ms >= 1000 && r.window_ms <= 60000) b.add(",\"window_ms\":%u", r.window_ms);
-  b.add(",\"outcome\":\"%s\"}", r.n_echo ? "echo" : "no_reply");
+  b.add(",\"outcome\":\"%s\"}", (r.n_echo || disc_heard) ? "echo" : "no_reply");
 }
 
 static void http_task(void*);

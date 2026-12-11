@@ -227,6 +227,7 @@ static void set_cb(lv_event_t* e) {
     case 6: MSDrive::pingNow(); drive_sheet_fill(); return;
     case 7: s.two_way = !s.two_way; break;
     case 9: s.smart = !s.smart; break;
+    case 11: s.notes = !s.notes; break;
     case 10: MSWeb::open(10); drive_sheet_fill(); return;   // the radio's web page (exports at /drives) for 10 min idle
     case 8: {   // home zone: Off -> 200 m -> 500 m -> 1 km -> Off, centred on where the radio is now
       static const uint16_t HR[] = { 200, 500, 1000 };
@@ -284,7 +285,7 @@ static void drive_sheet_fill() {
   lv_obj_set_style_pad_hor(sl, 8, 0);
   lv_obj_set_width(sl, SW - 16); lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
   if (st.skipped) {
-    snprintf(b, sizeof(b), "%u ping%s skipped in covered spots (Skip covered spots)", (unsigned)st.skipped, st.skipped == 1 ? "" : "s");
+    snprintf(b, sizeof(b), "Smart pinging: %u flood%s saved in covered spots", (unsigned)st.skipped, st.skipped == 1 ? "" : "s");
     lv_obj_t* kl2 = label(d_list, &ms_font_11, C_MUTED, b);
     lv_obj_set_style_pad_hor(kl2, 8, 0); lv_obj_set_width(kl2, SW - 16); lv_label_set_long_mode(kl2, LV_LABEL_LONG_WRAP);
   }
@@ -334,7 +335,8 @@ static void drive_sheet_fill() {
   row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "After each ping: how well a repeater hears you", s.two_way ? "On" : "Off");
   if (s.home_radius_m) fmt_us_dist(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
   row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads near home (set where you are now)", a);
-  row(9, LV_SYMBOL_EYE_CLOSE, "Skip covered spots", "No ping where MeshSonar shows coverage and you pinged within 300 m", s.smart ? "On" : "Off");
+  row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Covered spots: a quiet check of nearby repeaters, no flood. Gaps get a full ping", s.smart ? "On" : "Off");
+  row(11, LV_SYMBOL_BELL, "MeshSonar notes", "First and last ping, and about one every 15 min, carry your area's map link", s.notes ? "On" : "Off");
 
   // upload and the radio's own MeshSonar driver key
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);

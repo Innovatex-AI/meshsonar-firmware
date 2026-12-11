@@ -22,6 +22,7 @@
 #include "MSHomeData.h"
 #include "MSPlaceLabels.h"
 #include "MSBoard.h"
+#include "MSMapLook.h"
 #include <math.h>
 #include <new>
 #include <helpers/AdvertDataHelpers.h>
@@ -100,6 +101,7 @@ struct Mem {
   uint32_t drv_ver; bool drv_loaded;
 };
 static Mem* M = nullptr;
+static uint8_t node_role(uint8_t type);   // the Map look role of a contact type (MSMapLook)
 static portMUX_TYPE raw_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t raw_w = 0; static uint32_t raw_r = 0;
 static uint32_t pulse_raw_n = 0, pulse_msg_n = 0;
@@ -198,6 +200,7 @@ static void opts_load() {
   opt.places = p.getBool("places", true);
   opt.trail = p.getBool("trail", true);   // added after the first release: older radios have no key and get On
   p.end();
+  MSMapLook::load();
 }
 static void opts_save() {
   Preferences p;
@@ -483,8 +486,10 @@ static void map_layout() {
       bool on = px > -40 && py > -20 && px < W + 40 && py < H + 20;
       if (!on) { lv_obj_add_flag(mk.o, LV_OBJ_FLAG_HIDDEN); if (mk.lbl) lv_obj_add_flag(mk.lbl, LV_OBJ_FLAG_HIDDEN); continue; }
       lv_obj_remove_flag(mk.o, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_set_pos(mk.o, px - 15, py - 15);
-      if (mk.lbl) { lv_obj_remove_flag(mk.lbl, LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(mk.lbl, px + 11, py - 8); }
+      if (mk.node >= 0) {
+        int side = lv_obj_get_width(mk.o), lift = MSMapLook::headLift(node_role(M->nodes[mk.node].type), MSMapLook::scale());
+        lv_obj_set_pos(mk.o, px - side / 2, py - lift - side / 2);
+      } else lv_obj_set_pos(mk.o, px - 15, py - 15);
     }
   }
   if (m_pin) {
@@ -609,12 +614,139 @@ static void draw_drive(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
   }
 }
 
+// ------------------------------------------------------------------ nodes in the Map look (MSMapLook: Beacon, Chart, Pulse)
+// Contacts with a position and MeshSonar's repeaters, drawn in the overlay (the marker objects above are only tap targets), then
+// their names: contacts first, then MeshSonar repeaters nearest the centre, each placed right of its symbol, else left, else
+// dropped (never over another name, a place name or the buttons).
+static uint8_t node_role(uint8_t type) {
+  switch (type) {
+    case ADV_TYPE_REPEATER: return MSMapLook::ROLE_REPEATER;
+    case ADV_TYPE_ROOM: return MSMapLook::ROLE_ROOM;
+    case ADV_TYPE_SENSOR: return MSMapLook::ROLE_SENSOR;
+    default: return MSMapLook::ROLE_COMPANION;
+  }
+}
+// a contact's status from its last advert: heard today = active (solid ring), this week = degraded (dashed), older = silent (faded)
+static void node_status(uint32_t lastmod, uint8_t& st, uint8_t& ring) {
+  uint32_t now = rtc_clock.getCurrentTime();
+  uint32_t age = lastmod && now >= lastmod ? now - lastmod : 0xFFFFFFFF;
+  if (lastmod && now < lastmod) age = 0;
+  if (age < 86400) { st = MSMapLook::ST_ACTIVE; ring = MSMapLook::RING_SOLID; }
+  else if (age < 7 * 86400) { st = MSMapLook::ST_DEGRADED; ring = MSMapLook::RING_DASHED; }
+  else { st = MSMapLook::ST_SILENT; ring = MSMapLook::RING_NONE; }
+}
+static void rpt_status(const MSMapNet::Rpt& r, uint8_t& st, uint8_t& ring) {
+  switch (r.status) {
+    case MSMapNet::ST_ACTIVE: case MSMapNet::ST_NEW: st = MSMapLook::ST_ACTIVE; ring = MSMapLook::RING_SOLID; break;
+    case MSMapNet::ST_QUIET: st = MSMapLook::ST_DEGRADED; ring = MSMapLook::RING_DASHED; break;
+    default: st = MSMapLook::ST_SILENT; ring = MSMapLook::RING_NONE; break;
+  }
+}
+static bool is_contact_key4(const uint8_t* k4) {
+  if (!opt.markers) return false;
+  for (int i = 0; i < M->n_marks; i++) {
+    int nd = M->marks[i].node;
+    if (nd >= 0 && memcmp(M->nodes[nd].key, k4, 4) == 0) return true;
+  }
+  return false;
+}
+struct NameJob { int16_t x, y, hr; uint8_t st; uint8_t key[2]; bool has_key; const char* name; };
+static const int MAX_NAME_JOBS = 24;
+static int name_budget() { return mz >= 13 ? 20 : mz >= 11 ? 12 : mz >= 10 ? 5 : 0; }
+
+static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t& oa, bool rpts) {
+  if (!M) return;
+  int W = MW, H = MH;
+  double n = world_n(), left = view_left(), top = view_top();
+  float sc = MSMapLook::scale();
+  NameJob jobs[MAX_NAME_JOBS]; int nj = 0; int budget = name_budget();
+  // MeshSonar repeaters (not the ones that are also your contacts: those are drawn once, as contacts)
+  if (rpts && opt.rpts && M->n_rpt_xy > 0 && M->n_rpt_xy == MSMapNet::rptCount()) {
+    const MSMapNet::Rpt* r = MSMapNet::rpts();
+    bool small = mz < 10;   // a whole region: quiet dots, as the site draws a far view
+    int reach = 40;
+    // the nearest ones get names: pick up to the budget by distance from the centre (simple selection, n <= 300)
+    int near_idx[MAX_NAME_JOBS]; int near_d[MAX_NAME_JOBS]; int nn = 0;
+    for (int i = 0; i < M->n_rpt_xy; i++) {
+      int px = (int)lround(M->rpt_xy[i].nx * n - left), py = (int)lround(M->rpt_xy[i].ny * n - top);
+      if (px < -reach || py < -reach || px > W + reach || py > H + reach) continue;
+      if (is_contact_key4(r[i].key)) continue;
+      lv_area_t a = { (int32_t)(oa.x1 + px - reach), (int32_t)(oa.y1 + py - reach * 2), (int32_t)(oa.x1 + px + reach), (int32_t)(oa.y1 + py + reach) };
+      uint8_t st, ring; rpt_status(r[i], st, ring);
+      uint8_t role = r[i].role ? MSMapLook::ROLE_ROOM : MSMapLook::ROLE_REPEATER;
+      if (hits(a, clip)) MSMapLook::drawSymbol(layer, oa.x1 + px, oa.y1 + py, small ? MSMapLook::ROLE_UNKNOWN : role, st, ring, small ? sc * 0.8f : sc);
+      if (small || px < 0 || py < 0 || px > W || py > H) continue;
+      int d = (px - W / 2) * (px - W / 2) + (py - H / 2) * (py - H / 2);
+      if (nn < MAX_NAME_JOBS) { near_idx[nn] = i; near_d[nn] = d; nn++; }
+      else { int worst = 0; for (int k = 1; k < nn; k++) if (near_d[k] > near_d[worst]) worst = k; if (d < near_d[worst]) { near_idx[worst] = i; near_d[worst] = d; } }
+    }
+    // contacts' names go first: keep the repeaters' for after them
+    static int rq[MAX_NAME_JOBS]; static int rqn; rqn = 0;
+    for (int a = 0; a < nn; a++) { int b = a; for (int k = a + 1; k < nn; k++) if (near_d[k] < near_d[b]) b = k; int ti = near_idx[a], td = near_d[a]; near_idx[a] = near_idx[b]; near_d[a] = near_d[b]; near_idx[b] = ti; near_d[b] = td; rq[rqn++] = near_idx[a]; }
+    // contacts (drawn over MeshSonar's repeaters)
+    if (opt.markers) {
+      for (int i = 0; i < M->n_marks; i++) {
+        int nd = M->marks[i].node; if (nd < 0) continue;
+        const Node& N = M->nodes[nd];
+        int px, py; norm_to_px(N.nx, N.ny, px, py);
+        if (px < -reach || py < -reach || px > W + reach || py > H + reach) continue;
+        uint8_t st, ring; node_status(N.lastmod, st, ring);
+        uint8_t role = node_role(N.type);
+        lv_area_t a = { (int32_t)(oa.x1 + px - reach), (int32_t)(oa.y1 + py - reach * 2), (int32_t)(oa.x1 + px + reach), (int32_t)(oa.y1 + py + reach) };
+        if (hits(a, clip)) MSMapLook::drawSymbol(layer, oa.x1 + px, oa.y1 + py, role, st, ring, sc);
+        if (nj < budget && nj < MAX_NAME_JOBS && px >= 0 && py >= 0 && px <= W && py <= H && role != MSMapLook::ROLE_SENSOR)
+          jobs[nj++] = { (int16_t)px, (int16_t)(py - MSMapLook::headLift(role, sc)), (int16_t)MSMapLook::headRadius(role, sc), st, { N.key[0], N.key[1] }, true, N.name };
+      }
+    }
+    for (int k = 0; k < rqn && nj < budget && nj < MAX_NAME_JOBS; k++) {
+      const MSMapNet::Rpt& R = r[rq[k]];
+      int px = (int)lround(M->rpt_xy[rq[k]].nx * n - left), py = (int)lround(M->rpt_xy[rq[k]].ny * n - top);
+      uint8_t st, ring; rpt_status(R, st, ring);
+      uint8_t role = R.role ? MSMapLook::ROLE_ROOM : MSMapLook::ROLE_REPEATER;
+      jobs[nj++] = { (int16_t)px, (int16_t)(py - MSMapLook::headLift(role, sc)), (int16_t)MSMapLook::headRadius(role, sc), st, { R.key[0], R.key[1] }, true, R.name[0] ? R.name : "Repeater" };
+    }
+  } else if (opt.markers) {
+    for (int i = 0; i < M->n_marks; i++) {
+      int nd = M->marks[i].node; if (nd < 0) continue;
+      const Node& N = M->nodes[nd];
+      int px, py; norm_to_px(N.nx, N.ny, px, py);
+      if (px < -40 || py < -40 || px > W + 40 || py > H + 40) continue;
+      uint8_t st, ring; node_status(N.lastmod, st, ring);
+      uint8_t role = node_role(N.type);
+      MSMapLook::drawSymbol(layer, oa.x1 + px, oa.y1 + py, role, st, ring, sc);
+      if (nj < budget && nj < MAX_NAME_JOBS && px >= 0 && py >= 0 && px <= W && py <= H && role != MSMapLook::ROLE_SENSOR)
+        jobs[nj++] = { (int16_t)px, (int16_t)(py - MSMapLook::headLift(role, sc)), (int16_t)MSMapLook::headRadius(role, sc), st, { N.key[0], N.key[1] }, true, N.name };
+    }
+  }
+  // names: placed in order, never overlapping each other, a place name, or the button column on the right
+  lv_area_t taken[MAX_NAME_JOBS + MAX_PL]; int nt = 0;
+  for (int i = 0; i < m_pl_n; i++) taken[nt++] = { m_pl[i].x, m_pl[i].y, (int32_t)(m_pl[i].x + m_pl[i].w), (int32_t)(m_pl[i].y + m_pl[i].h) };
+  for (int j = 0; j < nj; j++) {
+    char hash[4], name[64];
+    MSMapLook::labelText(jobs[j].key, jobs[j].name, hash, sizeof(hash), name, sizeof(name));
+    int w, h; MSMapLook::labelSize(hash, name, w, h);
+    int gap = jobs[j].hr + 3;
+    int cand[2][2] = { { jobs[j].x + gap, jobs[j].y - h / 2 }, { jobs[j].x - gap - w, jobs[j].y - h / 2 } };
+    for (int c = 0; c < 2; c++) {
+      lv_area_t b = { cand[c][0], cand[c][1], cand[c][0] + w, cand[c][1] + h };
+      if (b.x1 < 2 || b.y1 < 28 || b.x2 > W - 46 || b.y2 > H - 2) continue;
+      bool clash = false;
+      for (int t = 0; t < nt && !clash; t++) clash = !(b.x2 < taken[t].x1 || b.x1 > taken[t].x2 || b.y2 < taken[t].y1 || b.y1 > taken[t].y2);
+      if (clash) continue;
+      taken[nt++] = b;
+      lv_area_t sa = { oa.x1 + b.x1, oa.y1 + b.y1, oa.x1 + b.x2, oa.y1 + b.y2 };
+      if (hits(sa, clip)) MSMapLook::drawLabel(layer, oa.x1 + b.x1, oa.y1 + b.y1, hash, name, jobs[j].st);
+      break;
+    }
+  }
+}
+
 static void ovl_draw_cb(lv_event_t* e) {
   if (!M) return;
   lv_layer_t* layer = lv_event_get_layer(e);
   const lv_area_t clip = layer->_clip_area;
   lv_area_t oa; lv_obj_get_coords(m_ovl, &oa);
-  if (MSMapNet::overlayBusy()) { draw_drive(layer, clip, oa); draw_places(layer, clip, oa); return; }   // the overlay tables are being rewritten
+  if (MSMapNet::overlayBusy()) { draw_drive(layer, clip, oa); draw_places(layer, clip, oa); draw_nodes(layer, clip, oa, false); return; }   // the overlay tables are being rewritten
   int W = MW, H = MH;
   double n = world_n(), left = view_left(), top = view_top();
   if (opt.coverage && M->n_cell_xy > 0 && M->n_cell_xy == MSMapNet::cellCount()) {
@@ -638,21 +770,9 @@ static void ovl_draw_cb(lv_event_t* e) {
       lv_draw_rect(layer, &d, &a);
     }
   }
-  if (opt.rpts && M->n_rpt_xy > 0 && M->n_rpt_xy == MSMapNet::rptCount()) {
-    lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
-    d.bg_opa = LV_OPA_COVER; d.bg_color = C(C_BG); d.radius = 2; d.border_width = 2; d.border_opa = LV_OPA_COVER;
-    const MSMapNet::Rpt* r = MSMapNet::rpts();
-    for (int i = 0; i < M->n_rpt_xy; i++) {
-      int px = (int)lround(M->rpt_xy[i].nx * n - left), py = (int)lround(M->rpt_xy[i].ny * n - top);
-      if (px < -8 || py < -8 || px > W + 8 || py > H + 8) continue;
-      lv_area_t a = { (int32_t)(oa.x1 + px - 5), (int32_t)(oa.y1 + py - 5), (int32_t)(oa.x1 + px + 5), (int32_t)(oa.y1 + py + 5) };
-      if (!hits(a, clip)) continue;
-      d.border_color = C(r[i].status == MSMapNet::ST_ACTIVE || r[i].status == MSMapNet::ST_NEW ? C_BEACON : C_MUTED);
-      lv_draw_rect(layer, &d, &a);
-    }
-  }
   draw_drive(layer, clip, oa);
   draw_places(layer, clip, oa);
+  draw_nodes(layer, clip, oa, true);
 }
 
 // ------------------------------------------------------------------ pulses
@@ -928,7 +1048,8 @@ static int rpt_hit(int x, int y) {
   double n = world_n(), left = view_left(), top = view_top();
   int best = -1, bd = 18 * 18;
   for (int i = 0; i < M->n_rpt_xy && i < MSMapNet::rptCount(); i++) {
-    int px = (int)lround(M->rpt_xy[i].nx * n - left) - x, py = (int)lround(M->rpt_xy[i].ny * n - top) - y;
+    int lift = mz < 10 ? 0 : MSMapLook::headLift(MSMapNet::rpts()[i].role ? MSMapLook::ROLE_ROOM : MSMapLook::ROLE_REPEATER, MSMapLook::scale());
+    int px = (int)lround(M->rpt_xy[i].nx * n - left) - x, py = (int)lround(M->rpt_xy[i].ny * n - top) - lift - y;
     int d = px * px + py * py;
     if (d < bd) { bd = d; best = i; }
   }
@@ -1021,8 +1142,18 @@ static void opt_cb(lv_event_t* e) {
     case 7: { double la, lo; world_to_ll(mcx, mcy, mz, la, lo); MSMapNet::fetchOverlays(la, lo); break; }
     case 8: opt.trail = !opt.trail; break;
     case 9: opt.places = !opt.places; reset_tiles(); break;
+    // Icons and names (Map look): each row steps to the next choice
+    case 20: MSMapLook::pickSet((MSMapLook::look.set + 1) % MSMapLook::SET_COUNT); break;
+    case 21: MSMapLook::look.icon = (MSMapLook::look.icon + 1) % MSMapLook::SIZE_COUNT; break;
+    case 22: MSMapLook::look.show = (MSMapLook::look.show + 1) % MSMapLook::SHOW_COUNT; break;
+    case 23: MSMapLook::look.style = (MSMapLook::look.style + 1) % MSMapLook::STYLE_COUNT; break;
+    case 24: MSMapLook::look.font = (MSMapLook::look.font + 1) % MSMapLook::FONT_COUNT; break;
+    case 25: MSMapLook::look.ink = (MSMapLook::look.ink + 1) % MSMapLook::INK_COUNT; break;
+    case 26: MSMapLook::look.name = (MSMapLook::look.name + 1) % 3; break;
+    case 27: MSMapLook::reset(); break;
     default: return;
   }
+  if (id >= 20) { MSMapLook::save(); refresh_map(); opts_fill(); return; }
   opts_save();
   list_dirty = true;
   map_layout();
@@ -1050,6 +1181,22 @@ static void opts_fill() {
   row(4, "Rpt", opt.rpts, "MeshSonar repeaters", "Repeater locations known to MeshSonar for the region");
   row(9, "Aa", opt.places, "Town names", "Where the map has no names of its own (online tiles, outside the pack). GeoNames");
   row(5, LV_SYMBOL_LOOP, opt.follow, "Follow my position", "Keeps you in the centre until you drag the map");
+  // Icons and names: the same choices as the Style tab on meshsonar.com and Layers > Appearance in the apps (tap to change)
+  {
+    using namespace MSMapLook;
+    auto pick = [](int id, const char* tag, const char* title, const char* sub, const char* value) {
+      lv_obj_t* r = list_row(m_opts_list, tag, C_SURF_HI, C_TEXT, title, sub, value);
+      lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
+    };
+    pick(20, LV_SYMBOL_IMAGE, "Icons", setHint(look.set), setName(look.set));
+    pick(21, "Sz", "Icon size", "Small, medium, large or extra large symbols", sizeName(look.icon));
+    pick(22, "#", "Names show", "The hash (first byte of the key) and the name, or one of them", showName(look.show));
+    pick(23, "Aa", "Name style", look.style == STYLE_PILL ? "The name on a dark rounded tag" : look.style == STYLE_OUTLINE ? "The name with a dark outline, nothing behind it" : "Capitals with an outline, like a flight chart", styleName(look.style));
+    pick(24, "Ff", "Name font", "IBM Plex Sans, Plex Mono or the radio's standard font", fontName(look.font));
+    pick(25, "Cc", "Name colour", "White, grey, warm, or the node's status colour", inkName(look.ink));
+    pick(26, "Tt", "Name size", "Small, medium or large names", sizeName(look.name));
+    pick(27, LV_SYMBOL_REFRESH, "Reset icons and names", "Beacon pins, Name + hash on a pill, Plex Sans, white, medium", nullptr);
+  }
   {
     int np = MSDrive::pointCount();
     MSDrive::State st = MSDrive::state();
@@ -1082,7 +1229,18 @@ static void opts_show() {
 // Made on the first tap and deleted on close: it is rarely open, so its ~50 objects are not kept around.
 static void legend_close() { if (m_legend) { lv_obj_delete_async(m_legend); m_legend = nullptr; } }
 static void legend_cb(lv_event_t* e) { (void)e; legend_close(); }
-enum Sw { SW_ME, SW_DOT, SW_SQ, SW_OUTLINE, SW_CELL, SW_PING, SW_LINE };
+enum Sw { SW_ME, SW_DOT, SW_SQ, SW_OUTLINE, SW_CELL, SW_PING, SW_LINE, SW_SYM };
+// SW_SYM: the node symbol in the person's icon set, small; its colour value packs role << 8 | status << 4 | ring
+static uint32_t sym(uint8_t role, uint8_t st, uint8_t ring) { return ((uint32_t)role << 8) | ((uint32_t)st << 4) | ring; }
+static void sym_draw_cb(lv_event_t* e) {
+  lv_obj_t* o = (lv_obj_t*) lv_event_get_target(e);
+  uint32_t v = (uint32_t)(uintptr_t) lv_event_get_user_data(e);
+  lv_area_t a; lv_obj_get_coords(o, &a);
+  uint8_t role = (v >> 8) & 0xFF;
+  float sc = 0.4f;
+  int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+  MSMapLook::drawSymbol(lv_event_get_layer(e), cx, MSMapLook::headLift(role, sc) ? a.y2 : cy, role, (v >> 4) & 0xF, v & 0xF, sc);
+}
 static void legend_item(lv_obj_t* parent, int x, int y, int w, Sw kind, uint32_t col, const char* letter, const char* text) {
   lv_obj_t* sw = nullptr;
   switch (kind) {
@@ -1093,6 +1251,7 @@ static void legend_item(lv_obj_t* parent, int x, int y, int w, Sw kind, uint32_t
     case SW_CELL: sw = box(parent, 12, 12, col, 2); lv_obj_set_style_bg_opa(sw, LV_OPA_60, 0); break;
     case SW_PING: sw = box(parent, 8, 8, col, 4); lv_obj_set_style_border_color(sw, C(C_BG), 0); lv_obj_set_style_border_width(sw, 1, 0); break;
     case SW_LINE: sw = box(parent, 14, 2, col, 1); break;
+    case SW_SYM: sw = box(parent, 18, 20, NONE); lv_obj_add_event_cb(sw, sym_draw_cb, LV_EVENT_DRAW_MAIN_END, (void*)(uintptr_t)col); break;
   }
   lv_obj_set_pos(sw, x + 7 - lv_obj_get_style_width(sw, 0) / 2, y + 7 - lv_obj_get_style_height(sw, 0) / 2);
   if (letter) { lv_obj_t* l = label(sw, &ms_font_11, C_BG, letter); lv_obj_center(l); }
@@ -1115,14 +1274,20 @@ static void legend_show() {
     lv_obj_t* h = label(m_legend, &ms_font_11, C_MUTED, head); lv_obj_set_pos(h, 8, y); y += rh;
     for (int i = 0; i < n; i++) { legend_item(m_legend, 8 + (i & 1) * cw, y, cw, it[i].k, it[i].c, it[i].letter, it[i].text); if (i & 1 || i == n - 1) y += rh; }
   };
-  const It marks[] = { { SW_ME, C_ACCENT, nullptr, "You" }, { SW_DOT, C_CHAT, nullptr, "Companion" }, { SW_SQ, C_BEACON, "R", "Repeater" },
-                              { SW_SQ, C_ROOM, "#", "Room" }, { SW_DOT, C_SENSOR, nullptr, "Sensor" }, { SW_ME, C_DANGER, nullptr, "Pinned point" } };
-  const It sonar[] = { { SW_OUTLINE, C_BEACON, nullptr, "Repeater" }, { SW_OUTLINE, C_MUTED, nullptr, "Quiet repeater" },
-                              { SW_CELL, C_ACCENT, nullptr, "Heard" }, { SW_CELL, C_BEACON, nullptr, "Partly heard" }, { SW_CELL, C_DANGER, nullptr, "Not heard" } };
+  using namespace MSMapLook;
+  int rh0 = rh; rh = rh0 > 18 ? rh0 : 18;   // room for the symbols
+  const It marks[] = { { SW_ME, C_ACCENT, nullptr, "You" }, { SW_SYM, sym(ROLE_COMPANION, ST_PLAIN, RING_SOLID), nullptr, "Companion" },
+                       { SW_SYM, sym(ROLE_REPEATER, ST_ACTIVE, RING_SOLID), nullptr, "Repeater, heard today" },
+                       { SW_SYM, sym(ROLE_REPEATER, ST_DEGRADED, RING_DASHED), nullptr, "Heard this week" },
+                       { SW_SYM, sym(ROLE_REPEATER, ST_SILENT, RING_NONE), nullptr, "Older" }, { SW_SYM, sym(ROLE_ROOM, ST_ACTIVE, RING_SOLID), nullptr, "Room" },
+                       { SW_SYM, sym(ROLE_SENSOR, ST_PLAIN, RING_SOLID), nullptr, "Sensor" }, { SW_ME, C_DANGER, nullptr, "Pinned point" } };
+  const It sonar[] = { { SW_SYM, sym(ROLE_REPEATER, ST_ACTIVE, RING_SOLID), nullptr, "Active repeater" }, { SW_SYM, sym(ROLE_REPEATER, ST_DEGRADED, RING_DASHED), nullptr, "Quiet repeater" },
+                       { SW_SYM, sym(ROLE_REPEATER, ST_SILENT, RING_NONE), nullptr, "Stale repeater" },
+                       { SW_CELL, C_ACCENT, nullptr, "Heard" }, { SW_CELL, C_BEACON, nullptr, "Partly heard" }, { SW_CELL, C_DANGER, nullptr, "Not heard" } };
   const It drive[] = { { SW_PING, C_HEARD, nullptr, "Ping heard" }, { SW_PING, C_DANGER, nullptr, "Not heard" },
                               { SW_PING, C_BEACON, nullptr, "Waiting" }, { SW_LINE, C_ACCENT, nullptr, "Route" } };
-  section("Contacts (tap one for details)", marks, 6);
-  section("MeshSonar coverage and repeaters", sonar, 5);
+  section("Contacts (tap one for details)", marks, 8);
+  section("MeshSonar coverage and repeaters", sonar, 6);
   section("Drive pings", drive, 4);
   int h = y + 6, maxh = MH - 12;
   lv_obj_set_height(m_legend, h < maxh ? h : maxh);
@@ -1262,23 +1427,13 @@ static void make_marker(int node, double nx, double ny) {
     lv_obj_center(d);
     return;
   }
+  // the symbol and the name are drawn in the overlay in the person's Map look; this object is the tap target over the head
   const Node& nd = M->nodes[node];
-  uint32_t col; const char* letter = nullptr; int rad = 7;
-  switch (nd.type) {
-    case ADV_TYPE_REPEATER: col = C_BEACON; letter = "R"; rad = 3; break;
-    case ADV_TYPE_ROOM: col = C_ROOM; letter = "#"; rad = 3; break;
-    case ADV_TYPE_SENSOR: col = C_SENSOR; letter = "S"; break;
-    default: col = C_CHAT; break;
-  }
-  int sz = letter ? 16 : 14;
-  lv_obj_t* d = box(mk.o, sz, sz, col, rad);
-  lv_obj_set_style_border_color(d, C(C_BG), 0); lv_obj_set_style_border_width(d, 2, 0);
-  lv_obj_center(d);
-  if (letter) { lv_obj_t* l = label(d, &ms_font_11, C_BG, letter); lv_obj_center(l); }
-  if (mz >= 11) {
-    mk.lbl = label(m_marks, &ms_font_11, C_TEXT, nd.name);
-    lv_obj_set_style_bg_color(mk.lbl, C(C_BG), 0); lv_obj_set_style_bg_opa(mk.lbl, LV_OPA_60, 0); lv_obj_set_style_pad_hor(mk.lbl, 2, 0);
-  }
+  uint8_t role = node_role(nd.type);
+  int side = 2 * MSMapLook::headRadius(role, MSMapLook::scale()) + 8;
+  if (side < 24) side = 24;
+  lv_obj_set_size(mk.o, side, side);
+  lv_obj_set_ext_click_area(mk.o, side >= 36 ? 4 : (44 - side) / 2);   // 44 px to tap (2.1.0)
 }
 
 void refresh_map() {
@@ -1567,6 +1722,14 @@ bool mapConsole(const char* cmd, const char* arg) {
         Serial.printf("  rpt %d %s %.5f %.5f status=%d\n", i, r.name, r.lat_e6 / 1e6, r.lon_e6 / 1e6, r.status);
       }
     }
+  } else if (strcmp(cmd, "maplook") == 0) {   // maplook [set=beacon|chart|pulse icon=s|m|l|xl show=both|name|hash style=pill|outline|caps font=plex-sans|plex-mono|standard ink=white|grey|warm|status name=s|m|l | reset]
+    char msg[120];
+    if (arg && *arg) {
+      if (!MSMapLook::parse(arg, msg, sizeof(msg))) { Serial.printf("ERR %s\n", msg); return true; }
+      MSMapLook::save(); refresh_map(); if (m_opts && !lv_obj_has_flag(m_opts, LV_OBJ_FLAG_HIDDEN)) opts_fill();
+    }
+    MSMapLook::describe(msg, sizeof(msg));
+    Serial.printf("OK %s\n", msg);
   } else if (strcmp(cmd, "mappulse") == 0) {
     const char* a = arg ? arg : "test";
     if (strcmp(a, "on") == 0 || strcmp(a, "off") == 0) { opt.pulses = strcmp(a, "on") == 0; opts_save(); Serial.printf("OK pulses %s\n", a); }

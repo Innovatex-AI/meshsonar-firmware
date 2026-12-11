@@ -22,7 +22,7 @@ MeshCore phone apps still pair over Bluetooth whenever you want them.
 
 Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were MIT).
 
-### New in 2.2.0
+### New in 2.2.1
 
 - **New map icons and names**, the same as meshsonar.com and the app: Beacon pins, Chart hexagons or Pulse discs, four
   icon sizes, names with the key hash on a pill, outlined or in capitals, in IBM Plex. Map > options > Icons and names.

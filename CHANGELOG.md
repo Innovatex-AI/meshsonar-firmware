@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0 (2026-12-11): new map icons and names
+## 2.2.1 (2026-12-11): new map icons and names
 Built on MeshCore companion v1.19.0 (unmodified). Updates over Wi-Fi from 2.0.0 and later (same flash layout).
 
 The screen map now uses the same icons and names as meshsonar.com and the MeshSonar app (iOS, Android and CarPlay).

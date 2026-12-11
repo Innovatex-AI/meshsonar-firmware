@@ -1075,11 +1075,11 @@ static void drive_loop(uint32_t now) {
   int32_t to_due = (int32_t)(due_ms - now);
   if (to_due > 0) {
     if (result_ms && now - result_ms < 5000) return;   // keep "Heard by N" up for a moment
-    if (metres_to_go > 0) set_status("Next ping in %ld s, move %d m more", (long)((to_due + 999) / 1000), metres_to_go);
+    if (metres_to_go > 0) set_status("Next ping in %ld s, move %d ft more", (long)((to_due + 999) / 1000), (int)lround(metres_to_go * 3.28084));
     else set_status("Next ping in %ld s", (long)((to_due + 999) / 1000));
     return;
   }
-  if (metres_to_go > 0) { set_status("Move %d m more", metres_to_go); return; }
+  if (metres_to_go > 0) { set_status("Move %d ft more", (int)lround(metres_to_go * 3.28084)); return; }   // feet, like every distance on the radio
   do_ping(false, now);
 }
 

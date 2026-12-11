@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.2.0 (2026-12-11): new map icons and names
+Built on MeshCore companion v1.19.0 (unmodified). Updates over Wi-Fi from 2.0.0 and later (same flash layout).
+
+The screen map now uses the same icons and names as meshsonar.com and the MeshSonar app (iOS, Android and CarPlay).
+- Three icon sets: **Beacon** (the default; map pins whose tip is the exact spot and whose outline is the status),
+  **Chart** (flight-chart hexagons with ticks when heard today) and **Pulse** (bold discs with a soft glow when heard today).
+- The status reads the same everywhere: blue heard today, amber heard this week (dashed), grey older (faded). MeshSonar's
+  own repeaters use their MeshSonar status (active, quiet, stale).
+- Names show the hash (the first byte of the key, in orange Plex Mono) and the name, on a dark pill, with an outline,
+  or in flight-chart capitals. Names never cover each other, the town names or the buttons.
+- Map > options > Icons and names: icon set, icon size (S, M, L, XL), what names show, name style, name font
+  (IBM Plex Sans, Plex Mono or the standard font), name colour (white, grey, warm or status) and name size. Picking a set
+  also picks the name style and font that come with it, as on the website. Reset puts everything back.
+- The map legend draws the symbols of the set you picked.
+- Console: `maplook` shows the look; `maplook set=chart icon=l style=caps ...` changes it.
+- Your own contacts that are also MeshSonar repeaters are drawn once, not twice.
+
 ## 2.1.2 (2026-12-06): no more missed messages
 Built on MeshCore companion v1.19.0 (unmodified). Updates over Wi-Fi from 2.0.0, 2.1.0 and 2.1.1 (same flash layout).
 

@@ -152,7 +152,7 @@ static Air air[64]; static int air_i = 0;
 // the ping being listened to (PSRAM)
 struct Echo { uint8_t rep[3]; uint8_t hs, hops; int8_t snr4, rssi; uint16_t delay; };
 struct Cur {
-  uint8_t uuid[16]; uint32_t ts, tx_epoch, msg_id; int32_t lat, lon; char tag[11]; char text[16 + MSPingNotes::LINE_MAX];
+  uint8_t uuid[16]; uint32_t ts, tx_epoch, msg_id; int32_t lat, lon; char tag[11]; char text[16 + MSPingNotes::NOTE_MAX];
   int8_t tx_dbm; int16_t noise; bool noise_ok, manual, has_hash, cut; uint8_t hash[8];
   uint32_t sent_ms, win_ms, ceil_ms; int32_t last_echo; float freq, bw; uint8_t sf;
   int n; Echo e[MAX_ECHO];
@@ -618,7 +618,7 @@ void stop() {
   stopping = true;
   if (!listening) {
     // the drive's end note goes out on one last ping (drives of 10 minutes or more, notes on, not paused)
-    char city[32], url[48], line[MSPingNotes::LINE_MAX];
+    char city[32], url[48], line[MSPingNotes::NOTE_MAX];
     note_place(city, sizeof(city), url, sizeof(url));
     if (st == RUNNING && !user_pause && ch_idx >= 0 && notes.end(millis(), S.notes, city, url, line, sizeof(line)) && do_ping(false, millis(), line)) {
       set_status("Last ping, then the drive stops");
@@ -831,7 +831,7 @@ static bool do_ping(bool manual, uint32_t now, const char* end_note = nullptr) {
   memset(P, 0, sizeof(Cur));
   for (int i = 0; i < 10; i++) { uint32_t r; do { r = esp_random() & 63; } while (r >= 36); P->tag[i] = A[r]; }
   // a MeshSonar note now and then (never on a manual ping); the drive's last ping carries the end note
-  char line[MSPingNotes::LINE_MAX] = "";
+  char line[MSPingNotes::NOTE_MAX] = "";
   if (end_note) snprintf(line, sizeof(line), "%s", end_note);
   else if (!manual) { char city[32], url[48]; note_place(city, sizeof(city), url, sizeof(url)); notes.next(millis(), S.notes, city, url, line, sizeof(line)); }
   if (line[0]) { snprintf(P->text, sizeof(P->text), "MS:%s %s", P->tag, line); P->note = 1; }

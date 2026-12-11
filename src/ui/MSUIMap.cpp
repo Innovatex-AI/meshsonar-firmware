@@ -101,6 +101,7 @@ struct Mem {
   uint32_t drv_ver; bool drv_loaded;
 };
 static Mem* M = nullptr;
+static uint8_t node_role(uint8_t type);   // the Map look role of a contact type (MSMapLook)
 static portMUX_TYPE raw_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t raw_w = 0; static uint32_t raw_r = 0;
 static uint32_t pulse_raw_n = 0, pulse_msg_n = 0;

@@ -749,7 +749,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 6:   // Privacy
       section(body, "POSITION");
-      row(body, 7, "Position in my adverts", true);
+      row(body, 7, "Position in my announcements", true);
       section(body, "WHO CAN READ MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "CONTACTS"); row(body, 8, "Add new contacts");
@@ -913,7 +913,7 @@ void refresh_settings() {
   sv(24, p->rx_boosted_gain ? "Boosted" : "Power saving");
   sv(25, fem_adjustable() ? (fem_on() ? "On" : "Off") : "Fixed");
   { static const char* const HS[3] = { "1 byte", "2 bytes", "3 bytes" }; sv(29, HS[p->path_hash_mode % 3]); }
-  static const char* DBL[3] = { "Nothing", "Screen off", "Send advert" };
+  static const char* DBL[3] = { "Nothing", "Screen off", "Announce" };
   sv(26, DBL[btn_double_action % 3]);
   sv(27, MSKbd::present() ? "Connected" : "Not found");
   sv(28, MSTouch::sensitivityName(touch()->sensitivity()));
@@ -953,7 +953,7 @@ static void gp_share_cb(lv_event_t* e) {
   NodePrefs* p = T->prefs(); NodePrefs n = *p;
   n.advert_loc_policy = p->advert_loc_policy ? 0 : 1;
   send_other(&n);
-  toast("Position in adverts", n.advert_loc_policy ? "Shared: your next advert carries it" : "Hidden from your adverts", -1);
+  toast("Position when announcing", n.advert_loc_policy ? "Shared: your next announcement carries it" : "Left out of your announcements", -1);
 }
 
 void build_gps() {
@@ -981,8 +981,8 @@ void build_gps() {
   gp_lat = fact(g, F_HALF, "Latitude");            gp_lon = fact(g, F_HALF, "Longitude");
   gp_alt = fact(g, F_HALF, "Altitude");            gp_speed = fact(g, F_HALF, "Speed (from fixes)");
   gp_head = fact(g, F_HALF, "Heading");            gp_time = fact(g, F_HALF, "GPS time (UTC)");
-  gp_clock = fact(g, F_HALF, "Radio clock");       gp_share = fact(g, F_HALF, "Position in adverts");
-  gp_adv = fact(g, F_FULL, "Advert position (what adverts carry when shared)");
+  gp_clock = fact(g, F_HALF, "Radio clock");       gp_share = fact(g, F_HALF, "Position when announcing");
+  gp_adv = fact(g, F_FULL, "Announced position (what announcements carry when shared)");
   sp_ms = 0;
 }
 
@@ -1069,7 +1069,7 @@ void refresh_gps() {
   lbl_set(gp_adv, b);
   // header line and the indoor hint
   if (!lp) snprintf(b, sizeof(b), "No GPS receiver on this board");
-  else if (!np->gps_enabled) snprintf(b, sizeof(b), "Off: adverts use the advert position");
+  else if (!np->gps_enabled) snprintf(b, sizeof(b), "Off: announcements carry the announced position");
   else if (fix) snprintf(b, sizeof(b), "Fix · %ld satellites", sats);
   else snprintf(b, sizeof(b), "Searching · %ld satellites", sats);
   lbl_set(gp_sub, b);

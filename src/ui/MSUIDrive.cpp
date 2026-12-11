@@ -328,7 +328,7 @@ static void drive_sheet_fill() {
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   };
   snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
-  snprintf(a, sizeof(a), "%u m", s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
+  fmt_us_dist(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
   snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping, longer while repeats arrive", a);
   row(3, LV_SYMBOL_WIFI, "Upload while driving", "To MeshSonar over Wi-Fi", s.upload_live ? "On" : "Off");
   snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving and on Wi-Fi", a);

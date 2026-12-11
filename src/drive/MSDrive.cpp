@@ -555,6 +555,19 @@ static int free_slot() {
 
 // ------------------------------------------------------------------ drive start / stop
 static void finish_stop();
+static bool do_ping(bool manual, uint32_t now, const char* end_note = nullptr);
+static uint32_t last_disc_ms = 0;
+static bool flood_next = false;                 // the last discover found no repeater: the next ping floods
+static uint32_t s_disc = 0, s_disc_miss = 0;    // this drive: discovers sent instead of a flood, and those nobody answered
+// notes (MSPingNotes): the city and link of the radio's MeshSonar region, read at each note
+static MSPingNotes::Planner notes;
+static uint32_t rnd32() { return esp_random(); }
+static void note_place(char* city, size_t cn, char* url, size_t un) {
+  const MSNetStats::Data& d = MSNetStats::data();
+  if (!d.slug[0] || !MSPingNotes::cityOf(d.name, city, cn)) city[0] = 0;
+  if (d.slug[0]) snprintf(url, un, "%s.meshsonar.com", d.slug); else snprintf(url, un, "meshsonar.com");
+}
+
 
 bool start(const char* label) {
   if (!inited || !alloc_ws()) { set_status("Drive: out of memory"); return false; }
@@ -717,9 +730,6 @@ static_assert(sizeof(MSMapNet::Cell) == sizeof(MSDriveExport::CovCell) && offset
 static const double SMART_NEAR_M = 250;
 static const uint32_t DISC_GAP_MS = 30000;      // repeaters answer at most 4 discovers per 2 minutes
 static const uint32_t DISC_LISTEN_MS = 7000;    // how long a discover listens (MeshMapper: 7 s)
-static uint32_t last_disc_ms = 0;
-static bool flood_next = false;                 // the last discover found no repeater: the next ping floods
-static uint32_t s_disc = 0, s_disc_miss = 0;    // this drive: discovers sent instead of a flood, and those nobody answered
 static bool hybrid_here(int32_t lat, int32_t lon) {
   int n = MSMapNet::cellCount();
   const MSMapNet::Cell* c = MSMapNet::cells();
@@ -732,15 +742,6 @@ static bool hybrid_here(int32_t lat, int32_t lon) {
   for (int i = npts - 1; i >= 0; i--)
     if (pts[i].ping && pts[i].heard == 1 && pts[i].repeaters >= 2 && hav_m(pts[i].lat_e6, pts[i].lon_e6, lat, lon) <= SMART_NEAR_M && ++good >= 2) return true;
   return false;
-}
-
-// notes (MSPingNotes): the city and link of the radio's MeshSonar region, read at each note
-static MSPingNotes::Planner notes;
-static uint32_t rnd32() { return esp_random(); }
-static void note_place(char* city, size_t cn, char* url, size_t un) {
-  const MSNetStats::Data& d = MSNetStats::data();
-  if (!d.slug[0] || !MSPingNotes::cityOf(d.name, city, cn)) city[0] = 0;
-  if (d.slug[0]) snprintf(url, un, "%s.meshsonar.com", d.slug); else snprintf(url, un, "meshsonar.com");
 }
 
 // the due time after a ping or discover sent at now: on the grid of the previous one; after a long wait (more than half
@@ -806,7 +807,7 @@ static void finish_discover() {
   Serial.printf("DRIVE discover answered by %s in=%.1f out=%.1f\n", pre, P->nb.snr_in4 / 4.0, P->nb.snr_out4 / 4.0);
 }
 
-static bool do_ping(bool manual, uint32_t now, const char* end_note = nullptr) {
+static bool do_ping(bool manual, uint32_t now, const char* end_note) {
   int32_t lat, lon;
   if (ch_idx < 0) { set_status("Joining #wardriving"); return false; }
   if (rtc_now() < CLOCK_MIN) { set_status("Waiting for the clock (GPS time or Wi-Fi)"); retry_ms = now + SKIP_RETRY_MS; return false; }

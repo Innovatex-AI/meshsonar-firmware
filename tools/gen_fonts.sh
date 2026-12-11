@@ -143,4 +143,19 @@ text_font ms_font_22c   20 Montserrat-SemiBold.ttf lv_font_montserrat_22
 finish "$work/ms_font_52c.c" ms_font_52c
 icon_font ms_icons_14 14 icons14
 icon_font ms_icons_22 22 icons22
+# Map names (Map look, Dec 11 2026; the website's Style tab and the apps): IBM Plex Sans SemiBold and Plex Mono Medium (OFL,
+# src/fonts/IBMPlex-OFL.txt), the same files the app bundles (meshsonar repo assets/fonts). Set PLEX_DIR to that folder.
+if [[ -n ${PLEX_DIR:-} ]]; then
+  [[ $(sha "$PLEX_DIR/IBMPlexSans-SemiBold.ttf") == c51119b25f4a296da2b66edf3201b9aa1735091ed7efc1fca0313346f3851a4d ]] || { echo "Plex Sans mismatch" >&2; exit 1; }
+  [[ $(sha "$PLEX_DIR/IBMPlexMono-Medium.ttf") == 98fbd727aae340b236955879dabed4d991aac9e8e90b3b2a67ce4a59221cc97c ]] || { echo "Plex Mono mismatch" >&2; exit 1; }
+  for size in 11 13 15; do
+    for face in "sans IBMPlexSans-SemiBold" "mono IBMPlexMono-Medium"; do
+      set -- $face
+      "${conv[@]}" --no-compress --bpp 4 --size "$size" --font "$PLEX_DIR/$2.ttf" -r "$TEXT,0x2212" --format lvgl \
+        --lv-include lvgl.h -o "$work/ms_plex_$1_$size.c" --lv-font-name "ms_plex_$1_$size" >/dev/null
+      perl -pi -e "s#\Q$PLEX_DIR/\E##g; s#\Q$work/\E##g" "$work/ms_plex_$1_$size.c"
+      cp "$work/ms_plex_$1_$size.c" "$out/"
+    done
+  done
+fi
 echo "fonts written to $out (sources in $src)"

@@ -2,7 +2,7 @@
 
 ## Unreleased
 - Drive uploads: a Smart pinging discover that a repeater answered now uploads as heard (that repeater as a one-hop
-  echo, outcome "echo"), the same as the radio's own map, the MeshSonar app 1.0.11 and MeshMapper. Up to 2.2.1 it
+  echo, outcome "echo"), the same as the radio's own map, the MeshSonar app 1.0.12 and MeshMapper. Up to 2.2.1 it
   uploaded as "no reply", so meshsonar.com counted it as not heard; the server now repairs those uploads too.
 
 ## 2.2.1 (2026-12-11): new map icons and names

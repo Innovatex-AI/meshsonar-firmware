@@ -122,6 +122,8 @@ public:
   void markRead(uint8_t conv_kind, const uint8_t* key);
   void markAllRead();
   void deleteConversation(uint8_t conv_kind, const uint8_t* key);
+  bool deleteMessage(uint32_t msg_id);   // one message (2.2.0, as the app's Delete): hidden here for good; a DM still
+                                         // being retried stops trying; a resend of it by the sender is not shown again
 
   bool sendDM(const uint8_t* key_prefix, const char* text);
   bool sendChannel(int channel_idx, const char* text);

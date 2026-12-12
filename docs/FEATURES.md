@@ -638,19 +638,20 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 
 ### DM auto-retry (src/ui/MSRetry.h, UITask::sendAttempt / checkTimeouts)
 - Settings > Direct messages > **Auto-retry DMs** (with Confirm delivery twice, named so on site, app and radio since 2.3; it was Extra ACKs for DMs) (default On, NVS `msui/dmretry`).
-- On: up to 3 tries on the contact's stored route (direct), then the route is forgotten (`resetPathTo`) and up to 2 floods.
-  A contact with no stored route gets the 2 floods only. If a route comes back after a flood, the next try goes direct
-  again (still at most 3 direct and 2 flood). Wait before each next try: MeshCore's own timeout estimate +20 %, times
-  1, 1.5, 2, 2.5, 3 for tries 1-5, plus 0-25 % random jitter. No ACK after the last try: "Not delivered".
+- On (2.3, 2026-12-12): exactly the official MeshCore app's policy (v1.51) and the phone app's (`lib/chat/outbox.dart`):
+  up to 8 tries. Tries 1-4 go the way MeshCore chooses (direct on the stored route, flood when there is none); before
+  try 5 the route is forgotten once (`resetPathTo`, only when one is stored); tries 5-8 follow (floods unless a reply
+  brought a new route). Each try waits MeshCore's own timeout estimate x 1.2, plus 0-1 s at random before the next try.
+  No ACK after the last try: "Not delivered". A text over 158 bytes gets 4 tries (tries 5+ need 2 bytes for the attempt
+  byte), as on the phone.
 - Off: one try (direct if a route is stored, else flood), then "Not delivered" after the wait.
-- Before 0.4: always 3 tries, the third forgetting the route and flooding, each waiting the estimate +20 %.
-- Every try and "Send again" keep the message's timestamp and text, so a receiver that already has it drops the repeat
-  (MeshSonar and the phone apps dedupe on sender timestamp + text). MeshCore's attempt number goes up on every try (on
-  Send again too), so each packet is new on the air and has its own ACK; attempt numbers above 3 travel in an extra byte
-  that needs 2 bytes of room, so a text over 158 bytes stops at 4 tries and its Send again gets a new timestamp.
-- Bubble while trying: "direct 2/3", "flood 1/2" ("sent direct" / "sent by flood" with auto-retry off). Details: Tries
-  ("3 direct, 1 flood · auto-retry: up to 3 direct, then 2 flood"), seconds left until the next try or Not delivered,
-  the route used. Serial prints one `DM <name> try N ...` line per try.
+- 0.4 to 2.2: 3 tries on the route, a reset, 2 floods, waits growing x1 to x3 with 0-25 % jitter. Before 0.4: 3 tries.
+- Every try keeps the message's timestamp and text, so a receiver that already has it drops the repeat; MeshCore's
+  attempt number goes up on every try, so each packet is new on the air and has its own ACK. "Send again" on a failed
+  message is a new send (new timestamp, tries from the first), as the official app's and the phone's Try again.
+- Bubble while trying: "try 3 of 8 · direct" ("sent direct" / "sent by flood" on the first try or with auto-retry off).
+  Details: Tries ("3 direct, 1 flood · up to 8 tries (4, then a route reset and 4 more)"), seconds left until the next
+  try or Not delivered, the route used. Serial prints one `DM <name> try N ...` line per try.
 
 ### Channel "Heard N" (UITask::onRawRx), checked
 - Counts every repeat of our post heard in the 2 minutes after sending (decrypted, timestamp and text match), like the

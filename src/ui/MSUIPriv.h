@@ -1,5 +1,6 @@
 // Shared internals of the MeshSonar UI (MSUI.cpp and the screen modules MSUIChat, MSUINodes, MSUITools).
 #pragma once
+#include "MSUtf8.h"
 #include "MSUI.h"
 #include "UITask.h"
 #include "MSDisplay.h"
@@ -248,8 +249,13 @@ void request_rebuild();                        // rebuild every screen on the ne
 void compose_open_with(const char* to_name, const char* initial);
 // compose overlay (MSUI.cpp) used by the thread
 void compose_open_for_thread(const char* to_name);
-// the thread module sends what was typed
-void thread_send_text(const char* text);
+// the thread module sends what was typed; false = the radio refused it at once (the text stays in the field)
+bool thread_send_text(const char* text);
+// the open chat's draft ("" for none) and saving it (empty clears it); its byte limit (channels: minus "<name>: ")
+const char* thread_draft();
+void thread_draft_save(const char* text);
+int thread_max_bytes();
+
 // the newest message heard in the open chat (for "{hops} hops" / "SNR {snr}" quick replies); false = none yet
 bool thread_last_rx(int8_t& snr4, uint8_t& hops);
 // Drive tab controls on the map page (MSUIDrive.cpp)

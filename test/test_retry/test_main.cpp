@@ -1,4 +1,5 @@
-// Native tests: DM retry policy (src/ui/MSRetry.h, used by UITask::sendAttempt and checkTimeouts).
+// Native tests: DM retry policy (src/ui/MSRetry.h, used by UITask::sendAttempt and checkTimeouts). Since 2.3 the policy
+// is the official MeshCore app's and the phone app's: 4 tries, one route reset, 4 more; estimate x 1.2 + 0-1 s.
 #include <unity.h>
 #include "MSRetry.h"
 
@@ -13,19 +14,14 @@ void test_timeout_is_estimate_plus_20_percent() {
   TEST_ASSERT_EQUAL_UINT32(13, timeoutFor(11));
 }
 
-void test_waits_grow_with_jitter() {
-  // base 6000: x1, x1.5, x2, x2.5, x3 and 0-25 % jitter on top
-  TEST_ASSERT_EQUAL_UINT32(6000, waitFor(5000, 0, 0));
-  TEST_ASSERT_EQUAL_UINT32(9000, waitFor(5000, 1, 0));
-  TEST_ASSERT_EQUAL_UINT32(12000, waitFor(5000, 2, 0));
-  TEST_ASSERT_EQUAL_UINT32(15000, waitFor(5000, 3, 0));
-  TEST_ASSERT_EQUAL_UINT32(18000, waitFor(5000, 4, 0));
-  TEST_ASSERT_EQUAL_UINT32(18000, waitFor(5000, 9, 0));          // capped at try 5
-  TEST_ASSERT_EQUAL_UINT32(6000 + 1494, waitFor(5000, 0, 255));  // max jitter: 255/1024 of the base
-  TEST_ASSERT_EQUAL_UINT32(6000 + 1494, waitFor(5000, 0, 0xFFFFFFFFu));
-  for (uint32_t r = 0; r < 1000; r += 37) {
-    uint32_t w = waitFor(5000, 2, r * 2654435761u);
-    TEST_ASSERT_TRUE(w >= 12000 && w <= 12000 + 1500);
+void test_wait_is_estimate_x12_plus_up_to_1s() {
+  // every try waits the same (no growth), then 0-1 s at random (official v1.51, phone app RetryPolicy.jitterMs)
+  TEST_ASSERT_EQUAL_UINT32(6000, waitFor(5000, 0));
+  TEST_ASSERT_EQUAL_UINT32(7000, waitFor(5000, 1000));
+  TEST_ASSERT_EQUAL_UINT32(6000, waitFor(5000, 1001));
+  for (uint32_t r = 0; r < 5000; r += 37) {
+    uint32_t w = waitFor(5000, r * 2654435761u);
+    TEST_ASSERT_TRUE(w >= 6000 && w <= 7000);
   }
 }
 
@@ -42,62 +38,74 @@ void test_millis_wrap() {
   TEST_ASSERT_EQUAL(RETRY, decide(true, 0x00001000u + 3000, sent, 6000));
 }
 
-void test_flags_pack_keeps_deleted_bit() {
-  Cycle c = { 3, 2, true };
+void test_flags_pack_keeps_deleted_bit_and_reads_old_messages() {
+  Cycle c = { 8, true };
   uint8_t f = pack(0x01, c);
   TEST_ASSERT_EQUAL_UINT8(0x01, f & 0x01);
   Cycle u = unpack(f);
-  TEST_ASSERT_EQUAL(3, u.direct); TEST_ASSERT_EQUAL(2, u.flood); TEST_ASSERT_TRUE(u.no_auto);
-  Cycle z = {}; TEST_ASSERT_EQUAL_UINT8(0x01, pack(f, z));   // a new cycle clears the counts, keeps "deleted"
-  TEST_ASSERT_EQUAL(0, tries(unpack(0)));                    // messages saved before 0.4: no counts
+  TEST_ASSERT_EQUAL(8, u.tries); TEST_ASSERT_TRUE(u.no_auto);
+  Cycle z = {}; TEST_ASSERT_EQUAL(0, unpack(pack(f, z)).tries);   // a new cycle clears the count, keeps "deleted"
+  TEST_ASSERT_EQUAL_UINT8(0x01, pack(f, z) & 0x01);
+  TEST_ASSERT_EQUAL(0, tries(unpack(0)));                          // saved before 0.4: no counts
+  TEST_ASSERT_EQUAL(5, tries(unpack((uint8_t)((2 << 2) | (3 << 4)))));   // 0.4-2.2: 2 floods + 3 direct
+  for (uint8_t t = 0; t <= 15; t++) { Cycle x = { t, false }; TEST_ASSERT_EQUAL(t, unpack(pack(0, x)).tries); }
 }
 
-// simulate UITask: the route stays known, no ACK ever arrives
-static int run_cycle(bool route_known, bool no_auto, int* directs, int* floods, int* resets) {
+// simulate UITask: no ACK ever arrives, the radio keeps a route until it is reset
+static int run_cycle(bool route_known, bool no_auto, int len, int* directs, int* floods, int* resets) {
   Cycle c = {}; c.no_auto = no_auto;
   *directs = *floods = *resets = 0;
   bool known = route_known;
-  for (int guard = 0; guard < 20; guard++) {
-    Plan p = next(c, known);
+  for (int guard = 0; guard < 30; guard++) {
+    Plan p = next(c, known, len);
     if (p == P_FAIL) break;
     if (p == P_RESET_FLOOD) { (*resets)++; known = false; }   // resetPathTo: MeshCore floods from now on
-    bool flood = !known;
-    if (flood) (*floods)++; else (*directs)++;
-    count(c, flood);
-    known = route_known && !(*resets);   // no path return arrives (no ACK), so the route stays forgotten
+    if (known) (*directs)++; else (*floods)++;
+    count(c);
   }
   return *directs + *floods;
 }
 
-void test_policy_route_known() {
+void test_policy_route_known() {   // 4 direct, one reset, 4 floods: 8 tries, as the official app
   int d, f, r;
-  TEST_ASSERT_EQUAL(5, run_cycle(true, false, &d, &f, &r));
-  TEST_ASSERT_EQUAL(3, d); TEST_ASSERT_EQUAL(2, f); TEST_ASSERT_EQUAL(1, r);
+  TEST_ASSERT_EQUAL(8, run_cycle(true, false, 10, &d, &f, &r));
+  TEST_ASSERT_EQUAL(4, d); TEST_ASSERT_EQUAL(4, f); TEST_ASSERT_EQUAL(1, r);
 }
 
-void test_policy_no_route() {
+void test_policy_no_route() {   // the radio floods every try; no reset (there is no route to forget)
   int d, f, r;
-  TEST_ASSERT_EQUAL(2, run_cycle(false, false, &d, &f, &r));
-  TEST_ASSERT_EQUAL(0, d); TEST_ASSERT_EQUAL(2, f); TEST_ASSERT_EQUAL(0, r);
+  TEST_ASSERT_EQUAL(8, run_cycle(false, false, 10, &d, &f, &r));
+  TEST_ASSERT_EQUAL(0, d); TEST_ASSERT_EQUAL(8, f); TEST_ASSERT_EQUAL(0, r);
 }
 
 void test_policy_auto_off_one_try() {
   int d, f, r;
-  TEST_ASSERT_EQUAL(1, run_cycle(true, true, &d, &f, &r));
+  TEST_ASSERT_EQUAL(1, run_cycle(true, true, 10, &d, &f, &r));
   TEST_ASSERT_EQUAL(1, d);
-  TEST_ASSERT_EQUAL(1, run_cycle(false, true, &d, &f, &r));
+  TEST_ASSERT_EQUAL(1, run_cycle(false, true, 10, &d, &f, &r));
   TEST_ASSERT_EQUAL(1, f);
 }
 
-void test_route_learned_after_a_flood_goes_direct() {
+void test_long_text_gets_the_four_tries_that_fit() {   // over 158 bytes: no room for the 5th try's attempt byte
+  int d, f, r;
+  TEST_ASSERT_EQUAL(4, run_cycle(true, false, 160, &d, &f, &r));
+  TEST_ASSERT_EQUAL(0, r);
   Cycle c = {};
-  TEST_ASSERT_EQUAL(P_SEND, next(c, false)); count(c, true);    // flood 1
-  TEST_ASSERT_EQUAL(P_SEND, next(c, true));  count(c, false);   // a path came back: direct 1
-  TEST_ASSERT_EQUAL(P_SEND, next(c, true));  count(c, false);
-  TEST_ASSERT_EQUAL(P_SEND, next(c, true));  count(c, false);   // direct 3
-  TEST_ASSERT_EQUAL(P_RESET_FLOOD, next(c, true)); count(c, true);   // flood 2 (forget the route)
+  TEST_ASSERT_EQUAL(4, maxTries(c, 159));
+  TEST_ASSERT_EQUAL(8, maxTries(c, 158));
+  for (uint32_t a = 0; a < 8; a++) TEST_ASSERT_TRUE(attemptFits(a, 158));
+}
+
+void test_route_learned_after_a_flood_goes_on() {
+  Cycle c = {};
+  TEST_ASSERT_EQUAL(P_SEND, next(c, false)); count(c);    // try 1 floods (no route)
+  TEST_ASSERT_EQUAL(P_SEND, next(c, true));  count(c);    // a path came back: the radio goes direct
+  TEST_ASSERT_EQUAL(P_SEND, next(c, true));  count(c);
+  TEST_ASSERT_EQUAL(P_SEND, next(c, true));  count(c);    // try 4
+  TEST_ASSERT_EQUAL(P_RESET_FLOOD, next(c, true)); count(c);   // try 5: the one reset, then flood
+  for (int i = 0; i < 3; i++) { TEST_ASSERT_EQUAL(P_SEND, next(c, false)); count(c); }
   TEST_ASSERT_EQUAL(P_FAIL, next(c, false));
-  TEST_ASSERT_EQUAL(5, tries(c));
+  TEST_ASSERT_EQUAL(8, tries(c));
 }
 
 void test_attempt_fits_meshcore_extra_byte() {
@@ -109,38 +117,39 @@ void test_attempt_fits_meshcore_extra_byte() {
   TEST_ASSERT_FALSE(attemptFits(256, 10));
 }
 
-void test_full_timing_five_tries() {
-  // estimate 5 s, no jitter, polled every 500 ms like UITask: waits 6, 9, 12, 15, 18 s -> fails after 60 s + polls
+void test_full_timing_eight_tries() {
+  // estimate 5 s, no jitter, polled every 500 ms like UITask: 8 waits of 6 s, each noticed on the next poll
   Cycle c = {}; bool known = true; uint32_t now = 0, sent = 0; int sends = 0;
-  Plan p = next(c, known); count(c, false); sends++;
-  uint32_t timeout = waitFor(5000, tries(c) - 1, 0);
+  next(c, known); count(c); sends++;
+  uint32_t timeout = waitFor(5000, 0);
   bool failed = false;
   while (!failed && now < 200000) {
     now += 500;
     if (decide(true, now, sent, timeout) != RETRY) continue;
-    p = next(c, known);
+    Plan p = next(c, known);
     if (p == P_FAIL) { failed = true; break; }
     if (p == P_RESET_FLOOD) known = false;
-    count(c, !known); sends++; sent = now;
-    timeout = waitFor(5000, tries(c) - 1, 0);
+    count(c); sends++; sent = now;
+    timeout = waitFor(5000, 0);
   }
   TEST_ASSERT_TRUE(failed);
-  TEST_ASSERT_EQUAL(5, sends);
-  TEST_ASSERT_EQUAL_UINT32(62500, now);   // 6.5 + 9.5 + 12.5 + 15.5 + 18.5 s (each timeout noticed on the next poll)
+  TEST_ASSERT_EQUAL(8, sends);
+  TEST_ASSERT_EQUAL_UINT32(52000, now);   // 8 x 6.5 s
 }
 
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_timeout_is_estimate_plus_20_percent);
-  RUN_TEST(test_waits_grow_with_jitter);
+  RUN_TEST(test_wait_is_estimate_x12_plus_up_to_1s);
   RUN_TEST(test_decide_waits_until_timeout);
   RUN_TEST(test_millis_wrap);
-  RUN_TEST(test_flags_pack_keeps_deleted_bit);
+  RUN_TEST(test_flags_pack_keeps_deleted_bit_and_reads_old_messages);
   RUN_TEST(test_policy_route_known);
   RUN_TEST(test_policy_no_route);
   RUN_TEST(test_policy_auto_off_one_try);
-  RUN_TEST(test_route_learned_after_a_flood_goes_direct);
+  RUN_TEST(test_long_text_gets_the_four_tries_that_fit);
+  RUN_TEST(test_route_learned_after_a_flood_goes_on);
   RUN_TEST(test_attempt_fits_meshcore_extra_byte);
-  RUN_TEST(test_full_timing_five_tries);
+  RUN_TEST(test_full_timing_eight_tries);
   return UNITY_END();
 }

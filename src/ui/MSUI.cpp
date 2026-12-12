@@ -918,6 +918,8 @@ static const QuickMsg QUICK[] = {
 static const int QUICK_N = sizeof(QUICK) / sizeof(QUICK[0]);
 static lv_obj_t *k_qrow = nullptr, *k_qpanel = nullptr;
 static lv_obj_t *k_send = nullptr, *k_qbtn = nullptr;   // Send / OK / Join, and (landscape) the quick-message button
+static bool k_for_chat = false;     // the field holds a chat message (its draft is saved on close), not a prompt
+static lv_obj_t* k_left = nullptr;   // bytes left in this message, shown from 30 left (the phone shows its count at 20)
 
 // Fill the placeholders. false = a value is not known here (the phrase is then not offered).
 static bool quick_expand(const char* in, char* out, size_t n) {
@@ -940,7 +942,38 @@ static bool quick_expand(const char* in, char* out, size_t n) {
   return true;
 }
 
-static void compose_close() { lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
+// Closing a message keeps what was typed as that chat's draft (it comes back when the chat's compose opens again).
+static void compose_close() {
+  if (k_mode == 0 && k_for_chat && k_ta) thread_draft_save(lv_textarea_get_text(k_ta));
+  lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
+}
+
+// The byte limit, kept as you type (MeshCore counts bytes: an accented letter takes 2, most emoji 4; before 2.3 the field
+// counted 150 characters, so a message with emoji passed and was then cut mid-letter). Past the limit the last
+// characters typed or pasted are taken off again, with a short note.
+static bool k_trimming = false;
+static void compose_bytes_update() {
+  if (!k_left || !k_ta) return;
+  if (k_mode != 0) { lv_obj_add_flag(k_left, LV_OBJ_FLAG_HIDDEN); return; }
+  int max = thread_max_bytes();
+  const char* t = lv_textarea_get_text(k_ta);
+  int used = (int)strlen(t);
+  if (used > max && !k_trimming) {
+    k_trimming = true;
+    size_t keep = MSUtf8::fitLen(t, (size_t)max);
+    char buf[168]; utf8_copy(buf, t, keep + 1 < sizeof(buf) ? keep + 1 : sizeof(buf));
+    lv_textarea_set_text(k_ta, buf);
+    k_trimming = false;
+    used = (int)strlen(lv_textarea_get_text(k_ta));
+    toast("Message full", "A radio message holds 160 bytes. Accents take 2, emoji 4.", -1);
+  }
+  int left = max - used;
+  if (left > 30) { lv_obj_add_flag(k_left, LV_OBJ_FLAG_HIDDEN); return; }
+  lv_obj_remove_flag(k_left, LV_OBJ_FLAG_HIDDEN);
+  lv_label_set_text_fmt(k_left, "%d", left);
+  lv_obj_set_style_text_color(k_left, C(left <= 10 ? C_DANGER : C_MUTED), 0);
+}
+static void ta_changed_cb(lv_event_t* e) { (void)e; if (!k_trimming) compose_bytes_update(); }
 
 static void compose_send() {
   const char* txt = lv_textarea_get_text(k_ta);
@@ -953,7 +986,12 @@ static void compose_send() {
     if (k_done) k_done(buf);
     return;
   }
-  if (txt && *txt) thread_send_text(txt);
+  if (txt && *txt && !thread_send_text(txt)) {
+    // refused at once (the contact or channel is gone, or the radio's queue is full): keep the text, say so
+    toast("Not sent", "Your radio could not take it. The text is kept: try Send again.", -1);
+    refresh_page(P_THREAD, true);
+    return;
+  }
   lv_textarea_set_text(k_ta, "");
   compose_close();
   refresh_page(P_THREAD, true);
@@ -1053,11 +1091,17 @@ static void compose_open(lv_event_t* e) {
     if (k_mode == 1) lv_obj_remove_flag(k_eye, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(k_eye, LV_OBJ_FLAG_HIDDEN);
     if (lv_obj_get_child(k_eye, 0)) lv_label_set_text(lv_obj_get_child(k_eye, 0), k_reveal ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
   }
-  lv_obj_set_width(k_to, SW - 50 - (k_mode == 1 || !portrait() ? 116 : 72));
+  int to_w = SW - 50 - (k_mode == 1 || !portrait() ? 116 : 72);
+  if (k_mode == 0 && k_left) {   // room for the bytes-left count between the recipient and the buttons
+    to_w -= 30;
+    lv_obj_set_pos(k_left, 50 + to_w + 2, portrait() ? 11 : 9);
+  }
+  lv_obj_set_width(k_to, to_w);
   lv_textarea_set_one_line(k_ta, k_mode != 0);   // a message takes new lines; a password or name is one line
   if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Password" : (k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
+  compose_bytes_update();
   if (k_qrow) { if (k_mode != 0) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); }
   if (k_qbtn) { if (k_mode != 0) lv_obj_add_flag(k_qbtn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qbtn, LV_OBJ_FLAG_HIDDEN); }
   if (k_mode == 0) quick_fill();
@@ -1232,20 +1276,21 @@ bool hold_console(const char* arg) {
 }
 
 void compose_open_with(const char* to_name, const char* initial) {
-  k_mode = 0;
+  k_mode = 0; k_for_chat = true;
   strncpy(k_toname, to_name ? to_name : "", sizeof(k_toname) - 1);
   lv_textarea_set_text(k_ta, initial ? initial : "");
   compose_open(nullptr);
 }
 
 void compose_open_for_thread(const char* to_name) {
-  k_mode = 0;
+  k_mode = 0; k_for_chat = true;
   strncpy(k_toname, to_name ? to_name : "", sizeof(k_toname) - 1);
+  lv_textarea_set_text(k_ta, thread_draft());   // this chat's draft, never another chat's
   compose_open(nullptr);
 }
 
 void promptPassword(const char* title, const char* note, bool note_is_error, const char* initial, void (*done)(const char* text)) {
-  k_mode = 1;
+  k_mode = 1; k_for_chat = false;
   strncpy(k_title, title ? title : "", sizeof(k_title) - 1); k_title[sizeof(k_title) - 1] = 0;
   strlcpy(k_note, note ? note : "", sizeof(k_note));
   k_note_err = note_is_error; k_reveal = false;
@@ -1255,7 +1300,7 @@ void promptPassword(const char* title, const char* note, bool note_is_error, con
 }
 
 void promptText(const char* title, const char* initial, void (*done)(const char* text)) {
-  k_mode = 2;
+  k_mode = 2; k_for_chat = false;
   strncpy(k_title, title ? title : "", sizeof(k_title) - 1); k_title[sizeof(k_title) - 1] = 0;
   k_done = done;
   lv_textarea_set_text(k_ta, initial ? initial : "");
@@ -1332,6 +1377,10 @@ static void build_compose() {
   lv_label_set_long_mode(k_to, LV_LABEL_LONG_DOT);
   k_send = button(k_overlay, 64, bar_h, C_ACCENT, C_ON_ACCENT, "Send", compose_send_cb, nullptr);
   lv_obj_set_pos(k_send, SW - 68, por ? 3 : 2);
+  k_left = label(k_overlay, &ms_font_11, C_MUTED, "");
+  lv_obj_set_width(k_left, 26);
+  lv_obj_set_style_text_align(k_left, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_add_flag(k_left, LV_OBJ_FLAG_HIDDEN);
   if (!por) {
     k_qbtn = button(k_overlay, 40, bar_h, C_ACCENT_CT, C_ON_ACCENT_CT, LV_SYMBOL_LIST, quick_more_cb, nullptr);
     lv_obj_set_pos(k_qbtn, SW - 112, 2);
@@ -1348,7 +1397,8 @@ static void build_compose() {
   lv_obj_set_pos(k_ta, 4, ta_y);
   lv_obj_set_size(k_ta, SW - 8, ta_h);
   lv_textarea_set_one_line(k_ta, k_mode != 0);
-  lv_textarea_set_max_length(k_ta, 150);
+  lv_textarea_set_max_length(k_ta, 160);   // characters; the byte limit is kept by compose_bytes_update
+  lv_obj_add_event_cb(k_ta, ta_changed_cb, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_textarea_set_placeholder_text(k_ta, "Message");
   lv_obj_set_style_text_font(k_ta, &ms_font_13, 0);
   lv_obj_set_style_bg_color(k_ta, C(C_SURF_HI), 0);
@@ -1809,8 +1859,8 @@ static void apply_rotation(int r) {
   rot = r;
   static const lv_display_rotation_t R[4] = { LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270 };
   bool kb_open = k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
-  char draft[160] = "";
-  if (kb_open) strncpy(draft, lv_textarea_get_text(k_ta), sizeof(draft) - 1);
+  char draft[168] = "";
+  if (kb_open) utf8_copy(draft, lv_textarea_get_text(k_ta), sizeof(draft));
   lv_display_set_rotation(disp, R[r]);
   build_ui();
   if (kb_open) { lv_textarea_set_text(k_ta, draft); compose_open(nullptr); }
@@ -1995,8 +2045,8 @@ void loop() {
   if (rebuild_pending) {   // font size or theme changed: rebuild every screen (never from inside an LVGL event)
     rebuild_pending = false;
     bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
-    char draft[160] = "";
-    if (kb_open) strncpy(draft, lv_textarea_get_text(k_ta), sizeof(draft) - 1);
+    char draft[168] = "";
+    if (kb_open) utf8_copy(draft, lv_textarea_get_text(k_ta), sizeof(draft));
     // a theme change: LVGL's own theme (scrollbars, default widget parts) takes the new accent, and the banner on the
     // top layer is made again in the new colours the next time it shows
     lv_display_set_theme(disp, lv_theme_default_init(disp, C(C_ACCENT), C(C_BEACON), true, &ms_font_13));

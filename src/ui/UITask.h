@@ -32,7 +32,7 @@ struct MSMessage {
   uint8_t  flags;         // bit0 deleted; outgoing DM: bit1 auto-retry off, bits 2-3 floods, bits 4-5 direct tries (MSRetry)
   int8_t   snr4;          // incoming: SNR x4
   uint8_t  hops;
-  uint8_t  key[6];        // DM/room/CLI: contact key prefix; channel: key[0] = channel index
+  uint8_t  key[6];        // DM/room/CLI: contact key prefix; channel: key[0] = channel index, key[1..5] = channel tag (2.3+, 0 before)
   char     peer[32];      // contact or channel name
   char     sender[24];    // channel: who wrote it
   char     text[164];
@@ -80,6 +80,10 @@ public:
 
   void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
              void* mesh, uint32_t ble_pin, const char* fw_version, const char* fw_build_date);
+  // Channel history follows the channel, not the slot number: a channel message is shown in slot key[0] only while
+  // that slot still holds the channel it was written in (tag in key[1..5]; untagged pre-2.3 messages stay with the slot).
+  static bool chanCurrent(const MSMessage* m);
+  static bool chanTag(int idx, uint8_t out[5]);
 
   // MeshCore 1.19 removed MyMesh::getRecentlyHeard() and MyMesh::advert(); the UI keeps the same table itself
   // (same eviction and order as 1.18's advert_paths) and builds the advert the way 1.18 did.
@@ -178,6 +182,7 @@ private:
   uint32_t _disc_started_ms = 0;
 
   MSMessage* pushMessage();
+  MSMessage* ringTake();
   MSMessage* findById(uint32_t id);
   void persistAdd(const MSMessage& m);
   void persistUpdate(const MSMessage& m);

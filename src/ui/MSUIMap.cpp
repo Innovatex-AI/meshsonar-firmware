@@ -7,6 +7,7 @@
 // Where a zoom level has no tile the parent tile is shown enlarged (up to 4 levels), so the map never goes blank
 // inside the pack's wider coverage.
 #include "MSUIPriv.h"
+#include "MSUnits.h"
 #include "MSMapPack.h"
 #include "MSWifi.h"
 #include "MSHandoff.h"
@@ -278,21 +279,16 @@ static void map_update_scale() {
   if (!m_scale) return;
   double lat, lon; world_to_ll(mcx, mcy, mz, lat, lon);
   double m_per_px = 40075016.686 * cos(lat * M_PI / 180.0) / world_n();
-  // feet and miles, as the app and site (2.1.0): round steps in feet up to 1000 ft, then miles
-  static const float ft_steps[] = { 20, 50, 100, 200, 500, 1000 };
-  static const float mi_steps[] = { 0.25f, 0.5f, 1, 2, 5, 10, 20, 50, 100, 200 };
-  float best_m = ft_steps[0] * 0.3048f; int m = 0;   // m: an id for the step (feet when < 10000, else miles x 10000)
-  for (float f : ft_steps) { if (f * 0.3048f / m_per_px > 90) break; best_m = f * 0.3048f; m = (int)f; }
-  for (float mi : mi_steps) { if (mi * 1609.344f / m_per_px > 90) break; best_m = mi * 1609.344f; m = 10000 + (int)(mi * 100); }
+  // the radio's units (Settings > Display > Distances): feet then miles, or metres then km
+  char t[16];
+  float best_m = MSUnits::scaleStep(m_per_px, 90, t, sizeof(t));
+  int m = (int)lroundf(best_m * 10) + (MSUnits::metric() ? 1 : 0);   // an id for the step (and the unit)
   int px = (int)lround(best_m / m_per_px);
   if (px < 4) px = 4;
   static int last_m = 0;
   if (px == m_scale_px && m == last_m) return;
   m_scale_px = px; last_m = m;
   lv_obj_set_width(m_scale, px);
-  char t[16];
-  if (m >= 10000) { float mi = (m - 10000) / 100.0f; if (mi < 1) snprintf(t, sizeof(t), "%.2g mi", mi); else snprintf(t, sizeof(t), "%d mi", (int)mi); }
-  else snprintf(t, sizeof(t), "%d ft", m);
   lv_label_set_text(m_scale_lbl, t);
 }
 static void style_follow_btn() {
@@ -945,7 +941,7 @@ static void dist_text(double lat, double lon, char* out, size_t n) {
   double brg = atan2(dx, dy) * 180.0 / M_PI;
   if (brg < 0) brg += 360.0;
   const char* d = dirs[(int)floor((brg + 22.5) / 45.0) & 7];
-  char ds[16]; fmt_us_dist(ds, sizeof(ds), km * 1000.0); snprintf(out, n, " · %s %s", ds, d);
+  char ds[16]; fmt_dist_m(ds, sizeof(ds), km * 1000.0); snprintf(out, n, " · %s %s", ds, d);
 }
 
 // a node has a stored path (Trace goes out along it and back), and is a kind that answers a trace

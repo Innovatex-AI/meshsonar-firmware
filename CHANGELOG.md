@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (messaging round): messages like the MeshCore app
+## Unreleased
+- Drive uploads: a Smart pinging discover that a repeater answered now uploads as heard (that repeater as a one-hop
+  echo, outcome "echo"), the same as the radio's own map, the MeshSonar app 1.0.12 and MeshMapper. Up to 2.2.1 it
+  uploaded as "no reply", so meshsonar.com counted it as not heard; the server now repairs those uploads too.
+
+Messages, like the MeshCore app (messaging round)
 Built on MeshCore companion v1.19.0 (unmodified). Same flash layout; the saved messages file keeps its format.
 
 - Auto-retry now works like the MeshCore app (v1.51): up to 4 tries by the known route, then the route is reset and

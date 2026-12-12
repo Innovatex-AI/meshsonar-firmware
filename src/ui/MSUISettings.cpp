@@ -15,6 +15,7 @@ void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE 
 #include "MSNetStats.h"
 #include "MSMapNet.h"
 #include "MSHomeData.h"
+#include "MSUnits.h"
 #include <Preferences.h>
 #include <math.h>
 #include <stdarg.h>
@@ -172,6 +173,7 @@ void settings_load() {
     T->setAutoRetry(p.getBool("dmretry", true));   // Auto-retry DMs (MSRetry), default On
     p.end();
   }
+  MSUnits::load();
   apply_time_zone();
   fonts_apply(font_large);
   notify_load();
@@ -282,7 +284,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[42];
+static lv_obj_t* st_val[43];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
 static lv_obj_t *st_body = nullptr, *st_title = nullptr;
@@ -428,6 +430,15 @@ static void st_cb(lv_event_t* e) {
     case 17: showPage(P_LINK); return;
     case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
     case 14: clock_24 = !clock_24; save_settings(); refresh_page(P_SETTINGS, false); return;
+    case 42: {   // Distances: Automatic follows the region (Canadian regions use km), like the site's Display menu
+      static const char* const UN[3] = { "Automatic (km in Canadian regions)", "Miles and feet", "Kilometres and metres" };
+      pickList("Distances", UN, 3, (int)MSUnits::pref(), [](int i) {
+        if (i < 0 || i == (int)MSUnits::pref()) return;
+        MSUnits::setPref((MSUnits::Pref)i);
+        request_rebuild();   // every distance on every page is redrawn in the new unit
+      });
+      return;
+    }
     case 34: {   // colour theme: a list, since the names say what each is for
       static const char* const TH[3] = { "Dark", "Amber night (red and amber, no blue)", "High contrast (white on black)" };
       pickList("Theme", TH, 3, theme_id, [](int i) { if (i >= 0 && i != theme_id) theme_set(i); });
@@ -469,8 +480,8 @@ static void st_cb(lv_event_t* e) {
 // LVGL switch in the accent colour (the whole row is the touch target, the switch only shows the state). When title
 // and value do not fit on one line (long values, Large text, portrait) the row grows to two lines, title above and
 // value under it, so nothing ever overlaps.
-static lv_obj_t *st_ttl[42], *st_row[42], *st_sw[42];
-static int8_t st_two[42];
+static lv_obj_t *st_ttl[43], *st_row[43], *st_sw[43];
+static int8_t st_two[43];
 static int st_rh1 = 44, st_rh2 = 46;
 static lv_obj_t* st_grp = nullptr;   // the group card rows are added to (nullptr: the next row starts one)
 static int rw() { return SW - 12 - 2 * BORDER_W; }   // row width inside a group card
@@ -700,7 +711,7 @@ static void st_fill() {
   if (st_back_btn) { if (st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
   // the title moves left when there is no back arrow (it stayed indented where the hidden arrow was)
   if (st_title) lv_obj_align(lv_obj_get_parent(st_title), LV_ALIGN_LEFT_MID, st_cat < 0 ? 10 : 46, 0);
-  for (int i = 0; i < 42; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
+  for (int i = 0; i < 43; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
   for (int i = 0; i < NCATS; i++) st_tv[i] = nullptr;
   st_about = nullptr; st_grp = nullptr;
   lv_obj_clean(st_body);
@@ -729,7 +740,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 2:   // Messages
       section(body, "DIRECT MESSAGES");
-      row(body, 35, "Auto-retry DMs", true); row(body, 12, "Extra ACKs for DMs", true);
+      row(body, 35, "Auto-retry DMs", true); row(body, 12, "Confirm delivery twice", true);
       note(body, "A channel's own flood scope: open the channel and use its menu.");
       break;
     case 3:   // MeshSonar
@@ -740,6 +751,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 4:   // Display
       section(body, "SCREEN"); row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
       section(body, "SLEEP"); row(body, 1, "Screen turns off after"); row(body, 19, "Idle screen");
+      section(body, "UNITS"); row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
       section(body, "TOUCH AND ROTATION"); row(body, 2, "Rotation"); row(body, 28, "Touch sensitivity");
       section(body, "SECURITY"); row(body, 4, "Lock screen PIN", true);
       break;
@@ -749,8 +761,8 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 6:   // Privacy
       section(body, "POSITION");
-      row(body, 7, "Position in my announcements", true);
-      section(body, "WHO CAN READ MY TELEMETRY");
+      row(body, 7, "Share position in announces", true);
+      section(body, "WHO CAN REQUEST MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "CONTACTS"); row(body, 8, "Add new contacts");
       break;
@@ -819,7 +831,7 @@ static void st_tile_values() {
   } else snprintf(b, sizeof(b), "Sharing off");
   lbl_set(st_tv[3], b);
   // Display: theme and brightness
-  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), D->getBrightness() * 100 / 255, clock_24 ? "24h" : "12h"); lbl_set(st_tv[4], b);
+  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), D->getBrightness() * 100 / 255, MSUnits::metric() ? "km" : "mi"); lbl_set(st_tv[4], b);
   // Sounds and alerts: the notification settings (MSUINotify saves them in NVS "msntf"; read at most every 5 s)
   {
     static uint32_t read_at = 0; static bool alerts = true;
@@ -836,12 +848,12 @@ static void st_tile_values() {
   }
   // Privacy: position in adverts
   lbl_set(st_tv[6], p->advert_loc_policy ? "Position shared" : "Position hidden");
-  // Clock and battery: the zone's abbreviation now (CST / CDT), the clock format (always 24 h)
+  // Clock and battery: the zone's abbreviation now (CST / CDT) and the clock format (it said "24 h" whatever was set)
   {
     char z[8] = ""; time_t tt = clock_set() ? (time_t)rtc_clock.getCurrentTime() : time(nullptr);
     struct tm lt; localtime_r(&tt, &lt); strftime(z, sizeof(z), "%Z", &lt);
     if (!clock_set()) snprintf(b, sizeof(b), "%s · not set", z[0] ? z : TZ_NAMES[tz_idx]);
-    else snprintf(b, sizeof(b), "%s · 24 h", z[0] ? z : TZ_NAMES[tz_idx]);
+    else snprintf(b, sizeof(b), "%s · %s", z[0] ? z : TZ_NAMES[tz_idx], clock_24 ? "24 h" : "12 h");
     lbl_set(st_tv[7], b);
   }
   // Device: firmware version and battery
@@ -922,11 +934,13 @@ void refresh_settings() {
   sv(38, MSUplink::shareModeName(MSUplink::shareMode()));
   sv(39, "v" MS_FW_VERSION);
   sv(41, "Radio, connections, memory");
+  { const char* un = MSUnits::pref() == MSUnits::AUTO ? (MSUnits::metric() ? "Automatic · km" : "Automatic · miles") : MSUnits::prefName(MSUnits::pref());
+    sv(42, un); }
   // switch rows show their state (the value text stays set for the console and for "Fixed")
   sw_set(4, lock_set); sw_set(5, T->bleOn()); sw_set(7, p->advert_loc_policy != 0); sw_set(12, p->multi_acks != 0);
   sw_set(13, channel_banners); sw_set(14, clock_24); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
   sw_set(25, fem_on(), fem_adjustable());
-  for (int i = 0; i < 42; i++) fit_row(i);
+  for (int i = 0; i < 43; i++) fit_row(i);
   st_tile_values();
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   char ab[220];

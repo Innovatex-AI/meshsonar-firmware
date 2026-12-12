@@ -14,6 +14,7 @@
 #include "MSNetGate.h"
 #include "MSCmd.h"
 #include "MSPingNotes.h"
+#include "MSUnits.h"
 #include "MSNetStats.h"
 #include <target.h>
 #include <MeshCore.h>
@@ -1076,11 +1077,11 @@ static void drive_loop(uint32_t now) {
   int32_t to_due = (int32_t)(due_ms - now);
   if (to_due > 0) {
     if (result_ms && now - result_ms < 5000) return;   // keep "Heard by N" up for a moment
-    if (metres_to_go > 0) set_status("Next ping in %ld s, move %d ft more", (long)((to_due + 999) / 1000), (int)lround(metres_to_go * 3.28084));
+    if (metres_to_go > 0) set_status("Next ping in %ld s, move %d %s more", (long)((to_due + 999) / 1000), MSUnits::shortValue(metres_to_go), MSUnits::shortUnit());
     else set_status("Next ping in %ld s", (long)((to_due + 999) / 1000));
     return;
   }
-  if (metres_to_go > 0) { set_status("Move %d ft more", (int)lround(metres_to_go * 3.28084)); return; }   // feet, like every distance on the radio
+  if (metres_to_go > 0) { set_status("Move %d %s more", MSUnits::shortValue(metres_to_go), MSUnits::shortUnit()); return; }   // feet or metres (Distances)
   do_ping(false, now);
 }
 

@@ -637,7 +637,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 ## 0.4 Phase 5 (2026-12-03): messaging and radio
 
 ### DM auto-retry (src/ui/MSRetry.h, UITask::sendAttempt / checkTimeouts)
-- Settings > Direct messages > **Auto-retry DMs** (with Extra ACKs for DMs, moved there from Device and advanced) (default On, NVS `msui/dmretry`).
+- Settings > Direct messages > **Auto-retry DMs** (with Confirm delivery twice, named so on site, app and radio since 2.3; it was Extra ACKs for DMs) (default On, NVS `msui/dmretry`).
 - On (2.3, 2026-12-12): exactly the official MeshCore app's policy (v1.51) and the phone app's (`lib/chat/outbox.dart`):
   up to 8 tries. Tries 1-4 go the way MeshCore chooses (direct on the stored route, flood when there is none); before
   try 5 the route is forgotten once (`resetPathTo`, only when one is stored); tries 5-8 follow (floods unless a reply

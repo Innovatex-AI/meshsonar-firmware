@@ -1,6 +1,7 @@
 // MeshSonar touch UI (LVGL 9). Screens follow the MeshSonar Firmware mockups. Works in all four orientations:
 // LVGL rotates the frame in software and maps touches through the same rotation, so touch always follows the UI.
 #include "MSUIPriv.h"
+#include "MSUnits.h"
 #include "MSIcons.h"
 #include "MSCmd.h"
 #include "MSBrokers.h"
@@ -2155,12 +2156,7 @@ void screenshot() {
 
 }  // namespace MSUI
 
-// distances in US units, as the app and site show them: feet up to a tenth of a mile, then miles
+// distances in the radio's units (Settings > Display > Distances, MSUnits.h), the same steps as the app and site
 namespace MSUI {
-void fmt_us_dist(char* out, size_t n, double m) {
-  double mi = m / 1609.344;
-  if (mi < 0.1) snprintf(out, n, "%d ft", (int)(m * 3.28084 + 0.5));
-  else if (mi < 10) snprintf(out, n, "%.1f mi", mi);
-  else snprintf(out, n, "%d mi", (int)(mi + 0.5));
-}
+void fmt_dist_m(char* out, size_t n, double m) { MSUnits::dist(out, n, m); }
 }   // namespace MSUI

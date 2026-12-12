@@ -8,6 +8,7 @@
 // The engine is src/drive/MSDrive.* (pings on #wardriving, echoes, SPIFFS log, upload to MeshSonar with the radio's
 // own driver key); this file only shows it.
 #include "MSUIPriv.h"
+#include "MSUnits.h"
 #include "MSDrive.h"
 #include "MSWifi.h"
 #include "MSUplink.h"
@@ -181,7 +182,7 @@ static void fmt_dur(char* o, size_t n, uint32_t s) {
   else snprintf(o, n, "%uh %02um", (unsigned)(s / 3600), (unsigned)(s % 3600 / 60));
 }
 static void fmt_km(char* o, size_t n, uint32_t m) {
-  fmt_us_dist(o, n, (double)m);
+  fmt_dist_m(o, n, (double)m);
 }
 
 // a repeater named from your contacts when its path hash matches one (1-3 bytes of its key)
@@ -328,12 +329,12 @@ static void drive_sheet_fill() {
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   };
   snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
-  fmt_us_dist(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
+  fmt_dist_m(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
   snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping, longer while repeats arrive", a);
   row(3, LV_SYMBOL_WIFI, "Upload while driving", "To MeshSonar over Wi-Fi", s.upload_live ? "On" : "Off");
   snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving and on Wi-Fi", a);
   row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "After each ping: how well a repeater hears you", s.two_way ? "On" : "Off");
-  if (s.home_radius_m) fmt_us_dist(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
+  if (s.home_radius_m) fmt_dist_m(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
   row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads near home (set where you are now)", a);
   row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Covered spots: a quiet check of nearby repeaters, no flood. Gaps get a full ping", s.smart ? "On" : "Off");
   row(11, LV_SYMBOL_BELL, "MeshSonar notes", "First and last ping, and about one every 15 min, carry your area's map link", s.notes ? "On" : "Off");
@@ -414,18 +415,15 @@ bool drive_snr_weak(int8_t snr4) {
 }
 static uint32_t snr_color(int8_t snr4) { return drive_snr_weak(snr4) ? C_BEACON : C_GOOD; }
 
-static void fmt_mi(char* o, size_t n, uint32_t m) {
-  float mi = m / 1609.344f;
-  if (mi < 10) snprintf(o, n, "%.1f mi", mi); else snprintf(o, n, "%.0f mi", mi);
-}
+static void fmt_mi(char* o, size_t n, uint32_t m) { MSUnits::trip(o, n, (double)m); }   // miles or km (Distances)
 // speed from the last two track points (GPS positions the engine logged), when they are under 30 s apart
-static bool speed_mph(float& out) {
+static bool speed_mps(float& out) {
   int n = MSDrive::pointCount();
   if (MSDrive::state() == MSDrive::IDLE || n < 2) return false;
   MSDrive::Point a, b;
   if (!MSDrive::point(n - 2, a) || !MSDrive::point(n - 1, b) || b.ts <= a.ts || b.ts - a.ts > 30) return false;
   double d = MSDriveExport::distME6(a.lat_e6, a.lon_e6, b.lat_e6, b.lon_e6);
-  out = (float)(d / (b.ts - a.ts) * 2.23694);
+  out = (float)(d / (b.ts - a.ts));
   return true;
 }
 // contact (repeater) whose key starts with these 1-3 hash bytes
@@ -688,7 +686,7 @@ static void live_tick() {
   else if (!lv.gps_fix || lv.fix_old) { snprintf(nv, sizeof(nv), "GPS"); nc = C_BEACON; }
   else if (lv.listening) { snprintf(nv, sizeof(nv), "now"); nc = C_ACCENT; }
   else if (lv.next_in_s >= 0) { snprintf(nv, sizeof(nv), "%d s", lv.next_in_s); snprintf(nk, sizeof(nk), "next"); }
-  else if (lv.metres_to_go > 0) { fmt_us_dist(nv, sizeof(nv), lv.metres_to_go); snprintf(nk, sizeof(nk), "to go"); }
+  else if (lv.metres_to_go > 0) { fmt_dist_m(nv, sizeof(nv), lv.metres_to_go); snprintf(nk, sizeof(nk), "to go"); }
   else snprintf(nv, sizeof(nv), "—");
   if (!on) { hc = sc = C_MUTED; }   // not driving: the last drive's figures greyed
 
@@ -1005,7 +1003,7 @@ static void stats_tick() {
                   set_fig(sc_val[0], sc_sub[0], a, pct_color(st.heard_pct), b); }
   else set_fig(sc_val[0], sc_sub[0], "—", C_MUTED, on ? "no pings yet" : "no drive yet");
   fmt_mi(a, sizeof(a), st.distance_m);
-  if (st.duration_s >= 60 && st.distance_m > 0) snprintf(b, sizeof(b), "%.0f mph avg", st.distance_m / (float)st.duration_s * 2.23694f);
+  if (st.duration_s >= 60 && st.distance_m > 0) { char sp[16]; MSUnits::speed(sp, sizeof(sp), st.distance_m / (double)st.duration_s); snprintf(b, sizeof(b), "%s avg", sp); }
   else snprintf(b, sizeof(b), "%s", st.duration_s < 60 ? "under a minute" : "not moved");
   set_fig(sc_val[1], sc_sub[1], MSDrive::startedAt() ? a : "—", C_TEXT, MSDrive::startedAt() ? b : "no drive yet");
   int nr = MSDrive::repeaterCount(), nnew = 0;
@@ -1363,9 +1361,9 @@ void drive_ui_tick(bool force) {
   if (on) { fmt_dur(du, sizeof(du), st.duration_s); fmt_mi(mi, sizeof(mi), st.distance_m); snprintf(a, sizeof(a), "%s · %s · %s", pz ? "Paused" : "Drive", du, mi); }
   else snprintf(a, sizeof(a), "Map");   // v2: one Map tab; the title says Drive while driving
   lbl_set(d_title, a); lbl_color(d_title, pz ? C_BEACON : C_TEXT);
-  float mph;
+  float mps;
   if (!lv.gps_fix) { snprintf(a, sizeof(a), "no GPS fix"); lbl_color(d_right, C_BEACON); }
-  else if (speed_mph(mph)) { snprintf(a, sizeof(a), LV_SYMBOL_GPS " %.0f mph", mph); lbl_color(d_right, C_GOOD); }
+  else if (speed_mps(mps)) { char sp[16]; MSUnits::speed(sp, sizeof(sp), mps); snprintf(a, sizeof(a), LV_SYMBOL_GPS " %s", sp); lbl_color(d_right, C_GOOD); }
   else { snprintf(a, sizeof(a), LV_SYMBOL_GPS " fix"); lbl_color(d_right, C_GOOD); }
   lbl_set(d_right, a);
   lv_indev_t* in = lv_indev_get_next(nullptr);

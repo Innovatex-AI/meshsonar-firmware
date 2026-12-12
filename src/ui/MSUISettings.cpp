@@ -399,7 +399,7 @@ static void st_cb(lv_event_t* e) {
     }
     case 31: scope_pick_default(); return;   // MSUIScope.cpp: None, known regions, type one, find regions nearby
     case 35: T->setAutoRetry(!T->autoRetry()); save_settings();
-      toast("Auto-retry DMs", T->autoRetry() ? "On: 3 tries on the stored route, then 2 floods" : "Off: one try, then Not delivered (hold it to send again)", -1);
+      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (hold it to send again)", -1);
       break;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
     case 10: n.telemetry_mode_loc = next_mode(p->telemetry_mode_loc); send_other(&n); break;

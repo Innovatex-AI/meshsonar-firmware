@@ -28,6 +28,45 @@ static int conv_n = 0;
 static lv_obj_t* nc_list;
 static int t_unread_open = 0;     // unread in this chat when it was opened: the "N new" line and where the view starts
 static bool t_scroll_unread = false;
+// The view goes to the newest message when the chat opens and after you send; otherwise a refresh (an ACK, a repeat
+// heard, a retry, a message in another chat) keeps the place you scrolled back to (before 2.3 every refresh jumped down).
+static bool t_to_bottom = true;
+
+// One draft per chat (before 2.3 one shared field: text left in one chat turned up in the next). Kept in RAM until sent;
+// the 12 most recently used chats keep theirs.
+struct ThreadDraft { uint8_t kind; uint8_t key[6]; char text[164]; uint32_t used; };
+static ThreadDraft t_drafts[12];
+static uint32_t t_draft_clock = 0;
+static ThreadDraft* draft_slot(bool create) {
+  ThreadDraft* oldest = &t_drafts[0];
+  for (auto& d : t_drafts) {
+    if (d.used && d.kind == t_kind && (t_kind == 1 ? d.key[0] == t_key[0] : memcmp(d.key, t_key, 6) == 0)) return &d;
+    if (d.used < oldest->used) oldest = &d;
+  }
+  if (!create) return nullptr;
+  memset(oldest, 0, sizeof(*oldest));
+  oldest->kind = (uint8_t)t_kind; memcpy(oldest->key, t_key, 6);
+  return oldest;
+}
+const char* thread_draft() { ThreadDraft* d = draft_slot(false); return d ? d->text : ""; }
+void thread_draft_save(const char* text) {
+  bool empty = !text || !*text;
+  ThreadDraft* d = draft_slot(!empty);
+  if (!d) return;
+  if (empty) { d->used = 0; d->text[0] = 0; return; }
+  utf8_copy(d->text, text, sizeof(d->text));
+  d->used = ++t_draft_clock;
+}
+
+// Longest text this chat takes, in bytes (MeshCore MAX_TEXT_LEN 160). A channel post goes out as "<your name>: <text>",
+// so the name and ": " come off, as on the phone (ChatService.maxTextBytes).
+int thread_max_bytes() {
+  if (t_kind == 1) {
+    int n = (int)strlen(T->prefs()->node_name);
+    return 160 - (n == 0 ? 32 : n) - 2;
+  }
+  return 160;
+}
 static lv_obj_t* t_menu = nullptr;
 
 bool thread_is_open(int kind, const uint8_t* key) {
@@ -40,6 +79,7 @@ void open_thread(int kind, const uint8_t* key, const char* name) {
   strncpy(t_name, name ? name : "", sizeof(t_name) - 1); t_name[sizeof(t_name) - 1] = 0;
   t_unread_open = T->unreadFor(kind, key);
   t_scroll_unread = t_unread_open > 0;
+  t_to_bottom = true;
   T->markRead(kind, key);
   showPage(P_THREAD);
 }
@@ -55,7 +95,7 @@ bool thread_last_rx(int8_t& snr4, uint8_t& hops) {
     const MSMessage* m = T->message(i);
     if (m->flags & 1) continue;
     bool in = t_kind == 0 ? ((m->kind == MK_DM_IN || m->kind == MK_ROOM_IN) && memcmp(m->key, t_key, 6) == 0)
-                          : (m->kind == MK_CH_IN && m->key[0] == t_key[0]);
+                          : (m->kind == MK_CH_IN && m->key[0] == t_key[0] && UITask::chanCurrent(m));
     if (!in) continue;
     snr4 = m->snr4; hops = m->hops;
     return true;
@@ -63,9 +103,12 @@ bool thread_last_rx(int8_t& snr4, uint8_t& hops) {
   return false;
 }
 
-void thread_send_text(const char* text) {
-  if (thread_is_repeater()) T->sendCLI(t_key, text);   // a repeater's thread is its command line
-  else if (t_kind == 0) T->sendDM(t_key, text); else T->sendChannel(t_key[0], text);
+// False when the radio refused it at once (no such contact or channel any more, no room in the radio's queue): the
+// compose field then keeps the text.
+bool thread_send_text(const char* text) {
+  t_to_bottom = true;
+  if (thread_is_repeater()) return T->sendCLI(t_key, text);   // a repeater's thread is its command line
+  return t_kind == 0 ? T->sendDM(t_key, text) : T->sendChannel(t_key[0], text);
 }
 
 // ------------------------------------------------------------------ conversation list
@@ -131,12 +174,11 @@ static void out_state(const MSMessage* m, const char*& icon, uint32_t& col, char
     default: {   // out, waiting for the ACK: the first try, or MSRetry working through its tries
       MSRetry::Cycle cy = MSRetry::unpack(m->flags);
       bool flood = m->status == MS_SENT_FLOOD;
+      // "try 3 of 8", as the phone app's "Waiting for confirmation (try 3 of 8)"
       if (cy.no_auto || MSRetry::tries(cy) <= 1) snprintf(txt, n, "sent %s · waiting · %s", flood ? "by flood" : "direct", clk);
       else {
         icon = MSI_REFRESH; col = C_AREA_RADIO;
-        if (!flood) snprintf(txt, n, "retrying %d of %d, then flood", cy.direct, MSRetry::MAX_DIRECT);
-        else if (cy.flood < MSRetry::MAX_FLOOD) snprintf(txt, n, "retrying by flood %d of %d", cy.flood, MSRetry::MAX_FLOOD);
-        else snprintf(txt, n, "last try by flood (%d of %d)", cy.flood, MSRetry::MAX_FLOOD);
+        snprintf(txt, n, "try %d of %d · %s", MSRetry::tries(cy), MSRetry::maxTries(cy, strlen(m->text)), flood ? "by flood" : "direct");
       }
     }
   }
@@ -447,13 +489,16 @@ static void show_details(const MSMessage* m) {
       else d_row(c, "Status", st, m->status == MS_FAILED ? C_DANGER : C_TEXT);
       { MSRetry::Cycle cy = MSRetry::unpack(m->flags);
         if (MSRetry::tries(cy) == 0) snprintf(v, sizeof(v), "%d", m->attempt + 1);   // sent before 0.4
-        else if (cy.no_auto) snprintf(v, sizeof(v), "%d direct, %d flood · auto-retry off (1 try)", cy.direct, cy.flood);
-        else snprintf(v, sizeof(v), "%d direct, %d flood · auto-retry: up to %d direct, then %d flood", cy.direct, cy.flood, MSRetry::MAX_DIRECT, MSRetry::MAX_FLOOD);
+        else if (cy.no_auto) snprintf(v, sizeof(v), "%d · auto-retry off (1 try)", cy.tries);
+        else if (MSRetry::maxTries(cy, strlen(m->text)) > MSRetry::MAX_DIRECT)
+          snprintf(v, sizeof(v), "%d of %d (%d, then a route reset and %d more)", cy.tries, MSRetry::maxTries(cy, strlen(m->text)), MSRetry::MAX_DIRECT,
+                   MSRetry::maxTries(cy, strlen(m->text)) - MSRetry::MAX_DIRECT);
+        else snprintf(v, sizeof(v), "%d of %d (a text over 158 bytes gets 4)", cy.tries, MSRetry::MAX_DIRECT);
         d_row(c, "Tries", v);
         if (m->status == MS_SENT_DIRECT || m->status == MS_SENT_FLOOD) {
           int32_t left = (int32_t)(m->sent_ms + m->timeout_ms - millis());
           if (left > 0) { snprintf(v, sizeof(v), "%.0f s (then %s)", left / 1000.0f,
-                                   MSRetry::next(cy, the_mesh.lookupContactByPubKey(m->key, 6) && the_mesh.lookupContactByPubKey(m->key, 6)->out_path_len != OUT_PATH_UNKNOWN) == MSRetry::P_FAIL ? "Not delivered" : "the next try"); d_row(c, "Waiting for the ACK", v); }
+                                   MSRetry::next(cy, the_mesh.lookupContactByPubKey(m->key, 6) && the_mesh.lookupContactByPubKey(m->key, 6)->out_path_len != OUT_PATH_UNKNOWN, strlen(m->text)) == MSRetry::P_FAIL ? "Not delivered" : "the next try"); d_row(c, "Waiting for the ACK", v); }
         } }
       if (x && x->route == 2) {
         if (x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, false); d_row(c, "Route: direct, by these repeaters", v); }
@@ -625,6 +670,10 @@ void refresh_thread() {
   if (need_login) lv_obj_remove_flag(t_login, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
 
   T->markRead(t_kind, t_key);
+  // where the reader is: at the newest message (follow new ones) or scrolled back (stay there)
+  bool at_bottom = t_to_bottom || lv_obj_get_scroll_bottom(t_list) <= 8;
+  int32_t keep_y = lv_obj_get_scroll_y(t_list);
+  t_to_bottom = false;
   lv_obj_clean(t_list);
   const int RW = SW - 12;               // row width inside the list padding
   int shown = 0, bw = SW * 78 / 100;    // bubble max width
@@ -636,7 +685,7 @@ void refresh_thread() {
     for (int i = 0; i < T->messageCount(); i++) {
       const MSMessage* m = T->message(i);
       if (m->flags & 1) continue;
-      bool in = t_kind == 0 ? ((m->kind == MK_DM_IN || m->kind == MK_ROOM_IN) && memcmp(m->key, t_key, 6) == 0) : (m->kind == MK_CH_IN && m->key[0] == t_key[0]);
+      bool in = t_kind == 0 ? ((m->kind == MK_DM_IN || m->kind == MK_ROOM_IN) && memcmp(m->key, t_key, 6) == 0) : (m->kind == MK_CH_IN && m->key[0] == t_key[0] && UITask::chanCurrent(m));
       if (in) in_total++;
     }
   for (int i = 0; i < T->messageCount(); i++) {
@@ -648,7 +697,7 @@ void refresh_thread() {
       if (!ok || memcmp(m->key, t_key, 6) != 0) continue;
       mine = m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT;
     }
-    else { if ((m->kind != MK_CH_IN && m->kind != MK_CH_OUT) || m->key[0] != t_key[0]) continue; mine = m->kind == MK_CH_OUT; }
+    else { if ((m->kind != MK_CH_IN && m->kind != MK_CH_OUT) || m->key[0] != t_key[0] || !UITask::chanCurrent(m)) continue; mine = m->kind == MK_CH_OUT; }
     // day separator
     if (m->ts > 1700000000UL) {
       time_t tt = m->ts; struct tm lt; localtime_r(&tt, &lt);
@@ -744,7 +793,8 @@ void refresh_thread() {
   }
   lv_obj_update_layout(t_list);
   if (t_scroll_unread && new_line) { lv_obj_scroll_to_view(new_line, LV_ANIM_OFF); t_scroll_unread = false; }
-  else lv_obj_scroll_to_y(t_list, LV_COORD_MAX, LV_ANIM_OFF);
+  else if (at_bottom) lv_obj_scroll_to_y(t_list, LV_COORD_MAX, LV_ANIM_OFF);
+  else lv_obj_scroll_to_y(t_list, keep_y, LV_ANIM_OFF);
 }
 
 // ------------------------------------------------------------------ new chat: contacts, join channels

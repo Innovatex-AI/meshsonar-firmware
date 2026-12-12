@@ -9,6 +9,7 @@
 #include "MSUIPriv.h"
 #include "MSCmd.h"
 #include "MSUplink.h"
+#include "MSNetStats.h"
 #include "MSIcons.h"
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/sensors/LPPDataHelpers.h>
@@ -488,6 +489,8 @@ void refresh_nodes() {
 
 // ------------------------------------------------------------------ contact page
 static uint8_t cd_pub[32]; static bool cd_valid = false;
+static lv_obj_t *cd_check, *cd_check_word, *cd_check_lbl;   // MeshSonar check-up card (repeaters and rooms)
+static uint32_t cd_seen_ck = 0;
 static lv_obj_t *cd_title, *cd_sub, *cd_facts, *cd_actions, *cd_res, *cd_res_lbl, *cd_res_btns, *cd_admin, *cd_admin_grid, *cd_more, *cd_trace_vis;
 enum View { V_NONE, V_LOGIN, V_STATUS, V_TELEMETRY, V_NEIGHBOURS, V_TRACE, V_CONSOLE, V_OWNER };
 static int cd_view = V_NONE;
@@ -509,6 +512,7 @@ void open_contact(const uint8_t* prefix) {
   if (!cd_valid || memcmp(cd_pub, c->id.pub_key, 32) != 0) cd_view = V_NONE;
   memcpy(cd_pub, c->id.pub_key, 32); cd_valid = true;
   cd_sig = 0;   // rebuild the buttons for this contact
+  if (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_ROOM) MSNetStats::requestCheckup(c->id.pub_key);
   showPage(P_CONTACT);
 }
 
@@ -664,6 +668,17 @@ void build_contact() {
   cd_facts = label(body, &ms_font_11, C_TEXT, "");
   lv_obj_set_width(cd_facts, SW - 12);
   lv_label_set_long_mode(cd_facts, LV_LABEL_LONG_WRAP);
+  // the website's and app's Check-up card: verdict, headline, what to do (left edge in the verdict colour)
+  cd_check = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
+  lv_obj_set_style_pad_all(cd_check, 8, 0);
+  lv_obj_set_style_border_side(cd_check, LV_BORDER_SIDE_LEFT, 0);
+  lv_obj_set_style_border_width(cd_check, 3, 0);
+  flex(cd_check, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  cd_check_word = label(cd_check, &ms_font_11, C_MUTED, "");
+  cd_check_lbl = label(cd_check, &ms_font_11, C_TEXT, "");
+  lv_obj_set_width(cd_check_lbl, SW - 31);
+  lv_label_set_long_mode(cd_check_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
   cd_actions = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_actions, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_row(cd_actions, 5, 0);
@@ -899,6 +914,35 @@ static uint32_t action_sig(const ContactInfo* c, bool li, bool admin, bool req_o
   return h;
 }
 
+// MeshSonar's check-up of this repeater or room (MSNetStats::checkup), in the same words as the website and the app
+static void refresh_check(const ContactInfo* c) {
+  bool show = c && (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_ROOM);
+  const MSNetStats::Checkup& k = MSNetStats::checkup();
+  cd_seen_ck = k.seq;
+  if (!show || memcmp(k.pub, c->id.pub_key, 32) != 0 || k.state == 0) { lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN); return; }
+  lv_obj_clear_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
+  uint32_t col = C_MUTED; const char* word = "Not heard yet";
+  if (!strcmp(k.verdict, "healthy")) { col = C_GOOD; word = "Healthy"; }
+  else if (!strcmp(k.verdict, "attention")) { col = C_BEACON; word = "Needs a look"; }
+  else if (!strcmp(k.verdict, "down")) { col = C_DANGER; word = "Down"; }
+  char w[48], t[340];
+  t[0] = 0;
+  switch (k.state) {
+    case 1: snprintf(w, sizeof(w), "Check-up: waiting for Wi-Fi"); col = C_MUTED; break;
+    case 2: snprintf(w, sizeof(w), "Check-up: checking..."); col = C_MUTED; break;
+    case 4: snprintf(w, sizeof(w), "Check-up: not on MeshSonar"); snprintf(t, sizeof(t), "No MeshSonar listener has heard it yet."); col = C_MUTED; break;
+    case 5: snprintf(w, sizeof(w), "Check-up: could not reach MeshSonar"); col = C_MUTED; break;
+    default:
+      snprintf(w, sizeof(w), "Check-up: %s", word);
+      snprintf(t, sizeof(t), "%s%s%s", k.headline, k.fix[0] ? "\nWhat to do: " : "", k.fix);
+  }
+  set_text(cd_check_word, w);
+  lv_obj_set_style_text_color(cd_check_word, C(col), 0);
+  set_text(cd_check_lbl, t);
+  if (t[0]) lv_obj_clear_flag(cd_check_lbl, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(cd_check_lbl, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_style_border_color(cd_check, C(col), 0);
+}
+
 void refresh_contact() {
   ContactInfo* c = cd_contact();
   if (!c) { lv_label_set_text(cd_title, "Contact removed"); lv_label_set_text(cd_sub, ""); return; }
@@ -952,6 +996,7 @@ void refresh_contact() {
            heard, path, snr, pos, c->id.pub_key[0], c->id.pub_key[1], c->id.pub_key[2], c->id.pub_key[3], c->id.pub_key[4], c->id.pub_key[5],
            c->isFav() ? " · favourite" : "");
   set_text(cd_facts, facts);
+  refresh_check(c);
 
   // buttons: request buttons off while a request is queued or on the air (MeshCore keeps one pending)
   bool req_ok = !MSCmd::busy() && !ping_active(cd_pub);
@@ -1306,7 +1351,7 @@ void nodes_loop(uint32_t now) {
   if (cur_page == P_CONTACT && cd_valid) {
     int secs = cd_countdown();
     // refresh as soon as an answer arrives (or a countdown second passes), not only on the 2 s timer
-    if (MSCmd::seq() != cd_seen_seq || T->changeSeq() != cd_seen_tseq || secs != cd_seen_secs) { cd_seen_secs = secs; refresh_contact(); }
+    if (MSCmd::seq() != cd_seen_seq || T->changeSeq() != cd_seen_tseq || secs != cd_seen_secs || MSNetStats::checkup().seq != cd_seen_ck) { cd_seen_secs = secs; refresh_contact(); }
   } else if (cur_page == P_DISCOVER) {
     static bool was_running = false;
     bool r = dv_running();

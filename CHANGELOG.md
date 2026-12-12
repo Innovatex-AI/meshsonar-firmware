@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 (2026-12-12): messages like the MeshCore app, repeater check-up, distances in miles or km
 - Repeater check-up: a repeater's or room's contact page now opens with MeshSonar's check-up, the same one meshsonar.com
   and the MeshSonar app show: Healthy, Needs a look, Down or Not heard yet, one plain line on why, and what to do about the
   worst problem (read over Wi-Fi from `GET /v1/nodes/<key>/checkup`, for the radio's MeshSonar region).
@@ -15,7 +15,7 @@
   in announces** (was Position in my announcements), **Who can request my telemetry**.
 - Settings > Clock and battery said "24 h" on its tile even with the 12-hour clock; it now says what is set.
 
-Messages, like the MeshCore app (messaging round)
+Messages, like the MeshCore app:
 Built on MeshCore companion v1.19.0 (unmodified). Same flash layout; the saved messages file keeps its format.
 
 - Auto-retry now works like the MeshCore app (v1.51): up to 4 tries by the known route, then the route is reset and

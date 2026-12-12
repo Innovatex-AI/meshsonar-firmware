@@ -7,6 +7,7 @@
 #include "MSUplink.h"
 #include "MSHandoff.h"
 #include "MSRetry.h"
+#include "MSUtf8.h"
 #include "MSCmd.h"
 #include "MSScopes.h"
 #include "MSTcp.h"
@@ -58,6 +59,7 @@ extern MyMesh the_mesh;
 #endif
 
 #define MS_MAX_MESSAGES 300
+#define MS_CHAT_KEEP 200   // chats (DMs, rooms, commands, notes) may keep up to this many of the 300 when channels are busy
 static const char* MSG_PATH = "/msgs.bin";
 static const char* READ_PATH = "/msread.bin";
 static const size_t MSG_FILE_MAX = 420 * 1024;
@@ -168,11 +170,31 @@ const MSMessage* UITask::message(int i) const {
   return &_msgs[(start + i) % MS_MAX_MESSAGES];
 }
 
-MSMessage* UITask::pushMessage() {
+// The ring is shared by chats and channels. Before 2.3 a busy Public channel pushed DMs out of it. Now, when the ring
+// is full and its oldest entry is a chat line, the oldest deleted or channel message goes instead (the older entries
+// move up one), as long as chats hold fewer than MS_CHAT_KEEP. Used for new messages and when loading the saved file.
+MSMessage* UITask::ringTake() {
+  if (_msg_count == MS_MAX_MESSAGES) {
+    const MSMessage* o = message(0);
+    if (!(o->flags & 1) && convKindOf(o->kind) == 0) {
+      int chats = 0, victim = -1;
+      for (int i = 0; i < _msg_count; i++) {
+        const MSMessage* x = message(i);
+        if (!(x->flags & 1) && convKindOf(x->kind) == 0) chats++; else if (victim < 0) victim = i;
+      }
+      if (victim > 0 && chats < MS_CHAT_KEEP)
+        for (int k = victim; k > 0; k--) *(MSMessage*) message(k) = *message(k - 1);
+    }
+  }
   MSMessage* m = &_msgs[_msg_head];
-  memset(m, 0, sizeof(*m));
   _msg_head = (_msg_head + 1) % MS_MAX_MESSAGES;
   if (_msg_count < MS_MAX_MESSAGES) _msg_count++;
+  return m;
+}
+
+MSMessage* UITask::pushMessage() {
+  MSMessage* m = ringTake();
+  memset(m, 0, sizeof(*m));
   m->id = _next_id++;
   _seq++;
   return m;
@@ -226,10 +248,7 @@ void UITask::loadStore() {
     int t = f.read();
     if (t == 'M') {
       if (f.read((uint8_t*)&tmp, sizeof(tmp)) != sizeof(tmp)) break;
-      MSMessage* m = &_msgs[_msg_head];
-      *m = tmp;
-      _msg_head = (_msg_head + 1) % MS_MAX_MESSAGES;
-      if (_msg_count < MS_MAX_MESSAGES) _msg_count++;
+      *ringTake() = tmp;
       if (tmp.id > max_id) max_id = tmp.id;
     } else if (t == 'U') {
       uint8_t u[15];
@@ -255,11 +274,37 @@ uint8_t UITask::convKindOf(uint8_t k) {
   switch (k) { case MK_CH_IN: case MK_CH_OUT: return 1; case MK_DM_IN: case MK_DM_OUT: case MK_ROOM_IN: case MK_CLI_IN: case MK_CLI_OUT: case MK_NOTE: return 0; default: return 255; }
 }
 
+// Tag = first 5 bytes of SHA-256 over the channel secret (never the secret itself: the store is a plain file). Cached
+// per slot and recomputed when the slot's secret changes (a channel removed and another added in its place).
+static uint8_t s_ct_secret[MAX_GROUP_CHANNELS][sizeof(((mesh::GroupChannel*)0)->secret)];
+static uint8_t s_ct_tag[MAX_GROUP_CHANNELS][5];
+static bool s_ct_ok[MAX_GROUP_CHANNELS];
+bool UITask::chanTag(int idx, uint8_t out[5]) {
+  ChannelDetails d;
+  if (idx < 0 || idx >= MAX_GROUP_CHANNELS || !the_mesh.getChannel(idx, d) || d.name[0] == 0) return false;
+  if (!s_ct_ok[idx] || memcmp(s_ct_secret[idx], d.channel.secret, sizeof(s_ct_secret[idx])) != 0) {
+    memcpy(s_ct_secret[idx], d.channel.secret, sizeof(s_ct_secret[idx]));
+    mesh::Utils::sha256(s_ct_tag[idx], 5, d.channel.secret, sizeof(d.channel.secret));
+    bool zero = true; for (int i = 0; i < 5; i++) if (s_ct_tag[idx][i]) zero = false;
+    if (zero) s_ct_tag[idx][0] = 1;   // all zeros means "untagged"
+    s_ct_ok[idx] = true;
+  }
+  memcpy(out, s_ct_tag[idx], 5);
+  return true;
+}
+
+bool UITask::chanCurrent(const MSMessage* m) {
+  static const uint8_t none[5] = { 0, 0, 0, 0, 0 };
+  if (memcmp(m->key + 1, none, 5) == 0) return true;
+  uint8_t t[5];
+  return chanTag(m->key[0], t) && memcmp(m->key + 1, t, 5) == 0;
+}
+
 bool UITask::convMatch(const MSMessage* m, uint8_t ck, const uint8_t* key) {
   if (m->flags & 1) return false;
   uint8_t k = convKindOf(m->kind);
   if (k != ck) return false;
-  return ck == 1 ? m->key[0] == key[0] : memcmp(m->key, key, 6) == 0;
+  return ck == 1 ? m->key[0] == key[0] && chanCurrent(m) : memcmp(m->key, key, 6) == 0;
 }
 
 uint32_t UITask::readMark(uint8_t kind, const uint8_t* key) const {
@@ -337,6 +382,7 @@ int UITask::unread() const {
     const MSMessage* m = message(i);
     if (m->flags & 1) continue;
     if (m->kind != MK_DM_IN && m->kind != MK_CH_IN && m->kind != MK_ROOM_IN) continue;
+    if (m->kind == MK_CH_IN && !chanCurrent(m)) continue;
     uint8_t ck = convKindOf(m->kind);
     if (m->id > readMark(ck, m->key)) n++;
   }
@@ -351,12 +397,14 @@ int UITask::conversations(MSConv* out, int max, bool include_empty_channels) {
     if (m->flags & 1) continue;
     uint8_t ck = convKindOf(m->kind);
     if (ck == 255) continue;
+    if (ck == 1 && !chanCurrent(m)) continue;   // written in a channel this slot no longer holds
     bool seen = false;
     for (int j = 0; j < n; j++)
       if (out[j].kind == ck && (ck == 1 ? out[j].key[0] == m->key[0] : memcmp(out[j].key, m->key, 6) == 0)) { seen = true; break; }
     if (seen) continue;
     MSConv& c = out[n++];
     c.kind = ck; memcpy(c.key, m->key, 6);
+    if (ck == 1) memset(c.key + 1, 0, 5);   // a channel conversation is named by its slot
     strncpy(c.name, m->peer, 31); c.name[31] = 0;
     if (ck == 0) { ContactInfo* ci = the_mesh.lookupContactByPubKey(m->key, 6); if (ci) { strncpy(c.name, ci->name, 31); if (ci->type == ADV_TYPE_ROOM) c.kind = 0; } }
     bool mine = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT || m->kind == MK_CLI_OUT;
@@ -426,7 +474,7 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1;
   memcpy(m->key, from.id.pub_key, 6);
   strncpy(m->peer, from.name, sizeof(m->peer) - 1);
-  strncpy(m->text, text, sizeof(m->text) - 1);
+  utf8_copy(m->text, text, sizeof(m->text));
   if (txt_type == TXT_TYPE_SIGNED_PLAIN && pkt && pkt->payload_len > 2 + CIPHER_MAC_SIZE) {
     // room post: MeshCore passes the author only to the phone queue, so read it from the packet itself
     // (payload = dest hash, src hash, MAC + cipher; plain = timestamp 4, flags 1, author key prefix 4, text)
@@ -489,12 +537,17 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const c
   x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1;
   int idx = the_mesh.findChannelIdx(ch.channel);
   m->key[0] = idx < 0 ? 0 : idx;
+  if (idx >= 0) chanTag(idx, m->key + 1);
   strncpy(m->peer, ch.name, sizeof(m->peer) - 1);
-  const char* sep = strstr(text, ": ");   // channel text is "Name: message"
-  if (sep && sep - text < (int)sizeof(m->sender)) {
-    memcpy(m->sender, text, sep - text); m->sender[sep - text] = 0;
-    strncpy(m->text, sep + 2, sizeof(m->text) - 1);
-  } else strncpy(m->text, text, sizeof(m->text) - 1);
+  // channel text is "Name: message". A MeshCore name can be 31 bytes, longer than sender[] (kept for the saved file's
+  // format): the name is shortened on a character boundary rather than left inside the text (before 2.3, names of 24
+  // bytes or more showed as "Name: message" with no sender).
+  const char* sep = strstr(text, ": ");
+  if (sep && sep > text && sep - text <= 32) {
+    char name[33]; memcpy(name, text, sep - text); name[sep - text] = 0;
+    utf8_copy(m->sender, name, sizeof(m->sender));
+    utf8_copy(m->text, sep + 2, sizeof(m->text));
+  } else utf8_copy(m->text, text, sizeof(m->text));
   m->ts = rtc_clock.getCurrentTime();
   persistAdd(*m);
   _last_rx_ms = millis();
@@ -576,9 +629,10 @@ bool UITask::sendAttempt(MSMessage* m) {
   ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
   if (c == nullptr) { m->status = MS_FAILED; return false; }
   MSRetry::Cycle cy = MSRetry::unpack(m->flags);
-  MSRetry::Plan plan = MSRetry::next(cy, c->out_path_len != OUT_PATH_UNKNOWN);
-  if (plan == MSRetry::P_FAIL || !MSRetry::attemptFits(m->attempt, strlen(m->text))) { m->status = MS_FAILED; return false; }
-  if (plan == MSRetry::P_RESET_FLOOD) the_mesh.resetPathTo(*c);   // the stored route failed 3 times: forget it and flood
+  int len = strlen(m->text);
+  MSRetry::Plan plan = MSRetry::next(cy, c->out_path_len != OUT_PATH_UNKNOWN, len);
+  if (plan == MSRetry::P_FAIL || !MSRetry::attemptFits(m->attempt, len)) { m->status = MS_FAILED; return false; }
+  if (plan == MSRetry::P_RESET_FLOOD) the_mesh.resetPathTo(*c);   // 4 tries on the stored route failed: forget it and flood
   uint32_t expected_ack = 0, est_timeout = 0;
   int rc = the_mesh.sendMessage(*c, m->ts, m->attempt, m->text, expected_ack, est_timeout);
   m->ack = expected_ack;
@@ -586,10 +640,10 @@ bool UITask::sendAttempt(MSMessage* m) {
   if (rc == MSG_SEND_FAILED) { m->status = MS_FAILED; m->timeout_ms = 0; }
   else {
     m->status = (rc == MSG_SEND_SENT_FLOOD) ? MS_SENT_FLOOD : MS_SENT_DIRECT;
-    MSRetry::count(cy, rc == MSG_SEND_SENT_FLOOD);
+    MSRetry::count(cy);
     m->flags = MSRetry::pack(m->flags, cy);
     uint32_t rnd = 0; the_mesh.getRNG()->random((uint8_t*)&rnd, sizeof(rnd));
-    m->timeout_ms = MSRetry::waitFor(est_timeout, MSRetry::tries(cy) - 1, rnd);   // estimate +20 %, growing, jittered
+    m->timeout_ms = MSRetry::waitFor(est_timeout, rnd);   // estimate x 1.2 plus 0-1 s, as the official app
   }
   Serial.printf("DM %s try %d (%s, attempt %u): %s, wait %lu ms\n", m->peer, MSRetry::tries(cy), plan == MSRetry::P_RESET_FLOOD ? "route reset" : "send",
                 m->attempt, rc == MSG_SEND_FAILED ? "failed" : rc == MSG_SEND_SENT_FLOOD ? "flood" : "direct", (unsigned long)m->timeout_ms);
@@ -612,7 +666,7 @@ bool UITask::sendDM(const uint8_t* key_prefix, const char* text) {
   m->kind = MK_DM_OUT;
   memcpy(m->key, key_prefix, 6);
   strncpy(m->peer, c->name, sizeof(m->peer) - 1);
-  strncpy(m->text, text, sizeof(m->text) - 1);
+  utf8_copy(m->text, text, sizeof(m->text));
   m->ts = rtc_clock.getCurrentTimeUnique();
   MSRetry::Cycle cy = {}; cy.no_auto = !_auto_retry;
   m->flags = MSRetry::pack(0, cy);
@@ -623,16 +677,14 @@ bool UITask::sendDM(const uint8_t* key_prefix, const char* text) {
   return ok;
 }
 
-// "Send again" on a failed DM: a new cycle with the same timestamp and text, so a receiver that did get an earlier try
-// (only the ACK was lost) drops it as a repeat. The attempt number goes on counting so the packet is new on the air.
-// A text too long for MeshCore's extra attempt byte (over 158 bytes) after 4 tries gets a new timestamp instead.
+// "Send again" on a failed DM: a NEW send, as the official app's (and the phone app's) Try again: a new timestamp and the
+// tries start again from the first, with attempt number 0.
 bool UITask::resend(uint32_t id) {
   MSMessage* m = findById(id);
   if (!m || m->kind != MK_DM_OUT) return false;
   if (m->status != MS_FAILED && m->status != MS_DELIVERED) return false;   // still trying
-  uint32_t nx = (uint32_t)m->attempt + 1;
-  if (MSRetry::attemptFits(nx, strlen(m->text))) m->attempt = (uint8_t)nx;
-  else { m->attempt = 0; m->ts = rtc_clock.getCurrentTimeUnique(); }
+  m->attempt = 0;
+  m->ts = rtc_clock.getCurrentTimeUnique();
   MSRetry::Cycle cy = {}; cy.no_auto = !_auto_retry;
   m->flags = MSRetry::pack(m->flags, cy);
   bool ok = sendAttempt(m);
@@ -647,9 +699,10 @@ bool UITask::sendChannel(int channel_idx, const char* text) {
   MSMessage* m = pushMessage();
   m->kind = MK_CH_OUT;
   m->key[0] = channel_idx;
+  chanTag(channel_idx, m->key + 1);
   strncpy(m->peer, d.name, sizeof(m->peer) - 1);
-  strncpy(m->sender, _prefs->node_name, sizeof(m->sender) - 1);
-  strncpy(m->text, text, sizeof(m->text) - 1);
+  utf8_copy(m->sender, _prefs->node_name, sizeof(m->sender));
+  utf8_copy(m->text, text, sizeof(m->text));
   m->ts = rtc_clock.getCurrentTimeUnique();
   // a channel scope set on this radio (MSScopes) is applied here; otherwise MeshCore uses the radio's default scope
   char scope[34]; MSScopes::Mode sm = MSScopes::channelScope(d.channel.secret, scope, sizeof(scope));
@@ -672,7 +725,7 @@ void UITask::addNote(const uint8_t* key_prefix, const char* peer, const char* te
   m->status = MS_DELIVERED;
   memcpy(m->key, key_prefix, 6);
   strncpy(m->peer, peer ? peer : "", sizeof(m->peer) - 1);
-  strncpy(m->text, text ? text : "", sizeof(m->text) - 1);
+  utf8_copy(m->text, text ? text : "", sizeof(m->text));
   m->ts = rtc_clock.getCurrentTime();
   persistAdd(*m);
   MSUI::onEvent(MSUI::EV_MESSAGE);
@@ -685,7 +738,7 @@ bool UITask::sendCLI(const uint8_t* key_prefix, const char* cmd) {
   m->kind = MK_CLI_OUT;
   memcpy(m->key, key_prefix, 6);
   strncpy(m->peer, c->name, sizeof(m->peer) - 1);
-  strncpy(m->text, cmd, sizeof(m->text) - 1);
+  utf8_copy(m->text, cmd, sizeof(m->text));
   m->ts = rtc_clock.getCurrentTimeUnique();
   uint32_t est = 0;
   int rc = the_mesh.sendCommandData(*c, m->ts, 0, TXT_TYPE_CLI_DATA, m->text, est);
@@ -716,7 +769,7 @@ void UITask::checkTimeouts() {
     if (a == MSRetry::WAIT) continue;
     // the wait is over: another try when the policy has one (same text and timestamp, next attempt number)
     ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
-    MSRetry::Plan plan = c ? MSRetry::next(MSRetry::unpack(m->flags), c->out_path_len != OUT_PATH_UNKNOWN) : MSRetry::P_FAIL;
+    MSRetry::Plan plan = c ? MSRetry::next(MSRetry::unpack(m->flags), c->out_path_len != OUT_PATH_UNKNOWN, strlen(m->text)) : MSRetry::P_FAIL;
     if (plan != MSRetry::P_FAIL && m->attempt < 255) { m->attempt++; sendAttempt(m); }
     else m->status = MS_FAILED;
     persistUpdate(*m);

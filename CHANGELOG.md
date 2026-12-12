@@ -5,6 +5,23 @@
   echo, outcome "echo"), the same as the radio's own map, the MeshSonar app 1.0.12 and MeshMapper. Up to 2.2.1 it
   uploaded as "no reply", so meshsonar.com counted it as not heard; the server now repairs those uploads too.
 
+Messages, like the MeshCore app (messaging round)
+Built on MeshCore companion v1.19.0 (unmodified). Same flash layout; the saved messages file keeps its format.
+
+- Auto-retry now works like the MeshCore app (v1.51): up to 4 tries by the known route, then the route is reset and
+  up to 4 more by flood. The wait before each try is the firmware's estimate plus 20 % plus a random 0 to 1 s, so two
+  radios don't retry in step. A text over 158 bytes gets 4 tries (MeshCore needs one extra byte from the 5th try on).
+- While it retries, the message says "try 2 of 8 · direct" (or "by flood"); Details shows the tries.
+- Send again is a new send (new time, attempt 0), as in the MeshCore app, not try number 9.
+- Drafts per chat: leave a chat with half a message typed and it is still there when you come back (12 chats).
+- The keyboard shows how many bytes are left near the end (red at 10) and stops at the limit without cutting a
+  character in half. A channel message's limit counts your name, as MeshCore does. A refused send keeps your text.
+- Opening a chat goes to the newest message; new messages no longer pull you down while you read older ones.
+- Channel history follows the channel, not the slot number: remove a channel and add another in its place, and the
+  old channel's messages no longer show in the new one.
+- A busy channel can no longer push your DMs out of the 300-message memory: chats keep up to 200 of the 300.
+- Sender names up to 31 bytes show as the sender (before, names of 24 bytes or more stayed inside the text).
+
 ## 2.2.1 (2026-12-11): new map icons and names
 Built on MeshCore companion v1.19.0 (unmodified). Updates over Wi-Fi from 2.0.0 and later (same flash layout).
 

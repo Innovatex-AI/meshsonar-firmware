@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Repeater check-up: a repeater's or room's contact page now opens with MeshSonar's check-up, the same one meshsonar.com
+  and the MeshSonar app show: Healthy, Needs a look, Down or Not heard yet, one plain line on why, and what to do about the
+  worst problem (read over Wi-Fi from `GET /v1/nodes/<key>/checkup`, for the radio's MeshSonar region).
 - Drive uploads: a Smart pinging discover that a repeater answered now uploads as heard (that repeater as a one-hop
   echo, outcome "echo"), the same as the radio's own map, the MeshSonar app 1.0.12 and MeshMapper. Up to 2.2.1 it
   uploaded as "no reply", so meshsonar.com counted it as not heard; the server now repairs those uploads too.

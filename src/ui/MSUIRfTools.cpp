@@ -8,6 +8,7 @@
 //  - Link budget: TX power at the antenna, gains, losses, SF / bandwidth -> sensitivity, path loss, free-space range.
 // Ideas: Saitama (868meshbot, GPL-3.0) spectrum and CAD channel scan; Faro link budget; Meck (pelgraine, MIT) visual
 // trace; CAIRN band scan with loud state and auto-stop (ideas only). No code copied.
+#include "MSUnits.h"
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSBoard.h"
@@ -391,7 +392,14 @@ static void lb_build() {
                 "decode limit). Each 6 dB more roughly doubles the range.");
 }
 
+// the chosen unit first, the other in brackets (RF tools are read next to datasheets in either)
 static void fmt_km(char* b, size_t n, float km) {
+  if (MSUnits::metric()) {
+    if (km >= 160) snprintf(b, n, "%.0f km (%.0f mi)", km, km * 0.621371f);
+    else if (km >= 1) snprintf(b, n, "%.1f km (%.1f mi)", km, km * 0.621371f);
+    else snprintf(b, n, "%.0f m", km * 1000.0f);
+    return;
+  }
   if (km >= 160) snprintf(b, n, "%.0f mi (%.0f km)", km * 0.621371f, km);
   else if (km >= 1.6) snprintf(b, n, "%.1f mi (%.1f km)", km * 0.621371f, km);
   else snprintf(b, n, "%.0f ft", km * 3280.84f);

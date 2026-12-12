@@ -39,7 +39,7 @@ static const char* compass(double deg) {
   return n[(int)((deg + 22.5) / 45.0) % 8];
 }
 static void fmt_dist(char* out, size_t n, double km) {
-  fmt_us_dist(out, n, km * 1000.0);
+  fmt_dist_m(out, n, km * 1000.0);
 }
 static bool has_pos(const ContactInfo& c) { return c.gps_lat || c.gps_lon; }
 // out_path_len: bits 0-5 = hops, bits 6-7 = hash size - 1 (MeshCore 1.18 multi-byte path hashes); 0xFF = no path
@@ -158,12 +158,7 @@ static lv_obj_t* sig_bars(lv_obj_t* parent, int lvl) {   // lvl 0: unknown (four
   }
   return g;
 }
-static void fmt_dist_mi(char* out, size_t n, double km) {
-  double mi = km * 0.621371;
-  if (mi < 0.1) snprintf(out, n, "%d ft", (int)(km * 3280.84 + 0.5));
-  else if (mi < 100) snprintf(out, n, "%.1f mi", mi);
-  else snprintf(out, n, "%d mi", (int)(mi + 0.5));
-}
+static void fmt_dist_mi(char* out, size_t n, double km) { fmt_dist_m(out, n, km * 1000.0); }   // Distances setting
 static int full_w() { return portrait() ? SW : SW - 12; }   // landscape: the card grid has 6 px padding
 
 // One node in the list: a dense row in portrait, a card (two across) in landscape. info: "1 hop · 3.4 mi NE".

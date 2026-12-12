@@ -637,7 +637,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 ## 0.4 Phase 5 (2026-12-03): messaging and radio
 
 ### DM auto-retry (src/ui/MSRetry.h, UITask::sendAttempt / checkTimeouts)
-- Settings > Direct messages > **Auto-retry DMs** (with Extra ACKs for DMs, moved there from Device and advanced) (default On, NVS `msui/dmretry`).
+- Settings > Direct messages > **Auto-retry DMs** (with Confirm delivery twice, named so on site, app and radio since 2.3; it was Extra ACKs for DMs) (default On, NVS `msui/dmretry`).
 - On: up to 3 tries on the contact's stored route (direct), then the route is forgotten (`resetPathTo`) and up to 2 floods.
   A contact with no stored route gets the 2 floods only. If a route comes back after a flood, the next try goes direct
   again (still at most 3 direct and 2 flood). Wait before each next try: MeshCore's own timeout estimate +20 %, times

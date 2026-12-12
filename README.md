@@ -22,6 +22,14 @@ MeshCore phone apps still pair over Bluetooth whenever you want them.
 
 Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were MIT).
 
+### New in 2.3.0
+
+- **Messages like the MeshCore app**: 4 tries by the route, then 4 by flood, "try 2 of 8" on the message, drafts per
+  chat, a byte counter, channel history that follows the channel, and DMs a busy channel can't push out.
+- **Repeater check-up** on a repeater's or room's contact page: Healthy, Needs a look, Down or Not heard yet, and why.
+- **Distances**: Automatic (km in Canada, else miles), miles and feet, or kilometres and metres, on every screen.
+- Smart pinging discovers that a repeater answered upload as heard.
+
 ### New in 2.2.1
 
 - **New map icons and names**, the same as meshsonar.com and the app: Beacon pins, Chart hexagons or Pulse discs, four

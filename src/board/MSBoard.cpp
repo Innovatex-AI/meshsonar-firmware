@@ -20,6 +20,10 @@
 #define MS_MODEL_NAME "Heltec V4 + Expansion Kit (Touch)"
 #endif
 
+// Main loop stack: 10 KB, not Arduino's 8 KB. 2.3.1 testing saw 656 bytes left after a boot that opened the home page
+// with the restart note (Andy's V4, 2026-12-13); a stack overflow there would restart the radio again.
+size_t getArduinoLoopTaskStackSize(void) { return 10240; }
+
 namespace MSBoard {
 
 static Caps s_caps = {
@@ -73,7 +77,7 @@ static void hang_check(void*) {
   st.int_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   const char* sp = (const char*)g_step; strncpy(st.step, sp ? sp : "", sizeof(st.step) - 1);
   uint32_t* top = *(uint32_t**)s_lt;                     // pxTopOfStack: first field of the TCB
-  uint32_t* end = (uint32_t*)pxTaskGetStackStart(s_lt) + CONFIG_ARDUINO_LOOP_STACK_SIZE / 4;
+  uint32_t* end = (uint32_t*)pxTaskGetStackStart(s_lt) + getArduinoLoopTaskStackSize() / 4;
   for (uint32_t* w = top; w < end && st.n < 28; w++) {
     uint32_t raw = *w; if ((raw >> 30) == 0) continue;   // return addresses carry the call size in the top 2 bits
     uint32_t v = (raw & 0x3FFFFFFFu) | 0x40000000u;

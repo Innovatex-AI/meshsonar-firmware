@@ -1,6 +1,15 @@
 # Changelog
 
-## 2.3.1 (2026-12-13): no more restarts every minute
+## 2.3.2 (2026-12-13): no more restarts every minute
+2.3.1 was a test build that went only to one radio over USB; 2.3.2 is the release. Fixes found by stress testing on top
+of the 2.3.1 notes below:
+- Turning Wi-Fi off while a connection was in its secure handshake could crash the radio (a socket freed a buffer the
+  Wi-Fi driver had already released). Wi-Fi now disconnects at once and switches the driver off 30 s later.
+- The uplink and broker connections' task stack is 6 KB (was 4.5 KB): the secure handshake overflowed it when internal
+  RAM was short.
+- The main loop's stack is 10 KB (was 8 KB): only 656 bytes were left after one boot.
+
+## 2.3.1 (2026-12-13, test build): no more restarts every minute
 - Fixed: the radio froze and restarted by itself every minute or so ("task watchdog" in Device info) when its MeshSonar
   uplink could not connect while a download wanted memory (drive upload, coverage map, region stats, update check).
   The main loop waited for the uplink connection to close, which takes up to 22 s while it is still connecting, and the

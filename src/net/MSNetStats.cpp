@@ -458,6 +458,7 @@ void loop() {
     if (!ckw) ckw = (Checkup*) heap_caps_calloc(1, sizeof(Checkup), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!sbuf) sbuf = (char*) heap_caps_malloc(SBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!rbuf) rbuf = (char*) heap_caps_malloc(1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (ckw && sbuf && rbuf && !MSUplink::makeRoom(STACK + 1536) && MSUplink::roomComing()) return;   // RAM on its way: next pass
     if (!ckw || !sbuf || !rbuf || !MSUplink::makeRoom(STACK + 1536)) { ck_want = false; ck.state = 5; ck.seq++; return; }
     ck_want = false;
     *ckw = ck; ckw->state = 2;
@@ -474,6 +475,7 @@ void loop() {
   if (done_ms && now - done_ms < 5000) return;   // the previous task's memory is released by the idle task first
   if (!MSUplink::makeRoom(STACK + 1536)) {
     snprintf(state, sizeof(state), "Waiting for free memory");
+    if (MSUplink::roomComing()) return;   // the uplink is closing to make room: try again on the next pass
     next_ms = now + 30000; force = false;
     return;
   }

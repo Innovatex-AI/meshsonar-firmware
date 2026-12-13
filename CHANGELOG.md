@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.3.1 (2026-12-13): no more restarts every minute
+- Fixed: the radio froze and restarted by itself every minute or so ("task watchdog" in Device info) when its MeshSonar
+  uplink could not connect while a download wanted memory (drive upload, coverage map, region stats, update check).
+  The main loop waited for the uplink connection to close, which takes up to 22 s while it is still connecting, and the
+  20 s loop watchdog restarted the radio. The radio's own crash dump showed it (loopTask in esp_mqtt_client_stop, from
+  the drive uploader asking for memory). The same freeze is why some radios went back from 2.3.0 to 2.1.2 after the
+  update: they restarted before the update was confirmed after 1 minute.
+- The MeshSonar uplink and the extra brokers are now opened, fed and closed by a small background worker, never on the
+  main loop, so a slow or dead connection can no longer freeze the screen, the mesh or Bluetooth. A download that needs
+  the uplink's memory waits until the connection has closed and then starts by itself.
+- Console: `stall` prints where the main loop was stuck before the last restart (if it ever stops for 12 s) and how
+  much stack each task has left.
+- Tested on a Heltec V4 for 7 minutes of Wi-Fi off and on every 25 s, update checks, map list downloads, map and home
+  pages and broker switching: no restart and no freeze over 4 s (2.1.2 restarted within a minute on the same radio).
+
 ## 2.3.0 (2026-12-12): messages like the MeshCore app, repeater check-up, distances in miles or km
 - Repeater check-up: a repeater's or room's contact page now opens with MeshSonar's check-up, the same one meshsonar.com
   and the MeshSonar app show: Healthy, Needs a look, Down or Not heard yet, one plain line on why, and what to do about the

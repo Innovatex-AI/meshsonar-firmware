@@ -35,7 +35,7 @@ label{display:block;margin:10px 0 4px;color:#9FB6C2}input{font:inherit;color:#E8
 button{font:inherit;font-weight:600;margin:10px 8px 0 0;background:#3EE0CF;color:#00201C;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
 .err{color:#FF8A80}
 </style></head><body><main>
-<h1>Drives on this radio</h1><div class="muted">Download a drive as CSV (MeshMapper import columns), GPX (track) or KML (Google Earth, coloured by SNR). Pings inside your Drive home zone are never exported.</div>
+<h1>Drives on this radio</h1><div class="muted">Download a drive as CSV, GPX (track) or KML (Google Earth, coloured by SNR). Pings inside your Drive home zone are never exported.</div>
 )HTML";
 static const char TAIL[] PROGMEM = "<p class=\"muted\"><a href=\"/\">Back to the radio page</a></p></main></body></html>";
 

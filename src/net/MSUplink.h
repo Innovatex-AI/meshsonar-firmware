@@ -46,6 +46,7 @@ namespace MSUplink {
   // is not, the live connection steps aside (its task and socket are freed) until the job ends. Packets wait in the
   // backlog meanwhile, nothing is lost. jobStart before creating the job's task, jobEnd when it finishes.
   bool makeRoom(size_t need);
+  bool roomComing();   // a session handed back by makeRoom is still closing: ask makeRoom again shortly
   void jobStart();
   void jobEnd();                 // raw packets are reaching the hooks (capture on, or forced)
 

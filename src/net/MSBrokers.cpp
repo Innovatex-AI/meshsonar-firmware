@@ -8,6 +8,7 @@ extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Ard
 #include <target.h>
 #include "MyMesh.h"
 #include "MSUplink.h"
+#include "MSMqttWorker.h"
 #include "MSWifi.h"
 #include "MSPayload.h"
 #include "MSToken.h"
@@ -64,6 +65,9 @@ struct Slot {
   uint8_t fails = 0;
   char state[64] = "Off";
   char* token = nullptr;
+  // a client being stopped on the worker (MSMqttWorker): no new one until it is destroyed; it keeps the handshake gate
+  // and the watchdog exemption it held until then
+  volatile bool retiring = false; bool wdt_on_retire = false, give_on_retire = false;
 };
 static Slot S[MAXSLOTS];
 static int nslots = 1;
@@ -85,8 +89,19 @@ static void save() {
 
 static void release_gate(Slot& s) { if (s.gate) { s.gate = false; MSTlsWdt::end(); MSNetGate::give(); } }
 
+static void slot_retired(void* arg) {   // on the worker, after the client is destroyed
+  Slot* s = (Slot*)arg;
+  if (s->wdt_on_retire) { s->wdt_on_retire = false; MSTlsWdt::end(); }
+  s->retiring = false;
+}
+// never waits: esp_mqtt_client_stop blocks while the client connects, so the worker does it
 static void stop(Slot& s, const char* why) {
-  if (s.c) { esp_mqtt_client_stop(s.c); esp_mqtt_client_destroy(s.c); s.c = nullptr; }
+  if (s.c) {
+    s.wdt_on_retire = s.gate; s.give_on_retire = s.gate; s.gate = false;   // the gate is given back on the loop (mutex owner)
+    s.retiring = true;
+    MSMqttWorker::retire(s.c, slot_retired, &s);
+    s.c = nullptr;
+  }
   release_gate(s);
   s.up = false; s.ended = false;
   if (why) strncpy(s.state, why, sizeof(s.state) - 1);
@@ -169,6 +184,7 @@ void loop() {
   bool ok = MSUplink::shareOn() && MSWifi::connected() && MSWifi::timeSynced() && MSUplink::regionKnown();
   for (int i = 0; i < nslots; i++) {
     Slot& s = S[i];
+    if (s.give_on_retire && !s.retiring) { s.give_on_retire = false; MSNetGate::give(); }
     if (s.preset < 0) { if (s.c) stop(s, "Off"); continue; }
     if (!ok) {
       if (s.c) stop(s, nullptr);
@@ -184,7 +200,7 @@ void loop() {
         static char* sb = nullptr; if (!sb) sb = (char*) heap_caps_malloc(800, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         char topic[100];
         int n = sb ? status_builder(sb, 800) : -1;
-        if (n > 0 && MSPayload::topic(topic, sizeof(topic), MSUplink::iata(), key_hex, "status") > 0) esp_mqtt_client_enqueue(s.c, topic, sb, n, 0, 0, true);
+        if (n > 0 && MSPayload::topic(topic, sizeof(topic), MSUplink::iata(), key_hex, "status") > 0) MSMqttWorker::publish(s.c, topic, sb, n, 0, 0, false);
         s.last_status_ms = now;
       }
       continue;
@@ -200,7 +216,7 @@ void loop() {
       if (!refused) snprintf(s.state, sizeof(s.state), "Can't reach %s: retry in %lu min", PRESETS[s.preset].label, (unsigned long)wait);
       continue;
     }
-    if (!s.c && (int32_t)(now - s.next_try_ms) >= 0) {
+    if (!s.c && !s.retiring && !s.give_on_retire && (int32_t)(now - s.next_try_ms) >= 0) {
       // one TLS handshake at a time: wait for the gate, and for MeshSonar's own uplink to be settled
       if (!MSNetGate::take(0)) continue;
       MSTlsWdt::begin(); s.gate = true;
@@ -222,7 +238,7 @@ void onPacket(uint32_t ts, uint16_t ms, int8_t snr4, int8_t rssi, const uint8_t*
   int n = MSPayload::packetBody(body, 1280, name, key_hex, t, snr4, rssi, raw, len, false);
   if (n < 0) return;
   // enqueue, never publish inline: this runs in the mesh receive path and must not wait on a socket
-  for (int i = 0; i < nslots; i++) if (S[i].c && S[i].up) esp_mqtt_client_enqueue(S[i].c, topic, body, n, 0, 0, true);
+  for (int i = 0; i < nslots; i++) if (S[i].c && S[i].up) MSMqttWorker::publish(S[i].c, topic, body, n, 0, 0, false);
 }
 
 }  // namespace MSBrokers

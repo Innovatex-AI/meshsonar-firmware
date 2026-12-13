@@ -1,5 +1,6 @@
 #include "MSUplink.h"
 #include "../board/MSBoard.h"
+#include "MSMqttWorker.h"
 #include "MSWifi.h"
 #include "MSCmd.h"
 #include "MSToken.h"
@@ -317,12 +318,27 @@ static void make_token() {
 
 // the MQTT task's TLS handshake has the same core 0 watchdog risk as the HTTPS tasks (MSTlsWdt.h): off from
 // "before connect" until connected, refused or failed
-static bool mq_wdt_off = false;
-static void mq_wdt(bool off) { if (off == mq_wdt_off) return; mq_wdt_off = off; if (off) MSTlsWdt::begin(); else MSTlsWdt::end(); }
+// Each client has its own context: a client being stopped on the worker (MSMqttWorker) can still send events, which
+// must not change the state of the client that replaced it, and its watchdog exemption ends only once it is destroyed.
+struct MqCtx { volatile bool wdt_off; volatile bool current; };
+static MqCtx* ctx = nullptr;   // context of `client`
+static portMUX_TYPE ctx_mux = portMUX_INITIALIZER_UNLOCKED;
+static void mq_wdt(MqCtx* c, bool off) {
+  bool change; portENTER_CRITICAL(&ctx_mux); change = c->wdt_off != off; c->wdt_off = off; portEXIT_CRITICAL(&ctx_mux);
+  if (!change) return;
+  if (off) MSTlsWdt::begin(); else MSTlsWdt::end();
+}
+static void ctx_retired(void* arg) {   // on the worker, after the client is destroyed: no more events can come
+  MqCtx* c = (MqCtx*)arg;
+  mq_wdt(c, false);
+  heap_caps_free(c);
+}
 static void mqtt_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
-  (void)arg; (void)base; (void)data;
-  if (id == MQTT_EVENT_BEFORE_CONNECT) mq_wdt(true);
-  else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED || id == MQTT_EVENT_ERROR) mq_wdt(false);
+  (void)base;
+  MqCtx* c = (MqCtx*)arg;
+  if (id == MQTT_EVENT_BEFORE_CONNECT) mq_wdt(c, true);
+  else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED || id == MQTT_EVENT_ERROR) mq_wdt(c, false);
+  if (!c->current) return;   // a client being stopped: its events are not ours any more
   if (id == MQTT_EVENT_CONNECTED) { mq_up = true; snprintf(state, sizeof(state), "Connected to MeshSonar (%s)", iata_code); last_status = 0; Serial.println("UPLINK connected"); }
   else if (id == MQTT_EVENT_PUBLISHED) {   // QoS 1 ack from the broker (handled in loop)
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
@@ -349,6 +365,10 @@ static void* tls_calloc(size_t n, size_t s) {
 
 static void mqtt_start() {
   if (client) return;
+  if (MSMqttWorker::retiring()) return;   // the previous session is still closing on the worker: one session at a time
+  if (!ctx) ctx = (MqCtx*) heap_caps_calloc(1, sizeof(MqCtx), MALLOC_CAP_8BIT);
+  if (!ctx) { snprintf(state, sizeof(state), "Uplink could not start"); return; }
+  ctx->wdt_off = false; ctx->current = true;
   make_token();
   char uri[] = "wss://mqtt.meshsonar.com:443/mqtt";
   esp_mqtt_client_config_t cfg = {};
@@ -364,16 +384,18 @@ static void mqtt_start() {
   cfg.network_timeout_ms = 15000;
   client = esp_mqtt_client_init(&cfg);
   if (!client) { snprintf(state, sizeof(state), "Uplink could not start"); return; }
-  esp_mqtt_client_register_event(client, (esp_mqtt_event_id_t)ESP_EVENT_ANY_ID, mqtt_event, nullptr);
+  esp_mqtt_client_register_event(client, (esp_mqtt_event_id_t)ESP_EVENT_ANY_ID, mqtt_event, ctx);
   esp_mqtt_client_start(client);
   snprintf(state, sizeof(state), "Connecting to MeshSonar");
 }
 
+// never waits: the worker stops and destroys the client (esp_mqtt_client_stop blocks while the client connects)
 static void mqtt_stop() {
   if (!client) return;
-  esp_mqtt_client_stop(client);
-  esp_mqtt_client_destroy(client);
-  client = nullptr; mq_up = false;
+  ctx->current = false;
+  MSMqttWorker::retire(client, ctx_retired, ctx);
+  client = nullptr; ctx = nullptr; mq_up = false;
+  nflight = 0;   // messages of the old session are never acked; the records simply stay waiting
 }
 
 // ---- other network jobs (see MSUplink.h)
@@ -387,13 +409,14 @@ static bool paused_for_job() {
 }
 bool makeRoom(size_t need) {
   if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= need) return true;
-  if (!client) return false;
-  mqtt_stop();
-  yielded = true; job_end_ms = millis();
-  snprintf(state, sizeof(state), "Paused while a download runs");
-  delay(30);   // the stopped task's stack is freed by the idle task
-  return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= need;
+  if (client) {   // stopped on the worker: the room comes when it is destroyed; the caller asks again (roomComing)
+    mqtt_stop();
+    snprintf(state, sizeof(state), "Paused while a download runs");
+  }
+  if (client || MSMqttWorker::retiring()) { yielded = true; job_end_ms = millis(); }
+  return false;
 }
+bool roomComing() { return MSMqttWorker::retiring() > 0; }
 void jobStart() { jobs = jobs + 1; }
 void jobEnd() { if (jobs > 0) jobs = jobs - 1; job_end_ms = millis(); }
 
@@ -408,7 +431,8 @@ static int publish_packet(const Rec& r, bool backlog) {
   static char body[1280];   // worst case with the observer fields (184-byte raw, 64-hop path) is about 1060
   int o = MSPayload::packetBody(body, sizeof(body), name, key_hex, ts, r.snr4, r.rssi, r.raw, r.len, backlog);
   if (o < 0) return -1;
-  return esp_mqtt_client_publish(client, topic, body, o, 1, 0);   // QoS 1 for live too: cleared only on the broker's ack (S5)
+  // QoS 1 for live too: cleared only on the broker's ack (S5). Sent by the worker; the message id comes back as a result.
+  return MSMqttWorker::publish(client, topic, body, o, 1, r.seq, true) ? 0 : -1;
 }
 
 // status JSON for MeshSonar and the extra brokers (MSBrokers); PSRAM extra buffer allocated once (UI loop only)
@@ -439,7 +463,7 @@ static void publish_status() {
   if (!body) body = (char*) heap_caps_malloc(BODY_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!body) return;
   int o = build_status(body, BODY_N);
-  if (o > 0) esp_mqtt_client_publish(client, topic, body, o, 0, 0);
+  if (o > 0) MSMqttWorker::publish(client, topic, body, o, 0, 0, false);
 }
 
 // ---- MQTT drains. Live: records of this boot under 55 min old, oldest first from where it stopped. Backlog: everything
@@ -461,10 +485,10 @@ static bool want_backlog(const Rec& r, void*) {
 
 static uint32_t to_upload() { uint32_t w = MSJournal::waiting(), p = MSJournal::waitingIn(""); return w > p ? w - p : 0; }
 
+static const int MID_QUEUED = -2;   // handed to the worker, message id not known yet
 static bool publish_one(const Rec& r, bool backlog) {
-  int mid = publish_packet(r, backlog);
-  if (mid < 0) return false;
-  flight[nflight++] = { mid, r.seq, millis(), backlog };
+  if (publish_packet(r, backlog) < 0) return false;
+  flight[nflight++] = { MID_QUEUED, r.seq, millis(), backlog };
   bucket -= 1;
   return true;
 }
@@ -477,6 +501,13 @@ static void bucket_fill() {
 }
 
 static void bk_acks() {
+  uint32_t tag; int mid0;
+  while (MSMqttWorker::takeResult(tag, mid0)) {   // message ids of what the worker published
+    for (int k = 0; k < nflight; k++) if (flight[k].seq == tag && flight[k].msg_id == MID_QUEUED) {
+      if (mid0 < 0) flight[k] = flight[--nflight]; else flight[k].msg_id = mid0;   // not sent: stays waiting
+      break;
+    }
+  }
   while (ack_r != ack_w) {
     int mid = ack_ring[ack_r % 32]; ack_r++;
     for (int k = 0; k < nflight; k++) if (flight[k].msg_id == mid) {
@@ -572,6 +603,7 @@ static void import_old_log() {
 
 // ------------------------------------------------------------------ public
 void begin(MultiSerialInterface* mux) {
+  MSMqttWorker::begin();   // at boot, while internal RAM is in one piece
   load_prefs();
   rf_ring = (RfPkt*) heap_caps_calloc(48, sizeof(RfPkt), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   recent = (Rec*) heap_caps_calloc(RECENT_N, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -659,8 +691,9 @@ void loop() {
   // nothing it could send is waiting
   if (want && !iata_code[0] && waiting == 0) { want = false; if (!client && share_mode == SHARE_LIVE) strcpy(state, "Waiting for the MeshSonar region (GPS + Wi-Fi, or Settings > MeshSonar region)"); }
   if (want && !client) MS_PROF("u.mqttstart", mqtt_start());
-  if (!want && client) { mqtt_stop(); if (share_mode != SHARE_HANDOFF) strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
-  if (client && rtc_clock.getCurrentTime() + 600 > token_exp) { mqtt_stop(); }   // new token before the old one expires
+  MSBoard::g_step = "u.after";
+  if (!want && client) { MSBoard::g_step = "u.mqttstop"; mqtt_stop(); if (share_mode != SHARE_HANDOFF) strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
+  if (client && rtc_clock.getCurrentTime() + 600 > token_exp) { MSBoard::g_step = "u.tokenstop"; mqtt_stop(); }   // new token before the old one expires
   if (client && mq_up) {
     bucket_fill();
     bk_acks();

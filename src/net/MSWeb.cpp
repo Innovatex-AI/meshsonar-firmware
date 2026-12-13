@@ -64,7 +64,9 @@ bool takePackChanged() {
 }
 const char* lastResult() { return result; }
 
-void serviceUI() { MSAppApi::serviceUI(); MSBackup::serviceUI(); }   // app API calls and backup steps (own handoffs)
+static bool start_pending = false;
+static void try_start();
+void serviceUI() { MSAppApi::serviceUI(); MSBackup::serviceUI(); if (start_pending) try_start(); }   // app API calls and backup steps (own handoffs)
 
 static void send_err(int status, const char* msg) {
   char b[160]; JOut o; o.init(b, sizeof(b)); o.raw("{"); o.kstr("error", msg); o.raw("}");
@@ -162,9 +164,16 @@ void open(uint16_t minutes) {
   want_open = true; need = task == nullptr;
   portEXIT_CRITICAL(&open_mux);
   if (!need) return;
-  MSUplink::makeRoom(4096 + 1024);   // the task's stack is internal RAM
+  start_pending = true;
+  try_start();
+}
+// the task's stack is internal RAM: when the uplink is closing to make room, the start waits for it (serviceUI)
+static void try_start() {
+  if (!start_pending || !want_open || task) { start_pending = false; return; }
+  if (!MSUplink::makeRoom(4096 + 1024) && MSUplink::roomComing()) return;
+  start_pending = false;
   if (xTaskCreatePinnedToCore(web_task, "msweb", 4096, nullptr, 1, &task, 0) != pdPASS) { task = nullptr; want_open = false; Serial.println("WEB: no memory for the task"); }
-  else Serial.printf("WEB open for %u min idle, code %s\n", (unsigned)minutes, session_code);
+  else Serial.printf("WEB open for %u min idle, code %s\n", (unsigned)(idle_ms / 60000), session_code);
 }
 void close() { want_open = false; }
 bool isOpen() { return want_open; }

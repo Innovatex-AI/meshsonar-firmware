@@ -379,7 +379,7 @@ static void mqtt_start() {
   cfg.keepalive = 60;
   cfg.crt_bundle_attach = esp_crt_bundle_attach;
   cfg.buffer_size = 1536;   // a packet body with the observer fields is up to about 1060 bytes + topic
-  cfg.task_stack = 4608;
+  cfg.task_stack = 6144;   // TLS handshake with the certificate bundle (ECDSA verify, software SHA when the DMA buffer cannot be had) overflowed 4608 on the V4 (2.3.1 test, 2026-12-13)
   cfg.reconnect_timeout_ms = 15000;
   cfg.network_timeout_ms = 15000;
   client = esp_mqtt_client_init(&cfg);

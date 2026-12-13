@@ -152,7 +152,7 @@ static bool start(Slot& s) {
   cfg.keepalive = 55;
   cfg.crt_bundle_attach = esp_crt_bundle_attach;
   cfg.buffer_size = 1536;
-  cfg.task_stack = 4608;
+  cfg.task_stack = 6144;   // TLS handshake with the certificate bundle (ECDSA verify, software SHA when the DMA buffer cannot be had) overflowed 4608 on the V4 (2.3.1 test, 2026-12-13)
   cfg.network_timeout_ms = 15000;
   cfg.disable_auto_reconnect = true;   // reconnects go through loop(), one TLS handshake at a time
   s.c = esp_mqtt_client_init(&cfg);

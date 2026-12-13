@@ -44,6 +44,9 @@ namespace MSBoard {
   void secPrint();
   // finer timing inside a section (console "prof"): slowest pass and passes over 100 ms per named step
   void subAdd(const char* name, uint32_t ms);
-#define MS_PROF(name, stmt) do { uint32_t _pt = millis(); stmt; MSBoard::subAdd(name, millis() - _pt); } while (0)
+  extern volatile const char* g_step;
+  void stallPrint();
+  void stacksPrint();
+#define MS_PROF(name, stmt) do { MSBoard::g_step = name; uint32_t _pt = millis(); stmt; MSBoard::subAdd(name, millis() - _pt); } while (0)
   void secReset();          // seconds the USB TX ring sat full with no progress (keep-alive re-arms it)
 }

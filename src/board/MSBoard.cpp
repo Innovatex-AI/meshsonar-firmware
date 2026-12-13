@@ -6,6 +6,9 @@
 #include <esp_heap_caps.h>
 #include <string.h>
 #include <target.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <esp_timer.h>
 #if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
 #include <hal/usb_serial_jtag_ll.h>
 #endif
@@ -16,6 +19,10 @@
 #ifndef MS_MODEL_NAME
 #define MS_MODEL_NAME "Heltec V4 + Expansion Kit (Touch)"
 #endif
+
+// Main loop stack: 10 KB, not Arduino's 8 KB. 2.3.1 testing saw 656 bytes left after a boot that opened the home page
+// with the restart note (Andy's V4, 2026-12-13); a stack overflow there would restart the radio again.
+size_t getArduinoLoopTaskStackSize(void) { return 10240; }
 
 namespace MSBoard {
 
@@ -47,7 +54,61 @@ static Crumb s_prev;           // copy of the record as it was at boot
 static char s_note[96] = "";
 static const uint32_t CRUMB_MAGIC = 0x4D53424Bu;   // "MSBK"
 
+// ---- loop hang monitor (diagnostic, 2026-12-13): a small core 0 task notices when the main loop has not passed for
+// 12 s, records the last MS_PROF step and the code addresses found on the loop task's stack in RTC memory (kept
+// across the watchdog reset), and prints them. Console "stall" prints the record of the previous boot.
+volatile const char* g_step = "";
+struct Stall { uint32_t magic; uint32_t up_s; uint32_t int_free; char step[20]; uint8_t n; uint32_t pc[28]; };
+static RTC_NOINIT_ATTR Stall s_stall;
+static Stall s_stall_prev;
+static const uint32_t STALL_MAGIC = 0x4D535354u;
+static volatile uint32_t s_loop_at = 0;
+static inline bool is_code(uint32_t v) { return (v >= 0x42000000u && v < 0x42800000u) || (v >= 0x40370000u && v < 0x403E0000u); }
+static TaskHandle_t s_lt = nullptr; static bool s_fired = false;
+// runs every second on the esp_timer task (no task of its own: internal RAM is scarce)
+static void hang_check(void*) {
+  if (!s_lt) s_lt = xTaskGetHandle("loopTask");
+  uint32_t at = s_loop_at; if (!at || !s_lt) return;
+  uint32_t idle = millis() - at;
+  if (idle < 12000) { s_fired = false; return; }
+  if (s_fired) return;
+  s_fired = true;
+  Stall st; memset(&st, 0, sizeof(st)); st.magic = STALL_MAGIC; st.up_s = millis() / 1000;
+  st.int_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  const char* sp = (const char*)g_step; strncpy(st.step, sp ? sp : "", sizeof(st.step) - 1);
+  uint32_t* top = *(uint32_t**)s_lt;                     // pxTopOfStack: first field of the TCB
+  uint32_t* end = (uint32_t*)pxTaskGetStackStart(s_lt) + getArduinoLoopTaskStackSize() / 4;
+  for (uint32_t* w = top; w < end && st.n < 28; w++) {
+    uint32_t raw = *w; if ((raw >> 30) == 0) continue;   // return addresses carry the call size in the top 2 bits
+    uint32_t v = (raw & 0x3FFFFFFFu) | 0x40000000u;
+    if (is_code(v)) st.pc[st.n++] = v;
+  }
+  s_stall = st;
+  Serial.printf("STALL loop idle %lu ms, step=%s, internal RAM %lu, stack:", (unsigned long)idle, st.step, (unsigned long)st.int_free);
+  for (int i = 0; i < st.n; i++) Serial.printf(" 0x%08lx", (unsigned long)st.pc[i]);
+  Serial.println();
+}
+void stacksPrint() {
+  static const char* names[] = { "loopTask", "mstouch", "msmqttw", "msfs", "msjrnl", "mqtt_task", "nimble_host", "wifi", "tiT", "esp_timer", "arduino_events", "sys_evt" };
+  Serial.print("STACKS free bytes (lowest since start):");
+  for (const char* n : names) { TaskHandle_t h = xTaskGetHandle(n); if (h) Serial.printf(" %s=%u", n, (unsigned)uxTaskGetStackHighWaterMark(h)); }
+  Serial.println();
+}
+void stallPrint() {
+  if (s_stall_prev.magic != STALL_MAGIC) { Serial.println("STALL none recorded before this restart"); return; }
+  Serial.printf("STALL previous boot: up %lu s, step=%s, internal RAM %lu, stack:", (unsigned long)s_stall_prev.up_s, s_stall_prev.step, (unsigned long)s_stall_prev.int_free);
+  for (int i = 0; i < s_stall_prev.n && i < 28; i++) Serial.printf(" 0x%08lx", (unsigned long)s_stall_prev.pc[i]);
+  Serial.println();
+}
+static void hang_begin() {
+  s_stall_prev = s_stall; memset(&s_stall, 0, sizeof(s_stall));
+  static esp_timer_handle_t t = nullptr;
+  esp_timer_create_args_t a = {}; a.callback = hang_check; a.name = "mshang";
+  if (!t && esp_timer_create(&a, &t) == ESP_OK) esp_timer_start_periodic(t, 1000000);
+}
+
 void begin() {
+  hang_begin();
   s_caps.psram_bytes = (uint32_t) heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
 #if defined(HELTEC_LORA_V4)          // V4.2 (GC1109) or V4.3 (KCT8103L), detected by MeshCore at boot
   LoRaFEMType t = board.loRaFEMControl.getFEMType();
@@ -152,6 +213,7 @@ uint32_t usbStuckSeconds() { return s_usb_stuck; }
 static uint32_t s_last = 0, s_max = 0, s_slow = 0, s_crumb_at = 0;
 void tick() {
   uint32_t now = millis();
+  s_loop_at = now ? now : 1;
   usb_keepalive(now);
   if (s_last) {
     uint32_t d = now - s_last;

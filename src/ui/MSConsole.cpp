@@ -234,6 +234,7 @@ static void run(char* cmd) {
     Serial.printf("SD %s: %s\n", MSSd::present() ? "slot" : "none", MSSd::stateText());
   } else if (strcmp(cmd, "tcp") == 0) {
     Serial.printf("TCP %s listening=%d client=%d port=%u\n", MSTcp::built() ? "built" : "not built", MSTcp::listening(), MSTcp::clientConnected(), MSTcp::port());
+  } else if (strcmp(cmd, "stall") == 0) { MSBoard::stallPrint(); MSBoard::stacksPrint();
   } else if (strcmp(cmd, "info") == 0) {   // one line of facts for test scripts (tools/devtest.py)
     NodePrefs* pr = T->prefs();
     const uint8_t* pk = the_mesh.self_id.pub_key;

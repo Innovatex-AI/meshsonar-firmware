@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Chats use the app's words for how a message travelled: "Direct" or "via 2 repeaters" under incoming messages
+  (was "2 hops"), "via 2 repeaters" / "direct, in range" / "no route yet" in a chat's header, and "Repeaters" in Details.
+
 ## 2.3.0 (2026-12-12): messages like the MeshCore app, repeater check-up, distances in miles or km
 - Repeater check-up: a repeater's or room's contact page now opens with MeshSonar's check-up, the same one meshsonar.com
   and the MeshSonar app show: Healthy, Needs a look, Down or Not heard yet, one plain line on why, and what to do about the

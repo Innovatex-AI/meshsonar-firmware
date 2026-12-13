@@ -470,12 +470,19 @@ static void ota_task(void* arg) {
   vTaskDelete(nullptr);
 }
 
+// a job waiting for the MeshSonar uplink to hand back its RAM (MSUplink::makeRoom closes it off the main loop)
+static int room_job = -1; static uint32_t room_since = 0;
 static bool start_job(Job j) {
   if (busy() || task) return false;
   if (st == REBOOTING) return false;
   if (!MSWifi::connected()) { save_result("No Wi-Fi: connect to a network first (More > Wi-Fi)."); return false; }
   // TLS buffers go to PSRAM (MSUplink sets the mbedTLS allocator); the task stack must be internal RAM (it writes flash)
-  MSUplink::makeRoom(6144 + 2048);
+  if (!MSUplink::makeRoom(6144 + 2048) && MSUplink::roomComing()) {   // started from loop() once the RAM is back
+    if (room_job < 0) room_since = millis();
+    room_job = (int)j;
+    if (millis() - room_since < 30000) return true;
+  }
+  room_job = -1;
   size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   uint32_t stack = big >= 6144 + 2048 ? 6144 : 5120;
   if (big < stack + 1024) { save_result("Not enough free memory right now (%u KB). Turn off sharing or Bluetooth and try again.", (unsigned)(big / 1024)); return false; }
@@ -690,6 +697,7 @@ void loop() {
     if (e == ESP_OK) save_result("Updated to MeshSonar %s. It ran well for 1 minute and is kept.", MS_FW_VERSION);
     else Serial.printf("OTA mark valid failed: %s\n", esp_err_to_name(e));
   }
+  if (room_job >= 0 && st == IDLE && !task) start_job((Job)room_job);
   if (st == REBOOTING && reboot_at && (int32_t)(now - reboot_at) >= 0) {
     Serial.println("OTA restarting");
     Serial.flush();

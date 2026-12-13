@@ -1187,6 +1187,8 @@ static void free_buffers() {
   job.body.p = job.resp = nullptr; job.body.cap = job.body.len = 0;
 }
 
+// a job built but waiting for the uplink to hand back its RAM (MSUplink::makeRoom closes it off the main loop)
+static uint8_t room_wait = 0;   // 0 none, 1 an upload, 2 a key request
 static bool launch_task() {
   if (!MSUplink::makeRoom((size_t)STACK + 1536)) { set_up("Waiting for free memory"); return false; }
   job.running = true; job.done = false; job.status = 0; job.retry_after = -1; job.resp_len = 0;
@@ -1259,7 +1261,10 @@ static void finish_build() {
   job.kind = J_UPLOAD; job.id = bld.id; job.n = bld.n; job.end_off = bld.off; job.live = bld.live; job.pingless = bld.n == 0;
   if (bld.n == 0 && !chunk_region[0]) { const char* c = MSUplink::iata(); if (c && strlen(c) == 3) memcpy(chunk_region, c, 4); }
   set_urls(chunk_region);
-  if (!launch_task()) { free_buffers(); job.kind = J_NONE; backoff_until = millis() + 30000; return; }
+  if (!launch_task()) {
+    if (MSUplink::roomComing()) { room_wait = 1; return; }   // keep the job: launched as soon as the RAM is back
+    free_buffers(); job.kind = J_NONE; backoff_until = millis() + 30000; return;
+  }
   set_up(job.pingless ? "Sending the drive's end time" : "Uploading %d pings", job.n);
 }
 
@@ -1430,6 +1435,12 @@ static int pick_upload(uint32_t now, bool* live) {
 static void up_loop(uint32_t now) {
   if (job.done) { job.done = false; job_result(); free_buffers(); job.kind = J_NONE; last_job_end = now; if (prune_wanted) prune(0); return; }
   if (job.running) return;
+  if (room_wait) {
+    uint8_t w = room_wait;
+    if (launch_task()) { room_wait = 0; if (w == 1) set_up(job.pingless ? "Sending the drive's end time" : "Uploading %d pings", job.n); else set_up("Asking MeshSonar for a driver key"); return; }
+    if (MSUplink::roomComing()) return;
+    room_wait = 0; free_buffers(); if (w == 2) key_state = KEY_NONE; job.kind = J_NONE; backoff(30000); return;
+  }
   if (bld.on) { if (build_step()) finish_build(); return; }
   if (prune_wanted) prune(0);
   if (now - last_job_end < 3000) return;   // the finished task's stack is released by the idle task first
@@ -1448,7 +1459,10 @@ static void up_loop(uint32_t now) {
     job.body.add("{\"name\":"); job.body.str(name); job.body.add("}");
     job.kind = J_KEY; job.id = 0; job.n = 0; job.live = false; job.pingless = false;
     key_state = KEY_REQUESTING;
-    if (!launch_task()) { free_buffers(); key_state = KEY_NONE; job.kind = J_NONE; backoff(30000); return; }
+    if (!launch_task()) {
+      if (MSUplink::roomComing()) { room_wait = 2; return; }
+      free_buffers(); key_state = KEY_NONE; job.kind = J_NONE; backoff(30000); return;
+    }
     set_up("Asking MeshSonar for a driver key");
     return;
   }

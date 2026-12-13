@@ -109,11 +109,16 @@ void begin() {
 
 bool enabled() { return en; }
 
+// Turning Wi-Fi off disconnects at once but switches the driver off (WIFI_OFF frees its buffers) only 30 s later:
+// a TLS socket still reading a frame then freed a buffer the driver had already released and the radio crashed
+// (LoadProhibited in esp_wifi_internal_free_rx_buffer, 2.3.1 stress test on Andy's V4, 2026-12-13). By then the
+// uplink, brokers and downloads have seen the disconnect and closed their sockets.
+static uint32_t s_off_at = 0;
 void setEnabled(bool on) {
   en = on; store();
   user_off = false;
-  if (on) { WiFi.mode(WIFI_STA); next_try = 0; strcpy(state, "Looking for saved networks"); }
-  else { WiFi.disconnect(true, false); WiFi.mode(WIFI_OFF); s_connecting = false; pend.active = false; want_scan_join = false; scan_running = false; strcpy(state, "Off"); cur_ssid[0] = 0; }
+  if (on) { s_off_at = 0; WiFi.mode(WIFI_STA); next_try = 0; strcpy(state, "Looking for saved networks"); }
+  else { WiFi.disconnect(true, false); s_off_at = millis() | 1; s_connecting = false; pend.active = false; want_scan_join = false; scan_running = false; strcpy(state, "Off"); cur_ssid[0] = 0; }
 }
 
 bool connected() { return en && WiFi.status() == WL_CONNECTED; }
@@ -311,7 +316,10 @@ static void ntp_check() {
 }
 
 void loop() {
-  if (!en) return;
+  if (!en) {
+    if (s_off_at && millis() - s_off_at > 30000) { s_off_at = 0; WiFi.mode(WIFI_OFF); }
+    return;
+  }
   uint32_t now = millis();
   if (scan_running && WiFi.scanComplete() != WIFI_SCAN_RUNNING) {
     scan_running = false;

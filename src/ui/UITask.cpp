@@ -902,13 +902,13 @@ void UITask::loop() {
   static uint32_t next_check = 0;
   if (millis() > next_check) { MS_PROF("timeouts", checkTimeouts()); next_check = millis() + 500; }
   t = millis(); MS_PROF("mscmd", MSCmd::loop()); MS_PROF("scopes", MSScopes::loop()); MS_PROF("sos", MSUI::sos_loop()); MSBoard::secAdd(MSBoard::SEC_CMD, millis() - t);
-  MSConsole::loop();   // not timed: console commands (page, shot) are diagnostics   // one companion request at a time
-  t = millis(); MSUplink::loop(); MSBoard::secAdd(MSBoard::SEC_UPLINK, millis() - t);
-  t = millis(); MSTcp::loop(); MSInbox::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
-  t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);
+  MSBoard::g_step = "console"; MSConsole::loop();   // not timed: console commands (page, shot) are diagnostics   // one companion request at a time
+  MSBoard::g_step = "uplink"; t = millis(); MSUplink::loop(); MSBoard::secAdd(MSBoard::SEC_UPLINK, millis() - t);
+  MSBoard::g_step = "tcp+inbox"; t = millis(); MSTcp::loop(); MSInbox::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
+  MSBoard::g_step = "drive"; t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);
   if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
-  t = millis(); xSaveIfDue(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
-  t = millis(); MSUI::loop(); MSBoard::secAdd(MSBoard::SEC_UI, millis() - t);
+  MSBoard::g_step = "save"; t = millis(); xSaveIfDue(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
+  MSBoard::g_step = "ui"; t = millis(); MSUI::loop(); MSBoard::secAdd(MSBoard::SEC_UI, millis() - t);
   prev_end = millis();
 }
 

@@ -9,7 +9,7 @@
 - The buttons on a contact or repeater page no longer lose the ends of their names when the screen is held sideways.
 - Chats and contact pages say "via 2 repeaters" or "Direct" instead of hops, as the app does.
 
-## 2.4.3: the radio gets the messages only the phone has
+## 2.4.3 (2026-12-24): the radio gets the messages only the phone has
 - Messages that are on the phone and not on the radio are now copied to the radio, with their time, their place in the
   chat and whether they were read. This needs a MeshSonar app that supports it. The radio keeps 300 messages: when it is
   full, old channel messages go first, chats with contacts and repeaters stay.
@@ -21,7 +21,7 @@
   contacts and messages took minutes. The radio now notices that, puts Bluetooth before its own Wi-Fi and asks the phone
   for another connection timing. The console command `ble` shows the link.
 
-## 2.4.2: every question and line readable
+## 2.4.2 (went out inside 2.4.3): every question and line readable
 - A question above the keyboard is shown whole. PINs, times, voltages and the frequency open the number keys.
 - No more cut-off or overlapping text: the drive title, dates in the drive history, Map layers, the list in Settings with
   large text, the date on Home, and Sounds.

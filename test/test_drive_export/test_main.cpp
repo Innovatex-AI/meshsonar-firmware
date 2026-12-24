@@ -1,5 +1,8 @@
 // Native tests: drive export rows (CSV / GPX / KML), the home zone rule and Smart pinging's cell lookup
 // (src/drive/MSDriveExport.*).
+#include <string.h>
+#include "MSJsonRows.h"
+#include "MSDriveRules.h"
 #include <unity.h>
 #include <string.h>
 #include "MSDriveExport.h"
@@ -142,8 +145,43 @@ void test_cell_lookup_and_covered() {
   TEST_ASSERT_EQUAL(-1, cellAt(c, 3, 8, 40.2, -83.0));         // far from every cell
   TEST_ASSERT_EQUAL(-1, cellAt(c, 0, 8, 39.96, -83.0));        // no overlay data: never inside
   TEST_ASSERT_EQUAL(-1, cellAt(c, 3, 9, 39.9630, -83.0000));   // res 9 cells are smaller (edge ~200 m): 333 m is outside
+  CovCell day2 = { 0, 0, 200, 1, 0, 1000000000u };             // heard once in 200 pings, two days ago
+  TEST_ASSERT_TRUE(cellRecent(day2, 1000000000u + 2 * 86400, 3));
+  TEST_ASSERT_FALSE(cellRecent(day2, 1000000000u + 4 * 86400, 3));
+  TEST_ASSERT_TRUE(cellRecent(day2, 1000000000u + 4 * 86400, 14));   // a region with a longer window
+  day2.heard_pct = 0;
+  TEST_ASSERT_FALSE(cellRecent(day2, 1000000000u + 3600, 3));        // pinged, nobody heard it: not mapped
+  TEST_ASSERT_FALSE(cellRecent(c[0], 1000000000u, 3));                // no date: never recent
   CovCell none = { 0, 0, 0, 0, 0 };
   TEST_ASSERT_FALSE(cellCovered(none));
+}
+
+static MSDriveRules::Reader rd;
+static void rd_field(const char* k, const char* v, bool str) { rd.field(k, v, str); }
+static void rd_end() { rd.rowEnd(); }
+static MSDriveRules::Rules rules_for(const char* slug, const char* json, size_t step) {
+  JRows j; j.target = "regions"; j.nested = true; j.field = rd_field; j.row_end = rd_end;
+  rd.begin(slug);
+  for (size_t i = 0, n = strlen(json); i < n; i += step) j.feed(json + i, n - i < step ? n - i : step);
+  return rd.found;
+}
+
+void test_region_rules() {
+  const char* J = "{\"regions\":[{\"slug\":\"aah\",\"rules\":{\"floodBudgetPerHour\":60,\"floodScope\":null,\"freshnessDays\":7,\"forcedMode\":null,\"pathHashBytes\":null}},"
+                  "{\"slug\":\"cmh\",\"rules\":{\"floodBudgetPerHour\":0,\"floodScope\":\"us-oh\",\"freshnessDays\":14,\"forcedMode\":\"discovery\",\"pathHashBytes\":2}},"
+                  "{\"slug\":\"yyc\",\"rules\":{\"floodBudgetPerHour\":900,\"floodScope\":\"Bad Scope\",\"freshnessDays\":0,\"forcedMode\":\"listen\"}}],"
+                  "\"defaults\":{\"floodBudgetPerHour\":1},\"asOf\":\"2026-12-23\"}";
+  static const size_t STEPS[] = { 1, 7, 4096 };
+  for (size_t step : STEPS) {
+    MSDriveRules::Rules a = rules_for("aah", J, step);
+    TEST_ASSERT_EQUAL(60000, a.floodGapMs()); TEST_ASSERT_EQUAL(7, a.fresh_days); TEST_ASSERT_FALSE(a.floodsOff()); TEST_ASSERT_EQUAL_STRING("", a.scope);
+    MSDriveRules::Rules c = rules_for("cmh", J, step);
+    TEST_ASSERT_TRUE(c.floodsOff()); TEST_ASSERT_EQUAL(MSDriveRules::DISCOVERY, c.forced); TEST_ASSERT_EQUAL_STRING("us-oh", c.scope); TEST_ASSERT_EQUAL(14, c.fresh_days);
+    MSDriveRules::Rules y = rules_for("yyc", J, step);   // values out of range keep the defaults or the limit
+    TEST_ASSERT_EQUAL(120, y.floods_per_hour); TEST_ASSERT_EQUAL_STRING("", y.scope); TEST_ASSERT_EQUAL(3, y.fresh_days); TEST_ASSERT_EQUAL(MSDriveRules::LISTEN, y.forced);
+    MSDriveRules::Rules none = rules_for("zzz", J, step);   // a region the server does not list
+    TEST_ASSERT_EQUAL(30000, none.floodGapMs()); TEST_ASSERT_EQUAL(3, none.fresh_days);
+  }
 }
 
 int main(int, char**) {
@@ -161,5 +199,6 @@ int main(int, char**) {
   RUN_TEST(test_file_name);
   RUN_TEST(test_home_zone);
   RUN_TEST(test_cell_lookup_and_covered);
+  RUN_TEST(test_region_rules);
   return UNITY_END();
 }

@@ -553,7 +553,7 @@ static int free_slot() {
 // ------------------------------------------------------------------ drive start / stop
 static void finish_stop();
 static bool do_ping(bool manual, uint32_t now);
-static uint32_t last_disc_ms = 0;
+static uint32_t last_disc_ms = 0, last_flood_ms = 0;
 static bool flood_next = false;                 // the last discover found no repeater: the next ping floods
 static uint32_t s_disc = 0, s_disc_miss = 0;    // this drive: discovers sent instead of a flood, and those nobody answered
 
@@ -701,13 +701,13 @@ static bool fix_fresh() {
 }
 
 // Smart pinging (2.2.0, the app's Hybrid pinging, MeshMapper's Hybrid mode; no code taken): an automatic ping in a spot
-// that is covered already checks nearby repeaters with one zero-hop discover instead of flooding #wardriving. Covered =
-// MeshSonar's coverage overlay (MSMapNet) shows the cell as covered, or this drive already had two pings heard by two or
-// more repeaters within 250 m (the app's SmartPingCells). Without overlay cells only the drive's own pings count.
+// that is mapped already checks nearby repeaters with one zero-hop discover instead of flooding #wardriving. Mapped, as in
+// the app: a repeater heard a ping in this coverage cell in the last 3 days (the region can set its own number), or one of
+// this drive's own pings was heard here. Without overlay cells only the drive's own pings count.
 static_assert(sizeof(MSMapNet::Cell) == sizeof(MSDriveExport::CovCell) && offsetof(MSMapNet::Cell, lat) == offsetof(MSDriveExport::CovCell, lat) &&
               offsetof(MSMapNet::Cell, lon) == offsetof(MSDriveExport::CovCell, lon) && offsetof(MSMapNet::Cell, pings) == offsetof(MSDriveExport::CovCell, pings) &&
-              offsetof(MSMapNet::Cell, heard_pct) == offsetof(MSDriveExport::CovCell, heard_pct), "CovCell must match MSMapNet::Cell");
-static const double SMART_NEAR_M = 250;
+              offsetof(MSMapNet::Cell, heard_pct) == offsetof(MSDriveExport::CovCell, heard_pct) && offsetof(MSMapNet::Cell, last) == offsetof(MSDriveExport::CovCell, last), "CovCell must match MSMapNet::Cell");
+static const double SMART_NEAR_M = 140;         // about the size of the app's 250 m squares
 static const uint32_t DISC_GAP_MS = 30000;      // repeaters answer at most 4 discovers per 2 minutes
 static const uint32_t DISC_LISTEN_MS = 7000;    // how long a discover listens (MeshMapper: 7 s)
 static bool hybrid_here(int32_t lat, int32_t lon) {
@@ -716,11 +716,10 @@ static bool hybrid_here(int32_t lat, int32_t lon) {
   if (n > 0 && c) {
     const MSDriveExport::CovCell* cc = reinterpret_cast<const MSDriveExport::CovCell*>(c);
     int k = MSDriveExport::cellAt(cc, n, MSMapNet::cellRes(), lat / 1e6, lon / 1e6);
-    if (k >= 0 && MSDriveExport::cellCovered(cc[k])) return true;
+    if (k >= 0 && MSDriveExport::cellRecent(cc[k], rtc_now(), MSMapNet::driveRules().fresh_days)) return true;
   }
-  int good = 0;
   for (int i = npts - 1; i >= 0; i--)
-    if (pts[i].ping && pts[i].heard == 1 && pts[i].repeaters >= 2 && hav_m(pts[i].lat_e6, pts[i].lon_e6, lat, lon) <= SMART_NEAR_M && ++good >= 2) return true;
+    if (pts[i].ping && pts[i].heard == 1 && hav_m(pts[i].lat_e6, pts[i].lon_e6, lat, lon) <= SMART_NEAR_M) return true;
   return false;
 }
 
@@ -751,7 +750,7 @@ static bool start_discover(int32_t lat, int32_t lon, uint32_t now) {
   last_disc_ms = now; if (!last_disc_ms) last_disc_ms = 1;
   s_disc++;
   listening = true;
-  set_status("Covered here: checking nearby repeaters (no flood)");
+  set_status("Checking nearby repeaters (no flood)");
   return true;
 }
 
@@ -793,15 +792,24 @@ static bool do_ping(bool manual, uint32_t now) {
   if (!get_fix(lat, lon)) { set_status(manual ? "No GPS fix: can't ping" : "Waiting for GPS"); return false; }
   if (!fix_fresh()) { set_status("GPS fix is old: waiting for a new one"); retry_ms = now + SKIP_RETRY_MS; return false; }
   if (in_home_zone(lat, lon)) { set_status("In your home zone: not pinging here"); retry_ms = now + 10000; return false; }
-  if (!manual && !flood_next && S.smart && hybrid_here(lat, lon)) {
+  const MSDriveRules::Rules rules = MSMapNet::driveRules();   // a copy: the Wi-Fi task may replace them
+  if (rules.forced == MSDriveRules::LISTEN) { set_status("This region asks for listening only"); retry_ms = now + 10000; return false; }
+  bool no_flood = rules.floodsOff() || (!manual && last_flood_ms && now - last_flood_ms + 500 < rules.floodGapMs());
+  if (rules.floodsOff() || (!manual && !flood_next && S.smart && hybrid_here(lat, lon))) {
     if (last_disc_ms && now - last_disc_ms < DISC_GAP_MS) {   // repeaters' limit: wait for the next discover, don't flood
-      set_status("Covered here: next check in %lu s", (unsigned long)((DISC_GAP_MS - (now - last_disc_ms) + 999) / 1000));
+      set_status("Next check of nearby repeaters in %lu s", (unsigned long)((DISC_GAP_MS - (now - last_disc_ms) + 999) / 1000));
       retry_ms = last_disc_ms + DISC_GAP_MS; if (!retry_ms) retry_ms = 1;
       return false;
     }
     retry_ms = 0;
     if (start_discover(lat, lon, now)) return true;
     if (retry_ms) return false;   // held (radio busy, budget): asked again shortly
+  }
+  if (no_flood) {   // the region has no floods, or the last one was too short a time ago
+    if (rules.floodsOff()) { flood_next = false; retry_ms = now + SKIP_RETRY_MS; return false; }
+    set_status("Next ping in %lu s", (unsigned long)((rules.floodGapMs() - (now - last_flood_ms) + 999) / 1000));
+    retry_ms = last_flood_ms + rules.floodGapMs(); if (!retry_ms) retry_ms = 1;
+    return false;
   }
   if (!radio_driver.isInRecvMode() || radio_driver.isReceiving()) {
     set_status("Ping skipped: radio busy"); retry_ms = now + SKIP_RETRY_MS; return false;
@@ -815,8 +823,8 @@ static bool do_ping(bool manual, uint32_t now) {
   if (airtime_used(now) + at > BUDGET_MS) { set_status("Ping skipped: ping airtime budget used up for now"); retry_ms = now + SKIP_RETRY_MS; return false; }
   uint32_t ts = rtc_now();
   uint32_t epoch = ts;
-  if (!T->sendPing(ch_idx, P->text, &epoch)) { set_status("Ping failed: could not send"); retry_ms = now + 5000; return false; }
-  flood_next = false;
+  if (!T->sendPing(ch_idx, P->text, &epoch, rules.scope)) { set_status("Ping failed: could not send"); retry_ms = now + 5000; return false; }
+  flood_next = false; last_flood_ms = now ? now : 1;
   P->tx_epoch = epoch;
   air[air_i] = { now, at }; air_i = (air_i + 1) % 64;
   new_uuid(P->uuid);
@@ -927,7 +935,7 @@ static void listen_step(uint32_t now) {
   NodePrefs* pr = T->prefs();
   if (P->disc_only) {   // Smart pinging discover: wait, then take the best repeater that answered
     if (pr->freq != P->freq || pr->bw != P->bw || pr->sf != P->sf) { listening = false; set_status("Check cut short by the radio: not counted"); return; }
-    if (waited < P->win_ms) { set_status("Covered here: checking nearby repeaters, %lu s", (unsigned long)((P->win_ms - waited + 999) / 1000)); return; }
+    if (waited < P->win_ms) { set_status("Checking nearby repeaters, %lu s", (unsigned long)((P->win_ms - waited + 999) / 1000)); return; }
     UITask::Discovered d[24]; int nd = T->discovered(d, 24);
     int best = -1, best_score = -1000;
     for (int i = 0; i < nd; i++) {
@@ -940,7 +948,14 @@ static void listen_step(uint32_t now) {
       finish_discover();
       next_due(false, P->sent_ms);
     } else {   // nobody in direct range: a gap after all, so the flood goes out now
-      listening = false; s_disc_miss++; flood_next = true; retry_ms = 0;
+      listening = false; s_disc_miss++; retry_ms = 0;
+      if (MSMapNet::driveRules().floodsOff()) {   // nothing more to send here: the next check comes at its own time
+        next_due(false, P->sent_ms);
+        set_status("No repeater answered the check");
+        Serial.println("DRIVE discover: no answer, no floods in this region");
+        return;
+      }
+      flood_next = true;
       set_status("No repeater answered the check: pinging the mesh");
       Serial.println("DRIVE discover: no answer, flooding");
     }

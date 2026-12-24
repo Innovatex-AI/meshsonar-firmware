@@ -2,6 +2,12 @@
 
 ## 2.4.4: fewer things on a screen
 - On Home, the line under Nodes no longer ends in dots: when the name of the newest node does not fit, only its age shows.
+- Settings has six sections instead of nine: Phone and Wi-Fi, Radio, Messages and sounds, Screen, MeshSonar, Device.
+  Fourteen settings most people never touch are under Advanced at the end. No setting is gone.
+- Drive settings, map layers, Device info, MeshSonar sharing and the page of a contact or repeater open with the few
+  things you use. The rest is one tap away, under Advanced, Look, Technical, Admin commands or More.
+- The buttons on a contact or repeater page no longer lose the ends of their names when the screen is held sideways.
+- Chats and contact pages say "via 2 repeaters" or "Direct" instead of hops, as the app does.
 
 ## 2.4.3: the radio gets the messages only the phone has
 - Messages that are on the phone and not on the radio are now copied to the radio, with their time, their place in the

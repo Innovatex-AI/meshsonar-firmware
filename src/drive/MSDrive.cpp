@@ -13,7 +13,6 @@
 #include "MSWifi.h"
 #include "MSNetGate.h"
 #include "MSCmd.h"
-#include "MSPingNotes.h"
 #include "MSUnits.h"
 #include "MSNetStats.h"
 #include <target.h>
@@ -109,7 +108,7 @@ static_assert(sizeof(Idx) == 64, "Idx is stored on SPIFFS: its size must not cha
 // ------------------------------------------------------------------ state
 static UITask* T = nullptr;
 static bool inited = false, loaded = false;
-static Settings S = { 30, 15, 10, true, 5, true, 0, 0, 0, true, true };   // two-way check on, home zone off, smart pinging and notes on
+static Settings S = { 30, 15, 10, true, 5, true, 0, 0, 0, true };   // two-way check on, home zone off, smart pinging on
 
 static Idx* idx = nullptr; static int nidx = 0;
 static volatile State st = IDLE;
@@ -153,13 +152,12 @@ static Air air[64]; static int air_i = 0;
 // the ping being listened to (PSRAM)
 struct Echo { uint8_t rep[3]; uint8_t hs, hops; int8_t snr4, rssi; uint16_t delay; };
 struct Cur {
-  uint8_t uuid[16]; uint32_t ts, tx_epoch; int32_t lat, lon; char tag[11]; char text[16 + MSPingNotes::NOTE_MAX];
+  uint8_t uuid[16]; uint32_t ts, tx_epoch; int32_t lat, lon; char tag[11]; char text[16];
   int8_t tx_dbm; int16_t noise; bool noise_ok, manual, has_hash, cut; uint8_t hash[8];
   uint32_t sent_ms, win_ms, ceil_ms; int32_t last_echo; float freq, bw; uint8_t sf;
   int n; Echo e[MAX_ECHO];
   bool disc, disc_sent, neigh; uint32_t disc_ms; NeighRec nb;   // two-way check
   bool disc_only;   // 2.2.0 Smart pinging: this "ping" is a zero-hop discover, no flood
-  int note;         // 1 = the text carries a MeshSonar note (MSPingNotes)
 };
 static Cur* P = nullptr;
 static bool listening = false;
@@ -230,7 +228,6 @@ static void load_prefs() {
   S.two_way = p.getBool("tw", true); S.home_radius_m = p.getUShort("homer", 0);
   S.home_lat_e6 = p.getInt("homela", 0); S.home_lon_e6 = p.getInt("homelo", 0);
   S.smart = p.getBool("hyb", true);   // 2.2.0: the hybrid Smart pinging (the old "smart" key was the skip-only setting)
-  S.notes = p.getBool("notes", true);
   String k = p.getString("key", ""), d = p.getString("drvid", "");
   strncpy(drv_key, k.c_str(), sizeof(drv_key) - 1); strncpy(drv_id, d.c_str(), sizeof(drv_id) - 1);
   key_state = !drv_key[0] ? KEY_NONE : p.getBool("keybad", false) ? KEY_BAD : KEY_OK;
@@ -243,7 +240,7 @@ static void save_settings() {
   p.putUShort("int", S.interval_s); p.putUShort("dist", S.min_distance_m); p.putUChar("listen", S.listen_s);
   p.putBool("uplive", S.upload_live); p.putUChar("upmin", S.upload_every_min);
   p.putBool("tw", S.two_way); p.putUShort("homer", S.home_radius_m); p.putInt("homela", S.home_lat_e6); p.putInt("homelo", S.home_lon_e6);
-  p.putBool("hyb", S.smart); p.putBool("notes", S.notes);
+  p.putBool("hyb", S.smart);
   p.end();
 }
 static void save_key() {
@@ -555,19 +552,10 @@ static int free_slot() {
 
 // ------------------------------------------------------------------ drive start / stop
 static void finish_stop();
-static bool do_ping(bool manual, uint32_t now, const char* end_note = nullptr);
+static bool do_ping(bool manual, uint32_t now);
 static uint32_t last_disc_ms = 0;
 static bool flood_next = false;                 // the last discover found no repeater: the next ping floods
 static uint32_t s_disc = 0, s_disc_miss = 0;    // this drive: discovers sent instead of a flood, and those nobody answered
-// notes (MSPingNotes): the city and link of the radio's MeshSonar region, read at each note
-static MSPingNotes::Planner notes;
-static uint32_t rnd32() { return esp_random(); }
-static void note_place(char* city, size_t cn, char* url, size_t un) {
-  const MSNetStats::Data& d = MSNetStats::data();
-  if (!d.slug[0] || !MSPingNotes::cityOf(d.name, city, cn)) city[0] = 0;
-  if (d.slug[0]) snprintf(url, un, "%s.meshsonar.com", d.slug); else snprintf(url, un, "meshsonar.com");
-}
-
 
 bool start(const char* label) {
   if (!inited || !alloc_ws()) { set_status("Drive: out of memory"); return false; }
@@ -616,7 +604,7 @@ bool start(const char* label) {
   due_set = false; retry_ms = 0; nofix_since = millis(); have_last_ping_pos = have_track = have_trail = false;
   trail_n = 0; stopping = false; listening = false; metres_to_go = -1; air_i = 0; memset(air, 0, sizeof(air));
   tw_state = 0; fix_old = false; at_home = false;
-  notes.begin(millis(), rnd32); flood_next = false; last_disc_ms = 0; s_disc = s_disc_miss = 0;
+  flood_next = false; last_disc_ms = 0; s_disc = s_disc_miss = 0;
   MSUplink::setTapForced(true);   // echoes reach us even with "Log what this radio hears" off
   st = RUNNING;
   last_live_up = millis();
@@ -630,13 +618,6 @@ void stop() {
   if (stopping) return;
   stopping = true;
   if (!listening) {
-    // the drive's end note goes out on one last ping (drives of 10 minutes or more, notes on, not paused)
-    char city[32], url[48], line[MSPingNotes::NOTE_MAX];
-    note_place(city, sizeof(city), url, sizeof(url));
-    if (st == RUNNING && !user_pause && ch_idx >= 0 && notes.end(millis(), S.notes, city, url, line, sizeof(line)) && do_ping(false, millis(), line)) {
-      set_status("Last ping, then the drive stops");
-      return;
-    }
     finish_stop();
   }
   else set_status("Stopping after this ping");
@@ -800,20 +781,19 @@ static void finish_discover() {
   result_ms = millis();
   tw_state = 1; tw_ms = result_ms; memcpy(tw_prefix, P->nb.prefix, 8); tw_in4 = P->nb.snr_in4; tw_out4 = P->nb.snr_out4;
   s_tw_asked++; s_tw_ok++; note_two_way(tw_in4, tw_out4);
-  notes.result(1);
   set_status("A nearby repeater answered (no flood needed)");
   char pre[17]; hex(pre, P->nb.prefix, 4);
   Serial.printf("DRIVE discover answered by %s in=%.1f out=%.1f\n", pre, P->nb.snr_in4 / 4.0, P->nb.snr_out4 / 4.0);
 }
 
-static bool do_ping(bool manual, uint32_t now, const char* end_note) {
+static bool do_ping(bool manual, uint32_t now) {
   int32_t lat, lon;
   if (ch_idx < 0) { set_status("Joining #wardriving"); return false; }
   if (rtc_now() < CLOCK_MIN) { set_status("Waiting for the clock (GPS time or Wi-Fi)"); retry_ms = now + SKIP_RETRY_MS; return false; }
   if (!get_fix(lat, lon)) { set_status(manual ? "No GPS fix: can't ping" : "Waiting for GPS"); return false; }
   if (!fix_fresh()) { set_status("GPS fix is old: waiting for a new one"); retry_ms = now + SKIP_RETRY_MS; return false; }
   if (in_home_zone(lat, lon)) { set_status("In your home zone: not pinging here"); retry_ms = now + 10000; return false; }
-  if (!manual && !end_note && !flood_next && S.smart && hybrid_here(lat, lon)) {
+  if (!manual && !flood_next && S.smart && hybrid_here(lat, lon)) {
     if (last_disc_ms && now - last_disc_ms < DISC_GAP_MS) {   // repeaters' limit: wait for the next discover, don't flood
       set_status("Covered here: next check in %lu s", (unsigned long)((DISC_GAP_MS - (now - last_disc_ms) + 999) / 1000));
       retry_ms = last_disc_ms + DISC_GAP_MS; if (!retry_ms) retry_ms = 1;
@@ -830,22 +810,13 @@ static bool do_ping(bool manual, uint32_t now, const char* end_note) {
   static const char* A = "0123456789abcdefghijklmnopqrstuvwxyz";
   memset(P, 0, sizeof(Cur));
   for (int i = 0; i < 10; i++) { uint32_t r; do { r = esp_random() & 63; } while (r >= 36); P->tag[i] = A[r]; }
-  // a MeshSonar note now and then (never on a manual ping); the drive's last ping carries the end note
-  char line[MSPingNotes::NOTE_MAX] = "";
-  if (end_note) snprintf(line, sizeof(line), "%s", end_note);
-  else if (!manual) { char city[32], url[48]; note_place(city, sizeof(city), url, sizeof(url)); notes.next(millis(), S.notes, city, url, line, sizeof(line)); }
-  if (line[0]) { snprintf(P->text, sizeof(P->text), "MS:%s %s", P->tag, line); P->note = 1; }
-  else snprintf(P->text, sizeof(P->text), "MS:%s", P->tag);
+  snprintf(P->text, sizeof(P->text), "MS:%s", P->tag);   // the ping and nothing else goes on the air
   uint32_t at = ping_airtime_ms(strlen(P->text));
-  if (airtime_used(now) + at > BUDGET_MS && line[0] && !end_note) {   // a note never costs a ping: send it plain instead
-    snprintf(P->text, sizeof(P->text), "MS:%s", P->tag); P->note = 0; notes.pending = -1; at = ping_airtime_ms(strlen(P->text));
-  }
   if (airtime_used(now) + at > BUDGET_MS) { set_status("Ping skipped: ping airtime budget used up for now"); retry_ms = now + SKIP_RETRY_MS; return false; }
   uint32_t ts = rtc_now();
   uint32_t epoch = ts;
   if (!T->sendPing(ch_idx, P->text, &epoch)) { set_status("Ping failed: could not send"); retry_ms = now + 5000; return false; }
   flood_next = false;
-  if (P->note) notes.sent(millis());
   P->tx_epoch = epoch;
   air[air_i] = { now, at }; air_i = (air_i + 1) % 64;
   new_uuid(P->uuid);
@@ -932,7 +903,6 @@ static void finish_ping() {
   if (!saved) Serial.println("DRIVE could not save a ping");
   if (cur_hdr->start < CLOCK_MIN) cur_hdr->start = P->ts;   // started before the clock was set: the drive starts at its first ping
   s_pings++; if (P->n) s_heard++;
-  notes.result(P->n);
   note_echoes(P->e, P->n, npts > 0 && pts[npts - 1].ping && pts[npts - 1].heard == 2 ? npts - 1 : -1);
   int8_t best; best_of(P->e, P->n, best);
   if (npts > 0 && pts[npts - 1].ping && pts[npts - 1].heard == 2) { Point& pt = pts[npts - 1]; pt.heard = P->n ? 1 : 0; pt.repeaters = P->n; pt.best_snr4 = best; ver++; }
@@ -1682,7 +1652,7 @@ void console(const char* arg) {
   if (!a[0] || strcmp(a, "status") == 0) {
     Stats s; stats(s); UploadStatus u; uploadStatus(u);
     Serial.printf("DRIVE state=%s id=%08lx status=\"%s\"\n", st == IDLE ? "idle" : st == RUNNING ? "running" : "paused", (unsigned long)cur_id, status_txt);
-    Serial.printf("DRIVE settings interval=%us dist=%um listen=%us upload_live=%d every=%umin twoway=%d home=%um smart=%d notes=%d\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min, S.two_way, S.home_radius_m, S.smart, S.notes);
+    Serial.printf("DRIVE settings interval=%us dist=%um listen=%us upload_live=%d every=%umin twoway=%d home=%um smart=%d\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min, S.two_way, S.home_radius_m, S.smart);
     Serial.printf("DRIVE stats pings=%lu heard=%lu (%u%%) skipped=%lu dist=%lum dur=%lus points=%d repeaters=%d", (unsigned long)s.pings, (unsigned long)s.heard,
                   s.heard_pct, (unsigned long)s.skipped, (unsigned long)s.distance_m, (unsigned long)s.duration_s, npts, s.repeaters);
     if (s.has_snr) Serial.printf(" best_snr=%.2f median_snr=%.2f", s.best_snr4 / 4.0, s.median_snr4 / 4.0);
@@ -1753,7 +1723,6 @@ void console(const char* arg) {
       else if (!strcmp(k, "live")) s.upload_live = v != 0; else if (!strcmp(k, "every")) s.upload_every_min = v;
       else if (!strcmp(k, "twoway")) s.two_way = v != 0;
       else if (!strcmp(k, "smart")) s.smart = v != 0;
-      else if (!strcmp(k, "notes")) s.notes = v != 0;
       else if (!strcmp(k, "home")) {   // drive set home <radius m>: home point = the GPS position now (0 = off)
         int32_t la, lo;
         if (v > 0 && get_fix(la, lo)) { s.home_radius_m = v; s.home_lat_e6 = la; s.home_lon_e6 = lo; }
@@ -1761,9 +1730,9 @@ void console(const char* arg) {
       }
       setSettings(s);
     }
-    Serial.printf("OK drive settings interval=%us dist=%um listen=%us upload_live=%d every=%umin twoway=%d home=%um smart=%d notes=%d\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min, S.two_way, S.home_radius_m, S.smart, S.notes);
+    Serial.printf("OK drive settings interval=%us dist=%um listen=%us upload_live=%d every=%umin twoway=%d home=%um smart=%d\n", S.interval_s, S.min_distance_m, S.listen_s, S.upload_live, S.upload_every_min, S.two_way, S.home_radius_m, S.smart);
   } else {
-    Serial.println("ERR drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every|twoway|home|smart|notes N|export <id|last> csv|gpx|kml [max]");
+    Serial.println("ERR drive start [label]|stop|now|status|list|upload|key [new]|set interval|dist|listen|live|every|twoway|home|smart N|export <id|last> csv|gpx|kml [max]");
   }
 }
 

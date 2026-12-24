@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+- The map keeps its coverage squares, repeaters and the region's driving rules over a restart. On a radio with a full file
+  system they were not saved and had to be downloaded again.
+
 ## 2.4.0 (2026-12-23): the radio and the phone show the same chats
 - With the MeshSonar app 1.0.26 or newer, the phone gets the radio's own message history: what you typed on the radio,
   what another phone already took, and when each message really arrived. Reading a chat on one marks it read on the other.

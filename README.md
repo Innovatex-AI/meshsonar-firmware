@@ -200,7 +200,7 @@ V4-R8 + Kit V2: pins from MeshCore's `variants/heltec_v4_r8` and Heltec's backbo
 The microSD card shares the display's SPI bus (CS GPIO 3) and is optional storage: a map pack copied to
 `/maps/map.msmp` on the card is used when the flash `maps` partition is empty. Console `sd` shows the card.
 
-Wi-Fi TCP build: join a network in More > Wi-Fi on the screen, then point the MeshCore app (TCP/IP connection) at
+Wi-Fi TCP build: join a network in Settings > Phone and Wi-Fi on the screen, then point the MeshCore app (TCP/IP connection) at
 `<radio IP>:5000`. Console `tcp` shows the state.
 
 ## Tests and checks

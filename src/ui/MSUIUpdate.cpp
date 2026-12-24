@@ -1,4 +1,4 @@
-// Firmware updates page (More > Updates): this firmware, channel (stable / beta), check now, what is new, install
+// Firmware updates page (Settings > Device > Updates): this firmware, channel (stable / beta), check now, what is new, install
 // with progress, restart, last result, daily check, and how to update from a computer or over USB.
 // Offline map card: the map pack on the radio and a one-tap download of the pack for the radio's MeshSonar region or the
 // region it is in (MSMapDl, docs/map-packs.md); "Other areas" lists the rest, nearest first when the position is known. The work is in
@@ -78,7 +78,7 @@ static void tick(lv_timer_t* t) {
   }
   if (MSOta::takeBanner()) {
     char b[64];
-    snprintf(b, sizeof(b), "MeshSonar %s: More > Updates", MSOta::offer().version);
+    snprintf(b, sizeof(b), "MeshSonar %s: Settings > Device > Updates", MSOta::offer().version);
     toast("Update available", b);
   }
   if (MSOta::takeReady()) {
@@ -235,7 +235,7 @@ static void refresh_maps() {
   const char* line = MSMapDl::stateText();
   if (writing && !line[0]) line = "Receiving a map pack from a computer...";
   if (!line[0]) line = MSMapDl::lastResult();
-  if (!line[0] && !wifi) line = "Connect to Wi-Fi (More > Wi-Fi) to download a map.";
+  if (!line[0] && !wifi) line = "Connect to Wi-Fi (Settings > Phone and Wi-Fi) to download a map.";
   char sl[150];
   if (writing && pr > 0) { snprintf(sl, sizeof(sl), "%s %d %%", line, pr); line = sl; }
   lbl_set(m_status, line);
@@ -395,7 +395,7 @@ void refresh_update(bool lists) {
     bool stale = strncmp(r, "Updated to MeshSonar ", 21) == 0 && strncmp(r + 21, MS_FW_VERSION, strlen(MS_FW_VERSION)) != 0;
     if (!stale) line = r;
   }
-  if (!line[0]) line = wifi ? "Tap Check now to see if there is a newer MeshSonar firmware." : "Connect to Wi-Fi (More > Wi-Fi) to check for updates.";
+  if (!line[0]) line = wifi ? "Tap Check now to see if there is a newer MeshSonar firmware." : "Connect to Wi-Fi (Settings > Phone and Wi-Fi) to check for updates.";
   lv_label_set_text(u_status, line);
 
   show(u_restart, s == MSOta::READY);

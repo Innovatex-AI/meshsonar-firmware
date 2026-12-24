@@ -293,7 +293,7 @@ static void dl_task(void* arg) {
 
 static bool start(int job) {
   if (task || st != IDLE) { snprintf(result, sizeof(result), "A map download is already running."); return false; }
-  if (!MSWifi::connected()) { snprintf(result, sizeof(result), "No Wi-Fi: connect to a network first (More > Wi-Fi)."); return false; }
+  if (!MSWifi::connected()) { snprintf(result, sizeof(result), "No Wi-Fi: connect to a network first (Settings > Phone and Wi-Fi)."); return false; }
   if (MSWeb::busy()) { snprintf(result, sizeof(result), "A map pack is being uploaded from a computer."); return false; }
   if (MSHandoff::mapBusy()) { snprintf(result, sizeof(result), "A map pack is being loaded over Bluetooth."); return false; }
   size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

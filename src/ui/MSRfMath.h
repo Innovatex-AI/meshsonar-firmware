@@ -68,6 +68,14 @@ void sortByWeaker(Link* a, int n);
 enum Quality : uint8_t { Q_GOOD = 0, Q_FAIR, Q_POOR };
 Quality snrQuality(float snr_db, int sf);   // same margins as the verdict
 
+// The coverage band of a map square, the same rule as the site and the apps: 0 = nothing heard, 6 = heard without a
+// signal reading, else by margin over the LoRa floor: under 0 dB 1 (Edge), 5 = 2 (Weak), 10 = 3 (Fair), 15 = 4 (Good),
+// more = 5 (Excellent).
+int coverageBand(bool heard, bool has_snr, float snr_db, int sf);
+
+// Battery percent from the voltage: the apps' Li-ion curve, stretched between the radio's own empty and full points.
+int batteryPercent(int mv, int empty_mv, int full_mv);
+
 // --- channel scan band plan -----------------------------------------------------------------------------------------
 struct Band { float start_mhz; float step_mhz; int n; const char* name; };   // channel k is centred at start + k*step
 static const int SCAN_MAX = 32;

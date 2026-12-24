@@ -153,32 +153,32 @@ static void out_state(const MSMessage* m, const char*& icon, uint32_t& col, char
     if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; }
     else if (m->status == MS_DELIVERED) { icon = MSI_CHECKS; col = C_GOOD; }
     else { icon = MSI_REFRESH; col = C_AREA_RADIO; }
-    snprintf(txt, n, "command · %s · %s", st, clk);
+    snprintf(txt, n, "Command · %s · %s", st, clk);
     return;
   }
   if (m->kind == MK_CH_OUT) {
-    if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "not sent · %s", clk); }
-    else if (m->status == MS_HEARD) { icon = MSI_CHECKS; col = C_GOOD; snprintf(txt, n, "heard by %d · %s", m->hops, clk); }
-    else if (m->status == MS_SENDING) { icon = MSI_REFRESH; snprintf(txt, n, "sending · %s", clk); }
-    else snprintf(txt, n, "sent · no repeat heard yet · %s", clk);
+    if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "Not sent · %s", clk); }
+    else if (m->status == MS_HEARD) { icon = MSI_CHECKS; col = C_GOOD; snprintf(txt, n, "Heard by %d · %s", m->hops, clk); }
+    else if (m->status == MS_SENDING) { icon = MSI_REFRESH; snprintf(txt, n, "Sending · %s", clk); }
+    else snprintf(txt, n, "Sent · no repeat heard yet · %s", clk);
     return;
   }
   switch (m->status) {
     case MS_DELIVERED:
       icon = MSI_CHECKS; col = C_GOOD;
-      if (m->timeout_ms) snprintf(txt, n, "delivered · %s · %.1f s", clk, m->timeout_ms / 1000.0f);
-      else snprintf(txt, n, "delivered · %s", clk);
+      if (m->timeout_ms) snprintf(txt, n, "Delivered · %s · %.1f s", clk, m->timeout_ms / 1000.0f);
+      else snprintf(txt, n, "Delivered · %s", clk);
       break;
-    case MS_FAILED: icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "not delivered · tap to resend"); break;
-    case MS_SENDING: icon = MSI_REFRESH; snprintf(txt, n, "sending · %s", clk); break;
+    case MS_FAILED: icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "Not delivered · tap to resend"); break;
+    case MS_SENDING: icon = MSI_REFRESH; snprintf(txt, n, "Sending · %s", clk); break;
     default: {   // out, waiting for the ACK: the first try, or MSRetry working through its tries
       MSRetry::Cycle cy = MSRetry::unpack(m->flags);
       bool flood = m->status == MS_SENT_FLOOD;
       // "try 3 of 8", as the phone app's "Waiting for confirmation (try 3 of 8)"
-      if (cy.no_auto || MSRetry::tries(cy) <= 1) snprintf(txt, n, "sent %s · waiting · %s", flood ? "by flood" : "direct", clk);
+      if (cy.no_auto || MSRetry::tries(cy) <= 1) snprintf(txt, n, "Sent %s · waiting · %s", flood ? "by flood" : "direct", clk);
       else {
         icon = MSI_REFRESH; col = C_AREA_RADIO;
-        snprintf(txt, n, "try %d of %d · %s", MSRetry::tries(cy), MSRetry::maxTries(cy, strlen(m->text)), flood ? "by flood" : "direct");
+        snprintf(txt, n, "Try %d of %d · %s", MSRetry::tries(cy), MSRetry::maxTries(cy, strlen(m->text)), flood ? "by flood" : "direct");
       }
     }
   }

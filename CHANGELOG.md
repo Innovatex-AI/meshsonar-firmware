@@ -7,6 +7,9 @@
 - Packets logged in another region are handed to the phone and filed in the region they were heard in. This needs the
   matching app version; older apps work as before.
 - The built-in place list has 507 Canadian towns.
+- Coverage squares on the map use the same signal colors and names as the site and the app. Heard squares were orange.
+- The battery percent follows the same curve as the app, between your own empty and full points.
+- "Confirm delivery twice" is now Direct message acks, 1 or 2, as in the app. Hints name the page a setting is really on.
 
 ## 2.4.0 (2026-12-23): the radio and the phone show the same chats
 - With the MeshSonar app 1.0.26 or newer, the phone gets the radio's own message history: what you typed on the radio,

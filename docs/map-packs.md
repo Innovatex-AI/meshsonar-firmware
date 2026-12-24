@@ -92,7 +92,7 @@ Three ways were weighed:
 | Way | What the owner does | Typing on the radio |
 | --- | --- | --- |
 | Area picker on the web flasher, written during Install / Update | picks the area in a list on the computer (or "Use my location") | none, but needs a computer and USB |
-| Download on the radio over Wi-Fi (More > Updates > Offline map) | opens Updates, taps Download, taps Download again to confirm | none: the area is suggested |
+| Download on the radio over Wi-Fi (Settings > Device > Updates > Offline map) | opens Updates, taps Download, taps Download again to confirm | none: the area is suggested |
 | Copy to the microSD card (R8 + Kit V2 only) | downloads the file on a computer, renames it to `/maps/map.msmp`, moves the card | none on the radio, but a file rename and a card swap |
 
 **Pick: the download on the radio.** It is the only way with nothing to type, no computer and no cable: the radio
@@ -103,7 +103,7 @@ and the microSD route stays for the R8 kit (the card label on the Updates page s
 
 ### On the radio (implemented)
 
-More > Updates, "Offline map" card (`src/ui/MSUIUpdate.cpp`, `src/net/MSMapDl.*`):
+Settings > Device > Updates, "Offline map" card (`src/ui/MSUIUpdate.cpp`, `src/net/MSMapDl.*`):
 
 - shows the pack on the radio ("On the radio: Columbus (CMH) · 6.4 MB") or "No offline map";
 - the first time the page is open on Wi-Fi it loads `index.txt` (about 30 KB) by itself;
@@ -136,7 +136,7 @@ partition holds no pack (existing reader behaviour).
 
 ## What still needs a radio test
 
-- More > Updates > Offline map on both boards: list loads, suggestion, download of a 6.4 MB pack, map reopens it, the
+- Settings > Device > Updates > Offline map on both boards: list loads, suggestion, download of a 6.4 MB pack, map reopens it, the
   Drive tab shows the new area; pull Wi-Fi mid-download and check the map shows no pack (not a broken one) and a second
   download works.
 - Free internal RAM during the download with the MeshSonar uplink connected (one TLS session each, MSNetGate keeps the

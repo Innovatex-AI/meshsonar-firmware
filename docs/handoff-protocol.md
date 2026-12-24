@@ -198,7 +198,7 @@ last byte arrives. Then `FX_END` -> `FX_STATUS(verifying)` -> `FX_STATUS(done)` 
 - **Firmware.** The same writer and checks as POST /update: the inactive app slot only, ESP32-S3 image header, the
   MeshSonar board marker for this board, SHA-256, the IDF image check, rollback as for any update. FX_END flags bit 0
   set: done, then the radio restarts after 3 s. Clear: done, and the radio asks on its screen "Restart now?"
-  (More > Updates shows it installed). Verifying takes 1-2 s, during which the radio's loop is busy.
+  (Settings > Device > Updates shows it installed). Verifying takes 1-2 s, during which the radio's loop is busy.
 - The radio shows a banner during the transfer ("Receiving map pack 43%"), keeps its screen on, and shows the outcome.
 
 **Download (packet log).**

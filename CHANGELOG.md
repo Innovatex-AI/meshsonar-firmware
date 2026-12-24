@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 2.4.1 (2026-12-24): no more pauses while saving
 - The map keeps its coverage squares, repeaters and the region's driving rules over a restart. On a radio with a full file
   system they were not saved and had to be downloaded again.
 - The screen and the mesh no longer stop for seconds while the radio saves something. Deleted data was only cleaned up when

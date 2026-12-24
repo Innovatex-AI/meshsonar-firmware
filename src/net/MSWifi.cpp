@@ -113,12 +113,13 @@ bool enabled() { return en; }
 // a TLS socket still reading a frame then freed a buffer the driver had already released and the radio crashed
 // (LoadProhibited in esp_wifi_internal_free_rx_buffer, 2.3.1 stress test on Andy's V4, 2026-12-13). By then the
 // uplink, brokers and downloads have seen the disconnect and closed their sockets.
+// disconnect() must get false here: true switches the driver off at once, which is what 2.3.2 to 2.4.0 still did.
 static uint32_t s_off_at = 0;
 void setEnabled(bool on) {
   en = on; store();
   user_off = false;
   if (on) { s_off_at = 0; WiFi.mode(WIFI_STA); next_try = 0; strcpy(state, "Looking for saved networks"); }
-  else { WiFi.disconnect(true, false); s_off_at = millis() | 1; s_connecting = false; pend.active = false; want_scan_join = false; scan_running = false; strcpy(state, "Off"); cur_ssid[0] = 0; }
+  else { WiFi.disconnect(false, false); s_off_at = millis() | 1; s_connecting = false; pend.active = false; want_scan_join = false; scan_running = false; strcpy(state, "Off"); cur_ssid[0] = 0; }
 }
 
 bool connected() { return en && WiFi.status() == WL_CONNECTED; }

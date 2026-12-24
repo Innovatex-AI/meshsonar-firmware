@@ -179,12 +179,12 @@ void build_home() {
   // AM / PM stands beside the time (12-hour clock), on the date's line height
   int aw = clock_24 ? 0 : lv_text_get_width("AM", 2, &ms_font_13, 0) + 4;
   h_ampm = label(hdr, &ms_font_13, C_TEXT, "");
-  lv_obj_set_pos(h_ampm, tw + 4, (hh + l52) / 2 - lh(&ms_font_13) - 8);
+  lv_obj_set_pos(h_ampm, tw + 4, (hh - l15 - l11) / 2 + (l15 - lh(&ms_font_13)) / 2);
   int rx = tw + aw + 10, rw = iw - rx;
   int ry = (hh - l15 - l11) / 2;
   h_date = line(hdr, &ms_font_15b, C_TEXT, rx, ry, rw);
   lv_obj_set_style_text_align(h_date, LV_TEXT_ALIGN_RIGHT, 0);
-  h_place = line(hdr, &ms_font_11, C_MUTED, rx, ry + l15, rw);
+  h_place = line(hdr, &ms_font_11, C_MUTED, tw + 6, ry + l15, iw - tw - 6);   // the whole width beside the clock: AM / PM is above it
   lv_obj_set_style_text_align(h_place, LV_TEXT_ALIGN_RIGHT, 0);
   h_clock_ok = -1;
   // five cards: Chats takes two cells

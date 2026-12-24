@@ -19,6 +19,7 @@ class UITask;   // MeshCore 1.19: target.h (reached through MyMesh.h below) decl
 extern EnvironmentSensorManager sensors;
 #include "MyMesh.h"                       // the_mesh, MyMesh (1.18 got these through AbstractUITask.h)
 
+namespace MSMsgSyncCore { struct Rec; }
 struct AdvertPath;   // MyMesh.h (complete in UITask.cpp; MyMesh.h -> target.h -> this header comes first)
 
 enum MsgKind : uint8_t { MK_DM_IN = 0, MK_DM_OUT = 1, MK_CH_IN = 2, MK_CH_OUT = 3, MK_ROOM_IN = 4, MK_CLI_IN = 5, MK_CLI_OUT = 6, MK_NOTE = 7 };   // MK_NOTE: a line written by this radio into a contact's thread (ping result)
@@ -29,19 +30,34 @@ struct MSMessage {
   uint8_t  kind;          // MsgKind
   uint8_t  status;        // MsgStatus (outgoing)
   uint8_t  attempt;       // DM: MeshCore attempt number of the newest try (0, 1, 2 ...; goes on counting on Send again)
-  uint8_t  flags;         // bit0 deleted; outgoing DM: bit1 auto-retry off, bits 2-3 floods, bits 4-5 direct tries (MSRetry)
+  uint8_t  flags;         // MSF_* below; outgoing DM of this radio: bits 1-6 are the MSRetry cycle
   int8_t   snr4;          // incoming: SNR x4
   uint8_t  hops;
   uint8_t  key[6];        // DM/room/CLI: contact key prefix; channel: key[0] = channel index, key[1..5] = channel tag (2.3+, 0 before)
   char     peer[32];      // contact or channel name
   char     sender[24];    // channel: who wrote it
   char     text[164];
-  uint32_t ts;            // RTC (UTC) when sent/received
-  uint32_t sender_ts;     // incoming DM: sender's timestamp (dedupe)
+  uint32_t ts;            // RTC (UTC) when sent/received; corrected when the clock turns out to have been wrong
+  uint32_t sender_ts;     // the timestamp in the packet, ours or the sender's (0 unknown: stored before 2.4)
   uint32_t ack;           // outgoing DM: expected ACK
   uint32_t sent_ms;       // outgoing: millis() of the last attempt
   uint32_t timeout_ms;    // outgoing: firmware estimate +20 %; delivered: round trip
 };
+
+static const uint8_t MSF_DELETED = 1;        // hidden here for good
+static const uint8_t MSF_CLOCK_UNSURE = 2;   // incoming only: the radio's clock was not trusted when it came
+static const uint8_t MSF_VIA_APP = 0x80;     // outgoing: sent by a phone app through this radio. The app does the retries, never the radio
+// the timestamp an outgoing message went on the air with
+inline uint32_t msWireTs(const MSMessage* m) { return m->sender_ts ? m->sender_ts : m->ts; }
+// the time to show: when it was sent. The sender's clock counts unless it is clearly wrong (the phone app's rule: more
+// than 5 minutes ahead of, or 180 days behind, the time it arrived); then the time it arrived.
+inline uint32_t msWhen(const MSMessage* m) {
+  bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT || m->kind == MK_CLI_OUT || m->kind == MK_NOTE;
+  if (out || m->sender_ts < 1700000000UL) return m->ts;
+  uint32_t ahead = m->flags & MSF_CLOCK_UNSURE ? 180UL * 86400UL : 300;   // a clock not set yet runs behind
+  if (m->sender_ts > m->ts + ahead || m->sender_ts + 180UL * 86400UL < m->ts) return m->ts;
+  return m->sender_ts;
+}
 
 // Extra details for the newest messages (Details sheet): how it travelled, and for our channel posts each repeat heard.
 // Kept apart from MSMessage so the saved message file keeps its format; saved to /msgx.bin.
@@ -124,6 +140,7 @@ public:
   int  unread() const;                                   // all conversations
   int  unreadFor(uint8_t conv_kind, const uint8_t* key) const;
   void markRead(uint8_t conv_kind, const uint8_t* key);
+  void markReadUpTo(uint8_t conv_kind, const uint8_t* key, uint32_t up_to_id, const void* link);   // read on the phone
   void markAllRead();
   void deleteConversation(uint8_t conv_kind, const uint8_t* key);
   bool deleteMessage(uint32_t msg_id);   // one message (2.2.0, as the app's Delete): hidden here for good; a DM still
@@ -131,6 +148,13 @@ public:
 
   bool sendDM(const uint8_t* key_prefix, const char* text);
   bool sendChannel(int channel_idx, const char* text);
+  bool sendPing(int channel_idx, const char* text, uint32_t* epoch, const char* region_scope = "");   // a drive ping: sent, not kept as a message
+  // a phone app sent this through the radio (MSMsgSync): stored like our own sends; the app's retries update the same message
+  void appSentDM(const uint8_t* key_prefix, uint32_t ts, uint8_t attempt, const char* text, bool flood, uint32_t ack, uint32_t est_ms);
+  void appSentChannel(int channel_idx, uint32_t ts, const char* text);
+  bool historyRec(const MSMessage* m, MSMsgSyncCore::Rec& r) const;
+  uint32_t storeId() const { return _store_id; }
+  void clockMoved(int32_t by_s, bool was_trusted);   // the clock was corrected: so are the times taken from it since start
   bool sendCLI(const uint8_t* key_prefix, const char* cmd);   // repeater/room admin command (reply arrives as MK_CLI_IN)
   bool resend(uint32_t msg_id);
   // "Auto-retry DMs" (Settings, default On): MSRetry policy for DMs sent from now on
@@ -186,6 +210,10 @@ private:
   MSMessage* findById(uint32_t id);
   void persistAdd(const MSMessage& m);
   void persistUpdate(const MSMessage& m);
+  void rewriteStore();
+  void readTo(uint8_t kind, const uint8_t* key, uint32_t top, const void* link);
+  MSMessage* findAppSent(uint8_t kind, const uint8_t* key, uint32_t ts, const char* text);
+  uint32_t _store_id = 0, _boot_id = 1;
   void loadStore();
   void saveReads();
   void loadReads();

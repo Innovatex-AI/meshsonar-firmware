@@ -1,4 +1,4 @@
-// Offline map packs over Wi-Fi (More > Updates > Offline map). docs/map-packs.md.
+// Offline map packs over Wi-Fi (Settings > Device > Updates > Offline map). docs/map-packs.md.
 //
 // The list of MeshSonar's US region packs is https://meshsonar.com/firmware/maps/index.txt (tools/regionpacks.py), one
 // region per line: slug|name|lat|lon|west|south|east|north|size|sha256|file. The radio suggests a region (its MeshSonar

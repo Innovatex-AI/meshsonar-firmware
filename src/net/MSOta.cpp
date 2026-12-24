@@ -475,7 +475,7 @@ static int room_job = -1; static uint32_t room_since = 0;
 static bool start_job(Job j) {
   if (busy() || task) return false;
   if (st == REBOOTING) return false;
-  if (!MSWifi::connected()) { save_result("No Wi-Fi: connect to a network first (More > Wi-Fi)."); return false; }
+  if (!MSWifi::connected()) { save_result("No Wi-Fi: connect to a network first (Settings > Phone and Wi-Fi)."); return false; }
   // TLS buffers go to PSRAM (MSUplink sets the mbedTLS allocator); the task stack must be internal RAM (it writes flash)
   if (!MSUplink::makeRoom(6144 + 2048) && MSUplink::roomComing()) {   // started from loop() once the RAM is back
     if (room_job < 0) room_since = millis();
@@ -651,7 +651,7 @@ static void init() {
   String pend_ver, pend_part, from_ver;
   if (p.begin("msota", true)) {
     is_beta = p.getBool("beta", false);
-    auto_on = false;   // no daily check or banner: More > Updates > Check now only (Andy, 2026-11-29: tools, not fluff)
+    auto_on = false;   // no daily check or banner: Settings > Device > Updates > Check now only (Andy, 2026-11-29: tools, not fluff)
     String f = p.getString("feed", "");
     strncpy(feed_override, f.c_str(), sizeof(feed_override) - 1);
     String r = p.getString("result", "");

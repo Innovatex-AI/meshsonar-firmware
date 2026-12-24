@@ -2,6 +2,8 @@
 #include <unity.h>
 #include "MSPlaceLabels.h"
 #include "MSBeacon.h"
+#include "MSPlacesData.h"
+#include <string.h>
 
 using namespace MSPlaceLabels;
 
@@ -65,6 +67,34 @@ void test_sos_repeats() {
   TEST_ASSERT_FALSE(sos_due(5, 999999, 0));
 }
 
+// the built-in table: sorted, every offset on a name, and both countries in it
+void test_table_is_sound() {
+  for (int i = 0; i < MS_PLACES_COUNT; i++) {
+    if (i) TEST_ASSERT_TRUE(MS_PLACE_LAT[i] >= MS_PLACE_LAT[i - 1]);
+    TEST_ASSERT_TRUE(MS_PLACE_NAME[i] < sizeof(MS_PLACE_NAMES));
+    TEST_ASSERT_TRUE(i == 0 || MS_PLACE_NAMES[MS_PLACE_NAME[i] - 1] == 0);
+    TEST_ASSERT_TRUE(MS_PLACE_ST[i] < MS_PLACES_STATES);
+    const char* n = MS_PLACE_NAMES + MS_PLACE_NAME[i];
+    TEST_ASSERT_TRUE(strlen(n) >= 2 && strlen(n) < 64);
+  }
+}
+static bool has(const char* name, const char* st, int lat, int lon) {
+  for (int i = 0; i < MS_PLACES_COUNT; i++)
+    if (!strcmp(MS_PLACE_NAMES + MS_PLACE_NAME[i], name) && !strcmp(MS_PLACE_STATE[MS_PLACE_ST[i]], st))
+      return abs(MS_PLACE_LAT[i] - lat) < 15 && abs(MS_PLACE_LON[i] - lon) < 15;
+  return false;
+}
+void test_us_and_canada() {
+  TEST_ASSERT_TRUE(has("Columbus", "OH", 3996, -8300));
+  TEST_ASSERT_TRUE(has("Toronto", "ON", 4371, -7940));
+  TEST_ASSERT_TRUE(has("Calgary", "AB", 5105, -11408));
+  TEST_ASSERT_TRUE(has("Montreal", "QC", 4551, -7359));
+  TEST_ASSERT_TRUE(has("Halifax", "NS", 4465, -6357));
+  TEST_ASSERT_TRUE(has("St. John's", "NL", 4756, -5271));
+  TEST_ASSERT_TRUE(has("Saskatoon", "SK", 5212, -10667));
+  TEST_ASSERT_TRUE(has("Whitehorse", "YT", 6072, -13505));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_lower_bound);
@@ -72,5 +102,7 @@ int main(int, char**) {
   RUN_TEST(test_pick_no_overlap_best_first);
   RUN_TEST(test_beacon_gate);
   RUN_TEST(test_sos_repeats);
+  RUN_TEST(test_table_is_sound);
+  RUN_TEST(test_us_and_canada);
   return UNITY_END();
 }

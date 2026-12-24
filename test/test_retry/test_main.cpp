@@ -137,6 +137,26 @@ void test_full_timing_eight_tries() {
   TEST_ASSERT_EQUAL_UINT32(52000, now);   // 8 x 6.5 s
 }
 
+void test_resume_after_restart() {
+  const uint32_t sent = 1798070000;
+  TEST_ASSERT_TRUE(resumes(sent + 20, sent, 6000));
+  TEST_ASSERT_TRUE(resumes(sent + RESUME_MAX_S, sent, 6000));
+  TEST_ASSERT_FALSE(resumes(sent + RESUME_MAX_S + 1, sent, 6000));
+  TEST_ASSERT_TRUE(resumes(sent - 60, sent, 6000));    // the saved clock is up to a minute behind
+  TEST_ASSERT_FALSE(resumes(sent - 3600, sent, 6000)); // a clock that went back says nothing about the age
+  TEST_ASSERT_FALSE(resumes(0, sent, 6000));           // power was lost: age unknown
+  TEST_ASSERT_FALSE(resumes(sent + 20, sent, 0));      // it never went out
+}
+
+void test_restart_keeps_the_try_count() {
+  // 3 tries made, restart, read back from the saved flags: 5 more, never 8 more
+  Cycle c = {}; for (int i = 0; i < 3; i++) count(c);
+  Cycle back = unpack(pack(0, c));
+  int sends = 0; bool known = true;
+  for (Plan p; (p = next(back, known)) != P_FAIL; count(back), sends++) if (p == P_RESET_FLOOD) known = false;
+  TEST_ASSERT_EQUAL(5, sends);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_timeout_is_estimate_plus_20_percent);
@@ -151,5 +171,7 @@ int main(int, char**) {
   RUN_TEST(test_route_learned_after_a_flood_goes_on);
   RUN_TEST(test_attempt_fits_meshcore_extra_byte);
   RUN_TEST(test_full_timing_eight_tries);
+  RUN_TEST(test_resume_after_restart);
+  RUN_TEST(test_restart_keeps_the_try_count);
   return UNITY_END();
 }

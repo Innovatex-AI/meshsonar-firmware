@@ -20,6 +20,7 @@
 #include <helpers/TxtDataHelpers.h>
 #include <helpers/AdvertDataHelpers.h>
 #include <SPIFFS.h>
+#include <Preferences.h>
 #include <target.h>
 #include <esp_heap_caps.h>
 #include <Utils.h>
@@ -235,6 +236,18 @@ void UITask::persistUpdate(const MSMessage& m) {
   if (MSFs::append(MSG_PATH, u, 16)) s_msg_file += 16;
 }
 
+// The time now, for judging how old a message is, or 0 when the radio lost power (it cannot know for how long).
+// MeshCore's clock starts from a copy in RTC memory, which survives any restart but not a power loss; that copy is from
+// when the clock was last set, and the time saved every minute (MSUISettings clock_watch) is newer.
+static uint32_t clock_after_restart() {
+  const uint32_t T2025 = 1735689600UL;
+  uint32_t t = rtc_clock.getCurrentTime(), saved = 0;
+  if (t < T2025) return 0;
+  Preferences p;
+  if (p.begin("msui", true)) { saved = p.getUInt("clkt", 0); p.end(); }
+  return saved > t ? saved : t;
+}
+
 void UITask::loadStore() {
   // A compaction writes /msgs.tmp, removes the store, then renames: a power cut between the last two steps leaves only
   // the complete .tmp. Finish the rename so the history is not lost.
@@ -261,10 +274,15 @@ void UITask::loadStore() {
   }
   f.close();
   _next_id = max_id + 1;
-  // anything still "sending" at power-off did not finish
+  // What was still out when the radio stopped: a direct message goes on with the tries it has left (MSRetry::resumes),
+  // after one more wait for its confirmation. A repeater command ends here (a repeat could run twice).
+  uint32_t t = clock_after_restart();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
-    if ((m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT) && (m->status == MS_SENDING || m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT)) m->status = MS_FAILED;
+    if (m->kind != MK_DM_OUT && m->kind != MK_CLI_OUT) continue;
+    bool out = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
+    if (out && m->kind == MK_DM_OUT && MSRetry::resumes(t, m->ts, m->timeout_ms)) m->sent_ms = millis();
+    else if (out || m->status == MS_SENDING) m->status = MS_FAILED;
   }
 }
 
@@ -848,7 +866,6 @@ static void ble_pin_default_once() {
 // One-time clean-up after the upgrade to 0.3, which removed Lua apps, the spectrum/probe tools and the web console:
 // their settings (NVS "msapps", "msrf", "msweb") and the installed app files (SPIFFS "apps/...") are deleted so they
 // do not sit in flash for ever. Runs once (NVS "msui"/"mig3").
-#include <Preferences.h>
 #include <dirent.h>
 static void cleanup_removed_once() {
   static bool done = false;

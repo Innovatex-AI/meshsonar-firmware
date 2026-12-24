@@ -1211,8 +1211,9 @@ static void hist_fill() {
   int w = SW - 8, rh = lh(&ms_font_13) + lh(&ms_font_11) + 10;
   // the upload state stands beside the date when both fit (sideways), else on a line of its own, the same in every row
   auto tx = [](const char* t, const lv_font_t* f) { return (int)lv_text_get_width(t, strlen(t), f, 0); };
-  bool beside = tx(clock_24 ? "Dec 28 20:58" : "Dec 28 12:58 PM", &ms_font_13) + tx("888 wait for Wi-Fi", &ms_font_11) + 54 + 20 <= w;
+  bool beside = tx(clock_24 ? "Dec 28, 20:58" : "Dec 28, 12:58 PM", &ms_font_13) + tx("888 wait for Wi-Fi", &ms_font_11) + 74 <= w;
   if (!beside) rh += lh(&ms_font_11);
+  int px = 8 + tx("100%", &ms_font_15b) + 8;   // where the text starts: clear of the widest percentage
   bool wifi = MSWifi::connected();
   for (int i = 0; i < nd && i < 30; i++) {
     MSDrive::DriveInfo di; if (!MSDrive::driveAt(i, di)) break;
@@ -1220,20 +1221,20 @@ static void hist_fill() {
     lv_obj_set_style_pad_all(row, 0, 0); lv_obj_set_style_margin_left(row, 4, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
     char when[32] = "time not set";
-    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), (clock_24 ? "%b %d %H:%M" : "%b %d %I:%M %p"), &lt); }
+    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); size_t wl = strftime(when, sizeof(when), "%b ", &lt); snprintf(when + wl, sizeof(when) - wl, "%d, ", lt.tm_mday); wl = strlen(when); fmt_clock_ampm(when + wl, sizeof(when) - wl, di.start); }
     char a[48]; snprintf(a, sizeof(a), "%s%s", di.label[0] ? di.label : when, di.running ? " (now)" : "");
     char pc[8]; snprintf(pc, sizeof(pc), "%u%%", di.heard_pct);
     lv_obj_t* p = label(row, &ms_font_15b, di.pings == 0 ? C_MUTED : di.heard_pct >= 50 ? C_GOOD : di.heard_pct > 0 ? C_BEACON : C_DANGER, di.pings ? pc : "—");
     lv_obj_set_pos(p, 8, (rh - lh(&ms_font_15b)) / 2);
     lv_obj_t* t = label(row, &ms_font_13, C_TEXT, a);
-    lv_obj_set_height(t, lh(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, 54, 4);   // one line
+    lv_obj_set_height(t, lh(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, px, 4);   // one line
     char mi[16]; fmt_mi(mi, sizeof(mi), di.dist_m);
     char b[80];
-    if (di.id == MSDrive::driveId()) snprintf(b, sizeof(b), "%s · %u pings · %d rptrs", mi, (unsigned)di.pings, MSDrive::repeaterCount());
+    if (di.id == MSDrive::driveId()) snprintf(b, sizeof(b), "%s · %u pings · %d repeaters", mi, (unsigned)di.pings, MSDrive::repeaterCount());
     else snprintf(b, sizeof(b), "%s · %u pings", mi, (unsigned)di.pings);
     lv_obj_t* s = label(row, &ms_font_11, C_MUTED, b);
-    if (tx(b, &ms_font_11) > w - 62) { snprintf(b, sizeof(b), "%s · %u pings", mi, (unsigned)di.pings); lv_label_set_text(s, b); }
-    lv_obj_set_size(s, w - 62, lh(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT); lv_obj_set_pos(s, 54, 4 + lh(&ms_font_13));
+    if (tx(b, &ms_font_11) > w - px - 8) { snprintf(b, sizeof(b), "%s · %u pings", mi, (unsigned)di.pings); lv_label_set_text(s, b); }
+    lv_obj_set_size(s, w - px - 8, lh(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT); lv_obj_set_pos(s, px, 4 + lh(&ms_font_13));
     char u[40]; uint32_t uc;
     if (di.synced) { snprintf(u, sizeof(u), "uploaded"); uc = C_GOOD; }
     else if (di.pings == 0) { snprintf(u, sizeof(u), "nothing to send"); uc = C_MUTED; }
@@ -1241,10 +1242,10 @@ static void hist_fill() {
     lv_obj_t* ul = label(row, &ms_font_11, uc, u);
     if (beside) {
       lv_obj_align(ul, LV_ALIGN_TOP_RIGHT, -8, 6);
-      lv_obj_set_width(t, w - 54 - tx(u, &ms_font_11) - 12);   // up to the state on the right
+      lv_obj_set_width(t, w - px - tx(u, &ms_font_11) - 12);   // up to the state on the right
     } else {
-      lv_obj_set_pos(ul, 54, 4 + lh(&ms_font_13) + lh(&ms_font_11));
-      lv_obj_set_width(t, w - 62);
+      lv_obj_set_pos(ul, px, 4 + lh(&ms_font_13) + lh(&ms_font_11));
+      lv_obj_set_width(t, w - px - 8);
     }
   }
 }
@@ -1313,15 +1314,24 @@ void drive_ui_build(lv_obj_t* page) {
   // tab row: the selected tab is a teal pill
   lv_obj_t* tr = box(page, SW, th, C_BG);
   lv_obj_set_pos(tr, 0, hh);
-  // four equal tabs; "Repeaters" becomes "Rptrs" when it does not fit with the pill's padding
-  int tw = (SW - 8 - 3 * 4) / TAB_N;
-  lv_point_t rp; lv_text_get_size(&rp, "Repeaters", &ms_font_13, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-  const char* TN[TAB_N] = { "Live", "Stats", rp.x + 12 <= tw ? "Repeaters" : "Rptrs", "History" };
+  // four tabs as wide as their names need, the rest of the row shared out equally
+  static const char* const TN[TAB_N] = { "Live", "Stats", "Repeaters", "History" };
+  const lv_font_t* tf = &ms_font_13; int room = SW - 8 - (TAB_N - 1) * 4, tws[TAB_N], sum = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    sum = 0;
+    for (int i = 0; i < TAB_N; i++) sum += tws[i] = lv_text_get_width(TN[i], strlen(TN[i]), tf, 0);
+    if (sum + TAB_N * 10 <= room) break;
+    tf = &ms_font_11;   // Large text, held upright
+  }
+  int tx0 = 4;
   for (int i = 0; i < TAB_N; i++) {
-    d_tabs[i] = button(tr, tw, th - 4, C_AREA_DRIVE, C_MUTED, TN[i], tab_cb, (void*)(intptr_t)i);   // the Map tab's green
+    int tw = tws[i] + (room - sum) / TAB_N;
+    d_tabs[i] = button(tr, tw, th - 4, C_ACCENT, C_MUTED, TN[i], tab_cb, (void*)(intptr_t)i);   // open tab: orange, as everywhere
     lv_obj_set_style_radius(d_tabs[i], (th - 4) / 2, 0);
-    if (lv_text_get_width(TN[i], strlen(TN[i]), &ms_font_13, 0) + 6 > tw) lv_obj_set_style_text_font(lv_obj_get_child(d_tabs[i], 0), &ms_font_11, 0);   // Large text
-    lv_obj_set_pos(d_tabs[i], 4 + i * (tw + 4), 2);
+    lv_obj_set_style_pad_hor(d_tabs[i], 0, 0);
+    lv_obj_set_style_text_font(lv_obj_get_child(d_tabs[i], 0), tf, 0);
+    lv_obj_set_pos(d_tabs[i], tx0, 2);
+    tx0 += tw + 4;
   }
   // panels (Live's map is the Map page's view, placed by map_set_viewport)
   for (int i = 0; i < TAB_N; i++) {
@@ -1363,13 +1373,14 @@ void drive_ui_tick(bool force) {
   bool on = stt != MSDrive::IDLE;
   MSDrive::Stats st; MSDrive::stats(st);
   MSDrive::Live lv; MSDrive::live(lv);
-  char a[64], du[16], mi[16], ttl[64], tts[40];
+  char a[64], du[16], mi[16], ttl[64], tts[40], ttd[16];
   bool pz = MSDrive::paused();
   if (on) { fmt_dur(du, sizeof(du), st.duration_s); fmt_mi(mi, sizeof(mi), st.distance_m); 
     snprintf(ttl, sizeof(ttl), "%s · %s · %s", pz ? "Paused" : "Drive", du, mi);
+    strlcpy(ttd, du, sizeof(ttd));   // the time alone, when nothing else fits
     if (pz) snprintf(tts, sizeof(tts), "Paused · %s", du); else snprintf(tts, sizeof(tts), "%s · %s", du, mi);
   }
-  else { strcpy(ttl, "Map"); strcpy(tts, "Map"); }   // v2: one Map tab; the title says Drive while driving
+  else { strcpy(ttl, "Map"); strcpy(tts, "Map"); strcpy(ttd, "Map"); }   // v2: one Map tab; the title says Drive while driving
   lbl_color(d_title, pz ? C_BEACON : C_TEXT);
   float mps;
   if (!lv.gps_fix) { snprintf(a, sizeof(a), "no GPS fix"); lbl_color(d_right, C_BEACON); }
@@ -1377,11 +1388,11 @@ void drive_ui_tick(bool force) {
   else { snprintf(a, sizeof(a), LV_SYMBOL_GPS " fix"); lbl_color(d_right, C_GOOD); }
   lbl_set(d_right, a);
   {   // the title gets what the GPS state and the gear leave; without the word "Drive" when that is too little
-    int tw = SW - 24 - 42 - lv_text_get_width(a, strlen(a), &ms_font_11, 0) - 6;
+    int tw = SW - 24 - 42 - lv_text_get_width(a, strlen(a), &ms_font_11, 0) - 10;
     if (lv_obj_get_style_width(d_title, 0) != tw) lv_obj_set_width(d_title, tw);
     const char* t[] = { ttl, tts };
     const lv_font_t* f[] = { &ms_font_15b, &ms_font_13, &ms_font_11 };
-    lbl_set_first_fit(d_title, t, 2, f, 3);
+    if (lbl_fits(d_title, &ms_font_11, tts)) lbl_set_first_fit(d_title, t, 2, f, 3); else lbl_set_fit(d_title, &ms_font_15b, &ms_font_13, ttd);
   }
   lv_indev_t* in = lv_indev_get_next(nullptr);
   bool touching = in && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;

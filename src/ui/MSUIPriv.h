@@ -103,6 +103,8 @@ lv_obj_t* fact(lv_obj_t* grid, int span, const char* key);   // returns the valu
 lv_obj_t* fact_caption(lv_obj_t* parent, const char* t);     // section caption (accent)
 bool lbl_set(lv_obj_t* l, const char* t);                   // changes the label only when the text differs
 bool lbl_fits(lv_obj_t* l, const lv_font_t* f, const char* t);   // t in font f fits the width the label was given
+void fmt_clock_ampm(char* out, size_t n, uint32_t t);   // "4:15 AM", or "04:15" with the 24-hour clock
+const lv_font_t* font11_normal();   // the 11 px face at its normal size, also with Large text
 void lbl_set_first_fit(lv_obj_t* l, const char* const* texts, int nt, const lv_font_t* const* fonts, int nf);   // the first text and font that fit, texts before fonts
 void lbl_set_fit(lv_obj_t* l, const lv_font_t* f, const lv_font_t* small, const char* t);   // the smaller font when f is too wide
 void lbl_color(lv_obj_t* l, uint32_t c);

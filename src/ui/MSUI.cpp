@@ -373,7 +373,7 @@ void fmt_clock(char* out, size_t n, uint32_t t) {
   else snprintf(out, n, "%d:%02d", lt.tm_hour % 12 ? lt.tm_hour % 12 : 12, lt.tm_min);   // 12-hour (Settings > Clock)
 }
 // the status bar adds AM / PM in 12-hour mode
-static void fmt_clock_ampm(char* out, size_t n, uint32_t t) {
+void fmt_clock_ampm(char* out, size_t n, uint32_t t) {
   fmt_clock(out, n, t);
   if (!clock_24 && t >= 1700000000UL) { time_t tt = t; struct tm lt; localtime_r(&tt, &lt); size_t l = strlen(out); snprintf(out + l, n - l, lt.tm_hour < 12 ? " AM" : " PM"); }
 }
@@ -748,11 +748,11 @@ static void nav_label_fit(lv_obj_t* l, int w) {
   const char* t = lv_label_get_text(l);
   for (int ls = 0; ls >= -2; ls--) {
     lv_obj_set_style_text_letter_space(l, ls, 0);
-    if (lv_text_get_width(t, strlen(t), &ms_font_11, ls) <= w - 2) break;
+    if (lv_text_get_width(t, strlen(t), font11_normal(), ls) <= w - 2) break;
   }
   // still wider than the item ("Contacts" is 50 px at -2): let it spill a pixel or two over the item's edges rather
   // than cut a letter (uiaudit, 2026-12-06)
-  int tw = lv_text_get_width(t, strlen(t), &ms_font_11, lv_obj_get_style_text_letter_space(l, 0));
+  int tw = lv_text_get_width(t, strlen(t), font11_normal(), lv_obj_get_style_text_letter_space(l, 0));
   lv_obj_set_width(l, tw + 1 > w ? tw + 1 : w);
   lv_obj_add_flag(lv_obj_get_parent(l), LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
@@ -799,7 +799,7 @@ static void build_chrome() {
       lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
       lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICONS[i]);
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 4);
-      lv_obj_t* l = label(b, &ms_font_11, C_MUTED, NAMES[i]);
+      lv_obj_t* l = label(b, font11_normal(), C_MUTED, NAMES[i]);   // Large text: five bigger names ran into each other
       nav_label_fit(l, RAIL - 1);
       lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -3);
       nav_btn[i] = b;
@@ -812,21 +812,28 @@ static void build_chrome() {
     lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_TOP, 0);
     lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
     lv_obj_set_style_border_width(nav, 1, 0);
-    int bw = SW / NAV_N;
-    for (int i = 0; i < NAV_N; i++) {
+    // each item as wide as its name needs, never under 40 px to tap; what is left is shared out ("Contacts" and "Settings" are
+    // the long ones: five equal items squeezed their letters together)
+    int iw[NAV_N], left = SW;
+    for (int i = 0; i < NAV_N; i++) { iw[i] = LV_MAX(40, (int)lv_text_get_width(NAMES[i], strlen(NAMES[i]), font11_normal(), 0) + 4); left -= iw[i]; }
+    if (left < 0) for (int i = 0; i < NAV_N; i++) iw[i] = SW / NAV_N;
+    else for (int i = 0; i < NAV_N; i++) iw[i] += left / NAV_N;
+    for (int i = 0, x = 0; i < NAV_N; i++) {
+      int bw = iw[i];
       lv_obj_t* b = box(nav, bw, NAV_H, NONE);
-      lv_obj_set_pos(b, i * bw, 0);
+      lv_obj_set_pos(b, x, 0);
+      x += bw;
       pressable(b);
       lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
       lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICONS[i]);
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
-      lv_obj_t* l = label(b, &ms_font_11, C_MUTED, NAMES[i]);
+      lv_obj_t* l = label(b, font11_normal(), C_MUTED, NAMES[i]);   // Large text: five bigger names ran into each other
       nav_label_fit(l, bw);
       lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -1);
       nav_btn[i] = b;
     }
     nav_badge = box(nav, 20, 14, C_ACCENT, 7);
-    lv_obj_set_pos(nav_badge, bw / 2 + 6, 1);   // on the Chats item
+    lv_obj_set_pos(nav_badge, iw[0] / 2 + 6, 1);   // on the Chats item
   }
   lv_obj_t* bl = label(nav_badge, &ms_font_11, C_ON_ACCENT, "0");
   lv_obj_center(bl);

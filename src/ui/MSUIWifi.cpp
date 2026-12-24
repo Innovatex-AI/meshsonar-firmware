@@ -489,7 +489,7 @@ void refresh_wifi() {
   if (on) lv_obj_add_state(w_sw, LV_STATE_CHECKED); else lv_obj_remove_state(w_sw, LV_STATE_CHECKED);
   char b[120];
   if (!on) snprintf(b, sizeof(b), "Off");
-  else if (conn) snprintf(b, sizeof(b), "On · connected to %s", MSWifi::ssid());
+  else if (conn) snprintf(b, sizeof(b), "On · connected");
   else if (joining) snprintf(b, sizeof(b), "On · connecting to %s", MSWifi::connectingSsid());
   else snprintf(b, sizeof(b), "On · %s", MSWifi::stateText());
   lbl_set(w_sub, b);

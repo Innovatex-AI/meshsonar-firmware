@@ -1590,9 +1590,9 @@ static void refresh_info() {
     snprintf(b, sizeof(b), "TX %.1f · RX %.1f %%", rr->air_tx_s * 100.0f / up, rr->air_rx_s * 100.0f / up); fact_set(i_v[I_AIR], b);
     snprintf(b, sizeof(b), "%d dBm", rr->noise_floor); fact_set(i_v[I_NOISE], b);
     { int8_t lr, ls; uint32_t la;
-      if (MSUplink::lastHeard(lr, ls, la)) snprintf(b, sizeof(b), "%d dBm · %+.1f dB", lr, ls / 4.0f);
+      if (MSUplink::lastHeard(lr, ls, la)) snprintf(b, sizeof(b), "%d · %+.1f dB", lr, ls / 4.0f);
       else if (MSUplink::tapOn()) snprintf(b, sizeof(b), "None yet");
-      else snprintf(b, sizeof(b), "%d dBm · %+.1f dB", rr->last_rssi, rr->last_snr4 / 4.0f); } fact_set(i_v[I_LAST], b);
+      else snprintf(b, sizeof(b), "%d · %+.1f dB", rr->last_rssi, rr->last_snr4 / 4.0f); } fact_set(i_v[I_LAST], b);
   } else { fact_set(i_v[I_AIR], "Asking..."); fact_set(i_v[I_NOISE], "Asking..."); fact_set(i_v[I_LAST], "-"); }
   // connections
   if (!T->bleOn()) fact_set(i_v[I_BLE], "Off");
@@ -1765,7 +1765,7 @@ static void refresh_sonar() {
     lv_obj_set_style_text_color(s_brk_sub[i], C(MSBrokers::slotConnected(i) ? C_GOOD : C_MUTED), 0);
   }
   bool on[3] = { MSUplink::captureOn(), MSUplink::shareOn(), MSUplink::wardriveOn() };
-  const char* subs[3] = { "Kept on the radio", MSUplink::stateText(), "A point every 15 s" };
+  const char* subs[3] = { "Kept on the radio", MSUplink::mqttConnected() ? "Connected" : MSUplink::stateText(), "A point every 15 s" };
   for (int i = 0; i < 3; i++) {
     lv_label_set_text(s_sw_sub[i], subs[i]);
     lv_obj_t* pill = lv_obj_get_child(lv_obj_get_parent(s_sw_lbl[i]), 2);

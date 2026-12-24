@@ -73,7 +73,10 @@ are joined into one push with the lowest id. The app asks MSG_GET from that id w
 - Not added: a message the radio has, also one deleted on the radio (same kind, same chat, same `sender_ts`, same text; when
   one side has no `sender_ts`, `ts` within 10 minutes; texts of 100 bytes or more also match when one is the beginning of
   the other, because they are cut), a channel the radio does not have (found by the tag, the slot may differ), drive pings,
-  an empty text, an unknown kind, no time at all, and what is older than the 300 messages kept.
+  an empty text, an unknown kind, no time at all, and what no longer fits.
+- The radio keeps 300 messages. When it is full, the oldest channel and deleted messages go first; up to 200 chat lines
+  (contacts, rooms, repeater replies, ping notes) stay. Repeater replies and ping notes are only on the radio: they are not
+  part of the history a phone reads, so losing them there loses them for good.
 - New records go among the stored ones by `ts`; the stored ones keep their order. A `ts` still to come counts as now, when
   the radio's clock is trusted.
 - When something was added, every message gets a new id (they go on from the highest) and there is a new `store_id`. Other

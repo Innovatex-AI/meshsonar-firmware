@@ -64,7 +64,7 @@ extern MyMesh the_mesh;
 #endif
 
 #define MS_MAX_MESSAGES 300
-#define MS_CHAT_KEEP 200   // chats (DMs, rooms, commands, notes) may keep up to this many of the 300 when channels are busy
+#define MS_CHAT_KEEP MSMsgSyncCore::CHAT_KEEP   // chats (DMs, rooms, commands, notes) may keep up to this many of the 300 when channels are busy
 static const char* MSG_PATH = "/msgs.bin";
 static const char* READ_PATH = "/msread.bin";
 static const size_t MSG_FILE_MAX = 420 * 1024;
@@ -918,7 +918,7 @@ bool UITask::mergeStaged(MSMsgSyncCore::Stage& st, int& added, const void* link)
   if (!ns) return true;
   auto psram = [](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); };
   struct Mem { void* p; ~Mem() { if (p) heap_caps_free(p); } };
-  Mem mem = { psram(sizeof(Item) * (nh + ns + MS_MAX_MESSAGES)) };
+  Mem mem = { psram(sizeof(Item) * 2 * (nh + ns)) };
   if (!mem.p) return false;
   Item *have = (Item*)mem.p, *add = have + nh, *out = add + ns;
 
@@ -975,9 +975,11 @@ bool UITask::mergeStaged(MSMsgSyncCore::Stage& st, int& added, const void* link)
   int n = mergePlan(have, nh, add, ns, MS_MAX_MESSAGES, out, added);
   if (!added) return true;
   // a DM or a command of this radio that is still out must not be the one that no longer fits
-  { int dropped = nh - (n - added);
-    for (int i = 0; i < dropped; i++) {
+  { int k = 0;   // the stored ones that stay are in out in their order
+    for (int i = 0; i < nh; i++) {
       const MSMessage* m = message(i);
+      while (k < n && !out[k].id) k++;
+      if (k < n && out[k].src == i) { k++; continue; }
       if ((m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT) && !(m->flags & MSF_DELETED) &&
           (m->status == MS_SENDING || m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT)) { added = 0; return false; }
     } }

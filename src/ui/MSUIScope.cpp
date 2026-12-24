@@ -63,7 +63,7 @@ static void picked(int i) {
   switch (pk_kind[i]) {
     case RK_DEFAULT: case RK_NONE: apply(pk_kind[i], ""); break;
     case RK_NAME: apply(RK_NAME, pk_txt[i]); break;
-    case RK_TYPE: promptText("Region name, e.g. #ohio (letters, digits, - _ .)", "#", typed_done); break;
+    case RK_TYPE: promptText("Region name, like #ohio (letters, digits, - _ .)", "#", typed_done); break;
     case RK_FIND:
       if (!MSScopes::scanStart()) { toast("Regions nearby", "A search is already running", -1); break; }
       toast("Regions nearby", "Asking the repeaters in range (up to a minute)...", -1);

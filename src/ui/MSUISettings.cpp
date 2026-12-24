@@ -64,15 +64,17 @@ static void save_settings() {
 // ------------------------------------------------------------------ font size
 // The Large set is the same Barlow faces two or three pixels bigger (lv_font_conv, see src/fonts headers). Every screen
 // uses &ms_font_11 / 13 / 15b, so the glyph sets are swapped inside those font objects and the screens rebuilt.
+static lv_font_t n11, n13, n15; static bool fonts_saved = false;
+const lv_font_t* font11_normal() { return fonts_saved ? &n11 : &ms_font_11; }
 void fonts_apply(bool large) {
-  static lv_font_t n11, n13, n15; static bool saved = false;
-  if (!saved) { n11 = ms_font_11; n13 = ms_font_13; n15 = ms_font_15b; saved = true; }
+  if (!fonts_saved) { n11 = ms_font_11; n13 = ms_font_13; n15 = ms_font_15b; fonts_saved = true; }
   lv_font_t* f11 = (lv_font_t*)&ms_font_11; lv_font_t* f13 = (lv_font_t*)&ms_font_13; lv_font_t* f15 = (lv_font_t*)&ms_font_15b;
   *f11 = large ? ms_font_11_l : n11;
   *f13 = large ? ms_font_13_l : n13;
   *f15 = large ? ms_font_15b_l : n15;
   // emoji (Noto Emoji, OFL: the ~55 most used on the mesh) behind the text fonts, sized to match; they in turn fall back
   // to Montserrat for the LVGL symbols. Before this, received 👍 and 👋 (the top two replies on the mesh) were boxes.
+  n11.fallback = &ms_emoji_13;
   f11->fallback = large ? &ms_emoji_13 : &ms_emoji_13;
   f13->fallback = large ? &ms_emoji_16 : &ms_emoji_13;
   f15->fallback = large ? &ms_emoji_18 : &ms_emoji_16;
@@ -386,9 +388,9 @@ static void st_cb(lv_event_t* e) {
       else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
       break;
     case 3: tz_idx = (tz_idx + 1) % TZ_N; apply_time_zone(); save_settings(); break;
-    case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done); return;
+    case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done, true); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done, true); return;
     case 5: T->setBle(!T->bleOn()); break;
-    case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done); return;
+    case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done, true); return;
     case 7: n.advert_loc_policy = p->advert_loc_policy ? 0 : 1; send_other(&n); break;
     case 8: {   // Automatically (all) -> Companions -> Repeaters -> Companions and rooms -> Ask me (none)
       static const uint8_t PRE[4] = { 0x02, 0x04, 0x0A, 0x00 };
@@ -458,11 +460,11 @@ static void st_cb(lv_event_t* e) {
     case 20: {
       char b[24] = "";
       if (clock_set()) { time_t tt = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&tt, &lt); strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &lt); }   // typed back in: always 24-hour
-      promptText("Date and time (YYYY-MM-DD HH:MM, local)", b, clock_manual_done);
+      promptText("Date and time (YYYY-MM-DD HH:MM, local)", b, clock_manual_done, true);
       return;
     }
-    case 21: { char b[8]; snprintf(b, sizeof(b), "%u", batt_empty_mv); promptText("Empty battery voltage, mV (2900-3700)", b, batt_empty_done); return; }
-    case 22: { char b[8]; snprintf(b, sizeof(b), "%u", batt_full_mv); promptText("Full battery voltage, mV (3800-4450)", b, batt_full_done); return; }
+    case 21: { char b[8]; snprintf(b, sizeof(b), "%u", batt_empty_mv); promptText("Empty battery voltage, mV (2900-3700)", b, batt_empty_done, true); return; }
+    case 22: { char b[8]; snprintf(b, sizeof(b), "%u", batt_full_mv); promptText("Full battery voltage, mV (3800-4450)", b, batt_full_done, true); return; }
     case 23: {
       static char q[120];
       snprintf(q, sizeof(q), "Use the battery reading now (%.2f V) as 100 %%? Charge to full and unplug USB first.", T->board()->getBattMilliVolts() / 1000.0f);
@@ -698,6 +700,8 @@ static void st_list(lv_obj_t* body) {
   st_open_load();
   int l11 = lv_font_get_line_height(&ms_font_11), l15 = lv_font_get_line_height(&ms_font_15b);
   int h = 8 + l15 + l11 + 8; if (h < 48) h = 48;
+  const lv_font_t* nf = &ms_font_15b;   // one size for all of them: the smaller one when a name does not fit
+  for (const StCat& c : CATS) if (lv_text_get_width(c.title, strlen(c.title), &ms_font_15b, 0) > SW - 12 - 42 - 28) nf = &ms_font_13;
   for (int i = 0; i < NCATS; i++) {
     lv_obj_t* r = card(body, SW - 12, h);
     pressable(r);
@@ -706,10 +710,11 @@ static void st_list(lv_obj_t* body) {
     lv_obj_t* ic = label(r, &ms_icons_22, *CATS[i].color, CATS[i].icon);
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 10, 0);
     lv_obj_t* nm = label(r, &ms_font_15b, C_TEXT, CATS[i].title);
-    lv_obj_set_width(nm, SW - 12 - 44 - 34); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(nm, SW - 12 - 42 - 28, l15); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);   // one line, up to the arrow
+    lv_obj_set_style_text_font(nm, nf, 0);
     lv_obj_set_pos(nm, 42, 8);
     lv_obj_t* v = label(r, &ms_font_11, C_MUTED, "");
-    lv_obj_set_width(v, SW - 12 - 44 - 34); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(v, SW - 12 - 42 - 28, l11); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
     lv_obj_set_pos(v, 42, 8 + l15);
     st_tv[i] = v;
     lv_obj_t* ch = label(r, &ms_font_13, st_open[i] ? C_ACCENT : C_MUTED, st_open[i] ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT);
@@ -773,7 +778,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 6:   // Privacy
       section(body, "POSITION");
       row(body, 7, "Share position in announces", true);
-      section(body, "WHO CAN REQUEST MY TELEMETRY");
+      section(body, "WHO GETS MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "CONTACTS"); row(body, 8, "Add new contacts");
       break;
@@ -836,7 +841,7 @@ static void st_tile_values() {
     const MSNetStats::Data& d = MSNetStats::data();
     const char* code = d.code[0] ? d.code : MSUplink::iata();
     uint32_t w = MSUplink::pendingCount();   // what is waiting, and why when it is held (2.1.0)
-    if (code && code[0] && !MSUplink::regionKnown()) snprintf(b, sizeof(b), "%s · %lu wait for GPS", code, (unsigned long)w);
+    if (code && code[0] && !MSUplink::regionKnown()) snprintf(b, sizeof(b), "%s · needs GPS", code);
     else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · %lu waiting", code, (unsigned long)w);
     else if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
   } else snprintf(b, sizeof(b), "Sharing off");

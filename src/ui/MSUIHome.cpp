@@ -38,7 +38,7 @@ static lv_obj_t* line(lv_obj_t* parent, const lv_font_t* f, uint32_t color, int 
 }
 
 static lv_obj_t* h_body = nullptr;
-static lv_obj_t *h_time, *h_date, *h_place;
+static lv_obj_t *h_time, *h_ampm, *h_date, *h_place;
 static int h_clock_ok = -1;
 // the first of these texts that fits the label; the last one when none does (dots)
 static void set_first_fit(lv_obj_t* l, const lv_font_t* f, const char* a, const char* b, const char* c = nullptr) {
@@ -176,11 +176,15 @@ void build_home() {
   h_time = label(hdr, &ms_font_52c, C_TEXT, "00:00");
   lv_obj_set_pos(h_time, 0, (hh - l52) / 2);
   int tw = lv_text_get_width("00:00", 5, &ms_font_52c, 0);
-  int rx = tw + 10, rw = iw - rx;
+  // AM / PM stands beside the time (12-hour clock), on the date's line height
+  int aw = clock_24 ? 0 : lv_text_get_width("AM", 2, &ms_font_13, 0) + 4;
+  h_ampm = label(hdr, &ms_font_13, C_TEXT, "");
+  lv_obj_set_pos(h_ampm, tw + 4, (hh - l15 - l11) / 2 + (l15 - lh(&ms_font_13)) / 2);
+  int rx = tw + aw + 10, rw = iw - rx;
   int ry = (hh - l15 - l11) / 2;
   h_date = line(hdr, &ms_font_15b, C_TEXT, rx, ry, rw);
   lv_obj_set_style_text_align(h_date, LV_TEXT_ALIGN_RIGHT, 0);
-  h_place = line(hdr, &ms_font_11, C_MUTED, rx, ry + l15, rw);
+  h_place = line(hdr, &ms_font_11, C_MUTED, tw + 6, ry + l15, iw - tw - 6);   // the whole width beside the clock: AM / PM is above it
   lv_obj_set_style_text_align(h_place, LV_TEXT_ALIGN_RIGHT, 0);
   h_clock_ok = -1;
   // five cards: Chats takes two cells
@@ -248,14 +252,15 @@ static void refresh_header() {
     time_t tt = now; struct tm lt; localtime_r(&tt, &lt);
     if (clock_24) snprintf(buf, sizeof(buf), "%02d:%02d", lt.tm_hour, lt.tm_min);   // the idle clock follows Settings > Clock (2.1.0)
     else snprintf(buf, sizeof(buf), "%d:%02d", lt.tm_hour % 12 ? lt.tm_hour % 12 : 12, lt.tm_min);
-    lbl_set(h_time, buf);
+    if (lbl_set(h_time, buf)) lv_obj_set_x(h_ampm, lv_text_get_width(buf, strlen(buf), &ms_font_52c, 0) + 4);
+    lbl_set(h_ampm, clock_24 ? "" : lt.tm_hour < 12 ? "AM" : "PM");
     char mon[8]; strftime(mon, sizeof(mon), "%b", &lt);
     char wd[8]; strftime(wd, sizeof(wd), "%a", &lt);
-    char full[32]; const char* ap = lt.tm_hour < 12 ? "AM" : "PM";
-    if (clock_24) { snprintf(full, sizeof(full), "%s, %s %d", wd, mon, lt.tm_mday); snprintf(buf, sizeof(buf), "%s %d", mon, lt.tm_mday); }
-    else { snprintf(full, sizeof(full), "%s %s, %s %d", ap, wd, mon, lt.tm_mday); snprintf(buf, sizeof(buf), "%s %s %d", ap, mon, lt.tm_mday); }
-    set_first_fit(h_date, &ms_font_15b, full, buf);
-  } else lbl_set(h_date, "Clock not set");
+    char full[32]; snprintf(full, sizeof(full), "%s, %s %d", wd, mon, lt.tm_mday); snprintf(buf, sizeof(buf), "%s %d", mon, lt.tm_mday);
+    const char* t[] = { full, buf };
+    const lv_font_t* f[] = { &ms_font_15b, &ms_font_13, &ms_font_11 };
+    lbl_set_first_fit(h_date, t, 2, f, 3);
+  } else { lbl_set(h_ampm, ""); lbl_set(h_date, "Clock not set"); }
   int busy = mx_busy_pct();
   if (near_short[0] && busy >= 0) snprintf(buf, sizeof(buf), "%s · ch busy %d%%", near_short, busy);
   else if (near_short[0]) snprintf(buf, sizeof(buf), "%s", near_short);
@@ -312,7 +317,7 @@ static void card_nodes(int nheard) {
   int hh = heard_last_hour(heard_buf, nheard), bi = -1;
   for (int i = 0; i < nheard; i++) if (heard_buf[i].name[0] && (bi < 0 || heard_buf[i].recv_timestamp > heard_buf[bi].recv_timestamp)) bi = i;
   if (bi >= 0) { fmt_age(age, sizeof(age), heard_buf[bi].recv_timestamp); snprintf(buf, sizeof(buf), "%d%s live · %s %s", hh, hh >= HEARD_MAX ? "+" : "", heard_buf[bi].name, age); }
-  else { snprintf(buf, sizeof(buf), "%d live · none heard yet", hh); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, "None heard yet"); }
+  else { snprintf(buf, sizeof(buf), "%d live · none heard yet", hh); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, lbl_fits(d.sub, &ms_font_11, "None heard yet") ? "None heard yet" : "None yet"); }
   lbl_set(d.sub, buf);
   lbl_color(d.sub, hh ? C_TEXT : C_MUTED);
 }
@@ -370,9 +375,12 @@ static void card_drive() {
     else snprintf(buf, sizeof(buf), "Tap to start one");
   } else {
     snprintf(buf, sizeof(buf), "%s %u%%", ds == MSDrive::PAUSED ? "Paused" : "Driving", (unsigned)st.heard_pct);
+    if (lv_text_get_width(buf, strlen(buf), &ms_font_15b, 0) > d.w - 2 * BORDER_W - 14)   // Large text, held upright
+      snprintf(buf, sizeof(buf), "%s", ds == MSDrive::PAUSED ? "Paused" : "Driving");
     big_set(d, buf, ds == MSDrive::PAUSED ? C_AREA_RADIO : C_AREA_DRIVE);
     snprintf(buf, sizeof(buf), "%lu of %lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
   }
+  if (st.pings && !lbl_fits(d.sub, &ms_font_11, buf)) snprintf(buf, sizeof(buf), "%lu/%lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
   lbl_set(d.sub, buf);
 }
 

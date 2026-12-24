@@ -326,7 +326,7 @@ static void pa_show() {
   lv_obj_set_scroll_dir(c, LV_DIR_VER);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   char v[420];
-  time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), (clock_24 ? "%a %b %d, %H:%M:%S" : "%a %b %d, %I:%M:%S %p"), &lt);
+  time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), (clock_24 ? "%a %b %d, %H:%M:%S" : lt.tm_hour % 12 && lt.tm_hour % 12 < 10 ? "%a %b %d,%l:%M:%S %p" : "%a %b %d, %I:%M:%S %p"), &lt);
   pa_row(c, "Heard", p.ts > 1700000000UL ? v : "Time not set");
   pa_row(c, "Route", PA_ROUTE[route]);
   if (!ok) { snprintf(v, sizeof(v), "Could not decode this packet (%d bytes kept)", len); pa_row(c, "Packet", v); return; }
@@ -524,7 +524,7 @@ static void step_cb(lv_event_t* e) {
     case 6: if (e_cr > 5) e_cr--; break;  case 7: if (e_cr < 8) e_cr++; break;
     case 8: if (e_tx > -9) e_tx--; break; case 9: if (e_tx < MAX_LORA_TX_POWER) e_tx++; break;
     case 10: e_freq = 910.525f; e_bw = 62.5f; e_sf = 7; e_cr = 5; break;   // USA/Canada (recommended) preset
-    case 11: promptText("Frequency in MHz", "", freq_done); return;
+    case 11: promptText("Frequency in MHz", "", freq_done, true); return;
   }
   refresh_radio();
 }

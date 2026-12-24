@@ -8,6 +8,21 @@
   matching app version; older apps work as before.
 - The built-in place list has 507 Canadian towns.
 
+## 2.4.0 (2026-12-23): the radio and the phone show the same chats
+- With the MeshSonar app 1.0.26 or newer, the phone gets the radio's own message history: what you typed on the radio,
+  what another phone already took, and when each message really arrived. Reading a chat on one marks it read on the other.
+  Frames: `docs/message-history.md`. Other MeshCore apps never see them.
+- A message sent from the phone, with any MeshCore app, now also shows in the radio's chat, with its delivery tick.
+- Messages show the time they were sent, not the time the radio received them, unless the sender's clock is clearly wrong.
+- When GPS, Wi-Fi or the phone corrects the radio's clock, the messages it stored with the wrong time are corrected too.
+- A delivery confirmation that arrives while the phone is away is passed on when it is back.
+- Drive pings no longer push messages out: they are the first to go when the waiting messages are full, and your own pings
+  are no longer kept as chat.
+- Drive pings are only the ping. The MeshSonar lines that some pings carried are gone, and so is their setting.
+- A power cut in the middle of saving a message no longer loses the messages stored after it.
+- Time zones: Atlantic, Newfoundland and Saskatchewan.
+- Built on MeshCore companion v1.19.0, unchanged.
+
 ## 2.3.2 (2026-12-13): no more restarts every minute
 2.3.1 was a test build that went only to one radio over USB; 2.3.2 is the release. Fixes found by stress testing on top
 of the 2.3.1 notes below:

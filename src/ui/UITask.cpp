@@ -1,6 +1,7 @@
 #include <esp_task_wdt.h>
 #include "MSFsWriter.h"
 #include "MSBoard.h"
+#include <Preferences.h>
 #include "UITask.h"
 #include "MSUI.h"
 #include "MSConsole.h"
@@ -12,6 +13,9 @@
 #include "MSScopes.h"
 #include "MSTcp.h"
 #include "MSInbox.h"
+#include "MSInboxCore.h"
+#include "MSMsgSync.h"
+#include "MSMsgSyncCore.h"
 #include "MSSd.h"
 #include "MSDrive.h"
 #ifdef BLE_PIN_CODE
@@ -145,6 +149,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 
   loadStore();
   loadReads();
+  MSMsgSync::begin(this);   // before the app links start
 
   MSSd::begin();   // optional card (Kit V2); before the UI so the map can open a pack stored on it
   MSUI::begin(this, (MSDisplay*) display);
@@ -211,22 +216,27 @@ MSMessage* UITask::findById(uint32_t id) {
 static int32_t s_msg_file = -1;
 void UITask::persistAdd(const MSMessage& m) {
   if (s_msg_file < 0) { File f = SPIFFS.open(MSG_PATH, FILE_READ); s_msg_file = f ? (int32_t)f.size() : 0; if (f) f.close(); }
-  if ((size_t)s_msg_file > MSG_FILE_MAX) {   // compact: the ring (newest MS_MAX_MESSAGES) as one fresh file
-    size_t n = (size_t)_msg_count * (1 + sizeof(MSMessage));
-    uint8_t* b = (uint8_t*) heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (b) {
-      size_t o = 0;
-      for (int i = 0; i < _msg_count; i++) { const MSMessage* x = message(i); if (x->id == m.id) continue; b[o++] = 'M'; memcpy(b + o, x, sizeof(MSMessage)); o += sizeof(MSMessage); }
-      if (MSFs::replace(MSG_PATH, b, o)) s_msg_file = (int32_t)o;
-      heap_caps_free(b);
-    }
-  }
+  MSMsgSync::changed(m.id);
+  if ((size_t)s_msg_file > MSG_FILE_MAX) { rewriteStore(); return; }   // m is in the ring
   uint8_t rec[1 + sizeof(MSMessage)];
   rec[0] = 'M'; memcpy(rec + 1, &m, sizeof(MSMessage));
   if (MSFs::append(MSG_PATH, rec, sizeof(rec))) s_msg_file += sizeof(rec);
 }
 
+// The ring (newest MS_MAX_MESSAGES) as one fresh file: when the file has grown long, and when something changed that an
+// update record does not carry (times).
+void UITask::rewriteStore() {
+  size_t n = (size_t)_msg_count * (1 + sizeof(MSMessage));
+  uint8_t* b = (uint8_t*) heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!b) return;
+  size_t o = 0;
+  for (int i = 0; i < _msg_count; i++) { b[o++] = 'M'; memcpy(b + o, message(i), sizeof(MSMessage)); o += sizeof(MSMessage); }
+  if (MSFs::replace(MSG_PATH, b, o)) s_msg_file = (int32_t)o;
+  heap_caps_free(b);
+}
+
 void UITask::persistUpdate(const MSMessage& m) {
+  MSMsgSync::changed(m.id);
   uint8_t u[16];
   u[0] = 'U';
   memcpy(u + 1, &m.id, 4);
@@ -253,35 +263,48 @@ void UITask::loadStore() {
   // the complete .tmp. Finish the rename so the history is not lost.
   if (!SPIFFS.exists(MSG_PATH) && SPIFFS.exists("/msgs.tmp")) SPIFFS.rename("/msgs.tmp", MSG_PATH);
   { char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", MSG_PATH); if (!SPIFFS.exists(MSG_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, MSG_PATH); }
+  // The history's number for the phone app: made with the file, a new one whenever the message ids start again.
+  Preferences p;
+  if (p.begin("msui", true)) { _store_id = p.getUInt("msgstore", 0); p.end(); }
+  auto new_store = [&]() {
+    do { _store_id = esp_random(); } while (_store_id == 0);
+    if (p.begin("msui", false)) { p.putUInt("msgstore", _store_id); p.end(); }
+  };
   File f = SPIFFS.open(MSG_PATH, FILE_READ);
-  if (!f) return;
+  if (!f || f.size() == 0) { if (f) f.close(); new_store(); return; }
   MSMessage tmp;
   uint32_t max_id = 0;
+  bool damaged = false;
   while (f.available()) {
     int t = f.read();
     if (t == 'M') {
-      if (f.read((uint8_t*)&tmp, sizeof(tmp)) != sizeof(tmp)) break;
+      if (f.read((uint8_t*)&tmp, sizeof(tmp)) != sizeof(tmp)) { damaged = true; break; }
       *ringTake() = tmp;
       if (tmp.id > max_id) max_id = tmp.id;
     } else if (t == 'U') {
       uint8_t u[15];
-      if (f.read(u, 15) != 15) break;
+      if (f.read(u, 15) != 15) { damaged = true; break; }
       uint32_t id; memcpy(&id, u, 4);
       MSMessage* m = findById(id);
       if (m) { m->status = u[4]; m->attempt = u[5]; m->flags = u[6]; memcpy(&m->timeout_ms, u + 7, 4); memcpy(&m->ack, u + 11, 4);
              if (m->kind == MK_CH_OUT && m->status == MS_HEARD) m->hops = (uint8_t)m->timeout_ms; }   // channel sends keep the repeat count there
-    } else break;   // unknown byte: the tail is damaged, keep what was read
+    } else { damaged = true; break; }   // unknown byte: the tail is damaged, keep what was read
   }
   f.close();
-  _next_id = max_id + 1;
+  // a power cut can lose the last records: skip some ids, so a phone that has them does not take a new message for an old one
+  _next_id = max_id + 17;
+  _boot_id = _next_id;
+  if (damaged || !_store_id) new_store();
+  if (damaged) { Serial.println("MSGS damaged tail dropped"); rewriteStore(); }   // or everything added after it is lost at the next start
   // What was still out when the radio stopped: a direct message goes on with the tries it has left (MSRetry::resumes),
-  // after one more wait for its confirmation. A repeater command ends here (a repeat could run twice).
+  // after one more wait for its confirmation. A repeater command ends here (a repeat could
+  // run twice), and so does a message sent from the phone: the phone does its retries (MSF_VIA_APP).
   uint32_t t = clock_after_restart();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
     if (m->kind != MK_DM_OUT && m->kind != MK_CLI_OUT) continue;
     bool out = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
-    if (out && m->kind == MK_DM_OUT && MSRetry::resumes(t, m->ts, m->timeout_ms)) m->sent_ms = millis();
+    if (out && m->kind == MK_DM_OUT && !(m->flags & MSF_VIA_APP) && MSRetry::resumes(t, m->ts, m->timeout_ms)) m->sent_ms = millis();
     else if (out || m->status == MS_SENDING) m->status = MS_FAILED;
   }
 }
@@ -331,9 +354,33 @@ uint32_t UITask::readMark(uint8_t kind, const uint8_t* key) const {
   return 0;
 }
 
-void UITask::markRead(uint8_t kind, const uint8_t* key) {
-  uint32_t top = 0;
-  for (int i = 0; i < _msg_count; i++) { const MSMessage* m = message(i); if (convMatch(m, kind, key) && m->id > top) top = m->id; }
+void UITask::markRead(uint8_t kind, const uint8_t* key) { readTo(kind, key, 0, nullptr); }
+
+void UITask::markReadUpTo(uint8_t kind, const uint8_t* key, uint32_t up_to, const void* link) {
+  if (kind > 1) return;
+  if (kind == 0) { readTo(0, key, up_to, link); return; }
+  // the channel by its key, not its slot: it may have moved since the phone read the message
+  uint8_t t[5], k[6] = {};
+  for (int i = -1; i < MAX_GROUP_CHANNELS; i++) {
+    int s = i < 0 ? key[0] : i;
+    if (!chanTag(s, t) || memcmp(t, key + 1, 5) != 0) continue;
+    k[0] = (uint8_t)s;
+    readTo(1, k, up_to, link);
+    return;
+  }
+}
+
+// read up to message `up_to` (0 = all). A mark never moves back.
+void UITask::readTo(uint8_t kind, const uint8_t* key, uint32_t up_to, const void* link) {
+  uint32_t top = 0, low = 0, was = readMark(kind, key);
+  for (int i = 0; i < _msg_count; i++) {
+    const MSMessage* m = message(i);
+    if (!convMatch(m, kind, key) || (up_to && m->id > up_to)) continue;
+    if (m->id > top) top = m->id;
+    if (!low && m->id > was && (m->kind == MK_DM_IN || m->kind == MK_CH_IN || m->kind == MK_ROOM_IN)) low = m->id;
+  }
+  if (top <= was) return;
+  if (low) MSMsgSync::changed(low, link);
   int slot = -1;
   for (int i = 0; i < _nreads; i++)
     if (_reads[i].kind == kind && (kind == 1 ? _reads[i].key[0] == key[0] : memcmp(_reads[i].key, key, 6) == 0)) slot = i;
@@ -343,7 +390,6 @@ void UITask::markRead(uint8_t kind, const uint8_t* key) {
     _reads[slot].kind = kind; memset(_reads[slot].key, 0, 6);
     if (kind == 1) _reads[slot].key[0] = key[0]; else memcpy(_reads[slot].key, key, 6);
   }
-  if (_reads[slot].last_read_id == top) return;
   _reads[slot].last_read_id = top;
   saveReads();
   _seq++;
@@ -369,6 +415,8 @@ void UITask::loadReads() {
   int n = 0;
   if (f.read((uint8_t*)&n, sizeof(n)) == sizeof(n) && n >= 0 && n <= 64) {
     if ((int)f.read((uint8_t*)_reads, sizeof(ReadMark) * n) == (int)(sizeof(ReadMark) * n)) _nreads = n;
+    // marks from a longer history than the one on file would hide new messages as read
+    for (int i = 0; i < _nreads; i++) if (_reads[i].last_read_id >= _next_id) _reads[i].last_read_id = _next_id - 1;
   }
   f.close();
 }
@@ -429,7 +477,7 @@ int UITask::conversations(MSConv* out, int max, bool include_empty_channels) {
     if (m->kind == MK_CH_IN && m->sender[0]) snprintf(c.last, sizeof(c.last), "%s: %s", m->sender, m->text);
     else if (m->kind == MK_NOTE) snprintf(c.last, sizeof(c.last), "%s", m->text);
     else snprintf(c.last, sizeof(c.last), "%s%s%s", mine ? "You: " : "", m->kind == MK_CLI_OUT ? "> " : "", m->text);
-    c.ts = m->ts; c.last_id = m->id; c.last_mine = mine; c.last_status = m->status;
+    c.ts = msWhen(m); c.last_id = m->id; c.last_mine = mine; c.last_status = m->status;
     c.unread = unreadFor(ck, m->key);
     // newest chat message (commands, replies and notes are not chat): incoming and past the read mark = waiting for a reply
     c.awaiting_reply = false;
@@ -513,6 +561,7 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   }
   m->ts = rtc_clock.getCurrentTime();
   m->sender_ts = sender_timestamp;
+  if (!MSUI::clockTrusted()) m->flags |= MSF_CLOCK_UNSURE;
   persistAdd(*m);
   _last_rx_ms = millis();
   if (m->kind == MK_CLI_IN) {
@@ -534,20 +583,15 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
 // A drive ping ("<name>: MS:<10 of 0-9a-z>") on #wardriving. Once the radio has joined the channel for its own drives,
 // every other driver's pings arrive as channel messages: dozens an hour of unread counts and banners (2026-11-29: 81
 // unread overnight). They are not chat, so they are not stored; the drive engine reads repeats from raw packets.
-static bool is_drive_ping(const ChannelDetails& ch, const char* text) {
-  if (strcasecmp(ch.name, "#wardriving") != 0) return false;
+static bool is_drive_ping(const char* channel, const char* text) {
+  if (strcasecmp(channel, "#wardriving") != 0) return false;
   const char* sep = strstr(text, ": ");
   const char* t = sep ? sep + 2 : text;
-  // MeshSonar's "MS:" + 10 [0-9a-z], and other wardriving apps' pings of the same shape ("MM:T1V2XUPB0g"): two capital
-  // letters, a colon, then 6 to 24 letters, digits, '_' or '-' (base64url) and nothing else
-  if (!(t[0] >= 'A' && t[0] <= 'Z' && t[1] >= 'A' && t[1] <= 'Z' && t[2] == ':')) return false;
-  int n = 0;
-  for (const char* c = t + 3; *c; c++, n++) if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || *c == '_' || *c == '-')) return false;
-  return n >= 6 && n <= 24;
+  return MSInboxCore::pingShape(t, strlen(t));
 }
 
 void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const char* text) {
-  if (is_drive_ping(ch, text)) return;
+  if (is_drive_ping(ch.name, text)) return;
   MSMessage* m = pushMessage();
   m->kind = MK_CH_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
@@ -567,6 +611,12 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const c
     utf8_copy(m->text, sep + 2, sizeof(m->text));
   } else utf8_copy(m->text, text, sizeof(m->text));
   m->ts = rtc_clock.getCurrentTime();
+  if (!MSUI::clockTrusted()) m->flags |= MSF_CLOCK_UNSURE;
+  // MeshCore passes the sender's timestamp only to the phone queue: read it from the packet (channel hash, MAC + cipher)
+  if (pkt && pkt->payload_len > PATH_HASH_SIZE + CIPHER_MAC_SIZE) {
+    uint8_t plain[MAX_PACKET_PAYLOAD];
+    if (mesh::Utils::MACThenDecrypt(ch.channel.secret, plain, &pkt->payload[PATH_HASH_SIZE], pkt->payload_len - PATH_HASH_SIZE) > 5) memcpy(&m->sender_ts, plain, 4);
+  }
   persistAdd(*m);
   _last_rx_ms = millis();
   MSUI::onIncoming(m);
@@ -602,7 +652,8 @@ void UITask::onACKRecv(uint32_t ack_crc) {
       persistUpdate(*m);
       _seq++;
       MSUI::onEvent(MSUI::EV_MESSAGE);
-      MSUI::onDelivery(true);
+      if (!(m->flags & MSF_VIA_APP)) MSUI::onDelivery(true);
+      else if (!appConnected()) MSMsgSync::lateAck(ack_crc, m->timeout_ms);   // the phone sent it and is away now
       return;
     }
   }
@@ -652,7 +703,7 @@ bool UITask::sendAttempt(MSMessage* m) {
   if (plan == MSRetry::P_FAIL || !MSRetry::attemptFits(m->attempt, len)) { m->status = MS_FAILED; return false; }
   if (plan == MSRetry::P_RESET_FLOOD) the_mesh.resetPathTo(*c);   // 4 tries on the stored route failed: forget it and flood
   uint32_t expected_ack = 0, est_timeout = 0;
-  int rc = the_mesh.sendMessage(*c, m->ts, m->attempt, m->text, expected_ack, est_timeout);
+  int rc = the_mesh.sendMessage(*c, msWireTs(m), m->attempt, m->text, expected_ack, est_timeout);
   m->ack = expected_ack;
   m->sent_ms = millis();
   if (rc == MSG_SEND_FAILED) { m->status = MS_FAILED; m->timeout_ms = 0; }
@@ -685,7 +736,7 @@ bool UITask::sendDM(const uint8_t* key_prefix, const char* text) {
   memcpy(m->key, key_prefix, 6);
   strncpy(m->peer, c->name, sizeof(m->peer) - 1);
   utf8_copy(m->text, text, sizeof(m->text));
-  m->ts = rtc_clock.getCurrentTimeUnique();
+  m->ts = m->sender_ts = rtc_clock.getCurrentTimeUnique();
   MSRetry::Cycle cy = {}; cy.no_auto = !_auto_retry;
   m->flags = MSRetry::pack(0, cy);
   bool ok = sendAttempt(m);
@@ -702,13 +753,128 @@ bool UITask::resend(uint32_t id) {
   if (!m || m->kind != MK_DM_OUT) return false;
   if (m->status != MS_FAILED && m->status != MS_DELIVERED) return false;   // still trying
   m->attempt = 0;
-  m->ts = rtc_clock.getCurrentTimeUnique();
+  m->ts = m->sender_ts = rtc_clock.getCurrentTimeUnique();
   MSRetry::Cycle cy = {}; cy.no_auto = !_auto_retry;
-  m->flags = MSRetry::pack(m->flags, cy);
+  m->flags = MSRetry::pack(m->flags, cy);   // a message the phone sent is this radio's own from here on
   bool ok = sendAttempt(m);
-  persistUpdate(*m);
+  MSMsgSync::changed(m->id);
+  rewriteStore();   // the new time is not in an update record
   _seq++;
   return ok;
+}
+
+static bool send_group(ChannelDetails& d, uint32_t ts, const char* name, const char* text) {
+  // a channel scope set on this radio (MSScopes) is applied here; otherwise MeshCore uses the radio's default scope
+  char scope[34]; MSScopes::Mode sm = MSScopes::channelScope(d.channel.secret, scope, sizeof(scope));
+  return sm == MSScopes::CH_DEFAULT ? the_mesh.sendGroupMessage(ts, d.channel, name, text, strlen(text))
+                                    : MSScopes::sendGroup(sm, scope, ts, d.channel, name, text);
+}
+
+bool UITask::sendPing(int channel_idx, const char* text, uint32_t* epoch) {
+  ChannelDetails d;
+  if (!the_mesh.getChannel(channel_idx, d) || !text || !*text) return false;
+  *epoch = rtc_clock.getCurrentTimeUnique();
+  return send_group(d, *epoch, _prefs->node_name, text);
+}
+
+// ------------------------------------------------------------------ sent by a phone app through this radio (MSMsgSync)
+MSMessage* UITask::findAppSent(uint8_t kind, const uint8_t* key, uint32_t ts, const char* text) {
+  for (int i = _msg_count - 1; i >= 0; i--) {
+    MSMessage* m = (MSMessage*) message(i);
+    if (m->kind == kind && (m->flags & MSF_VIA_APP) && m->sender_ts == ts && memcmp(m->key, key, 6) == 0 &&
+        strncmp(m->text, text, strlen(m->text)) == 0) return m;
+  }
+  return nullptr;
+}
+
+void UITask::appSentDM(const uint8_t* key, uint32_t ts, uint8_t attempt, const char* text, bool flood, uint32_t ack, uint32_t est) {
+  MSMessage* m = findAppSent(MK_DM_OUT, key, ts, text);
+  bool fresh = m == nullptr;
+  if (fresh) {
+    m = pushMessage();
+    m->kind = MK_DM_OUT;
+    m->flags = MSF_VIA_APP;
+    memcpy(m->key, key, 6);
+    ContactInfo* c = the_mesh.lookupContactByPubKey(key, 6);
+    if (c) strncpy(m->peer, c->name, sizeof(m->peer) - 1);
+    utf8_copy(m->text, text, sizeof(m->text));
+    m->ts = rtc_clock.getCurrentTime();
+    m->sender_ts = ts;
+  }
+  m->attempt = attempt;
+  if (m->status != MS_DELIVERED) {
+    m->status = flood ? MS_SENT_FLOOD : MS_SENT_DIRECT;
+    m->ack = ack;
+    m->sent_ms = millis();
+    m->timeout_ms = MSRetry::timeoutFor(est) + 30000;   // the phone's next try comes well before this; then "not delivered"
+  }
+  if (MSMsgX* x = xFor(m->id)) { x->route = flood ? 1 : 2; _x_dirty_ms = millis() | 1; }
+  if (fresh) { persistAdd(*m); markRead(0, key); } else persistUpdate(*m);
+  _seq++;
+  MSUI::onEvent(MSUI::EV_MESSAGE);
+}
+
+void UITask::appSentChannel(int idx, uint32_t ts, const char* text) {
+  ChannelDetails d;
+  if (!the_mesh.getChannel(idx, d) || is_drive_ping(d.name, text)) return;
+  uint8_t key[6] = { (uint8_t)idx, 0, 0, 0, 0, 0 };
+  chanTag(idx, key + 1);
+  if (findAppSent(MK_CH_OUT, key, ts, text)) return;
+  MSMessage* m = pushMessage();
+  m->kind = MK_CH_OUT;
+  m->flags = MSF_VIA_APP;
+  m->status = MS_SENT_FLOOD;
+  memcpy(m->key, key, 6);
+  strncpy(m->peer, d.name, sizeof(m->peer) - 1);
+  utf8_copy(m->sender, _prefs->node_name, sizeof(m->sender));
+  utf8_copy(m->text, text, sizeof(m->text));
+  m->ts = rtc_clock.getCurrentTime();
+  m->sender_ts = ts;
+  m->sent_ms = millis();
+  if (MSMsgX* x = xFor(m->id)) { x->route = 1; _x_dirty_ms = millis() | 1; }
+  MSUplink::setTapForced(true, 2); _ch_listen_until = millis() + 120000UL;   // count the repeats, as for our own posts
+  persistAdd(*m);
+  uint8_t k[6] = { (uint8_t)idx, 0, 0, 0, 0, 0 };
+  markRead(1, k);
+  MSUI::onEvent(MSUI::EV_MESSAGE);
+}
+
+bool UITask::historyRec(const MSMessage* m, MSMsgSyncCore::Rec& r) const {
+  if (!m || m->kind > MK_ROOM_IN) return false;   // commands, their replies and ping notes stay on the radio
+  if (convKindOf(m->kind) == 1 && is_drive_ping(m->peer, m->text)) return false;   // stored by older versions
+  bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT;
+  const MSMsgX* x = msgX(m->id);
+  r.id = m->id; r.kind = m->kind; r.status = m->status; r.snr4 = m->snr4;
+  r.hops = out || (x && x->route == 2) ? 0xFF : m->hops;
+  memcpy(r.key, m->key, 6);
+  r.ts = m->ts;
+  r.sender_ts = out ? msWireTs(m) : m->sender_ts;
+  r.flags = (m->flags & MSF_DELETED ? MSMsgSyncCore::RF_DELETED : 0) | (out && (m->flags & MSF_VIA_APP) ? MSMsgSyncCore::RF_VIA_APP : 0) |
+            (m->id <= readMark(convKindOf(m->kind), m->key) ? MSMsgSyncCore::RF_READ : 0) |
+            (!out && (m->flags & MSF_CLOCK_UNSURE) ? MSMsgSyncCore::RF_CLOCK_UNSURE : 0);
+  r.sender = m->sender; r.text = m->text;
+  return true;
+}
+
+// The clock was restored or guessed at start and is now set right: messages stored since then carry times that are off
+// by the same amount. The timestamp a message went on the air with (sender_ts) stays.
+void UITask::clockMoved(int32_t by, bool was_trusted) {
+  if (was_trusted) return;
+  uint32_t low = 0;
+  bool ok = MSUI::clockTrusted();
+  for (int i = 0; i < _msg_count; i++) {
+    MSMessage* m = (MSMessage*) message(i);
+    if (m->id < _boot_id) continue;
+    if (by || (m->flags & MSF_CLOCK_UNSURE)) { if (!low) low = m->id; }
+    if (m->kind == MK_CLI_OUT || (m->kind == MK_DM_OUT && !m->sender_ts)) continue;
+    m->ts += by;
+    if (ok && (m->kind == MK_DM_IN || m->kind == MK_CH_IN || m->kind == MK_ROOM_IN)) m->flags &= (uint8_t)~MSF_CLOCK_UNSURE;
+  }
+  if (!low) return;
+  rewriteStore();
+  MSMsgSync::changed(low);
+  _seq++;
+  MSUI::onEvent(MSUI::EV_MESSAGE);
 }
 
 bool UITask::sendChannel(int channel_idx, const char* text) {
@@ -721,11 +887,8 @@ bool UITask::sendChannel(int channel_idx, const char* text) {
   strncpy(m->peer, d.name, sizeof(m->peer) - 1);
   utf8_copy(m->sender, _prefs->node_name, sizeof(m->sender));
   utf8_copy(m->text, text, sizeof(m->text));
-  m->ts = rtc_clock.getCurrentTimeUnique();
-  // a channel scope set on this radio (MSScopes) is applied here; otherwise MeshCore uses the radio's default scope
-  char scope[34]; MSScopes::Mode sm = MSScopes::channelScope(d.channel.secret, scope, sizeof(scope));
-  bool ok = sm == MSScopes::CH_DEFAULT ? the_mesh.sendGroupMessage(m->ts, d.channel, _prefs->node_name, m->text, strlen(m->text))
-                                       : MSScopes::sendGroup(sm, scope, m->ts, d.channel, _prefs->node_name, m->text);
+  m->ts = m->sender_ts = rtc_clock.getCurrentTimeUnique();
+  bool ok = send_group(d, m->ts, _prefs->node_name, m->text);
   m->status = ok ? MS_SENT_FLOOD : MS_FAILED;
   m->sent_ms = millis();
   if (MSMsgX* x = xFor(m->id)) { x->route = 1; _x_dirty_ms = millis() | 1; }
@@ -785,6 +948,10 @@ void UITask::checkTimeouts() {
     bool waiting = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
     MSRetry::Action a = MSRetry::decide(waiting, now, m->sent_ms, m->timeout_ms);
     if (a == MSRetry::WAIT) continue;
+    if (m->flags & MSF_VIA_APP) {   // the phone does the tries: it has stopped, or a try would have come by now
+      m->status = MS_FAILED; persistUpdate(*m); _seq++; MSUI::onEvent(MSUI::EV_MESSAGE);
+      continue;
+    }
     // the wait is over: another try when the policy has one (same text and timestamp, next attempt number)
     ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
     MSRetry::Plan plan = c ? MSRetry::next(MSRetry::unpack(m->flags), c->out_path_len != OUT_PATH_UNKNOWN, strlen(m->text)) : MSRetry::P_FAIL;
@@ -949,7 +1116,7 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
     int n = mesh::Utils::MACThenDecrypt(d.channel.secret, plain, &pk.payload[PATH_HASH_SIZE], pk.payload_len - PATH_HASH_SIZE);
     if (n <= 5) continue;
     uint32_t ts; memcpy(&ts, plain, 4);
-    if (ts != m->ts) continue;
+    if (ts != msWireTs(m)) continue;
     plain[n < (int)sizeof(plain) ? n : (int)sizeof(plain) - 1] = 0;
     const char* body = strstr((const char*)&plain[5], ": ");
     if (!body || strncmp(body + 2, m->text, strlen(m->text)) != 0) continue;

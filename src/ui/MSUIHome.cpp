@@ -314,7 +314,7 @@ static void card_nodes(int nheard) {
   int hh = heard_last_hour(heard_buf, nheard), bi = -1;
   for (int i = 0; i < nheard; i++) if (heard_buf[i].name[0] && (bi < 0 || heard_buf[i].recv_timestamp > heard_buf[bi].recv_timestamp)) bi = i;
   if (bi >= 0) { fmt_age(age, sizeof(age), heard_buf[bi].recv_timestamp); snprintf(buf, sizeof(buf), "%d%s live · %s %s", hh, hh >= HEARD_MAX ? "+" : "", heard_buf[bi].name, age); }
-  else { snprintf(buf, sizeof(buf), "%d live · none heard yet", hh); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, "None heard yet"); }
+  else { snprintf(buf, sizeof(buf), "%d live · none heard yet", hh); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, lbl_fits(d.sub, &ms_font_11, "None heard yet") ? "None heard yet" : "None yet"); }
   lbl_set(d.sub, buf);
   lbl_color(d.sub, hh ? C_TEXT : C_MUTED);
 }
@@ -375,6 +375,7 @@ static void card_drive() {
     big_set(d, buf, ds == MSDrive::PAUSED ? C_AREA_RADIO : C_AREA_DRIVE);
     snprintf(buf, sizeof(buf), "%lu of %lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
   }
+  if (st.pings && !lbl_fits(d.sub, &ms_font_11, buf)) snprintf(buf, sizeof(buf), "%lu/%lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
   lbl_set(d.sub, buf);
 }
 

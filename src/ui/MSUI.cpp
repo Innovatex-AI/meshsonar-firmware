@@ -632,7 +632,7 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   }
   if ((int)lv_text_get_width(title, strlen(title), &ms_font_15b, 0) > SW - 52) lv_obj_set_style_text_font(t, &ms_font_13, 0);   // a long title in portrait
   if (title_out) *title_out = t;
-  if (sub_out) *sub_out = s;
+  if (sub_out) *sub_out = s; else lv_obj_add_flag(s, LV_OBJ_FLAG_HIDDEN);   // hidden: the title sits in the middle of the bar
   return h;
 }
 
@@ -662,7 +662,12 @@ lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t ta
   lv_obj_set_size(t, tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);   // one line: dots, never wrap
   lv_obj_align(t, LV_ALIGN_TOP_LEFT, 46, 4);
   lv_obj_t* s = label(r, &ms_font_11, C_MUTED, sub);
-  lv_obj_set_size(s, SW - 46 - 8, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+  // a line too long for the row wraps and the row grows with it: nothing is cut
+  int lh11 = lv_font_get_line_height(&ms_font_11);
+  lv_point_t sz; lv_text_get_size(&sz, sub ? sub : "", &ms_font_11, 0, 0, SW - 46 - 8, LV_TEXT_FLAG_NONE);
+  if (sz.y > lh11) { lv_obj_set_height(r, 44 + sz.y - lh11); lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP); }
+  else lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(s, SW - 46 - 8, sz.y > lh11 ? sz.y : lh11);
   lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 46, -4);
   if (right) { lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right); lv_obj_align(rl, LV_ALIGN_TOP_RIGHT, -8, 6); }
   return r;

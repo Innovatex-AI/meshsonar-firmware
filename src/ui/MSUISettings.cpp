@@ -698,6 +698,8 @@ static void st_list(lv_obj_t* body) {
   st_open_load();
   int l11 = lv_font_get_line_height(&ms_font_11), l15 = lv_font_get_line_height(&ms_font_15b);
   int h = 8 + l15 + l11 + 8; if (h < 48) h = 48;
+  const lv_font_t* nf = &ms_font_15b;   // one size for all of them: the smaller one when a name does not fit
+  for (const StCat& c : CATS) if (lv_text_get_width(c.title, strlen(c.title), &ms_font_15b, 0) > SW - 12 - 42 - 28) nf = &ms_font_13;
   for (int i = 0; i < NCATS; i++) {
     lv_obj_t* r = card(body, SW - 12, h);
     pressable(r);
@@ -707,7 +709,7 @@ static void st_list(lv_obj_t* body) {
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 10, 0);
     lv_obj_t* nm = label(r, &ms_font_15b, C_TEXT, CATS[i].title);
     lv_obj_set_size(nm, SW - 12 - 42 - 28, l15); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);   // one line, up to the arrow
-    lbl_set_fit(nm, &ms_font_15b, &ms_font_13, CATS[i].title);
+    lv_obj_set_style_text_font(nm, nf, 0);
     lv_obj_set_pos(nm, 42, 8);
     lv_obj_t* v = label(r, &ms_font_11, C_MUTED, "");
     lv_obj_set_size(v, SW - 12 - 42 - 28, l11); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);

@@ -31,6 +31,7 @@
 - The battery percent follows the same curve as the app, between your own empty and full points.
 - "Confirm delivery twice" is now Direct message acks, 1 or 2, as in the app. Hints name the page a setting is really on.
 - Time zones: Atlantic, Newfoundland and Saskatchewan.
+- Install page: Erase and install asks for your map area first, with "No offline map" as a choice.
 - Install page: MeshSonar's graphite and orange, and the reminder to save a backup first when you come from other MeshCore
   firmware.
 - Built on MeshCore companion v1.19.0, unchanged.

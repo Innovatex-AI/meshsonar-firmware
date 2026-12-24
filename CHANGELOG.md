@@ -10,6 +10,7 @@
 - A delivery confirmation that arrives while the phone is away is passed on when it is back.
 - Drive pings no longer push messages out: they are the first to go when the waiting messages are full, and your own pings
   are no longer kept as chat.
+- Drive pings are only the ping. The MeshSonar lines that some pings carried are gone, and so is their setting.
 - A power cut in the middle of saving a message no longer loses the messages stored after it.
 - Time zones: Atlantic, Newfoundland and Saskatchewan.
 - Built on MeshCore companion v1.19.0, unchanged.

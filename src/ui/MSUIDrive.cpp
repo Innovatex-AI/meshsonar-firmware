@@ -228,7 +228,6 @@ static void set_cb(lv_event_t* e) {
     case 6: MSDrive::pingNow(); drive_sheet_fill(); return;
     case 7: s.two_way = !s.two_way; break;
     case 9: s.smart = !s.smart; break;
-    case 11: s.notes = !s.notes; break;
     case 10: MSWeb::open(10); drive_sheet_fill(); return;   // the radio's web page (exports at /drives) for 10 min idle
     case 8: {   // home zone: Off -> 200 m -> 500 m -> 1 km -> Off, centred on where the radio is now
       static const uint16_t HR[] = { 200, 500, 1000 };
@@ -337,7 +336,6 @@ static void drive_sheet_fill() {
   if (s.home_radius_m) fmt_dist_m(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
   row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads near home (set where you are now)", a);
   row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Covered spots: a quiet check of nearby repeaters, no flood. Gaps get a full ping", s.smart ? "On" : "Off");
-  row(11, LV_SYMBOL_BELL, "MeshSonar notes", "First and last ping, and about one every 15 min, carry your area's map link", s.notes ? "On" : "Off");
 
   // upload and the radio's own MeshSonar driver key
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);

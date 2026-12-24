@@ -62,8 +62,6 @@ struct Settings {
                              // #wardriving flood: only repeaters in direct range answer and nothing is re-sent across the
                              // mesh. No answer = a gap after all, so the flood goes out at once. At most one discover per
                              // 30 s (repeaters answer 4 per 2 minutes). Manual pings always flood.
-  bool notes;                // default on (2.2.0, as the app): now and then a ping carries a short MeshSonar line with the
-                             // region's map link (MSPingNotes.h): first and last ping of a drive, one every 12-18 min
 };
 Settings settings();
 void setSettings(const Settings& s);

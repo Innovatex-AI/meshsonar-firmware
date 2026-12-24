@@ -155,7 +155,7 @@ pair_sig   333f27fd8894418af75e4a661f5843e4e576a3b87f6e2e5c7c7bab5e8a5dc196258d0
   "heap_internal":10432,"psram_free":180224},
  "radio":{"freq":910.525,"bw":62.5,"sf":7,"cr":5,"tx_dbm":22,"contacts":41},
  "wifi":{"state":"Connected to Home","ssid":"Home","ip":"192.168.1.77","rssi":-58,"host":"meshsonar-a1b2c3d4.local","mdns":true,"time_synced":true},
- "uplink":{"state":"Connected to MeshSonar (CMH)","capture":true,"share":true,"wardrive":false,"iata":"CMH","mqtt":true,"linked":false},
+ "uplink":{"state":"Connected to MeshSonar","capture":true,"share":true,"wardrive":false,"iata":"CMH","mqtt":true,"linked":false},
  "log":{"heard":5120,"heard_hour":88,"sent":4980,"sent_hour":85,"pending":12,"backlog_sent":340,"backlog_max_s":3300,
   "dropped":0,"logged":5130,"log_bytes":412000,"gps_points":220,"best_snr":11},
  "ota":{"state":"","busy":false,"progress":0,"update_available":false},

@@ -250,6 +250,8 @@ void secPrint() {
                                  (unsigned long)subs[i].slow, (unsigned long)(subs[i].total * 1000ULL / subs[i].n), (unsigned long)subs[i].n);
   Serial.printf("PROF flash writer: slowest job %lu ms, waiting %lu, dropped %lu (off the main loop)\n",
                 (unsigned long)MSFs::slowestMs(), (unsigned long)MSFs::pending(), (unsigned long)MSFs::dropped());
+  uint32_t rdy, steps, slow; MSFs::idleStats(&rdy, &steps, &slow);
+  Serial.printf("PROF flash cleaning: %lu KB ready, %lu blocks cleaned, slowest %lu ms\n", (unsigned long)(rdy / 1024), (unsigned long)steps, (unsigned long)slow);
 }
 uint32_t loopMaxMs() { return s_max; }
 uint32_t loopSlowCount() { return s_slow; }

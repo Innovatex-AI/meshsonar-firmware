@@ -1,4 +1,4 @@
-// Settings backup and restore on the radio's local web page (Wi-Fi screen > Phone/computer transfer, then the page at
+// Settings backup and restore on the radio's local web page (Wi-Fi screen > Phone or computer, then the page at
 // http://<radio IP>/). File format and what may be in it: MSBackupFmt.h. Never in a backup: the private key, Wi-Fi
 // passwords, app tokens, the lock PIN, the drive upload key.
 //

@@ -356,7 +356,7 @@ void console(const char* arg) {
   int nch = 0; ChannelDetails cd;
   for (int i = 0; i < MAX_GROUP_CHANNELS; i++) if (the_mesh.getChannel(i, cd) && cd.name[0]) nch++;
   Serial.printf("BACKUP holds %d settings, %d channels, %d contacts, %d Wi-Fi network names (no passwords); web page %s\n",
-                n, nch, the_mesh.getNumContacts(), MSWifi::savedCount(), MSWeb::isOpen() ? "open" : "closed (Wi-Fi screen > Phone/computer transfer)");
+                n, nch, the_mesh.getNumContacts(), MSWifi::savedCount(), MSWeb::isOpen() ? "open" : "closed (Wi-Fi screen > Phone or computer)");
   if (arg && strcmp(arg, "settings") == 0) { Serial.println(buf); }
   free(buf);
 }

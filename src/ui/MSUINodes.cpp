@@ -87,7 +87,7 @@ void cli_state(const MSMessage* m, char* out, size_t n) {
 // ------------------------------------------------------------------ what was heard from each node (types, SNR)
 // MeshCore's "recently heard" table (getRecentlyHeard) has no node type and ContactInfo keeps no SNR, so every advert
 // heard is noted here (PSRAM, newest 256): its node type, the SNR of the packet as it reached this radio (the last hop:
-// the node itself when it is a direct neighbour) and when. Needs raw packets ("Log what this radio hears", or a drive).
+// the node itself when it is a direct neighbour) and when. Needs raw packets ("Log packets heard", or a drive).
 struct NodeSig { uint8_t prefix[6]; uint8_t type; int8_t snr4; uint32_t at; };   // at: RTC seconds
 static const int NS_MAX = 256;
 static NodeSig* ns = nullptr; static int ns_n = 0;
@@ -277,7 +277,7 @@ void build_nodes() {
   lv_obj_align(db, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_ext_click_area(db, 3);
   lv_obj_t* sb = button(h, 40, 34, C_SURF_HI, C_TEXT, nullptr, search_cb, nullptr);
-  lv_obj_center(label(sb, &ms_font_13, C_TEXT, LV_SYMBOL_EYE_OPEN));
+  lv_obj_center(label(sb, &ms_font_13, C_TEXT, "Find"));
   lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -48, 0);
   lv_obj_set_ext_click_area(sb, 3);
   int segw = SW >= 260 ? 172 : 140;
@@ -351,7 +351,11 @@ static void refresh_heard() {
   if (!ap) return;
   int n = T->getRecentlyHeard(ap, 16);
   int ord[16]; int k = 0;
-  for (int i = 0; i < n; i++) if (ap[i].name[0]) ord[k++] = i;
+  for (int i = 0; i < n; i++) {
+    ContactInfo* c = the_mesh.lookupContactByPubKey(ap[i].pubkey_prefix, 6);
+    int type = c ? c->type : heard_type(ap[i].pubkey_prefix);
+    if (ap[i].name[0] && (type == ADV_TYPE_CHAT) == (n_seg_i == 0)) ord[k++] = i;   // v2: People or Nodes only
+  }
   if (n_sort == 1) std::sort(ord, ord + k, [](int a, int b) { return strcasecmp(ap[a].name, ap[b].name) < 0; });
   else if (n_sort == 3) std::sort(ord, ord + k, [](int a, int b) { return (ap[a].path_len & 63) < (ap[b].path_len & 63); });
   else std::sort(ord, ord + k, [](int a, int b) { return ap[a].recv_timestamp > ap[b].recv_timestamp; });
@@ -363,7 +367,6 @@ static void refresh_heard() {
     AdvertPath& a = ap[ord[j]];
     ContactInfo* c = the_mesh.lookupContactByPubKey(a.pubkey_prefix, 6);
     int type = c ? c->type : heard_type(a.pubkey_prefix);
-    if ((type == ADV_TYPE_CHAT) != (n_seg_i == 0)) continue;   // v2: People or Nodes only
     double km = c && me && has_pos(*c) ? km_between(mylat, mylon, c->gps_lat / 1e6, c->gps_lon / 1e6) : -1;
     fmt_info(info, sizeof(info), a.path_len & 63, true, km, mylat, mylon, c ? c->gps_lat : 0, c ? c->gps_lon : 0);
     if (!c) { size_t o = strlen(info); snprintf(info + o, sizeof(info) - o, " · not a contact"); }
@@ -374,6 +377,8 @@ static void refresh_heard() {
   }
   if (k == 0) { lv_obj_t* l = label(n_list, &ms_font_13, C_MUTED, "Nothing heard yet."); lv_obj_set_style_pad_all(l, 10, 0); }
 }
+
+void nodes_release() { if (cur_page != P_NODES && n_list) lv_obj_clean(n_list); }
 
 void refresh_nodes() {
   if (n_mode == 2) n_mode = 0;
@@ -460,6 +465,7 @@ void refresh_nodes() {
   // built rows are capped (350 contacts would be ~4000 objects): the rest are reached with a filter or search
   int shown = n_count < 60 ? n_count : 60;
   for (int j = 0; j < shown; j++) {
+    if (ui_mem_low()) { shown = j; break; }
     int i = n_idx[j];
     ContactInfo& ci = n_cache[i];
     int hops = path_hops(ci);
@@ -562,7 +568,7 @@ static void do_trace() {
     path[n++] = c->id.pub_key[0];
     for (int i = hops - 1; i >= 0; i--) path[n++] = c->out_path[i * sz];
   } else {     // rooms, companions and sensors do not forward: trace to the last repeater on the path and back
-    if (hops == 0) { toast("Trace", "Direct neighbour that does not forward: nothing to trace", -1); return; }
+    if (hops == 0) { toast("Trace", "Direct neighbor that does not forward: nothing to trace", -1); return; }
     if (2 * hops - 1 > UITask::TRACE_MAX) { toast("Trace", "Path too long to trace (more than 32 hops)", -1); return; }
     for (int i = 0; i < hops; i++) path[n++] = c->out_path[i * sz];
     for (int i = hops - 2; i >= 0; i--) path[n++] = c->out_path[i * sz];
@@ -592,7 +598,7 @@ static void action_cb(lv_event_t* e) {
       return;
     case A_STATUS: if (!MSCmd::status(cd_pub)) toast("Status", MSCmd::errText(0xFF), -1); cd_view = V_STATUS; break;
     case A_TELEM: if (!MSCmd::telemetry(cd_pub)) toast("Telemetry", MSCmd::errText(0xFF), -1); cd_view = V_TELEMETRY; break;
-    case A_NEIGH: if (!MSCmd::neighbours(cd_pub, 0)) toast("Neighbours", MSCmd::errText(0xFF), -1); cd_view = V_NEIGHBOURS; break;
+    case A_NEIGH: if (!MSCmd::neighbours(cd_pub, 0)) toast("Neighbors", MSCmd::errText(0xFF), -1); cd_view = V_NEIGHBOURS; break;
     case A_NB_MORE: {
       const MSCmd::Reply* r = MSCmd::result(MSCmd::RQ_NEIGHBOURS);
       if (r && memcmp(r->prefix, cd_pub, 6) == 0) MSCmd::neighbours(cd_pub, (uint16_t) r->nb_count);
@@ -605,7 +611,7 @@ static void action_cb(lv_event_t* e) {
     case A_LOG: cd_view = V_CONSOLE; break;
     case A_RESET: MSCmd::resetPath(cd_pub); wait_ack(MSCmd::C_RESET_PATH, "Path", "Path reset: the next message goes by flood"); break;
     case A_SHARE: MSCmd::shareContact(cd_pub); wait_ack(MSCmd::C_SHARE_CONTACT, "Shared", "Contact sent to nodes in direct range"); break;
-    case A_FAV: MSCmd::setFavourite(*c, !c->isFav()); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Favourite", c->isFav() ? "Removed from favourites" : "Added to favourites"); break;
+    case A_FAV: MSCmd::setFavourite(*c, !c->isFav()); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Favorite", c->isFav() ? "Removed from favorites" : "Added to favorites"); break;
     case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its route and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
     case A_PING: ping_repeater(c->id.pub_key); open_thread(0, c->id.pub_key, c->name); return;   // result is a line in its thread
     case AD_CLOCK: cli_send("clock"); return;
@@ -802,7 +808,7 @@ static int fmt_lpp(char* buf, size_t n, const uint8_t* d, int len) {
     }
     if (type == LPP_COLOUR) {
       if (pos + 3 > len) break;
-      o += snprintf(buf + o, n - o, "\n%scolour #%02X%02X%02X", chs, d[pos], d[pos + 1], d[pos + 2]); pos += 3; items++; continue;
+      o += snprintf(buf + o, n - o, "\n%scolor #%02X%02X%02X", chs, d[pos], d[pos + 1], d[pos + 2]); pos += 3; items++; continue;
     }
     const LppDef* def = nullptr;
     for (const LppDef& x : LPP_DEFS) if (x.type == type) { def = &x; break; }
@@ -847,13 +853,13 @@ static bool render_result(char* buf, size_t n, bool* more) {
       }
       break;
     case V_NEIGHBOURS:
-      if (req_line(MSCmd::RQ_NEIGHBOURS, "Neighbours", buf, n, &s) || (s && s->nb_count && s->kind == MSCmd::RK_NEIGHBOURS)) {
+      if (req_line(MSCmd::RQ_NEIGHBOURS, "Neighbors", buf, n, &s) || (s && s->nb_count && s->kind == MSCmd::RK_NEIGHBOURS)) {
         // a "More" request in flight keeps showing what came already, with its countdown on top
         char head[120]; strncpy(head, buf, sizeof(head) - 1); head[sizeof(head) - 1] = 0;
         bool waiting = s->state != MSCmd::ST_DONE;
         int o = 0;
         if (waiting && head[0]) o += snprintf(buf + o, n - o, "%s\n", head);
-        o += snprintf(buf + o, n - o, "Neighbours: %d of %d, strongest first", s->nb_count, s->nb_total);
+        o += snprintf(buf + o, n - o, "Neighbors: %d of %d, strongest first", s->nb_count, s->nb_total);
         for (int i = 0; i < s->nb_count && o < (int)n - 80; i++) {
           const MSCmd::Neighbour& nb = s->nb[i];
           ContactInfo* k = the_mesh.lookupContactByPubKey(nb.prefix, 4);
@@ -951,7 +957,7 @@ void refresh_contact() {
 
   // header: name, then type and login state with its age
   char sub[96], ag[16];
-  if (!can_login) snprintf(sub, sizeof(sub), "%s%s", type_name(c->type), c->isFav() ? " · favourite" : "");
+  if (!can_login) snprintf(sub, sizeof(sub), "%s%s", type_name(c->type), c->isFav() ? " · favorite" : "");
   else if (!known) snprintf(sub, sizeof(sub), "%s · not logged in", type_name(c->type));
   else {
     fmt_duration(ag, sizeof(ag), age_s);
@@ -989,7 +995,7 @@ void refresh_contact() {
   { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "poor", "fair", "fair", "good" }; snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
   snprintf(facts, sizeof(facts), "Heard %s · %s\n%s%s\nKey %02X%02X%02X%02X%02X%02X%s",
            heard, path, snr, pos, c->id.pub_key[0], c->id.pub_key[1], c->id.pub_key[2], c->id.pub_key[3], c->id.pub_key[4], c->id.pub_key[5],
-           c->isFav() ? " · favourite" : "");
+           c->isFav() ? " · favorite" : "");
   set_text(cd_facts, facts);
   refresh_check(c);
 
@@ -1005,7 +1011,7 @@ void refresh_contact() {
       add_btn(cd_actions, A_LOGIN, li ? LV_SYMBOL_REFRESH " Log in again" : LV_SYMBOL_KEYBOARD " Log in", !li, req_ok);
       add_btn(cd_actions, A_STATUS, LV_SYMBOL_LIST " Status", li, req_ok);   // v2: Ping dropped (it was a status request)
       add_btn(cd_actions, A_TELEM, LV_SYMBOL_CHARGE " Telemetry", false, req_ok);
-      add_btn(cd_actions, A_NEIGH, LV_SYMBOL_SHUFFLE " Neighbours", false, req_ok);
+      add_btn(cd_actions, A_NEIGH, LV_SYMBOL_SHUFFLE " Neighbors", false, req_ok);
       add_btn(cd_actions, A_TRACE, LV_SYMBOL_GPS " Trace", false, trace_ok_here);
     } else if (room) {
       add_btn(cd_actions, A_MSG, LV_SYMBOL_ENVELOPE " Message", true, true);
@@ -1050,7 +1056,7 @@ void refresh_contact() {
     if (!chat && c->type != ADV_TYPE_NONE && has_pos(*c)) add_btn(cd_more, A_MAP, LV_SYMBOL_GPS " On map", false, true);
     add_btn(cd_more, A_RESET, LV_SYMBOL_REFRESH " Reset path", false, hops >= 0);
     add_btn(cd_more, A_SHARE, LV_SYMBOL_UPLOAD " Share", false, true);
-    add_btn(cd_more, A_FAV, c->isFav() ? LV_SYMBOL_CLOSE " Unfavourite" : LV_SYMBOL_OK " Favourite", false, true);
+    add_btn(cd_more, A_FAV, c->isFav() ? LV_SYMBOL_CLOSE " Unfavorite" : LV_SYMBOL_OK " Favorite", false, true);
     lv_obj_t* rm = add_btn(cd_more, A_REMOVE, LV_SYMBOL_TRASH " Remove", false, true);
     lv_obj_set_style_text_color(lv_obj_get_child(rm, 0), C(C_DANGER), 0);
   }
@@ -1163,7 +1169,7 @@ static void dv_again(lv_event_t* e) { (void)e; discover_ack_new(); dv_begin(); r
 
 void build_discover() {
   lv_obj_t* p = pages[P_DISCOVER] = make_page(true);
-  lv_obj_t* h = header(p, "Discover nearby", dv_back, nullptr, nullptr, &dv_status);
+  lv_obj_t* h = header(p, "Discover", dv_back, nullptr, nullptr, &dv_status);
   lv_obj_t* b = button(h, 76, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_LOOP " Again", dv_again, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_width(lv_obj_get_child(h, 1), SW - 130);
@@ -1183,16 +1189,16 @@ static void dv_status_update() {
   int n = T->discovered(d, 24);
   if (dv_running()) {
     uint32_t el = millis() - s;
-    lv_label_set_text_fmt(dv_status, "Listening... %d s left · %d answered", (int)((DV_LISTEN_MS - el + 999) / 1000), n);
+    lv_label_set_text_fmt(dv_status, "%d s · %d answered", (int)((DV_LISTEN_MS - el + 999) / 1000), n);
     lv_obj_set_width(dv_bar_fill, (int32_t)((uint64_t)SW * el / DV_LISTEN_MS));
     lv_obj_remove_flag(dv_bar, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_add_flag(dv_bar, LV_OBJ_FLAG_HIDDEN);
-    if (!s) lv_label_set_text(dv_status, "Tap Again to ask nodes in direct range");
+    if (!s) lv_label_set_text(dv_status, "Direct range only");
     else {
       int nn = 0; for (int i = 0; i < n; i++) if (dv_is_new(d[i].prefix)) nn++;
-      if (nn) lv_label_set_text_fmt(dv_status, "%d answered · %d new · direct range only", n, nn);
-      else lv_label_set_text_fmt(dv_status, "%d answered · direct range only", n);
+      if (nn) lv_label_set_text_fmt(dv_status, "%d answered · %d new", n, nn);
+      else lv_label_set_text_fmt(dv_status, "%d answered", n);
     }
   }
 }
@@ -1234,6 +1240,7 @@ static void dv_trace(lv_event_t* e) {
   refresh_discover();
 }
 
+void discover_release() { if (cur_page != P_DISCOVER && dv_list) lv_obj_clean(dv_list); }
 void refresh_discover() {
   dv_alloc();
   static UITask::Discovered* d = nullptr;   // the rows' user data points in here: it must outlive this call

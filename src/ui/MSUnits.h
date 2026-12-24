@@ -15,7 +15,7 @@ namespace MSUnits {
   void setPref(Pref p);              // saves (NVS "msui" "units")
   void load();                       // reads the saved choice (boot)
   bool metric();                     // what is in force now (Automatic resolved)
-  const char* prefName(Pref p);      // "Automatic", "Miles and feet", "Kilometres and metres"
+  const char* prefName(Pref p);      // "Automatic", "Miles and feet", "Kilometers and meters"
   const char* shortPrefName();       // tile line: "mi" or "km", with "auto" when Automatic
   bool regionIsMetric(const char* code);   // a MeshSonar region code (any case)
 

@@ -25,7 +25,7 @@ namespace MSUplink {
   };
 
   struct RfPkt { uint32_t ts, ms; int8_t snr4, rssi; uint8_t len; uint8_t raw[184]; };   // whole packet (Packets popup decodes it)
-  int  recentPackets(RfPkt* out, int max);   // newest first (needs "Log what this radio hears" on)
+  int  recentPackets(RfPkt* out, int max);   // newest first (needs "Log packets heard" on)
   uint32_t packetsSeen();
   // the newest packet in the ring (true when there is one): its own SNR and RSSI, unlike the companion's radio stats,
   // whose "last" pair can come from different reads (seen: -125 dBm with SNR +26 on the V4-R8)
@@ -36,7 +36,7 @@ namespace MSUplink {
   bool addRawListener(void (*hook)(const uint8_t* raw, size_t len, int8_t snr4));
   int8_t lastRawRssi();         // RSSI (dBm) of the packet the raw hooks are being called with
   // Raw packets reach the hooks only while the capture tap reports "connected" (capture on). A drive needs them even
-  // with "Log what this radio hears" off: forced on, the tap is connected but nothing is logged or shared. Each user
+  // with "Log packets heard" off: forced on, the tap is connected but nothing is logged or shared. Each user
   // forces it under its own bit (who: 0 the drive engine, 1 Drive's "Coverage now"); the tap stays forced while any is set.
   void setTapForced(bool on, uint8_t who = 0);
   bool tapOn();

@@ -64,7 +64,7 @@ extern MyMesh the_mesh;
 #endif
 
 #define MS_MAX_MESSAGES 300
-#define MS_CHAT_KEEP 200   // chats (DMs, rooms, commands, notes) may keep up to this many of the 300 when channels are busy
+#define MS_CHAT_KEEP MSMsgSyncCore::CHAT_KEEP   // chats (DMs, rooms, commands, notes) may keep up to this many of the 300 when channels are busy
 static const char* MSG_PATH = "/msgs.bin";
 static const char* READ_PATH = "/msread.bin";
 static const size_t MSG_FILE_MAX = 420 * 1024;
@@ -207,6 +207,7 @@ MSMessage* UITask::pushMessage() {
 }
 
 MSMessage* UITask::findById(uint32_t id) {
+  id = idNow(id);
   for (int i = _msg_count - 1; i >= 0; i--) { MSMessage* m = (MSMessage*) message(i); if (m->id == id) return m; }
   return nullptr;
 }
@@ -228,11 +229,31 @@ void UITask::persistAdd(const MSMessage& m) {
 void UITask::rewriteStore() {
   size_t n = (size_t)_msg_count * (1 + sizeof(MSMessage));
   uint8_t* b = (uint8_t*) heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  _rewrite_due_ms = millis() | 1;   // no memory or a full queue: storeCheck tries again
   if (!b) return;
   size_t o = 0;
   for (int i = 0; i < _msg_count; i++) { b[o++] = 'M'; memcpy(b + o, message(i), sizeof(MSMessage)); o += sizeof(MSMessage); }
-  if (MSFs::replace(MSG_PATH, b, o)) s_msg_file = (int32_t)o;
+  if (MSFs::replace(MSG_PATH, b, o)) { s_msg_file = (int32_t)o; _rewrite_due_ms = 0; _file_first = _msg_count ? message(0)->id : 0; }
   heap_caps_free(b);
+}
+
+// After a merge the file has new ids, and the store id kept in NVS must never be ahead of it: a phone that knows the new
+// one would take the old ids for messages it has. So it is saved once the new file is really there. A power cut before
+// that leaves the old store id, which the phone that merged does not know (it reads everything again) and any other phone
+// reads on from (all new ids are higher than the old ones).
+void UITask::storeCheck() {
+  if (_rewrite_due_ms) { if (millis() - _rewrite_due_ms > 5000) rewriteStore(); return; }
+  if (!_store_id_due_ms || millis() - _store_id_due_ms < 2000 || MSFs::pending()) return;
+  _store_id_due_ms = millis() | 1;
+  uint32_t first = 0;
+  File f = SPIFFS.open(MSG_PATH, FILE_READ);
+  if (f) { if (f.read() != 'M' || f.read((uint8_t*)&first, 4) != 4) first = 0; f.close(); }
+  if (first == _file_first) {
+    Preferences p;
+    if (p.begin("msui", false)) { p.putUInt("msgstore", _store_id); p.end(); }
+    _store_id_due_ms = 0;
+  } else if (_store_tries < 5) { _store_tries++; rewriteStore(); }   // the file system had no room, for example
+  else _store_id_due_ms = 0;   // the old file stays, with its old store id
 }
 
 void UITask::persistUpdate(const MSMessage& m) {
@@ -359,6 +380,7 @@ void UITask::markRead(uint8_t kind, const uint8_t* key) { readTo(kind, key, 0, n
 
 void UITask::markReadUpTo(uint8_t kind, const uint8_t* key, uint32_t up_to, const void* link) {
   if (kind > 1) return;
+  if (up_to) up_to = idNow(up_to);   // the phone may still have the ids from before a merge
   if (kind == 0) { readTo(0, key, up_to, link); return; }
   // the channel by its key, not its slot: it may have moved since the phone read the message
   uint8_t t[5], k[6] = {};
@@ -382,6 +404,11 @@ void UITask::readTo(uint8_t kind, const uint8_t* key, uint32_t up_to, const void
   }
   if (top <= was) return;
   if (low) MSMsgSync::changed(low, link);
+  setReadMark(kind, key, top);
+  _seq++;
+}
+
+void UITask::setReadMark(uint8_t kind, const uint8_t* key, uint32_t id) {
   int slot = -1;
   for (int i = 0; i < _nreads; i++)
     if (_reads[i].kind == kind && (kind == 1 ? _reads[i].key[0] == key[0] : memcmp(_reads[i].key, key, 6) == 0)) slot = i;
@@ -391,9 +418,8 @@ void UITask::readTo(uint8_t kind, const uint8_t* key, uint32_t up_to, const void
     _reads[slot].kind = kind; memset(_reads[slot].key, 0, 6);
     if (kind == 1) _reads[slot].key[0] = key[0]; else memcpy(_reads[slot].key, key, 6);
   }
-  _reads[slot].last_read_id = top;
+  _reads[slot].last_read_id = id;
   _reads_dirty_ms = millis() | 1;   // written a second later: reading on a phone can mark many chats at once
-  _seq++;
 }
 
 void UITask::markAllRead() {
@@ -865,6 +891,176 @@ bool UITask::historyRec(const MSMessage* m, MSMsgSyncCore::Rec& r) const {
   return true;
 }
 
+// ------------------------------------------------------------------ the phone's messages this radio lacks (MSMsgSync, 2.4.3)
+int UITask::messageRoom() { return MS_MAX_MESSAGES; }
+
+uint32_t UITask::idNow(uint32_t id) const {
+  if (!_nmoved || id > _moved_top) return id;
+  uint32_t now = id;                       // gone with the merge: stays an id no message has
+  for (int i = 0; i < _nmoved && _moved[i].was <= id; i++) if (_moved[i].was == id) now = _moved[i].now;
+  return now;
+}
+
+bool UITask::sinceBoot(uint32_t id) const {
+  if (id >= _boot_id) return true;
+  for (int i = 0; i < _nboot; i++) if (_boot_ids[i] == id) return true;
+  return false;
+}
+
+// Nothing is changed before all memory is there. The new ids go on from _next_id, so an id kept anywhere else never
+// becomes another message's: idNow() translates it. A DM still being tried keeps working: the tries go by the entries in
+// the ring and the confirmation by its ACK, not by id.
+bool UITask::mergeStaged(MSMsgSyncCore::Stage& st, int& added, const void* link) {
+  using namespace MSMsgSyncCore;
+  static_assert(Stage::MAX == MS_MAX_MESSAGES, "one merge can fill the ring");
+  added = 0;
+  int ns = st.count(), nh = _msg_count;
+  if (!ns) return true;
+  auto psram = [](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); };
+  struct Mem { void* p; ~Mem() { if (p) heap_caps_free(p); } };
+  Mem mem = { psram(sizeof(Item) * 2 * (nh + ns)) };
+  if (!mem.p) return false;
+  Item *have = (Item*)mem.p, *add = have + nh, *out = add + ns;
+
+  // the channels of this radio, once: tag, and whether it is the drive ping channel
+  struct Slot { bool on, drive; uint8_t tag[5]; char name[32]; };
+  Mem smem = { psram(sizeof(Slot) * MAX_GROUP_CHANNELS) };
+  if (!smem.p) return false;
+  Slot* slot = (Slot*)smem.p;
+  memset(slot, 0, sizeof(Slot) * MAX_GROUP_CHANNELS);
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    ChannelDetails d;
+    if (!the_mesh.getChannel(i, d) || !chanTag(i, slot[i].tag)) continue;
+    slot[i].on = true; slot[i].drive = strcasecmp(d.name, "#wardriving") == 0;
+    strncpy(slot[i].name, d.name, sizeof(slot[i].name) - 1);
+  }
+  static const uint8_t none[6] = {};
+
+  for (int i = 0; i < nh; i++) {
+    const MSMessage* m = message(i);
+    Item& t = have[i];
+    memset(&t, 0, sizeof(t));
+    t.id = m->id; t.ts = m->ts; t.src = (uint16_t)i; t.kind = m->kind; t.text = m->text;
+    t.sender_ts = m->sender_ts;
+    t.flags = m->flags & MSF_DELETED ? MF_DELETED : 0;
+    memcpy(t.key, m->key, 6);
+    if (convKindOf(m->kind) == 1) {
+      bool here = m->key[0] < MAX_GROUP_CHANNELS && slot[m->key[0]].on;
+      if (memcmp(m->key + 1, none, 5) == 0) { if (here) memcpy(t.key + 1, slot[m->key[0]].tag, 5); }   // before 2.3
+      else if (!here || memcmp(m->key + 1, slot[m->key[0]].tag, 5) != 0) t.flags |= MF_SKIP;
+    }
+  }
+  uint32_t now = rtc_clock.getCurrentTime();
+  bool clock_ok = MSUI::clockTrusted();
+  for (int i = 0; i < ns; i++) {
+    const Staged& r = st.at(i);
+    Item& t = add[i];
+    memset(&t, 0, sizeof(t));
+    t.ts = r.ts ? r.ts : r.sender_ts; t.sender_ts = r.sender_ts; t.src = (uint16_t)i; t.kind = r.kind; t.text = r.text;
+    if (clock_ok && t.ts > now + 300) t.ts = now;   // a time still to come would stay the newest for ever
+    t.flags = r.flags & RF_READ ? MF_READ : 0;
+    memcpy(t.key, r.key, 6);
+    if (r.kind > MK_ROOM_IN || !t.ts) { t.flags |= MF_SKIP; continue; }
+    if (convOf(r.kind) == 0) { if (memcmp(r.key, none, 6) == 0) t.flags |= MF_SKIP; continue; }
+    int s = -1;   // the channel by its key, not its slot
+    if (memcmp(r.key + 1, none, 5) != 0)
+      for (int k = -1; k < MAX_GROUP_CHANNELS && s < 0; k++) {
+        int c = k < 0 ? r.key[0] : k;
+        if (c < MAX_GROUP_CHANNELS && slot[c].on && memcmp(slot[c].tag, r.key + 1, 5) == 0) s = c;
+      }
+    if (s < 0 || (slot[s].drive && is_drive_ping(slot[s].name, r.text))) t.flags |= MF_SKIP;
+    else t.key[0] = (uint8_t)s;
+  }
+
+  int n = mergePlan(have, nh, add, ns, MS_MAX_MESSAGES, out, added);
+  if (!added) return true;
+  // a DM or a command of this radio that is still out must not be the one that no longer fits
+  { int k = 0;   // the stored ones that stay are in out in their order
+    for (int i = 0; i < nh; i++) {
+      const MSMessage* m = message(i);
+      while (k < n && !out[k].id) k++;
+      if (k < n && out[k].src == i) { k++; continue; }
+      if ((m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT) && !(m->flags & MSF_DELETED) &&
+          (m->status == MS_SENDING || m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT)) { added = 0; return false; }
+    } }
+
+  MSMessage* ring = (MSMessage*) heap_caps_calloc(MS_MAX_MESSAGES, sizeof(MSMessage), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  Moved* moved = (Moved*) psram(sizeof(Moved) * MS_MAX_MESSAGES);
+  uint32_t* boot = (uint32_t*) psram(sizeof(uint32_t) * MS_MAX_MESSAGES);
+  if (!ring || !moved || !boot) { heap_caps_free(ring); heap_caps_free(moved); heap_caps_free(boot); added = 0; return false; }
+
+  uint32_t first = _next_id, top = _next_id - 1;   // every id so far is at most top
+  int nmoved = 0, nboot = 0;
+  for (int i = 0; i < n; i++) {
+    MSMessage& m = ring[i];
+    if (out[i].id) {
+      m = *message(out[i].src);
+      moved[nmoved++] = { m.id, first + i };
+      if (sinceBoot(m.id)) boot[nboot++] = first + i;
+      m.id = first + i;
+      continue;
+    }
+    const Staged& r = st.at(out[i].src);
+    m.id = first + i;
+    m.kind = r.kind; m.snr4 = r.snr4;
+    memcpy(m.key, out[i].key, 6);
+    m.ts = out[i].ts; m.sender_ts = r.sender_ts;
+    utf8_copy(m.text, r.text, sizeof(m.text));
+    bool ch = convOf(r.kind) == 1, mine = !incoming(r.kind);
+    if (ch) utf8_copy(m.peer, slot[m.key[0]].name, sizeof(m.peer));
+    else if (ContactInfo* c = the_mesh.lookupContactByPubKey(m.key, 6)) utf8_copy(m.peer, c->name, sizeof(m.peer));
+    else if (r.kind == MK_DM_IN && r.sender[0]) utf8_copy(m.peer, r.sender, sizeof(m.peer));
+    else snprintf(m.peer, sizeof(m.peer), "%02X%02X%02X%02X", m.key[0], m.key[1], m.key[2], m.key[3]);
+    if (ch || r.kind == MK_ROOM_IN) utf8_copy(m.sender, r.sender, sizeof(m.sender));   // a DM names its sender in peer
+    if (!mine) { m.hops = r.hops == 0xFF ? 0 : r.hops; continue; }
+    m.flags = MSF_VIA_APP;   // sent_ms 0 and never "waiting": the radio does not try it again
+    if (r.kind == MK_DM_OUT) { m.status = r.status == MS_DELIVERED ? MS_DELIVERED : MS_FAILED; continue; }
+    if (!m.sender[0]) utf8_copy(m.sender, _prefs->node_name, sizeof(m.sender));
+    m.status = r.status == MS_HEARD ? MS_HEARD : r.status == MS_FAILED || r.status == MS_SENDING ? MS_FAILED : MS_SENT_FLOOD;
+    if (m.status == MS_HEARD) { m.hops = r.hops == 0xFF || !r.hops ? 1 : r.hops; m.timeout_ms = m.hops; }   // times heard
+  }
+
+  // read marks: one per chat, from the old marks and what was read on the phone
+  for (int i = n - 1; i >= 0; i--) {
+    if (out[i].flags & (MF_DELETED | MF_SKIP)) continue;
+    uint8_t conv = convKindOf(out[i].kind);
+    if (conv > 1) continue;
+    bool seen = false;   // done with a later message of this chat
+    for (int j = i + 1; j < n && !seen; j++)
+      seen = !(out[j].flags & (MF_DELETED | MF_SKIP)) && convKindOf(out[j].kind) == conv && memcmp(out[j].key, out[i].key, 6) == 0;
+    if (seen) continue;
+    int at = mergeMark(out, n, conv, out[i].key, readMark(conv, out[i].key));
+    if (at >= 0) setReadMark(conv, out[i].key, first + at);
+  }
+
+  if (_x) for (int i = 0; i < MSX_N; i++) {
+    uint32_t now_id = 0;
+    for (int j = 0; j < nmoved && _x[i].id; j++) if (moved[j].was == _x[i].id) { now_id = moved[j].now; break; }
+    if (_x[i].id) _x[i].id = now_id;
+  }
+
+  heap_caps_free(_msgs); _msgs = ring;
+  _msg_count = n; _msg_head = n % MS_MAX_MESSAGES;
+  _next_id = first + n;
+  heap_caps_free(_moved); _moved = moved; _nmoved = nmoved; _moved_top = top;
+  heap_caps_free(_boot_ids); _boot_ids = boot; _nboot = nboot; _boot_id = _next_id;
+  uint32_t was = _store_id;
+  do { _store_id = esp_random(); } while (_store_id == 0 || _store_id == was);
+  st.clear();   // its memory is needed for the file
+  heap_caps_free(mem.p); mem.p = nullptr;
+
+  // the files, in this order: messages, marks, details; then the store id (storeCheck)
+  _store_id_due_ms = millis() | 1; _store_tries = 0;
+  rewriteStore();
+  saveReads();
+  _x_dirty_ms = (millis() - 6000) | 1; xSaveIfDue();
+  MSMsgSync::changed(first, link);
+  _seq++;
+  MSUI::onEvent(MSUI::EV_MESSAGE);
+  Serial.printf("MSGS %d from the phone added, %d kept\n", added, n);
+  return true;
+}
+
 // The clock was restored or guessed at start and is now set right: messages stored since then carry times that are off
 // by the same amount. The timestamp a message went on the air with (sender_ts) stays.
 void UITask::clockMoved(int32_t by, bool was_trusted) {
@@ -873,7 +1069,7 @@ void UITask::clockMoved(int32_t by, bool was_trusted) {
   bool ok = MSUI::clockTrusted();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
-    if (m->id < _boot_id) continue;
+    if (!sinceBoot(m->id)) continue;
     if (by || (m->flags & MSF_CLOCK_UNSURE)) { if (!low) low = m->id; }
     if (m->kind == MK_CLI_OUT || (m->kind == MK_DM_OUT && !m->sender_ts)) continue;
     m->ts += by;
@@ -1100,7 +1296,7 @@ void UITask::loop() {
   MSBoard::g_step = "tcp+inbox"; t = millis(); MSTcp::loop(); MSInbox::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
   MSBoard::g_step = "drive"; t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);
   if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
-  MSBoard::g_step = "save"; t = millis(); xSaveIfDue(); if (_reads_dirty_ms && millis() - _reads_dirty_ms > 1000) saveReads(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
+  MSBoard::g_step = "save"; t = millis(); xSaveIfDue(); storeCheck(); if (_reads_dirty_ms && millis() - _reads_dirty_ms > 1000) saveReads(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
   MSBoard::g_step = "ui"; t = millis(); MSUI::loop(); MSBoard::secAdd(MSBoard::SEC_UI, millis() - t);
   prev_end = millis();
 }
@@ -1116,7 +1312,8 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
   for (int i = _msg_count - 1; i >= 0; i--) {
     MSMessage* m = (MSMessage*)message(i);
     if (!m || m->kind != MK_CH_OUT) continue;
-    if (now - m->sent_ms > 120000UL) break;          // older sends can't be echoing any more (newest first)
+    if (!m->sent_ms || now - m->sent_ms > 120000UL) continue;   // older sends can't be echoing any more. Not the end of
+                                                                // the search: one from the phone (sent_ms 0) can stand after ours
     if (m->status != MS_SENT_FLOOD && m->status != MS_HEARD) continue;
     ChannelDetails d;
     if (!the_mesh.getChannel(m->key[0], d)) continue;

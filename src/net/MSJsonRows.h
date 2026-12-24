@@ -7,6 +7,7 @@
 // row_end() when such an object closes. Nested objects and arrays inside a row are skipped.
 struct JRows {
   const char* target;
+  bool nested = false;   // also hand over the fields of an object inside the row
   void (*field)(const char* key, const char* val, bool str);
   void (*row_end)();
   char ctype[10]; char ckey[10][14]; int depth = 0;
@@ -17,8 +18,9 @@ struct JRows {
   bool after_colon = false;
 
   bool in_row() const { return depth == 3 && ctype[2] == '[' && strcmp(ckey[2], target) == 0 && ctype[1] == '{'; }
+  bool in_nested() const { return nested && depth == 4 && ctype[4] == '{' && ctype[2] == '[' && strcmp(ckey[2], target) == 0; }
   void value_done(bool str) {
-    if (in_row()) { val[vl] = 0; field(key, val, str); }
+    if (in_row() || in_nested()) { val[vl] = 0; field(key, val, str); }
     after_colon = false;
     if (depth > 0 && depth < 10 && ctype[depth] == '{') expect_key[depth] = false;
   }

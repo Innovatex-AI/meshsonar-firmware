@@ -148,7 +148,7 @@ public:
 
   bool sendDM(const uint8_t* key_prefix, const char* text);
   bool sendChannel(int channel_idx, const char* text);
-  bool sendPing(int channel_idx, const char* text, uint32_t* epoch);   // a drive ping: sent, not kept as a message
+  bool sendPing(int channel_idx, const char* text, uint32_t* epoch, const char* region_scope = "");   // a drive ping: sent, not kept as a message
   // a phone app sent this through the radio (MSMsgSync): stored like our own sends; the app's retries update the same message
   void appSentDM(const uint8_t* key_prefix, uint32_t ts, uint8_t attempt, const char* text, bool flood, uint32_t ack, uint32_t est_ms);
   void appSentChannel(int channel_idx, uint32_t ts, const char* text);

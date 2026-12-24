@@ -14,7 +14,7 @@ namespace MSInbox {
 
 using namespace MSInboxCore;
 
-static const int CAP = 256;                    // MeshCore's own queue on this build (OFFLINE_QUEUE_SIZE) is 256 too
+static const int CAP = 256;                    // in PSRAM; MeshCore's own queue only has to hold what arrives between two pulls
 static const char* PATH = "/inbox.bin";
 static const uint32_t SAVE_AFTER_MS = 1500;    // a burst of messages is one write
 static const uint32_t PULL_EVERY_MS = 10000;   // a safety pull: CHANNEL_DATA_RECV gives the UI no queue callback

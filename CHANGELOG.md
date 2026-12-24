@@ -20,6 +20,8 @@
   are no longer kept as chat.
 - Drive pings are only the ping. The MeshSonar lines that some pings carried are gone, and so is their setting.
 - A power cut in the middle of saving a message no longer loses the messages stored after it.
+- About 40 KB more working memory. The radio had so little left that Wi-Fi stopped answering while it uploaded, so the
+  phone could not connect and messages waited.
 - Time zones: Atlantic, Newfoundland and Saskatchewan.
 - Install page: MeshSonar's graphite and orange, and the reminder to save a backup first when you come from other MeshCore
   firmware.

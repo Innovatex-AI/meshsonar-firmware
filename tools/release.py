@@ -30,7 +30,8 @@ dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/
 
 A stable release also becomes a board's beta build when beta has nothing newer, so beta radios never lag stable.
 --site DIR copies dist/firmware into DIR: the current files (pages, feeds, manifests, ewt/) are replaced, older version
-folders already in DIR are kept. --boards limits the release to some boards (the landing page always lists all).
+folders already in DIR are kept. --boards picks the boards of this release (default v4); the other boards' pages and files are not written.
+The landing page always lists all boards.
 """
 from __future__ import annotations
 
@@ -339,7 +340,7 @@ def main() -> None:
     ap.add_argument("--min-version", default="", help="oldest firmware that may update to this one over Wi-Fi")
     ap.add_argument("--layout-update", action="store_true", help="the flash layout changed: Update also writes bootloader, partition table and the default map pack (keeps nvs and spiffs)")
     ap.add_argument("--build", type=int, help="build number (default: previous build in this channel + 1)")
-    ap.add_argument("--boards", default=",".join(b["key"] for b in BOARDS), help="comma list of board keys (v4,r8)")
+    ap.add_argument("--boards", default="v4", help="comma list of board keys (v4,r8; default %(default)s: the R8 files stay as they are until a build has run on an R8)")
     ap.add_argument("--no-build", action="store_true", help="use the existing .pio builds")
     ap.add_argument("--base-url", default=DEFAULT_BASE, help="where dist/firmware is served (default %(default)s)")
     ap.add_argument("--dist", default=str(ROOT / "dist"))
@@ -381,7 +382,7 @@ def main() -> None:
     shots = shot_files(web)
     names = [p.name for p in shots]
     (out_root / "index.html").write_text(page(template, "", False, BOARDS, names))
-    for b in BOARDS:
+    for b in chosen:                               # a board that is not in this release keeps its live page and files
         (out_root / b["slug"]).mkdir(parents=True, exist_ok=True)
         (out_root / b["slug"] / "index.html").write_text(page(template, "../", True, [b], names))
         stale = out_root / b["slug"] / "ewt"      # the first release kept a copy per board

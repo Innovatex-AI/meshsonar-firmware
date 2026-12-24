@@ -377,18 +377,24 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
       var ver = el('p', 'muted', 'Loading the current version…'); card.appendChild(ver);
       var btns = el('div', 'btns');
       var pk = region(area.value);
-      btns.appendChild(button(dir + c + '-update.json', 'btn-install', 'Install and keep my data',
-        'For a radio running MeshCore or MeshSonar' + (pk ? '. Writes the ' + pk.code + ' map' : '')));
-      btns.appendChild(ask ? askArea() : button(dir + c + '-install.json', 'btn-update', 'Erase and install',
-        'New radio, or start over' + (pk ? '. Writes the ' + pk.code + ' map' : area.value === NONE ? '. Writes no map' : '')));
-      var ra = region(area.value);
-      if (ra) {
-        var mb = button(dir + c + '-update.json', 'btn-map', 'Write map: ' + esc(ra.name),
-          'The map (' + (ra.size / 1048576).toFixed(1) + ' MB, about 2 minutes). Keeps everything else.', true);
-        mb.className = 'wide'; btns.appendChild(mb);
+      if (bd.untested && !MS.only) {
+        // Not tried on this board yet: it keeps its own page and files, and the buttons below never write to it.
+        var own = el('a', 'btn btn-update', 'Install or update<small>Opens the page for this board</small>'); own.style.textDecoration = 'none'; own.href = dir + (c === 'beta' ? '#beta' : '');
+        btns.appendChild(own);
       } else {
-        var hint = el('p', 'muted wide', 'To write only a map, pick an area above.'); hint.style.cssText = 'margin:0;font-size:13px';
-        btns.appendChild(hint);
+        btns.appendChild(button(dir + c + '-update.json', 'btn-install', 'Install and keep my data',
+          'For a radio running MeshCore or MeshSonar' + (pk ? '. Writes the ' + pk.code + ' map' : '')));
+        btns.appendChild(ask ? askArea() : button(dir + c + '-install.json', 'btn-update', 'Erase and install',
+          'New radio, or start over' + (pk ? '. Writes the ' + pk.code + ' map' : area.value === NONE ? '. Writes no map' : '')));
+        var ra = region(area.value);
+        if (ra) {
+          var mb = button(dir + c + '-update.json', 'btn-map', 'Write map: ' + esc(ra.name),
+            'The map (' + (ra.size / 1048576).toFixed(1) + ' MB, about 2 minutes). Keeps everything else.', true);
+          mb.className = 'wide'; btns.appendChild(mb);
+        } else {
+          var hint = el('p', 'muted wide', 'To write only a map, pick an area above.'); hint.style.cssText = 'margin:0;font-size:13px';
+          btns.appendChild(hint);
+        }
       }
       card.appendChild(btns);
       var notes = el('pre', 'notes'); notes.hidden = true; card.appendChild(notes);

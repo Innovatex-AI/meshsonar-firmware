@@ -124,7 +124,7 @@ static void cv_build(lv_obj_t* parent) {
     lv_obj_add_flag(cv_bars[i], LV_OBJ_FLAG_HIDDEN);
   }
   y += CV_CHART_H + 2;
-  char cap[80]; snprintf(cap, sizeof(cap), "Best SNR per 30 s, last 10 minutes (%d to +%d dB)", CV_LO_DB, CV_HI_DB);
+  char cap[80]; snprintf(cap, sizeof(cap), "Last 10 minutes (%d to +%d dB)", CV_LO_DB, CV_HI_DB);
   lv_obj_t* c = label(cv_panel, &ms_font_11, C_MUTED, cap);
   lv_obj_set_size(c, w - 16, l11); lv_label_set_long_mode(c, LV_LABEL_LONG_DOT);
   lv_obj_set_pos(c, 8, y);
@@ -148,8 +148,8 @@ static void cv_show(bool force) {
   char b[96];
   if (n) {
     snprintf(b, sizeof(b), "SNR %+.1f dB", best / 4.0f); lbl_set(cv_snr, b); lbl_color(cv_snr, cv_grade_color(best));
-    snprintf(b, sizeof(b), "best RSSI %d dBm", rssi); lbl_set(cv_rssi, b);
-    snprintf(b, sizeof(b), "%s · %d packet%s in the last minute", cv_grade(best), n, n == 1 ? "" : "s"); lbl_set(cv_line, b);
+    snprintf(b, sizeof(b), "%d dBm", rssi); lbl_set(cv_rssi, b);
+    snprintf(b, sizeof(b), "%s · %d a minute", cv_grade(best), n); lbl_set(cv_line, b);
   } else {
     lbl_set(cv_snr, "--"); lbl_color(cv_snr, C_MUTED); lbl_set(cv_rssi, "");
     if (!MSUplink::tapOn()) lbl_set(cv_line, "Not listening (open the Drive tab)");
@@ -1232,13 +1232,13 @@ static void hist_fill() {
     lv_obj_set_style_pad_all(row, 0, 0); lv_obj_set_style_margin_left(row, 4, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
     char when[32] = "time not set";
-    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), (clock_24 ? "%b %d · %H:%M" : "%b %d · %I:%M %p"), &lt); }
+    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), (clock_24 ? "%b %d %H:%M" : "%b %d %I:%M %p"), &lt); }
     char a[48]; snprintf(a, sizeof(a), "%s%s", di.label[0] ? di.label : when, di.running ? " (now)" : "");
     char pc[8]; snprintf(pc, sizeof(pc), "%u%%", di.heard_pct);
     lv_obj_t* p = label(row, &ms_font_15b, di.pings == 0 ? C_MUTED : di.heard_pct >= 50 ? C_GOOD : di.heard_pct > 0 ? C_BEACON : C_DANGER, di.pings ? pc : "—");
     lv_obj_set_pos(p, 8, (rh - lh(&ms_font_15b)) / 2);
     lv_obj_t* t = label(row, &ms_font_13, C_TEXT, a);
-    lv_obj_set_size(t, w - 54 - 90, lh(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, 54, 4);   // one line
+    lv_obj_set_height(t, lh(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, 54, 4);   // one line
     char mi[16]; fmt_mi(mi, sizeof(mi), di.dist_m);
     char b[80];
     if (di.id == MSDrive::driveId()) snprintf(b, sizeof(b), "%s · %u pings · %d rptrs", mi, (unsigned)di.pings, MSDrive::repeaterCount());
@@ -1251,6 +1251,7 @@ static void hist_fill() {
     else { snprintf(u, sizeof(u), wifi ? "%u to upload" : "%u wait Wi-Fi", (unsigned)di.waiting); uc = C_BEACON; }
     lv_obj_t* ul = label(row, &ms_font_11, uc, u);
     lv_obj_align(ul, LV_ALIGN_TOP_RIGHT, -8, 6);
+    lv_obj_set_width(t, w - 54 - lv_text_get_width(u, strlen(u), &ms_font_11, 0) - 12);   // up to the state on the right
   }
 }
 static void hist_build(lv_obj_t* pn) {

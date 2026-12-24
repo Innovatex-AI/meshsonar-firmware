@@ -34,7 +34,7 @@ public:
   bool handling() const { return _currentStatus != HC_NONE; }
 };
 static MSServer* server = nullptr;
-// On demand (off by default): open(minutes) from the phone (BLE WEB_OPEN) or the Wi-Fi screen's "Phone/computer transfer"
+// On demand (off by default): open(minutes) from the phone (BLE WEB_OPEN) or the Wi-Fi screen's "Phone or computer"
 // button. It closes after that many minutes with no request; mDNS runs only while it is open.
 static volatile bool want_open = false;
 static volatile uint32_t idle_ms = 600000, last_activity = 0;

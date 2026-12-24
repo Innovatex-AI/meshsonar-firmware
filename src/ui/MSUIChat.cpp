@@ -645,9 +645,9 @@ static void thread_subline(char* sub, size_t n, bool& room) {
     MSScopes::Mode m = the_mesh.getChannel(t_key[0], d) ? MSScopes::channelScope(d.channel.secret, nm, sizeof(nm)) : MSScopes::CH_DEFAULT;
     if (m == MSScopes::CH_NAMED) k += snprintf(sub + k, n - k, "channel · scope %s", nm);
     else if (m == MSScopes::CH_NONE) k += snprintf(sub + k, n - k, "channel · no scope");
-    else k += snprintf(sub + k, n - k, "channel");
+    else if (!rx) k += snprintf(sub + k, n - k, "channel");
   }
-  if (rx && k < (int)n) snprintf(sub + k, n - k, " · SNR %.1f", snr4 / 4.0f);
+  if (rx && k < (int)n) snprintf(sub + k, n - k, "%sSNR %.1f", k ? " · " : "", snr4 / 4.0f);
 }
 
 void refresh_thread() {

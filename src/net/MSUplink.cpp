@@ -539,14 +539,13 @@ static void bk_step() {
   if ((int32_t)(millis() - bk_next_pass) < 0) return;
   drain_now = rtc_clock.getCurrentTime();
   static Rec r;
-  while (bucket >= 6 && nflight < 8) {
-    uint32_t res;
-    int k = MSJournal::next(bk_cur, true, want_backlog, nullptr, r, 2, &res);
-    if (k == 0) { bk_cur = res; return; }
-    if (k < 0) { bk_cur = 0; bk_next_pass = millis() + 120000; bk_pass_done = true; return; }   // a full pass; again in 2 min
-    bk_cur = r.seq + 1;
-    if (!publish_one(r, true)) break;
-  }
+  // one record a pass: each may read 8 KB of flash, slow while the flash writer is at work (eight in a row held the loop 2.4 s)
+  uint32_t res;
+  int k = MSJournal::next(bk_cur, true, want_backlog, nullptr, r, 2, &res);
+  if (k == 0) { bk_cur = res; return; }
+  if (k < 0) { bk_cur = 0; bk_next_pass = millis() + 120000; bk_pass_done = true; return; }   // a full pass; again in 2 min
+  bk_cur = r.seq + 1;
+  publish_one(r, true);
 }
 
 static void hb_start();
@@ -1004,7 +1003,7 @@ static int hb_loop() {
   char ts[40], name[70];
   MSPayload::jsonName(the_mesh.getNodePrefs()->node_name, name, sizeof(name));
   drain_now = rtc_clock.getCurrentTime();
-  int budget = 3;
+  int budget = 1;   // records a pass (see bk_step)
   while (hb_n < HB_MAX && budget-- > 0) {
     uint32_t res;
     int k = MSJournal::next(hb_cur, true, want_hb, nullptr, r, 2, &res);

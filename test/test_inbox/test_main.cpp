@@ -166,6 +166,43 @@ void test_not_messages_are_refused() {
   TEST_ASSERT_EQUAL(0, box.total());
 }
 
+// drive pings: slot 7 holds #wardriving
+static int ping(uint8_t* f, int i, uint8_t slot = 7) {
+  int o = 0;
+  f[o++] = RESP_CHANNEL_MSG_V3; f[o++] = 20; f[o++] = 0; f[o++] = 0; f[o++] = slot; f[o++] = 3; f[o++] = 0;
+  uint32_t ts = 1765000000u + i; memcpy(f + o, &ts, 4); o += 4;
+  o += sprintf((char*)f + o, "Car: MS:%010d", i);
+  return o;
+}
+void test_pings_never_push_out_a_message() {
+  uint8_t f[FRAME_CAP];
+  box.begin(store, 20);
+  box.pingSlot = [](uint8_t s) { return s == 7; };
+  uint32_t dropped = box.dropped;
+  for (int i = 0; i < 5; i++) box.push(f, ch(f, i));
+  for (int i = 0; i < 100; i++) box.push(f, ping(f, i));      // the box is full of pings: only pings make room
+  for (int i = 5; i < 20; i++) box.push(f, i % 2 ? dm(f, i) : ch(f, i));
+  for (int i = 0; i < 100; i++) box.push(f, ping(f, i));      // full of messages: new pings are not kept
+  TEST_ASSERT_EQUAL_UINT32(dropped, box.dropped);
+  App a{ &A_, 3 };
+  TEST_ASSERT_EQUAL(20, a.run());
+  for (int i = 0; i < 20; i++) TEST_ASSERT_EQUAL_STRING(((i >= 5 && i % 2) ? "dm " + std::to_string(i) : "Bob: ch " + std::to_string(i)).c_str(), a.got[i].c_str());
+  box.pingSlot = nullptr;
+}
+void test_ping_shape_only_counts_on_the_wardriving_channel() {
+  uint8_t f[FRAME_CAP];
+  box.begin(store, 4);
+  box.pingSlot = [](uint8_t s) { return s == 7; };
+  for (int i = 0; i < 4; i++) box.push(f, ping(f, i, 2));
+  uint32_t dp = box.dropped_pings;
+  box.push(f, ping(f, 9, 2));
+  TEST_ASSERT_EQUAL_UINT32(dp, box.dropped_pings);            // an ordinary channel: the oldest message went
+  TEST_ASSERT_TRUE(pingShape("MM:T1V2XUPB0g", 13));
+  TEST_ASSERT_FALSE(pingShape("OK: see you there", 17));
+  TEST_ASSERT_FALSE(pingShape("MS:abc", 6));
+  box.pingSlot = nullptr;
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_n_while_disconnected_all_arrive_in_order);
@@ -176,5 +213,7 @@ int main(int, char**) {
   RUN_TEST(test_versions);
   RUN_TEST(test_reply_meshcore_gave_directly_is_tracked);
   RUN_TEST(test_not_messages_are_refused);
+  RUN_TEST(test_pings_never_push_out_a_message);
+  RUN_TEST(test_ping_shape_only_counts_on_the_wardriving_channel);
   return UNITY_END();
 }

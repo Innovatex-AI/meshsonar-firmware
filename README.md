@@ -22,6 +22,13 @@ MeshCore phone apps still pair over Bluetooth whenever you want them.
 
 Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were MIT).
 
+### New in 2.4.0
+
+- **The radio and the phone show the same chats** with the MeshSonar app: messages typed on the radio, sent from the
+  phone or received while the phone was away, in order, with the time they were sent. Read on one is read on the other.
+- Messages sent from any MeshCore app also show on the radio.
+- Drive pings never push messages out, and carry no text besides the ping.
+
 ### New in 2.3.2
 Fixes the radio restarting by itself every minute or so when the MeshSonar uplink could not connect while a
 download wanted memory (it also made some 2.3.0 updates go back to 2.1.2). Details in CHANGELOG.md.

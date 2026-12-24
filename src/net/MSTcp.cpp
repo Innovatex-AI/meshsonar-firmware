@@ -190,6 +190,7 @@ void begin(MultiSerialInterface* mux) {
   if (!L->q) L->q = (Link::Frame*) calloc(Link::QN, sizeof(Link::Frame));
   L->ask = s_ask;
   MSInbox::addLink(L);
+  MSMsgSync::addLink(L, "Wi-Fi");
 }
 
 void loop() {

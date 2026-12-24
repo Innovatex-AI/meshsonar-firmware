@@ -521,6 +521,7 @@ static void show_details(const MSMessage* m) {
 static uint32_t menu_id = 0;
 static void menu_close() { if (t_menu) { lv_obj_delete(t_menu); t_menu = nullptr; } }
 static const MSMessage* msg_by_id(uint32_t id) {
+  id = T->idNow(id);   // a bubble or menu drawn before the phone's messages were added
   for (int i = T->messageCount() - 1; i >= 0; i--) { const MSMessage* m = T->message(i); if (m->id == id) return m; }
   return nullptr;
 }

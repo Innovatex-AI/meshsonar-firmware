@@ -606,6 +606,7 @@ void begin(MultiSerialInterface* mux, BaseSerialInterface* ble) {
   if (!mux->removeInterface(ble)) { deco.in = nullptr; return; }
   mux->addInterface(InterfaceType::Bluetooth, &deco);
   MSInbox::addLink(&deco);
+  MSMsgSync::addLink(&deco, "Bluetooth");
   Serial.println("HANDOFF ready on the Bluetooth link");
 }
 

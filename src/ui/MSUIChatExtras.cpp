@@ -133,7 +133,7 @@ static void make_link(const uint8_t* pub, uint8_t type, const char* name, int ma
 static uint32_t add_pending_at = 0; static uint8_t add_pending_pub[32]; static char add_pending_name[32]; static uint32_t add_pending_seq = 0;
 
 static void card_btn_cb(lv_event_t* e) {
-  uint32_t id = (uint32_t)(uintptr_t) lv_event_get_user_data(e);
+  uint32_t id = T->idNow((uint32_t)(uintptr_t) lv_event_get_user_data(e));
   for (int i = T->messageCount() - 1; i >= 0; i--) {
     const MSMessage* m = T->message(i);
     if (m->id != id) continue;

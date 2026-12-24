@@ -13,6 +13,7 @@
 #include "MSSd.h"
 #include "MSTcp.h"
 #include "MSInbox.h"
+#include "MSMsgSync.h"
 #include "UITask.h"
 #include "MSUIPriv.h"
 #include "MSBuzzer.h"
@@ -270,6 +271,8 @@ static void run(char* cmd) {
     if (arg && strncmp(arg, "test ", 5) == 0) Serial.printf("OK inbox test added=%d\n", MSInbox::injectTest(atoi(arg + 5)));
     else if (arg && strcmp(arg, "save") == 0) { MSInbox::flush(); Serial.println("OK inbox save"); }
     char b[200]; MSInbox::describe(b, sizeof(b)); Serial.println(b);
+  } else if (strcmp(cmd, "msgsync") == 0) {   // chat history with the phone app, per link: counts only, no message text
+    MSMsgSync::print();
   } else if (strcmp(cmd, "reboot") == 0) {   // restart (queued flash writes and the inbox are written first)
     Serial.println("OK reboot"); Serial.flush(); delay(50); esp_restart();
   } else if (strcmp(cmd, "stats") == 0) {

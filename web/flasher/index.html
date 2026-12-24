@@ -7,12 +7,12 @@
 if (!/\/$|\.html$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
 <title>MeshSonar Firmware</title>
 <meta name="description" content="Install or update MeshSonar touch firmware on a Heltec V4 or V4-R8 radio over USB, from Chrome or Edge.">
-<meta name="theme-color" content="#05080f">
+<meta name="theme-color" content="#0a0e13">
 <style>
 @font-face{font-family:"IBM Plex Sans";font-weight:400;font-display:swap;src:url(/fonts/ibm-plex-sans-400-latin.woff2) format("woff2")}
 @font-face{font-family:"IBM Plex Sans";font-weight:600;font-display:swap;src:url(/fonts/ibm-plex-sans-600-latin.woff2) format("woff2")}
 @font-face{font-family:"IBM Plex Mono";font-weight:400;font-display:swap;src:url(/fonts/ibm-plex-mono-400-latin.woff2) format("woff2")}
-:root{--bg:#05080f;--surf:#0b1522;--surf-hi:#102033;--line:#1f3a52;--text:#e8f1ff;--muted:#8fa6bf;--accent:#29e0b0;--on-accent:#00231a;--danger:#ff6b5b;--warn:#ffb547}
+:root{--bg:#0a0e13;--surf:#11161d;--surf-hi:#1a212b;--line:#2c3744;--text:#e8edf3;--muted:#98a5b3;--accent:#ff7a00;--on-accent:#1a0b00;--danger:#ff6b5b;--warn:#ffb547}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "IBM Plex Sans",-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:860px;margin:0 auto;padding:32px 16px 56px}
@@ -26,7 +26,7 @@ code{background:var(--surf-hi);padding:1px 5px;border-radius:4px}
 .card{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:20px;margin:18px 0}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 11px;font-size:13px;color:var(--muted)}
-.pill.ok{color:var(--accent);border-color:#1d5b4b}
+.pill.ok{color:var(--accent);border-color:#4a2400}
 .pill.new{color:var(--warn);border-color:#5a4520}
 select{font:inherit;color:var(--text);background:var(--surf-hi);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
@@ -58,7 +58,7 @@ footer{margin-top:28px;font-size:13px;color:var(--muted)}
 .shot{flex:0 0 auto;scroll-snap-align:start;margin:0;width:min(330px,82vw);cursor:zoom-in}
 .shot.tall{width:min(192px,52vw)}
 .bezel{position:relative;background:#000;border:1px solid var(--line);border-radius:14px;padding:8px;
-  box-shadow:0 0 0 1px #000 inset,0 10px 30px -12px rgba(41,224,176,.35)}
+  box-shadow:0 0 0 1px #000 inset,0 10px 30px -12px rgba(255,122,0,.3)}
 .bezel img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:6px;background:#0a0f18;image-rendering:auto}
 .shot.tall .bezel img{aspect-ratio:3/4}
 .shot:hover .bezel,.shot:focus-visible .bezel{border-color:var(--accent);outline:none}
@@ -97,10 +97,9 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
 
 <div class="card" id="mapcard">
   <h2>Offline map for your area</h2>
-  <p class="muted" style="margin:0 0 10px">The radio keeps one street map in its own flash for use with no internet. Pick your area, plug the
-  radio in and press <b>Write map</b> on your radio's card below (leave <b>Erase device</b> unticked to keep settings and contacts).
-  <b>Install</b> and <b>Update</b> write the picked map too. A radio on Wi-Fi can download it itself:
-  <b>More &gt; Updates &gt; Offline map</b>.</p>
+  <p class="muted" style="margin:0 0 10px">The radio keeps one street map in its own flash for use with no internet. Pick your area and
+  installing writes its map too, or press <b>Write map</b> to change only the map. A radio on Wi-Fi can download it itself:
+  <b>Settings &gt; Device &gt; Updates &gt; Offline map</b>.</p>
   <div class="row"><label for="area" class="muted">Area</label>
   <select id="area" style="max-width:100%;min-width:240px"><option value="">Loading areas…</option></select>
   <button type="button" id="near" class="btn-update" style="font:inherit;font-size:15px;border-radius:8px;padding:8px 12px;cursor:pointer">Use my location</button></div>
@@ -114,19 +113,21 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
     <li>Use a computer with <b>Chrome</b> or <b>Edge</b>.</li>
     <li>Plug the radio in with a USB-C cable that carries <b>data</b> (some cables only charge; if nothing shows up, try another cable).</li>
     <li>Pick your <b>area</b> under "Offline map for your area" (or press <b>Use my location</b>).</li>
-    <li>Press <b>Install</b> (new radio, or a radio coming from other firmware) or <b>Update</b> (already running MeshSonar) for your board.</li>
+    <li>Press <b>Install and keep my data</b> for your board. Only a radio that never ran MeshCore needs <b>Erase and install</b>.</li>
     <li>Pick the port in the browser's list: <code>USB JTAG/serial debug unit</code> (on a Mac <code>cu.usbmodem…</code>) and press Connect.</li>
-    <li><b>No port in the list?</b> Hold the radio's <b>BOOT</b> button (also labelled PRG or USER), tap <b>RST</b> (reset), let go of BOOT, then press Install again.</li>
+    <li><b>No port in the list?</b> Hold the radio's <b>BOOT</b> button (also labelled PRG or USER), tap <b>RST</b> (reset), let go of BOOT, then press the button again.</li>
     <li>Wait for "Installation complete" (about a minute), then press <b>RST</b> on the radio or unplug it and plug it back in.</li>
     <li>The touch screen needs no calibration. If taps feel too eager or too slow, change <b>Settings &gt; Touch sensitivity</b>.</li>
-    <li>Pair the MeshCore app over Bluetooth with PIN <code>000000</code> (shown in Settings &gt; Phone and Wi-Fi), or use the radio on its own.
-      A radio updated from an older version keeps the PIN it had.</li>
+    <li>Pair your phone over Bluetooth with PIN <code>000000</code>, or the PIN you set (shown in Settings &gt; Phone and Wi-Fi). Coming from
+      MeshCore, remove the radio from your phone's Bluetooth list first, then pair it again.</li>
   </ol>
-  <h3>Install or Update?</h3>
-  <p class="muted"><b>Install</b> erases the whole radio first: its identity key, contacts, channels, messages, settings, Wi-Fi networks and
-  maps are deleted and it gets a new identity. <b>Update</b> replaces only the firmware and keeps all of that; when the installer asks
-  "Erase device", leave it <b>unticked</b> and press Next. A radio already on Wi-Fi can also update itself: <b>Settings &gt; Device &gt; Updates &gt; Check now</b>.</p>
-  <p><b>Coming from 0.3.1 or 0.4?</b> 2.0.0 uses a new flash layout, so update once over USB with <b>Update</b> on this page. Your identity, contacts, channels and settings are kept; the map pack for the area you pick is written again.</p>
+  <h3>What is kept</h3>
+  <p class="muted"><b>Install and keep my data</b> works on a radio running MeshCore or MeshSonar. Its identity key, contacts, channels and
+  radio settings stay, so other people still see the same node. <b>Erase and install</b> deletes everything and gives the radio a new
+  identity. A MeshSonar radio on Wi-Fi can also update itself: <b>Settings &gt; Device &gt; Updates &gt; Check now</b>.</p>
+  <h3>Going back to MeshCore</h3>
+  <p class="muted">Install the Heltec V4 companion firmware from <a href="https://flasher.meshcore.io">flasher.meshcore.io</a> and do not erase
+  the flash. The identity, contacts, channels and radio settings stay. Saved Wi-Fi networks and MeshSonar's own settings do not.</p>
 </div>
 
 <section class="radio" id="features" aria-labelledby="radio-h">
@@ -175,7 +176,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
     <section>
       <h3><i>MAP</i>Drive and maps, offline</h3>
       <ul>
-        <li>The map lives in the radio's own flash: pick your MeshSonar region on this page (every US region has one) and Install or Update writes it, or download it on the radio over Wi-Fi in Settings &gt; Device &gt; Updates. Street level around the region's centre, the whole region at lower zoom.</li>
+        <li>The map lives in the radio's own flash: pick your MeshSonar region on this page (every US region has one) and installing writes it, or download it on the radio over Wi-Fi in Settings &gt; Device &gt; Updates. Street level around the region's centre, the whole region at lower zoom.</li>
         <li>The Drive tab is the map plus a Start button: drive pings <code>#wardriving</code>, maps which repeaters echo it and uploads the drive to MeshSonar over Wi-Fi. The radio requests its own driver key the first time it is online, so there is nothing to type.</li>
         <li><b>Coverage now</b>: live SNR and RSSI of what the radio hears, with a 10-minute chart.</li>
         <li>Drag, zoom, centre on me; node markers, and pulses as packets are heard.</li>
@@ -211,7 +212,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
     <section>
       <h3><i>OTA</i>Updates and web flasher</h3>
       <ul>
-        <li>This page: Install or Update over USB from Chrome or Edge.</li>
+        <li>This page: install over USB from Chrome or Edge, keeping the radio's data.</li>
         <li>On the radio: Settings &gt; Device &gt; Updates &gt; Check now over Wi-Fi, Stable or Beta. Size, SHA-256 and board are checked before anything is switched.</li>
         <li>Automatic rollback: if new firmware does not run for a minute, the radio goes back to the old one.</li>
         <li>A daily check shows a banner, and it never installs on its own. A .bin can also be uploaded from a browser.</li>
@@ -252,8 +253,8 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   // ---- offline map area (maps/index.json from tools/regionpacks.py). The board's static manifests carry the default
-  // pack (Columbus); with an area picked, Install/Update get a manifest made here (a blob: URL, which ESP Web Tools
-  // reads with absolute part URLs) that writes that region's pack instead, or no pack ("keep the radio's map", Update).
+  // pack (Columbus) in "erase" only; with an area picked, both get a manifest made here (a blob: URL, which ESP Web Tools
+  // reads with absolute part URLs) that writes that region's pack instead, or no pack.
   var area = document.getElementById('area'), near = document.getElementById('near'), info = document.getElementById('areainfo');
   var mapsBase = new URL(MS.base + 'maps/', location.href).toString(), regions = [], KEEP = '-keep', NONE = '-none';
   function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
@@ -279,9 +280,9 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
   }
   function areaInfo() {
     var r = region(area.value);
-    info.textContent = r ? 'Write map, Install and Update write the ' + r.name + ' map (' + (r.size / 1048576).toFixed(1) + ' MB, zoom ' + r.zmin + ' to ' + r.zmax +
-      '). Map data © OpenStreetMap contributors (ODbL).' : area.value === NONE ? 'Install and Update write no map: the radio shows the online map on Wi-Fi only (Install erases the old map).' :
-      'No area picked: Update keeps the map on the radio, Install writes the Columbus, Ohio map.';
+    info.textContent = r ? 'Installing writes the ' + r.name + ' map (' + (r.size / 1048576).toFixed(1) + ' MB, zoom ' + r.zmin + ' to ' + r.zmax +
+      '). Map data © OpenStreetMap contributors (ODbL).' : area.value === NONE ? 'Installing writes no map: the radio shows the online map on Wi-Fi only.' :
+      'No area picked: a map already on the radio stays. Erase and install writes the Columbus, Ohio map.';
   }
   area.onchange = function () { store('ms-area', area.value); areaInfo(); render(); };
   near.onclick = function () {
@@ -305,9 +306,7 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
 
   // the board's manifest with the map part swapped for the picked area (null = use the static file as it is)
   var made = {};
-  // mapOnly: the board's full install set (bootloader, table, firmware) plus the picked pack, and the installer ASKS about
-  // erasing (new_install_prompt_erase true; ESP Web Tools treats false as "always erase"). Left unticked, settings and
-  // contacts stay; ticked, the radio is erased but still gets working firmware, so it can never be left unbootable.
+  // mapOnly: the board's keep-my-data set (bootloader, table, firmware) plus the picked pack; nothing is erased.
   function manifestFor(url, mapOnly) {
     var pick = area.value;
     if (!pick || pick === KEEP) return Promise.resolve(null);
@@ -316,7 +315,6 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
     if (mapOnly && !r) return Promise.resolve(null);
     var key = url + '|' + pick + (mapOnly ? '|map' : '');
     if (made[key]) return Promise.resolve(made[key]);
-    if (mapOnly) url = url.replace(/-update\.json$/, '-install.json');
     var abs = new URL(url, location.href);
     return Promise.all([fetch(abs, { cache: 'no-store' }).then(function (x) { return x.json(); }),
                         fetch(new URL('partitions.json', abs), { cache: 'no-store' }).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; })])
@@ -328,7 +326,7 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
             .map(function (p) { return { path: new URL(p.path, abs).toString(), offset: p.offset }; });
           if (r && off != null && (!maps || r.size <= maps.size)) b.parts.push({ path: mapsBase + r.file, offset: off });
         });
-        if (mapOnly) { m.new_install_prompt_erase = true; m.name = 'MeshSonar ' + m.version + ' with the ' + r.name + ' map'; m.version = m.version + ' + ' + r.code + ' map'; }
+        if (mapOnly) { m.name = 'MeshSonar ' + m.version + ' with the ' + r.name + ' map'; m.version = m.version + ' + ' + r.code + ' map'; }
         else m.version = m.version + (r ? ' + ' + r.code + ' map' : '');
         return (made[key] = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/json' })));
       }).catch(function () { return null; });
@@ -356,15 +354,15 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
       if (bd.note) card.appendChild(el('p', 'warn', esc(bd.note)));
       var ver = el('p', 'muted', 'Loading the current version…'); card.appendChild(ver);
       var btns = el('div', 'btns');
-      btns.appendChild(button(dir + c + '-install.json', 'btn-install', 'Install', 'Fresh install: erases the radio' +
-        (region(area.value) ? ', writes the ' + region(area.value).code + ' map' : area.value === NONE ? '' : ', writes the Columbus map')));
-      var upSub = region(area.value) ? 'Keeps settings and contacts, writes the ' + region(area.value).code + ' map' :
-        'Keeps settings, contacts and the map';
-      btns.appendChild(button(dir + c + '-update.json', 'btn-update', 'Update', upSub));
+      var pk = region(area.value);
+      btns.appendChild(button(dir + c + '-update.json', 'btn-install', 'Install and keep my data',
+        'For a radio running MeshCore or MeshSonar' + (pk ? '. Writes the ' + pk.code + ' map' : '')));
+      btns.appendChild(button(dir + c + '-install.json', 'btn-update', 'Erase and install',
+        'New radio, or start over' + (pk ? '. Writes the ' + pk.code + ' map' : area.value === NONE ? '' : '. Writes the Columbus map')));
       var ra = region(area.value);
       if (ra) {
         var mb = button(dir + c + '-update.json', 'btn-map', 'Write map: ' + esc(ra.name),
-          'The map (' + (ra.size / 1048576).toFixed(1) + ' MB, about 2 minutes). Leave "Erase device" unticked to keep settings and contacts.', true);
+          'The map (' + (ra.size / 1048576).toFixed(1) + ' MB, about 2 minutes). Keeps everything else.', true);
         mb.className = 'wide'; btns.appendChild(mb);
       } else {
         var hint = el('p', 'muted wide', 'To write only a map, pick an area above.'); hint.style.cssText = 'margin:0;font-size:13px';

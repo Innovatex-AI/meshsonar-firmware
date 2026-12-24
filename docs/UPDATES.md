@@ -41,7 +41,7 @@ cd <clean worktree of main>          # e.g. git -C ~/MeshSonar/meshsonar-firmwar
 Bump `MS_FW_VERSION` in `platformio.ini` first (the radio only offers a newer version). The script builds every board
 in `BOARDS` (today `meshsonar_heltec_v4_touch` and `meshsonar_heltec_v4_r8_touch`), checks each app image (ESP32-S3
 header, app descriptor, app-slot size from the built partition table, marker = version), and writes `dist/firmware/`:
-the landing page `index.html` (pick a board, Install or Update), `ewt/` (ESP Web Tools, once), and per board
+the landing page `index.html` (pick a board, keep the data or erase), `ewt/` (ESP Web Tools, once), and per board
 `<board>/index.html`, `<board>/{stable,beta}.json` feeds, `<board>/{stable,beta}-{update,install}.json` manifests and
 `<board>/<version>/` (app, bootloader, partitions, boot_app0, SHA256SUMS, release.json). Offsets in the manifests come
 from the built partition table. `tools/verify_site.py <site>` checks a deployed copy (pages, feeds, manifests, bins, SHA-256, headless Chromium). `--site` copies it into the website's `public/firmware/`: current files are replaced,
@@ -61,15 +61,20 @@ FIXED IN 0.2.0 (see "Per-board feed and marker" below). In 0.1.0: `src/net/MSOta
 (`FEED_BASE = .../heltec-v4-touch/`) and the marker `MSFW-ID:heltec_v4_touch:` for every env, so an R8 radio checks
 the V4 feed and would accept a V4 image over Wi-Fi. 0.2.0 takes the feed folder and marker board id from the env
 (`-D MS_FW_BOARD='"heltec_v4_r8_touch"'`) and `BOARDS[...]["marker"]` in `tools/release.py` follows. An R8 radio still
-on 0.1.0 must be updated from the web page, not from More > Updates; the landing page says so.
+on 0.1.0 must be updated from the web page, not from Settings > Device > Updates; the landing page says so.
 
 ## Web flasher (USB)
 `web/flasher/index.html` is one template: release.py fills in the board list and writes it as the landing page
 `https://meshsonar.com/firmware/` and as each board page. ESP Web Tools 10.4.0 is served from `/firmware/ewt/` (no CDN).
-"Update (keeps settings)" writes `boot_app0.bin` at otadata (0xe000: boot from app0) and the app at app0 (0x10000);
-the installer's "Erase device" box must stay unticked. "Install" writes bootloader (0x0), partitions (0x8000),
-boot_app0 (0xe000) and app (0x10000) and always erases the flash first. After a fresh install the radio starts touch
-calibration by itself (later: More > Calibrate).
+Both choices write the bootloader (0x0), partitions (0x8000), boot_app0 at otadata (0xe000: boot from app0) and the app
+(0x10000):
+- **Install and keep my data** (`-update.json`, `"keep_data": true`) never erases. It is for a radio running MeshSonar or
+  stock MeshCore: both keep nvs at 0x9000 and SPIFFS at 0xc90000, with the same files, so identity, contacts, channels
+  and radio settings carry over in both directions. `tools/check_store.py` checks that against the MeshCore submodule:
+  run it after every MeshCore bump and before a release. Bluetooth pairings may have to be made again.
+- **Erase and install** (`-install.json`) erases the flash first, then also writes the default map.
+
+`keep_data` is our own change to ESP Web Tools, see `web/flasher/ewt/README.md`.
 
 
 ## Per-board feed and marker (Nov 28 2026, main 290ce91)
@@ -81,7 +86,7 @@ Each board build checks its own feed and only accepts images with its own board 
 ## Base map in the web installs (Nov 28 2026; region packs Nov 29 2026)
 Region packs for every US MeshSonar region are published in the shared `/firmware/maps/` folder (`release.py --map-dir`,
 default `dist/maps` from `tools/regionpacks.py`), with `index.json` (web flasher) and `index.txt` (the radio). The
-Install manifests write the default pack (`--default-region cmh`, or `--map-pack` when there is no `--map-dir`) from
-`../maps/` at the `maps` partition offset (0x590000 from 2.0.0; 0x610000 before); the Update manifests write no map, so Update keeps the radio's
-map. The flasher page's area picker rewrites either manifest in the browser to write the chosen region's pack, or none.
+erase manifests (`-install.json`) write the default pack (`--default-region cmh`, or `--map-pack` when there is no `--map-dir`) from
+`../maps/` at the `maps` partition offset (0x590000 from 2.0.0; 0x610000 before); the keep-my-data manifests (`-update.json`) write no map, so the
+radio's map stays. The flasher page's area picker rewrites either manifest in the browser to write the chosen region's pack, or none.
 `<board>/partitions.json` gives the page the partition offset and size. More in `docs/map-packs.md`.

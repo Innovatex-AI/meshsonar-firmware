@@ -57,14 +57,14 @@ Full list: [CHANGELOG.md](CHANGELOG.md).
 ## Install
 
 1. Open **<https://meshsonar.com/firmware/>** in **Chrome or Edge** on a computer.
-2. Plug the radio in with a USB-C **data** cable and press **Install** (first time; erases the radio) or **Update** (keeps everything).
+2. Plug the radio in with a USB-C **data** cable and press **Install and keep my data** (a radio running
+   MeshCore or MeshSonar) or **Erase and install** (a new radio, or to start over).
 3. Wait for "Installation complete" (about a minute) and press RST. The touch screen needs no calibration.
 
-Every US MeshSonar region has an offline street map: pick your area on the flasher page and press **Write map** (or
-Install / Update, which write it too),
-or download it on the radio over Wi-Fi (More > Updates > Offline map: the radio suggests your region, two taps). With no
-area picked, Install writes the **Columbus, OH** map. Firmware updates after that can come over Wi-Fi from the radio
-itself (More > Updates). See [docs/map-packs.md](docs/map-packs.md).
+Every US MeshSonar region has an offline street map: pick your area on the flasher page and press **Write map** (installing writes it too),
+or download it on the radio over Wi-Fi (Settings > Device > Updates > Offline map: the radio suggests your region, two taps). With no
+area picked, **Erase and install** writes the **Columbus, OH** map. Firmware updates after that can come over Wi-Fi from the radio
+itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md).
 
 | Board | Status |
 |---|---|

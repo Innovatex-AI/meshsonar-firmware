@@ -210,7 +210,7 @@ void refresh_notify(bool lists) {
   else if (buzz_fitted) lv_label_set_text_fmt(nv[0], "Fitted (GPIO %d)", MSBuzzer::pin());
   else lv_label_set_text(nv[0], "Not fitted");
   lv_label_set_text(nv[1], buzzer_usable() ? VOL[volume & 3] : "-");
-  lv_label_set_text(nv[2], buzzer_usable() ? (flash_on ? "On" : "Off") : "Always on");
+  lv_label_set_text(nv[2], buzzer_usable() ? (flash_on ? "On" : "Off") : "On");   // no buzzer: always on
   for (int i = 0; i < NE_COUNT; i++) lv_label_set_text(nv[3 + i], (ev_mask & (1 << i)) ? "On" : "Off");
   lv_label_set_text(nv[9], quiet_on ? "On" : "Off");
   lv_label_set_text_fmt(nv[10], "%02u:%02u", quiet_start / 60, quiet_start % 60);

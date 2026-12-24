@@ -199,7 +199,7 @@ private:
   uint32_t _last_rx_ms = 0;
 
   struct ReadMark { uint8_t kind; uint8_t key[6]; uint32_t last_read_id; };
-  ReadMark* _reads = nullptr; int _nreads = 0;   // 64, PSRAM
+  ReadMark* _reads = nullptr; int _nreads = 0; uint32_t _reads_dirty_ms = 0;   // 64, PSRAM
 
   TraceResult _trace = {};
   Discovered* _disc = nullptr; int _ndisc = 0; uint32_t _disc_tag = 0;   // 24, PSRAM

@@ -285,7 +285,7 @@ static void drive_sheet_fill() {
   lv_obj_set_style_pad_hor(sl, 8, 0);
   lv_obj_set_width(sl, SW - 16); lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
   if (st.skipped) {
-    snprintf(b, sizeof(b), "Smart pinging: %u flood%s saved in covered spots", (unsigned)st.skipped, st.skipped == 1 ? "" : "s");
+    snprintf(b, sizeof(b), "Smart pinging: %u flood%s saved in mapped spots", (unsigned)st.skipped, st.skipped == 1 ? "" : "s");
     lv_obj_t* kl2 = label(d_list, &ms_font_11, C_MUTED, b);
     lv_obj_set_style_pad_hor(kl2, 8, 0); lv_obj_set_width(kl2, SW - 16); lv_label_set_long_mode(kl2, LV_LABEL_LONG_WRAP);
   }
@@ -335,7 +335,7 @@ static void drive_sheet_fill() {
   row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "After each ping: how well a repeater hears you", s.two_way ? "On" : "Off");
   if (s.home_radius_m) fmt_dist_m(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
   row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads near home (set where you are now)", a);
-  row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Covered spots: a quiet check of nearby repeaters, no flood. Gaps get a full ping", s.smart ? "On" : "Off");
+  row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Mapped in the last few days: a quiet check of nearby repeaters, no flood. Gaps get a full ping", s.smart ? "On" : "Off");
 
   // upload and the radio's own MeshSonar driver key
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);

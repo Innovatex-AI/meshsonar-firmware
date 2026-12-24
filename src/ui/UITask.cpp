@@ -770,10 +770,14 @@ static bool send_group(ChannelDetails& d, uint32_t ts, const char* name, const c
                                     : MSScopes::sendGroup(sm, scope, ts, d.channel, name, text);
 }
 
-bool UITask::sendPing(int channel_idx, const char* text, uint32_t* epoch) {
+bool UITask::sendPing(int channel_idx, const char* text, uint32_t* epoch, const char* region_scope) {
   ChannelDetails d;
   if (!the_mesh.getChannel(channel_idx, d) || !text || !*text) return false;
   *epoch = rtc_clock.getCurrentTimeUnique();
+  if (region_scope && region_scope[0]) {   // the scope the region's admins set for drive floods
+    char name[34]; snprintf(name, sizeof(name), "#%s", region_scope);
+    return MSScopes::sendGroup(MSScopes::CH_NAMED, name, *epoch, d.channel, _prefs->node_name, text);
+  }
   return send_group(d, *epoch, _prefs->node_name, text);
 }
 

@@ -64,10 +64,11 @@ int kmlPlacemark(char* out, size_t n, const Ping& p);
 int kmlFooter(char* out, size_t n);
 
 // ---- Smart pinging: MeshSonar coverage cells (MSMapNet::Cell has the same layout, checked in MSDrive.cpp)
-struct CovCell { float lat, lon; uint16_t pings; uint8_t heard_pct; int8_t snr; };
+struct CovCell { float lat, lon; uint16_t pings; uint8_t heard_pct; int8_t snr; uint32_t last; };   // last: newest ping, epoch seconds (0 = not known)
 double h3EdgeKm(int res);  // average H3 hexagon edge (= centre to corner) at this resolution
 // the cell the point lies in: the nearest centre, if no farther than one edge length (-1 = none)
 int cellAt(const CovCell* c, int n, int res, double lat, double lon);
 bool cellCovered(const CovCell& c);   // MeshSonar shows it as covered: heard on at least half its pings
+bool cellRecent(const CovCell& c, uint32_t now, uint32_t days);   // a repeater heard a ping here in the last `days` days (the app's rule)
 
 }  // namespace MSDriveExport

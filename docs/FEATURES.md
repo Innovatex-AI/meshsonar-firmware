@@ -568,16 +568,17 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 - Console: `drive export <id|last> csv|gpx|kml [max pings, default 20]` prints the same output to the serial console
   (and how many pings the home zone left out).
 
-### Skip covered spots (Smart pinging; Drive settings, default Off; console `drive set smart 0|1`)
-- When On, a due (automatic) ping is skipped when BOTH hold: the radio is inside a MeshSonar coverage cell that is shown
-  as covered (the coverage overlay MSMapNet fetched for the Map: the cell's heard share is 50 % or more, the Map's
-  covered colour), AND this drive already sent a ping within 300 m of here. Without overlay cells on the radio nothing
-  is skipped. Manual "Ping now" pings are never skipped.
+### Smart pinging and the region's driving rules (default On; console `drive set smart 0|1`)
+- An automatic ping in a spot that is already mapped is one zero-hop check of nearby repeaters, not a flood. Mapped is the
+  phone app's rule: a repeater heard a ping in this coverage cell in the last 3 days, or heard one of this drive's own pings
+  within 140 m. If no repeater answers the check, the flood goes out right after it.
 - "Inside a cell": the nearest cell centre, if it is no farther than one H3 edge length at the overlay's resolution
-  (res 8: 531 m). This is the hexagon's circumradius, so near a corner a point may count for the neighbouring cell.
-- A skipped ping counts for the schedule (the next ping is due one interval later, and the distance rule restarts
-  here), sends nothing, and shows "Covered spot: ping skipped". Skips are counted per drive (stored in the drive index,
-  shown in the Drive strip "N skipped", the Drive sheet, `drive status` and `drive list`).
+  (res 8: 531 m). Near a corner a point may count for the neighbouring cell.
+- The radio reads its region's rules (`/api/cmh/wardrive-rules`) together with the coverage overlay and keeps them with it:
+  the number of days that count as mapped, floods an hour for each driver (never more than one in 30 s), the scope drive
+  floods carry, checks only, or listening only. Until they were read, the defaults apply: 3 days, 120 floods an hour.
+  Path hash size is shown by the app only; the radio does not change its own setting for it.
+- Ping now floods anywhere, except in a region without floods, where it is a check too.
 
 ### Drive strip and sheet states
 - The strip has three lines (portrait 240x320 and landscape 320x240): the live state, the drive so far

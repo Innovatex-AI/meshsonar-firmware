@@ -18,6 +18,7 @@ namespace MSMapNet {
 static const char* TILE_URL = "https://api.meshsonar.com/basemap/t/na-20261108/%d/%d/%d.bin";
 static const char* OV_FILE = "/msmapov.bin";
 static const uint32_t OV_MAGIC = 0x564F534D;   // "MSOV"
+static const uint16_t OV_VERSION = 2;          // 2: cells carry their newest ping, and the region's driving rules
 static const int STACK = 6144;                  // internal RAM, only while the task runs (TLS handshake runs on it)
 static const size_t PSRAM_RESERVE = 48 * 1024;  // never take PSRAM below this (TLS, LVGL and the mesh need it)
 static const int MAX_CELLS = 2000, MAX_RPTS = 300;
@@ -98,26 +99,29 @@ int tilesPending() { return qn + (res_state ? 1 : 0); }
 uint32_t tilesFetched() { return n_fetched; }
 uint32_t tileBytes() { return n_bytes; }
 
+static MSDriveRules::Rules drive_rules;
+const MSDriveRules::Rules& driveRules() { return drive_rules; }
+
 static bool alloc_overlay() {
   if (!cell_a) cell_a = (Cell*) ps_alloc(sizeof(Cell) * MAX_CELLS);
   if (!rpt_a) rpt_a = (Rpt*) ps_alloc(sizeof(Rpt) * MAX_RPTS);
   return cell_a && rpt_a;
 }
 
-struct OvHeader { uint32_t magic; uint16_t version, res; char region[16]; uint32_t ts; uint32_t ncells, nrpts; float flat, flon; };
+struct OvHeader { uint32_t magic; uint16_t version, res; char region[16]; uint32_t ts; uint32_t ncells, nrpts; float flat, flon; MSDriveRules::Rules rules; };
 
 bool loadCache() {
   ov_loaded = true;
   File f = SPIFFS.open(OV_FILE, FILE_READ);
   if (!f) return false;
   OvHeader h;
-  bool ok = f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == OV_MAGIC && h.version == 1 &&
+  bool ok = f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == OV_MAGIC && h.version == OV_VERSION &&
             h.ncells <= (uint32_t)MAX_CELLS && h.nrpts <= (uint32_t)MAX_RPTS && alloc_overlay();
   if (ok) ok = f.read((uint8_t*)cell_a, sizeof(Cell) * h.ncells) == sizeof(Cell) * h.ncells &&
                f.read((uint8_t*)rpt_a, sizeof(Rpt) * h.nrpts) == sizeof(Rpt) * h.nrpts;
   f.close();
   if (!ok) { n_cells = n_rpts = 0; return false; }
-  n_cells = h.ncells; n_rpts = h.nrpts; cell_res = h.res; ov_ts = h.ts;
+  n_cells = h.ncells; n_rpts = h.nrpts; cell_res = h.res; ov_ts = h.ts; drive_rules = h.rules;
   load_region();
   if (!slug[0]) strncpy(slug, h.region, sizeof(slug) - 1);
   snprintf(ov_state, sizeof(ov_state), "Saved data for %s: %d cells, %d repeaters", h.region, (int)h.ncells, (int)h.nrpts);
@@ -129,8 +133,8 @@ static bool save_cache() {
   File f = SPIFFS.open(OV_FILE, FILE_WRITE);
   if (!f) return false;
   OvHeader h = {};
-  h.magic = OV_MAGIC; h.version = 1; h.res = cell_res; strncpy(h.region, slug, sizeof(h.region) - 1);
-  h.ts = ov_ts; h.ncells = n_cells; h.nrpts = n_rpts; h.flat = focus_lat; h.flon = focus_lon;
+  h.magic = OV_MAGIC; h.version = OV_VERSION; h.res = cell_res; strncpy(h.region, slug, sizeof(h.region) - 1);
+  h.ts = ov_ts; h.ncells = n_cells; h.nrpts = n_rpts; h.flat = focus_lat; h.flon = focus_lon; h.rules = drive_rules;
   bool ok = f.write((const uint8_t*)&h, sizeof(h)) == sizeof(h) &&
             f.write((const uint8_t*)cell_a, sizeof(Cell) * n_cells) == sizeof(Cell) * n_cells &&
             f.write((const uint8_t*)rpt_a, sizeof(Rpt) * n_rpts) == sizeof(Rpt) * n_rpts;
@@ -156,25 +160,6 @@ static float km_from_focus(float lat, float lon) {
   return sqrtf(dx * dx + dy * dy);
 }
 
-static void cell_field(const char* k, const char* v, bool str) {
-  bool null = !str && strcmp(v, "null") == 0;
-  if (!strcmp(k, "lat")) { cur_cell.lat = atof(v); cell_has_pos = !null; }
-  else if (!strcmp(k, "lon")) cur_cell.lon = atof(v);
-  else if (!strcmp(k, "pings")) { long p = atol(v); cur_cell.pings = p > 65535 ? 65535 : (uint16_t)p; }
-  else if (!strcmp(k, "heard")) cur_heard = atoi(v);
-  else if (!strcmp(k, "medianSnr") && !null) cur_cell.snr = (int8_t)floorf(atof(v) + 0.5f);
-  else if (!strcmp(k, "bestSnr") && !null && cur_cell.snr == -128) cur_cell.snr = (int8_t)floorf(atof(v) + 0.5f);   // halves go up, so a band edge (-2.5 dB) stays in its band
-}
-static void cell_end() {
-  if (cell_has_pos && n_cells < MAX_CELLS && km_from_focus(cur_cell.lat, cur_cell.lon) <= KEEP_KM) {
-    int pct = cur_cell.pings ? (cur_heard * 100) / cur_cell.pings : 0;
-    if (cur_heard > 0 && pct < 1) pct = 1;   // heard at all is never 'No reply'
-    cur_cell.heard_pct = pct > 100 ? 100 : (pct < 0 ? 0 : pct);
-    cell_a[n_cells] = cur_cell; n_cells = n_cells + 1;
-  }
-  memset(&cur_cell, 0, sizeof(cur_cell)); cur_cell.snr = -128; cell_has_pos = false; cur_heard = 0;
-}
-
 static uint32_t iso_to_epoch(const char* s) {
   int Y, M, D, h, m, sec;
   if (sscanf(s, "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec) != 6) return 0;
@@ -184,6 +169,30 @@ static uint32_t iso_to_epoch(const char* s) {
   long days = era * 146097L + (long)doe - 719468L;
   return (uint32_t)(days * 86400L + h * 3600L + m * 60L + sec);
 }
+
+static void cell_field(const char* k, const char* v, bool str) {
+  bool null = !str && strcmp(v, "null") == 0;
+  if (!strcmp(k, "lat")) { cur_cell.lat = atof(v); cell_has_pos = !null; }
+  else if (!strcmp(k, "lon")) cur_cell.lon = atof(v);
+  else if (!strcmp(k, "pings")) { long p = atol(v); cur_cell.pings = p > 65535 ? 65535 : (uint16_t)p; }
+  else if (!strcmp(k, "heard")) cur_heard = atoi(v);
+  else if (!strcmp(k, "lastAt") && str) cur_cell.last = iso_to_epoch(v);
+  else if (!strcmp(k, "medianSnr") && !null) cur_cell.snr = (int8_t)floorf(atof(v) + 0.5f);
+  else if (!strcmp(k, "bestSnr") && !null && cur_cell.snr == -128) cur_cell.snr = (int8_t)floorf(atof(v) + 0.5f);   // halves go up, so a band edge (-2.5 dB) stays in its band
+}
+static void cell_end() {
+  if (cell_has_pos && n_cells < MAX_CELLS && km_from_focus(cur_cell.lat, cur_cell.lon) <= KEEP_KM) {
+    int pct = cur_cell.pings ? (cur_heard * 100) / cur_cell.pings : 0;
+    if (pct == 0 && cur_heard > 0) pct = 1;   // heard at least once must not read as never
+    cur_cell.heard_pct = pct > 100 ? 100 : (pct < 0 ? 0 : pct);
+    cell_a[n_cells] = cur_cell; n_cells = n_cells + 1;
+  }
+  memset(&cur_cell, 0, sizeof(cur_cell)); cur_cell.snr = -128; cell_has_pos = false; cur_heard = 0;
+}
+
+static MSDriveRules::Reader rules_row;
+static void rules_field(const char* k, const char* v, bool str) { rules_row.field(k, v, str); }
+static void rules_end() { rules_row.rowEnd(); }
 static uint8_t hexv(char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; }
 
 static void rpt_field(const char* k, const char* v, bool str) {
@@ -420,6 +429,12 @@ static void do_overlay() {
     memset(&cur_rpt, 0, sizeof(cur_rpt)); cur_rpt.status = ST_OTHER; rpt_has_lat = rpt_has_lon = false;
     snprintf(url, sizeof(url), "https://%s.meshsonar.com/api/cmh/region-repeaters", slug);
     err = fetch_json(url, jr, buf, 2048);
+  }
+  if (!*err) {   // the region's driving rules; without an answer the ones held stay
+    JRows jd; jd.target = "regions"; jd.nested = true; jd.field = rules_field; jd.row_end = rules_end;
+    rules_row.begin(slug);
+    snprintf(url, sizeof(url), "https://%s.meshsonar.com/api/cmh/wardrive-rules", slug);
+    if (!*fetch_json(url, jd, buf, 2048)) drive_rules = rules_row.found;
   }
   heap_caps_free(buf);
   if (*err) {

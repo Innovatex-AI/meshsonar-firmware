@@ -568,7 +568,7 @@ import{e,_ as t,o as i,i as r,x as s,a as o,n as a,t as n,m as l,b as d,E as c,c
           ${this._isSameVersion?"":s`
                 <ew-list-item
                   type="button"
-                  @click=${()=>{this._isSameFirmware?this._startInstall(!1):this._manifest.new_install_prompt_erase?this._state="ASK_ERASE":this._startInstall(!0)}}
+                  @click=${()=>{this._isSameFirmware?this._startInstall(!1):this._manifest.keep_data?this._startInstall(!1):this._manifest.new_install_prompt_erase?this._state="ASK_ERASE":this._startInstall(!0)}}
                 >
                   ${oa}
                   <div slot="headline">
@@ -639,7 +639,7 @@ import{e,_ as t,o as i,i as r,x as s,a as o,n as a,t as n,m as l,b as d,E as c,c
         <ew-list>
           <ew-list-item
             type="button"
-            @click=${()=>{this._manifest.new_install_prompt_erase?this._state="ASK_ERASE":this._startInstall(!0)}}
+            @click=${()=>{this._manifest.keep_data?this._startInstall(!1):this._manifest.new_install_prompt_erase?this._state="ASK_ERASE":this._startInstall(!0)}}
           >
             ${oa}
             <div slot="headline">${`Install ${this._manifest.name}`}</div>

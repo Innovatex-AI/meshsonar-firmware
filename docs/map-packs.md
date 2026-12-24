@@ -124,9 +124,10 @@ More > Updates, "Offline map" card (`src/ui/MSUIUpdate.cpp`, `src/net/MSMapDl.*`
 
 `web/flasher/index.html`: an "Offline map for your area" card with a list of all regions and "Use my location"
 (browser geolocation, nearest region within 300 km; the list is then sorted by distance). The choice is remembered in
-the browser. With an area picked, Install and Update get a manifest made in the page (blob: URL, absolute part URLs,
+the browser. With an area picked, both install buttons get a manifest made in the page (blob: URL, absolute part URLs,
 supported by ESP Web Tools 10.4) that writes that region's pack at the maps offset; "No offline map" leaves it out;
-"Keep" uses the static manifests (Install writes Columbus, Update keeps the radio's map).
+with nothing picked the static manifests are used ("Erase and install" writes Columbus, "Install and keep my data" keeps
+the radio's map).
 
 ### microSD (R8 + Kit V2, existing)
 
@@ -140,6 +141,6 @@ partition holds no pack (existing reader behaviour).
   download works.
 - Free internal RAM during the download with the MeshSonar uplink connected (one TLS session each, MSNetGate keeps the
   map download and tile/overlay fetches apart).
-- Web flasher Install and Update with an area picked (blob manifest), with "No offline map", and with "Keep".
+- Both web flasher installs with an area picked (blob manifest), with "No offline map", and with "Keep".
 - A browser upload to `/maps` while a download runs is refused, and the other way round.
 - Packs for regions far from Columbus look right (spot check a big one, e.g. Greater Montana `fca`, and a coastal one).

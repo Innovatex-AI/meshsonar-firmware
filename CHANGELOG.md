@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- Installing from the website can keep a MeshCore radio's identity, contacts, channels and radio settings. Going back to
+  MeshCore without erasing keeps them too.
+- A direct message still being tried when the radio restarts keeps its remaining tries.
+- Packets logged in another region are handed to the phone and filed in the region they were heard in. This needs the
+  matching app version; older apps work as before.
+- The built-in place list has 507 Canadian towns.
+
 ## 2.3.2 (2026-12-13): no more restarts every minute
 2.3.1 was a test build that went only to one radio over USB; 2.3.2 is the release. Fixes found by stress testing on top
 of the 2.3.1 notes below:

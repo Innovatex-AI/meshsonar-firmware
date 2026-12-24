@@ -885,6 +885,12 @@ static void pulses_poll(bool visible) {
   // messages: sent, received, delivered (ACK), channel
   int n = T->messageCount();
   if (n == 0) return;
+  static uint32_t store = 0;
+  if (store != T->storeId()) {   // the phone's messages were added and all ids are new: none of them is news here
+    store = T->storeId();
+    if (last_msg_id) last_msg_id = T->message(n - 1)->id;
+    for (auto& t : out_track) t.id = T->idNow(t.id);
+  }
   if (last_msg_id == 0) { const MSMessage* m = T->message(n - 1); last_msg_id = m ? m->id : 1; }
   int first = n - 1;
   while (first > 0) { const MSMessage* m = T->message(first - 1); if (!m || m->id <= last_msg_id) break; first--; }

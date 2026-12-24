@@ -3,6 +3,7 @@
 #ifdef MS_BLE_NIMBLE
 #include "MSBleNimble.h"
 #include "esp_mac.h"
+#include "esp_coexist.h"
 #include <nvs.h>
 
 extern "C" void ble_gatts_set_clt_cfg_perm_flags(uint8_t flags);   // NimBLE host, missing from its public headers
@@ -68,7 +69,7 @@ void MSBleNimble::begin(const char* prefix, char* name, uint32_t pin_code) {
   pAdvertising->addTxPower();
   pAdvertising->setMinInterval(BLE_ADV_INTERVAL_MIN);
   pAdvertising->setMaxInterval(BLE_ADV_INTERVAL_MAX);
-  pAdvertising->setPreferredParams(BLE_MIN_CONN_INTERVAL, BLE_MAX_CONN_INTERVAL);
+  pAdvertising->setPreferredParams(MSBleTiming::range(0).min, MSBleTiming::range(0).max);
   pAdvertising->enableScanResponse(true);
   pAdvertising->setName(dev_name);
 }
@@ -110,11 +111,26 @@ void MSBleNimble::onAuthenticationComplete(NimBLEConnInfo& connInfo) {
     BLE_DEBUG_PRINTLN("onAuthenticationComplete() - success");
     _conn_handle = connInfo.getConnHandle();   // bonded peers can encrypt before onConnect() arrives
     deviceConnected = true;
-    pServer->updateConnParams(_conn_handle, BLE_MIN_CONN_INTERVAL, BLE_MAX_CONN_INTERVAL, BLE_SLAVE_LATENCY, BLE_CONN_SUP_TIMEOUT);
+    _timing.linkUp(millis());
+    askTiming();
   } else {
     BLE_DEBUG_PRINTLN("onAuthenticationComplete() - failure");
     pServer->disconnect(connInfo);
   }
+}
+
+void MSBleNimble::askTiming() {
+  MSBleTiming::Range r = MSBleTiming::range(_timing.current);
+  pServer->updateConnParams(_conn_handle, r.min, r.max, BLE_SLAVE_LATENCY, BLE_CONN_SUP_TIMEOUT);
+}
+
+void MSBleNimble::printLink() const {
+  uint16_t h = _conn_handle;
+  if (h == BLE_HS_CONN_HANDLE_NONE) { Serial.println("BLE no phone connected"); return; }
+  NimBLEConnInfo i = pServer->getPeerInfoByHandle(h);
+  Serial.printf("BLE interval=%u.%02u ms latency=%u mtu=%u waiting=%u bytes, longest wait %lu ms, new timings asked %u, before Wi-Fi %d\n",
+    i.getConnInterval() * 5 / 4, i.getConnInterval() * 125 % 100, i.getConnLatency(), i.getMTU(), send_queue.used(),
+    (unsigned long)_timing.worst_ms, _timing.changes, _prefer);
 }
 
 // -------- NimBLECharacteristicCallbacks methods
@@ -139,6 +155,7 @@ void MSBleNimble::onSubscribe(NimBLECharacteristic* pCharacteristic, NimBLEConnI
 void MSBleNimble::clearBuffers() {
   recv_queue.clear();
   send_queue.clear();
+  _timing.sent();
   _last_retry = 0;
 }
 
@@ -190,6 +207,7 @@ size_t MSBleNimble::checkRecvFrame(uint8_t dest[]) {
     if (oldDeviceConnected) {
       clearBuffers();
       oldDeviceConnected = false;
+      if (_prefer) { _prefer = false; esp_coex_preference_set(ESP_COEX_PREFER_BALANCE); }
     }
     // NimBLE drops the disconnect event of a link lost before onConnect() (eg. stale bond), so advertising never restarts.
     // Workaround for NimBLE-Arduino <= 2.5.1 (fixed upstream by h2zero/NimBLE-Arduino#1104, see #1082).
@@ -204,6 +222,16 @@ size_t MSBleNimble::checkRecvFrame(uint8_t dest[]) {
   oldDeviceConnected = true;
 
   unsigned long now = millis();
+  if (!send_queue.isEmpty() && _subscribed && _timing.starved(now)) {   // MSBleTiming.h: events lost to another link
+    Serial.printf("BLE link starved, asking for timing %u\n", _timing.current);
+    askTiming();
+  }
+  _timing.calm(now);
+  if (_timing.prefer != _prefer) {
+    _prefer = _timing.prefer;
+    esp_coex_preference_set(_prefer ? ESP_COEX_PREFER_BT : ESP_COEX_PREFER_BALANCE);
+    Serial.printf("BLE %s\n", _prefer ? "slow, goes before Wi-Fi" : "calm, equal shares with Wi-Fi");
+  }
   if (!send_queue.isEmpty()   // first, check send queue
     && _subscribed            // notify() to a conn handle skips the CCCD check
     && (_last_retry == 0 || now - _last_retry >= BLE_RETRY_THROTTLE_MS)
@@ -220,6 +248,7 @@ size_t MSBleNimble::checkRecvFrame(uint8_t dest[]) {
       BLE_DEBUG_PRINTLN("writeBytes: sz=%d, hdr=%d", (uint32_t)frame.len, (uint32_t)frame.buf[0]);
       _last_retry = 0;
       send_queue.pop();
+      _timing.sent();
     } else {
       _last_retry = now;   // stack out of buffers, back off
     }

@@ -1,5 +1,8 @@
 # Changelog
 
+## Next
+- On Home, the line under Nodes no longer ends in dots: when the name of the newest node does not fit, only its age shows.
+
 ## 2.4.2: every question and line readable
 - A question above the keyboard is shown whole. PINs, times, voltages and the frequency open the number keys.
 - No more cut-off or overlapping text: the drive title, dates in the drive history, Map layers, the list in Settings with

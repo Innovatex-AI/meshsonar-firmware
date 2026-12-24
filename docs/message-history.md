@@ -3,10 +3,12 @@
 The MeshCore companion protocol hands an app the messages it has not taken yet (`CMD_SYNC_NEXT_MESSAGE`) and nothing
 else: no receive time, nothing typed on the radio, nothing another app already took. That sync is unchanged and works
 with every MeshCore app. On top of it, the MeshSonar app can read the radio's own chat history (the newest 300 messages,
-both directions) and keep read marks the same on both. Code: `src/net/MSMsgSync.*`, both app links (Bluetooth, Wi-Fi).
+both directions) and keep read marks the same on both. From 2.4.3 it can also give the radio the messages the radio
+does not have. Code: `src/net/MSMsgSync.*`, both app links (Bluetooth, Wi-Fi).
 
 Little-endian. The app sends these only to a radio whose firmware version is `-ms2.4.0` or newer. A radio never sends
-the pushes to a link that did not send `MSG_GET` in this connection.
+the pushes to a link that did not send `MSG_GET` in this connection. `MSG_PUT` and `MSG_PUT_CTL` go only to `-ms2.4.3` or
+newer, and a radio never sends `MSG_PUT_ACK` to a link that sent no `MSG_PUT_CTL`.
 
 ## App -> radio
 
@@ -14,6 +16,8 @@ the pushes to a link that did not send `MSG_GET` in this connection.
 |---|---|---|---|
 | `0xF0` | MSG_GET | `u32 from_id`, `u8 max` (0 = 16) | Records with `id >= from_id`, oldest first, then MSG_DONE. A new MSG_GET replaces one in progress. |
 | `0xF1` | MSG_READ | `u8 conv` (0 contact or room, 1 channel), `key[6]`, `u32 up_to_id` (0 = all) | The chat was read on the phone up to that record. A read mark never moves back. No reply. |
+| `0xF2` | MSG_PUT | as MSG_REC below, first byte `0xF2`, id 0 | One message the phone has (2.4.3), in the same parts. Flags: bit 1 sent by an app, bit 2 read on the phone; bit 0 is never set. No reply. Kept in memory for this link until the merge, at most 300 records. |
+| `0xF3` | MSG_PUT_CTL | `u8 op` | 0 begin (drop what is staged), 1 check, 2 merge what is staged. Each gets one MSG_PUT_ACK. |
 
 ## Radio -> app
 
@@ -48,6 +52,37 @@ again: the app reads from 0.
 
 `u8 0xFA`, `u32 id`, `u32 newest_id`: a record was added or changed (status, read, deleted, time corrected). Changes close together
 are joined into one push with the lowest id. The app asks MSG_GET from that id when it wants them.
+
+### 0xFB MSG_PUT_ACK (17 bytes, 2.4.3)
+
+| Off | Type | Field |
+|---|---|---|
+| 0 | u8 | `0xFB` |
+| 1 | u8 | op it answers |
+| 2 | u8 | ok: 1 done, 0 not possible now (no memory, or a message still being sent would have to go): try again later |
+| 3 | u16 | staged: whole records staged (op 2: how many the merge looked at) |
+| 5 | u16 | added: records really added (op 2) |
+| 7 | u16 | room: how many messages the radio keeps (300) |
+| 9 | u32 | store_id |
+| 13 | u32 | newest_id |
+
+## Giving the radio messages (2.4.3)
+
+- The app sends op 0, the MSG_PUT frames, op 1 to compare `staged` with what it sent, then op 2. After a merge the staged
+  records are gone; after `ok` 0 they stay, and op 2 can be sent again. A dropped link drops them.
+- Not added: a message the radio has, also one deleted on the radio (same kind, same chat, same `sender_ts`, same text; when
+  one side has no `sender_ts`, `ts` within 10 minutes; texts of 100 bytes or more also match when one is the beginning of
+  the other, because they are cut), a channel the radio does not have (found by the tag, the slot may differ), drive pings,
+  an empty text, an unknown kind, no time at all, and what no longer fits.
+- The radio keeps 300 messages. When it is full, the oldest channel and deleted messages go first; up to 200 chat lines
+  (contacts, rooms, repeater replies, ping notes) stay. Repeater replies and ping notes are only on the radio: they are not
+  part of the history a phone reads, so losing them there loses them for good.
+- New records go among the stored ones by `ts`; the stored ones keep their order. A `ts` still to come counts as now, when
+  the radio's clock is trusted.
+- When something was added, every message gets a new id (they go on from the highest) and there is a new `store_id`. Other
+  links that asked for history get MSG_CHANGED with the lowest id. When nothing was added, nothing changes.
+- A sent DM is stored as delivered or failed, never as waiting: the radio does not send it by itself.
+- The chat's read mark never moves back. It moves up over messages read on the phone, to the first one that is unread.
 
 ## Rules
 

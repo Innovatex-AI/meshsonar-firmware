@@ -19,7 +19,7 @@ class UITask;   // MeshCore 1.19: target.h (reached through MyMesh.h below) decl
 extern EnvironmentSensorManager sensors;
 #include "MyMesh.h"                       // the_mesh, MyMesh (1.18 got these through AbstractUITask.h)
 
-namespace MSMsgSyncCore { struct Rec; }
+namespace MSMsgSyncCore { struct Rec; class Stage; }
 struct AdvertPath;   // MyMesh.h (complete in UITask.cpp; MyMesh.h -> target.h -> this header comes first)
 
 enum MsgKind : uint8_t { MK_DM_IN = 0, MK_DM_OUT = 1, MK_CH_IN = 2, MK_CH_OUT = 3, MK_ROOM_IN = 4, MK_CLI_IN = 5, MK_CLI_OUT = 6, MK_NOTE = 7 };   // MK_NOTE: a line written by this radio into a contact's thread (ping result)
@@ -154,6 +154,11 @@ public:
   void appSentChannel(int channel_idx, uint32_t ts, const char* text);
   bool historyRec(const MSMessage* m, MSMsgSyncCore::Rec& r) const;
   uint32_t storeId() const { return _store_id; }
+  // Puts messages the phone has and this radio lacks among the stored ones, by time (docs/message-history.md). When any
+  // were added, every message has a new id and the history a new store id. False: not possible now, nothing changed.
+  bool mergeStaged(MSMsgSyncCore::Stage& st, int& added, const void* link);
+  static int messageRoom();                  // how many messages the radio keeps
+  uint32_t idNow(uint32_t id) const;         // an id taken before the last merge, as it is now
   void clockMoved(int32_t by_s, bool was_trusted);   // the clock was corrected: so are the times taken from it since start
   bool sendCLI(const uint8_t* key_prefix, const char* cmd);   // repeater/room admin command (reply arrives as MK_CLI_IN)
   bool resend(uint32_t msg_id);
@@ -211,6 +216,13 @@ private:
   void persistAdd(const MSMessage& m);
   void persistUpdate(const MSMessage& m);
   void rewriteStore();
+  void setReadMark(uint8_t kind, const uint8_t* key, uint32_t id);
+  void storeCheck();                       // finishes a rewrite that failed, and the store id after a merge
+  bool sinceBoot(uint32_t id) const;
+  uint32_t _rewrite_due_ms = 0, _store_id_due_ms = 0, _file_first = 0; uint8_t _store_tries = 0;
+  struct Moved { uint32_t was, now; };
+  Moved* _moved = nullptr; int _nmoved = 0; uint32_t _moved_top = 0;   // the last merge, by old id; new ids are above _moved_top
+  uint32_t* _boot_ids = nullptr; int _nboot = 0;   // messages since start that got a new id in a merge (clockMoved)
   void readTo(uint8_t kind, const uint8_t* key, uint32_t top, const void* link);
   MSMessage* findAppSent(uint8_t kind, const uint8_t* key, uint32_t ts, const char* text);
   uint32_t _store_id = 0, _boot_id = 1;

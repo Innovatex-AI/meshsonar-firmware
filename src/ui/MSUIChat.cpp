@@ -457,12 +457,12 @@ static void show_details(const MSMessage* m) {
     d_row(c, "Received", w);
     const char* rt = x ? (x->route == 2 ? "Direct (a stored route)" : x->route == 1 ? "Flood (passed on by every repeater)" : "Unknown") : "Unknown";
     d_row(c, "Route", rt);
-    if (m->hops == 0) d_row(c, "Hops", "0: heard straight from the sender");
-    else { snprintf(v, sizeof(v), "%d repeater%s between the sender and you", m->hops, m->hops == 1 ? "" : "s"); d_row(c, "Hops", v); }
+    if (m->hops == 0) d_row(c, "Repeaters", "None: heard straight from the sender");
+    else { snprintf(v, sizeof(v), "%d between the sender and you", m->hops); d_row(c, "Repeaters", v); }
     if (x && x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, true); d_row(c, "Path (first repeater first)", v); }
     if (x) snprintf(v, sizeof(v), "SNR %+.1f dB · RSSI %d dBm", m->snr4 / 4.0f, x->rssi);
     else snprintf(v, sizeof(v), "SNR %+.1f dB", m->snr4 / 4.0f);
-    d_row(c, "Signal of the last hop", v);
+    d_row(c, "Signal of the last link", v);
     if (x && x->len) { snprintf(v, sizeof(v), "%d bytes", x->len); d_row(c, "Packet size", v); }
   } else {
     d_row(c, m->kind == MK_CH_OUT ? "Channel" : "To", m->peer);
@@ -484,7 +484,7 @@ static void show_details(const MSMessage* m) {
         for (int i = 0; i < nr && k < (int)sizeof(v) - 80; i++) {
           const MSRepeat& r = x->rep[i]; char nm[40];
           if (r.hops) hop_name(r.hop, r.hsz, nm, sizeof(nm)); else snprintf(nm, sizeof(nm), "no path");
-          k += snprintf(v + k, sizeof(v) - k, "%s%s\n   %d hop%s · SNR %+.1f · %d dBm · +%.1f s", i ? "\n" : "", nm, r.hops, r.hops == 1 ? "" : "s",
+          k += snprintf(v + k, sizeof(v) - k, "%s%s\n   %d repeater%s · SNR %+.1f · %d dBm · +%.1f s", i ? "\n" : "", nm, r.hops, r.hops == 1 ? "" : "s",
                         r.snr4 / 4.0f, r.rssi, r.dt100 / 10.0f);
         }
         if (x->nrep > MSX_REPS) snprintf(v + k, sizeof(v) - k, "\n+ %d more", x->nrep - MSX_REPS);
@@ -512,7 +512,7 @@ static void show_details(const MSMessage* m) {
         if (x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, false); d_row(c, "Route: direct, by these repeaters", v); }
         else d_row(c, "Route", "Direct (no repeaters: the contact is in range)");
       } else if (x && x->route == 1) d_row(c, "Route", "Flood (no stored route, or the last try)");
-      if (m->status == MS_DELIVERED && m->hops) { snprintf(v, sizeof(v), "%d", m->hops); d_row(c, "Hops", v); }
+      if (m->status == MS_DELIVERED && m->hops) { snprintf(v, sizeof(v), "%d", m->hops); d_row(c, "Repeaters", v); }
     }
   }
 }
@@ -521,6 +521,7 @@ static void show_details(const MSMessage* m) {
 static uint32_t menu_id = 0;
 static void menu_close() { if (t_menu) { lv_obj_delete(t_menu); t_menu = nullptr; } }
 static const MSMessage* msg_by_id(uint32_t id) {
+  id = T->idNow(id);   // a bubble or menu drawn before the phone's messages were added
   for (int i = T->messageCount() - 1; i >= 0; i--) { const MSMessage* m = T->message(i); if (m->id == id) return m; }
   return nullptr;
 }
@@ -677,9 +678,9 @@ static void thread_subline(char* sub, size_t n, bool& room) {
       } else if (room) k += snprintf(sub + k, n - k, "room · %s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
       if (c->out_path_len != OUT_PATH_UNKNOWN) {
         int hp = c->out_path_len & 63;
-        if (hp == 0) k += snprintf(sub + k, n - k, "%sdirect · in range", k ? " · " : "");
-        else k += snprintf(sub + k, n - k, "%sdirect · %d hop%s", k ? " · " : "", hp, hp == 1 ? "" : "s");
-      } else k += snprintf(sub + k, n - k, "%sflood · no route yet", k ? " · " : "");
+        if (hp == 0) k += snprintf(sub + k, n - k, "%sdirect, in range", k ? " · " : "");
+        else k += snprintf(sub + k, n - k, "%svia %d repeater%s", k ? " · " : "", hp, hp == 1 ? "" : "s");
+      } else k += snprintf(sub + k, n - k, "%sno route yet", k ? " · " : "");
     }
   } else {
     ChannelDetails d; char nm[34];
@@ -810,8 +811,12 @@ void refresh_thread() {
     if (!mine) {   // what is known about how it arrived, small and grey
       char meta[64];
       if (m->kind == MK_CLI_IN) snprintf(meta, sizeof(meta), "reply · %s · SNR %.1f", clk, m->snr4 / 4.0f);
-      else if (named) snprintf(meta, sizeof(meta), "%d hop%s · SNR %.1f", m->hops, m->hops == 1 ? "" : "s", m->snr4 / 4.0f);
-      else snprintf(meta, sizeof(meta), "%s · %d hop%s · SNR %.1f", clk, m->hops, m->hops == 1 ? "" : "s", m->snr4 / 4.0f);
+      else {   // same words as the app: "Direct" or "via 2 repeaters" (MeshCore app v1.51 shows the hop count here)
+        char via[24];
+        if (m->hops == 0) snprintf(via, sizeof(via), "Direct"); else snprintf(via, sizeof(via), "via %d repeater%s", m->hops, m->hops == 1 ? "" : "s");
+        if (named) snprintf(meta, sizeof(meta), "%s · SNR %.1f", via, m->snr4 / 4.0f);
+        else snprintf(meta, sizeof(meta), "%s · %s · SNR %.1f", clk, via, m->snr4 / 4.0f);
+      }
       line_label(b, &ms_font_11, C_MUTED, meta, bw - 18);
     } else {        // yours: the delivery state under the bubble (icon + words, coloured by state)
       const char* ic; uint32_t col; char st[72];

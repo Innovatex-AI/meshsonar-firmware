@@ -10,6 +10,7 @@
 
 #include <helpers/BaseSerialInterface.h>
 #include <NimBLEDevice.h>
+#include "MSBleTiming.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -19,8 +20,7 @@
 #define BLE_UART_TX_UUID       "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
 // Units: interval=1.25ms, timeout=10ms
-#define BLE_MIN_CONN_INTERVAL      12
-#define BLE_MAX_CONN_INTERVAL      36
+// the connection interval comes from MSBleTiming::range()
 #define BLE_SLAVE_LATENCY          0
 #define BLE_CONN_SUP_TIMEOUT       500
 
@@ -115,7 +115,10 @@ class MSBleNimble : public BaseSerialInterface, NimBLEServerCallbacks, NimBLECha
   uint32_t _pin_code;
   unsigned long _last_retry;
   unsigned long _last_adv_check;
+  MSBleTiming _timing;
+  bool _prefer = false;   // esp_coex_preference_set() is on Bluetooth
 
+  void askTiming();
   SerialBLEFrameQueue<BLE_FRAME_QUEUE_SIZE> recv_queue;
   SerialBLEFrameQueue<BLE_FRAME_QUEUE_SIZE> send_queue;
 
@@ -158,6 +161,7 @@ public:
 
   // static passkey for the next pairing (bonded phones keep their bond)
   void setPin(uint32_t pin_code);
+  void printLink() const;   // console "ble": interval, MTU, longest wait
 
   // BaseSerialInterface methods
   void enable() override;

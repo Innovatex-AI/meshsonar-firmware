@@ -1118,7 +1118,12 @@ static void map_btn_cb(lv_event_t* e) {
 
 // ------------------------------------------------------------------ options sheet
 static void opts_fill();
-static void opts_close(lv_event_t* e) { (void)e; lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN); }
+static void opts_close(lv_event_t* e) { (void)e; lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN); release_pages(); }
+void map_release() {
+  if (!m_opts || !m_opts_list) return;
+  if (cur_page != P_MAP) lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
+  if (lv_obj_has_flag(m_opts, LV_OBJ_FLAG_HIDDEN)) lv_obj_clean(m_opts_list);
+}
 static void region_done(const char* text) {
   if (!*text) return;
   MSNetStats::setManualRegion(text);   // one region for Home, map and repeater names (Settings > MeshSonar region)
@@ -1178,7 +1183,7 @@ static void opts_fill() {
   row(3, "Cov", opt.coverage, "MeshSonar coverage", "Signal from drives: green strong, yellow fair, red weak or no reply");
   row(4, "Rpt", opt.rpts, "MeshSonar repeaters", "Repeater locations known to MeshSonar for the region");
   row(9, "Aa", opt.places, "Town names", "Where the map has no names of its own (online tiles, outside the pack). GeoNames");
-  row(5, LV_SYMBOL_LOOP, opt.follow, "Follow my position", "Keeps you in the centre until you drag the map");
+  row(5, LV_SYMBOL_LOOP, opt.follow, "Follow my position", "Keeps you in the center until you drag the map");
   // Icons and names: the same choices as the Style tab on meshsonar.com and Layers > Appearance in the apps (tap to change)
   {
     using namespace MSMapLook;
@@ -1191,7 +1196,7 @@ static void opts_fill() {
     pick(22, "#", "Names show", "The hash (first byte of the key) and the name, or one of them", showName(look.show));
     pick(23, "Aa", "Name style", look.style == STYLE_PILL ? "The name on a dark rounded tag" : look.style == STYLE_OUTLINE ? "The name with a dark outline, nothing behind it" : "Capitals with an outline, like a flight chart", styleName(look.style));
     pick(24, "Ff", "Name font", "IBM Plex Sans, Plex Mono or the radio's standard font", fontName(look.font));
-    pick(25, "Cc", "Name colour", "White, grey, warm, or the node's status colour", inkName(look.ink));
+    pick(25, "Cc", "Name color", "White, gray, warm, or the node's status color", inkName(look.ink));
     pick(26, "Tt", "Name size", "Small, medium or large names", sizeName(look.name));
     pick(27, LV_SYMBOL_REFRESH, "Reset icons and names", "Beacon pins, Name + hash on a pill, Plex Sans, white, medium", nullptr);
   }
@@ -1752,7 +1757,7 @@ bool mapConsole(const char* cmd, const char* arg) {
     Serial.printf("%s maptile %d/%d/%d queued (result prints as MAPTILE)%s\n", ok ? "OK" : "ERR", z, x, y, ok ? "" : MSMapNet::lastError());
   } else if (strcmp(cmd, "mapinfo") == 0) {
     double la, lo; world_to_ll(mcx, mcy, mz, la, lo);
-    Serial.printf("MAP z=%d (limits %d-%d) centre=%.5f,%.5f pack=%s online=%d wifi=%d follow=%d markers=%d pulses=%d cov=%d rpts=%d trail=%d\n", mz, map_min_zoom(), map_max_zoom(),
+    Serial.printf("MAP z=%d (limits %d-%d) center=%.5f,%.5f pack=%s online=%d wifi=%d follow=%d markers=%d pulses=%d cov=%d rpts=%d trail=%d\n", mz, map_min_zoom(), map_max_zoom(),
                   la, lo, PACK.isOpen() ? PACK.name() : "-", opt.online, MSWifi::connected(), opt.follow, opt.markers, opt.pulses, opt.coverage, opt.rpts, opt.trail);
     Serial.printf("MAP drive state=%d points=%d drawn=%d ver=%lu pin=%d chip=\"%s\" scale_px=%d\n", (int)MSDrive::state(), MSDrive::pointCount(), M ? M->n_drv : 0,
                   (unsigned long)MSDrive::version(), pin_on, m_chip_txt, m_scale_px);

@@ -16,6 +16,8 @@
 #define LV_USE_LOG 0
 #define LV_USE_ASSERT_NULL 1
 #define LV_USE_ASSERT_MALLOC 1
+#define LV_ASSERT_HANDLER_INCLUDE <stdlib.h>
+#define LV_ASSERT_HANDLER abort();   // restart with a core dump at once; LVGL's own handler hangs until the watchdog
 
 // Built-in fonts: used as fallbacks for the Barlow fonts (symbols live in these)
 #define LV_FONT_MONTSERRAT_12 1

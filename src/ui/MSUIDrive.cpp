@@ -472,7 +472,7 @@ static void ping_cb(lv_event_t* e) {
   if (!MSDrive::pingNow()) toast("Drive", MSDrive::statusText(), -1);
   drive_ui_tick(true);
 }
-static void sheet_close(lv_event_t* e) { (void)e; if (d_sheet) lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); }
+static void sheet_close(lv_event_t* e) { (void)e; if (d_sheet) lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); release_pages(); }
 static void sheet_open_cb(lv_event_t* e) {
   (void)e;
   if (!d_sheet) return;
@@ -1281,7 +1281,20 @@ static void tab_show(int t) {
   if (host) { if (t == TAB_LIVE) lv_obj_remove_flag(host, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(host, LV_OBJ_FLAG_HIDDEN); }
   rs_close();
   r_ver = h_sig = s_ver = 0xFFFFFFFF;
+  release_pages();
   drive_ui_tick(true);
+}
+
+void drive_release() {   // rows of the tabs and the sheet that are not shown; each is filled again when it is opened
+  bool away = cur_page != P_MAP;
+  if (!d_sheet || !d_list || !r_list || !h_list) return;
+  if (away || lv_obj_has_flag(d_sheet, LV_OBJ_FLAG_HIDDEN)) {
+    while (lv_obj_get_child_count(d_list) > 1) lv_obj_delete(lv_obj_get_child(d_list, 1));   // all but "Coverage now"
+    d_sheet_at = 0;   // still open when you come back: filled at once
+  }
+  if (away || d_tab != TAB_RPT) { lv_obj_clean(r_list); r_ver = 0xFFFFFFFF; }
+  if (away || d_tab != TAB_HIST) { lv_obj_clean(h_list); h_sig = 0xFFFFFFFF; }
+  if ((away || d_tab != TAB_STATS) && an_p) { heap_caps_free(an_p); an_p = nullptr; an.n = 0; an.ver = 0xFFFFFFFF; s_ver = 0xFFFFFFFF; }
 }
 
 void drive_ui_build(lv_obj_t* page) {

@@ -139,7 +139,7 @@ static void finish(State st) {
   s.state = st; s.at_ms = millis(); s.seq = ++rseq;
   inflight = false;
   // one line per finished request, for testing from the serial console (no passwords, no payloads)
-  static const char* RQN[] = { "login", "status", "telemetry", "neighbours", "owner", "regions", "?" };
+  static const char* RQN[] = { "login", "status", "telemetry", "neighbors", "owner", "regions", "?" };
   static const char* STN[] = { "none", "queued", "sending", "waiting", "answered", "refused", "error", "no answer" };
   Serial.printf("REQ %s %02X%02X%02X%02X -> %s\n", (int)inflight_req < 7 ? RQN[(int)inflight_req] : "?", s.prefix[0], s.prefix[1], s.prefix[2], s.prefix[3],
                 (int)st < 8 ? STN[(int)st] : "?");
@@ -356,7 +356,7 @@ void onFrame(const uint8_t* f, size_t len) {
         }
         finish(ST_DONE);
         begin_reply(RK_NEIGHBOURS); memcpy(rep.prefix, s.prefix, 6);
-        snprintf(note, sizeof(note), "%d neighbours", s.nb_total);
+        snprintf(note, sizeof(note), "%d neighbors", s.nb_total);
       } else if (inflight_req == RQ_REGIONS) {
         s.kind = RK_REGIONS;
         s.lpp_len = n > sizeof(s.lpp) ? sizeof(s.lpp) : n;

@@ -148,6 +148,9 @@ void toast(const char* title, const char* text, int kind = -1, const uint8_t* ke
 // screens in the modules
 void build_chats(); void refresh_chats();
 void build_thread(); void refresh_thread(); void chat_console(const char* arg);
+void release_pages();   // frees the rows of every page and sheet that is not shown (each one is up to 140 KB of a 690 KB heap); runs after the event
+bool ui_mem_low();      // under 90 KB of PSRAM left: lists stop adding rows
+void chats_release(); void nodes_release(); void discover_release(); void map_release(); void drive_release();
 void build_newchat(); void refresh_newchat();
 void open_thread(int kind, const uint8_t* key, const char* name);
 void thread_compose_open();

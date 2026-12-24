@@ -563,7 +563,17 @@ static void show_page(Page p, bool push) {
     lv_obj_set_style_bg_opa(nav_btn[i], on ? LV_OPA_20 : LV_OPA_TRANSP, 0);
   }
   cur_page = p;
+  release_pages();
   refresh_page(p, true);
+}
+
+bool ui_mem_low() { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 90 * 1024; }
+
+// Leaving a page often happens in a tap on one of its own rows: free the rows once that event is over.
+void release_pages() {
+  static bool queued = false;
+  if (queued) return;
+  queued = lv_async_call([](void*) { queued = false; chats_release(); nodes_release(); discover_release(); map_release(); drive_release(); }, nullptr) == LV_RESULT_OK;
 }
 
 static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "notify", "update", "link", "rftools" };

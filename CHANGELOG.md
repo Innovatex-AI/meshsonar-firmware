@@ -5,10 +5,12 @@
   system they were not saved and had to be downloaded again.
 - The screen and the mesh no longer stop for seconds while the radio saves something. Deleted data was only cleaned up when
   a write needed the room. The radio now does that while it is idle.
-- Opening a busy channel no longer restarts the radio. All its messages were drawn at once, which could use up the memory.
-  A chat now shows 50 messages, with buttons for older and newer ones.
+- The radio no longer runs out of memory and restarts while you use the screens. Every page kept its rows after you left
+  it, so the map, contacts, New chat and a busy channel one after the other used up the memory. A page now frees its rows
+  when you leave it, and a chat shows 50 messages at a time, with buttons for older and newer ones.
 - With the radio held upright, text is no longer cut off on Home, in page titles, on Device info, on the MeshSonar page
   and in the Rx log.
+- Contacts: the search button says Find, and "Announced recently" counts only what the list shows.
 - Updates waits a moment for memory instead of giving up at once, and an old memory warning no longer stays on the page.
 - The packet log from before 0.4 is deleted. Everything in it that was still waiting moved to the new log long ago.
 

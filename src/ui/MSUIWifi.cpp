@@ -368,7 +368,7 @@ void build_wifi() {
 
 static void cur_line(char* b, size_t n) {
   if (MSWifi::connected())
-    snprintf(b, n, "%s · %s%s", signal_word(MSWifi::rssi()), MSWifi::ip().c_str(), MSWifi::timeSynced() ? " · clock set" : "");
+    snprintf(b, n, "%s · %s", signal_word(MSWifi::rssi()), MSWifi::ip().c_str());
   else snprintf(b, n, "%s", MSWifi::stateText());
 }
 static void phone_line(char* b, size_t n) {

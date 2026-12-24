@@ -178,7 +178,7 @@ void test_put_limit_and_memory() {
 static Item it(uint32_t id, uint32_t ts, const char* text, uint8_t kind = 0, uint8_t flags = 0) {
   Item i = {}; i.id = id; i.ts = ts; i.sender_ts = ts; i.kind = kind; i.flags = flags; i.text = text; i.key[0] = 1; i.key[1] = 9; return i;
 }
-static Item out[400];
+static Item out[700];
 static std::string order(int n) { std::string s; for (int i = 0; i < n; i++) s += out[i].text; return s; }
 
 void test_same_message() {
@@ -213,6 +213,24 @@ void test_merge_keeps_the_newest() {
   TEST_ASSERT_EQUAL(300, n); TEST_ASSERT_EQUAL(150, added);
   for (int i = 1; i < n; i++) TEST_ASSERT_TRUE(out[i].ts > out[i - 1].ts);
   TEST_ASSERT_EQUAL_UINT32(1005 + 299 * 10, out[299].ts);
+}
+void test_merge_on_a_full_radio_keeps_the_chats() {   // Andy's V4, 24 Dec 2026: old chats went before channel messages
+  std::vector<Item> have, add;
+  for (int i = 0; i < 300; i++) have.push_back(it(i + 1, 1000 + i * 10, "h", i < 5 ? i % 2 ? 7 : 5 : 2));   // 5 old command replies and notes
+  for (int i = 0; i < 40; i++) add.push_back(it(0, 5000 + i, "n", 2));
+  int added = 0, n = mergePlan(have.data(), 300, add.data(), 40, 300, out, added);
+  TEST_ASSERT_EQUAL(300, n); TEST_ASSERT_EQUAL(40, added);
+  for (int i = 0; i < 5; i++) TEST_ASSERT_EQUAL_UINT32(i + 1, out[i].id);
+  TEST_ASSERT_EQUAL_UINT32(46, out[5].id);   // the 40 oldest channel messages went
+  for (Item& h : have) h.kind = 1;           // only chats, more than their share: the oldest goes
+  n = mergePlan(have.data(), 300, add.data(), 40, 300, out, added);
+  TEST_ASSERT_EQUAL(300, n); TEST_ASSERT_EQUAL(40, added); TEST_ASSERT_EQUAL_UINT32(41, out[0].id);
+  for (int i = 0; i < 120; i++) have[i].kind = 2;   // 180 chats: a deleted one counts as gone
+  have[200].flags = MF_DELETED;
+  n = mergePlan(have.data(), 300, add.data(), 40, 300, out, added);
+  int chats = 0;
+  for (int i = 0; i < n; i++) chats += out[i].kind == 1 && !(out[i].flags & MF_DELETED);
+  TEST_ASSERT_EQUAL(179, chats); TEST_ASSERT_EQUAL(300, n);
 }
 void test_merge_stored_order_stays_with_a_wrong_clock() {
   Item have[] = { it(1, 10, "a"), it(2, 9999, "!"), it(3, 30, "c"), it(4, 1, "?"), it(5, 50, "e") };
@@ -259,6 +277,7 @@ int main(int, char**) {
   RUN_TEST(test_merge_by_time_without_copies);
   RUN_TEST(test_merge_nothing_new);
   RUN_TEST(test_merge_keeps_the_newest);
+  RUN_TEST(test_merge_on_a_full_radio_keeps_the_chats);
   RUN_TEST(test_merge_stored_order_stays_with_a_wrong_clock);
   RUN_TEST(test_read_marks);
   RUN_TEST(test_put_ack_frame);

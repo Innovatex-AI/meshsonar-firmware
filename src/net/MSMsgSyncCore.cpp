@@ -141,6 +141,8 @@ bool sameMessage(const Item& a, const Item& b) {
   return sameText(a.text, b.text);
 }
 
+static const uint8_t GONE = 0xFF;   // as a kind: does not fit any more
+
 int mergePlan(const Item* have, int nh, Item* add, int na, int keep, Item* out, int& added) {
   added = 0;
   int n = 0;
@@ -154,9 +156,10 @@ int mergePlan(const Item* have, int nh, Item* add, int na, int keep, Item* out, 
   std::sort(add, add + n, [](const Item& a, const Item& b) { return a.ts != b.ts ? a.ts < b.ts : a.src < b.src; });
   // The place of a new message: where the fewest stored ones are on the wrong side of it. With stored times in order that
   // is after the last one not newer; one stored time from a wrong clock does not drag everything to its side. Later times
-  // never get an earlier place, so one pass over the places is enough. The newest `keep` of the result go to out.
-  int total = nh + n, skip = total > keep ? total - keep : 0, k = 0, w = 0, from = 0;
-  auto emit = [&](const Item& x) { if (k++ >= skip) { out[w++] = x; if (!x.id) added++; } };
+  // never get an earlier place, so one pass over the places is enough.
+  int w = 0, from = 0, chats = 0;
+  auto chat = [](const Item& x) { return !(x.flags & MF_DELETED) && convOf(x.kind) == 0; };
+  auto emit = [&](const Item& x) { out[w++] = x; if (chat(x)) chats++; };
   for (int i = 0; i < n; i++) {
     int score = 0, best = 0, at = from;
     for (int p = from; p < nh; p++) {
@@ -167,7 +170,23 @@ int mergePlan(const Item* have, int nh, Item* add, int na, int keep, Item* out, 
     emit(add[i]);
   }
   while (from < nh) emit(have[from++]);
-  return w;
+
+  // What no longer fits, one at a time from the oldest: the same choice as UITask::ringTake.
+  int over = w - keep, others = w - chats, lo = 0, other = 0;
+  for (; over > 0; over--) {
+    while (out[lo].kind == GONE) lo++;
+    int gone = lo;
+    if (chat(out[lo]) && chats < CHAT_KEEP && others > 0) {
+      if (other < lo) other = lo;
+      while (out[other].kind == GONE || chat(out[other])) other++;
+      gone = other;
+    }
+    if (chat(out[gone])) chats--; else others--;
+    out[gone].kind = GONE;
+  }
+  int kept = 0;
+  for (int i = 0; i < w; i++) if (out[i].kind != GONE) { out[kept++] = out[i]; if (!out[i].id) added++; }
+  return kept;
 }
 
 int mergeMark(const Item* out, int n, uint8_t conv, const uint8_t key[6], uint32_t was) {

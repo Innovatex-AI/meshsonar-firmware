@@ -262,6 +262,8 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "prof") == 0) {   // prof [reset]: slowest pass per main-loop section
     if (arg && strcmp(arg, "reset") == 0) { MSBoard::secReset(); MSBoard::loopResetStats(); }
     MSBoard::secPrint();
+  } else if (strcmp(cmd, "chat") == 0) {   // chat: which messages the open chat shows; chat older|newer: its buttons
+    MSUI::chat_console(arg);
   } else if (strcmp(cmd, "loopreset") == 0) {
     MSBoard::loopResetStats(); Serial.println("OK");
   } else if (strcmp(cmd, "inbox") == 0) {   // inbox: messages waiting for an app; inbox test N: N test messages; inbox save

@@ -147,7 +147,7 @@ void toast(const char* title, const char* text, int kind = -1, const uint8_t* ke
 
 // screens in the modules
 void build_chats(); void refresh_chats();
-void build_thread(); void refresh_thread();
+void build_thread(); void refresh_thread(); void chat_console(const char* arg);
 void build_newchat(); void refresh_newchat();
 void open_thread(int kind, const uint8_t* key, const char* name);
 void thread_compose_open();

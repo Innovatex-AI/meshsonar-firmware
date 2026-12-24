@@ -24,7 +24,13 @@ struct Job { uint8_t op; char path[24]; char path2[24]; uint8_t* data; size_t n;
 static QueueHandle_t q = nullptr;
 static volatile uint32_t s_pending = 0, s_dropped = 0, s_slowest = 0;
 
-// Written in 1 KB pieces with a yield between them: SPIFFS holds one lock per call, so a 12 KB contact list in one call
+static volatile bool s_hurry = false;                    // a restart is waiting for the queue: no pauses
+
+// The flash chip serves one request at a time, and the program itself runs from it: while SPIFFS works, the screen and the
+// mesh stand still. So the writer rests between its steps, long enough for a full pass of the main loop.
+static void rest() { if (!s_hurry) vTaskDelay(pdMS_TO_TICKS(25)); }
+
+// Written in 1 KB pieces with a rest between them: SPIFFS holds one lock per call, so a 12 KB contact list in one call
 // would keep the main loop's own file reads waiting for the whole write.
 static bool write_chunked(File& f, const uint8_t* d, size_t n) {
   size_t o = 0;
@@ -32,7 +38,7 @@ static bool write_chunked(File& f, const uint8_t* d, size_t n) {
     size_t k = n - o > 1024 ? 1024 : n - o;
     if (f.write(d + o, k) != k) return false;
     o += k;
-    if (o < n) vTaskDelay(1);
+    rest();
   }
   return true;
 }
@@ -47,6 +53,7 @@ static void run(const Job& j) {
     File f = SPIFFS.open(tmp, FILE_WRITE);
     if (f) {
       bool ok = write_chunked(f, j.data, j.n); f.close();
+      rest();
       if (ok) { SPIFFS.remove(j.path); SPIFFS.rename(tmp, j.path); } else SPIFFS.remove(tmp);
     }
   } else if (j.op == OP_REMOVE) {
@@ -61,18 +68,20 @@ static void run(const Job& j) {
 
 static volatile uint32_t gc_ready = 0, gc_steps = 0, gc_slowest = 0;
 
-// One step: asks for a little more ready space than last time. SPIFFS answers at once while it has that much, and cleans
-// about one block when it does not. Returns true while there is more to do.
+// One step: asks for one page more ready space than last time. SPIFFS answers at once while it has that much, and cleans
+// one block when it does not (asking for more makes it clean up to ten in one go, seen: 10 s). Returns true while there is
+// more to do.
+static const uint32_t STEP = 256;
 static bool idle_step() {
   static uint32_t want = 0;
-  if (!s_fs) return false;
+  if (!s_fs || millis() < 60000) return false;           // the first minute belongs to starting up
   for (;;) {
     if (want >= IDLE_FREE) { gc_ready = want; want = 0; return false; }   // enough: start over at the next check
     uint32_t t0 = millis();
-    int32_t rc = SPIFFS_gc(s_fs, want + 2048);
+    int32_t rc = SPIFFS_gc(s_fs, want + STEP);
     uint32_t d = millis() - t0;
     if (rc != 0) { want = 0; return false; }             // nothing left to clean
-    want += 2048;
+    want += STEP;
     if (d >= 5) { gc_ready = want; gc_steps++; if (d > gc_slowest) gc_slowest = d; return true; }
   }
 }
@@ -124,7 +133,7 @@ bool append(const char* path, const void* data, size_t n) { return post(OP_APPEN
 bool replace(const char* path, const void* data, size_t n) { return post(OP_REPLACE, path, nullptr, data, n); }
 bool rotate(const char* path, const char* old_path) { return post(OP_ROTATE, path, old_path, nullptr, 0); }
 bool remove(const char* path) { return post(OP_REMOVE, path, nullptr, nullptr, 0); }
-void drain(uint32_t max_ms) { uint32_t t0 = millis(); while (s_pending && millis() - t0 < max_ms) delay(10); }
+void drain(uint32_t max_ms) { uint32_t t0 = millis(); s_hurry = true; while (s_pending && millis() - t0 < max_ms) delay(10); s_hurry = false; }
 uint32_t pending() { return s_pending; }
 uint32_t dropped() { return s_dropped; }
 uint32_t slowestMs() { return s_slowest; }

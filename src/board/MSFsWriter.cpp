@@ -8,6 +8,15 @@
 #include <string.h>
 #include <esp_system.h>
 
+// SPIFFS (ESP-IDF 4.4) has a cleaning call but no public way to it: its handle is taken from the "used bytes" call, which
+// the linker sends through here (platformio.ini, --wrap). SPIFFS_gc takes the file system's own lock.
+extern "C" {
+  int32_t SPIFFS_gc(void* fs, uint32_t size);
+  int32_t __real_SPIFFS_info(void* fs, uint32_t* total, uint32_t* used);
+  static void* volatile s_fs = nullptr;
+  int32_t __wrap_SPIFFS_info(void* fs, uint32_t* total, uint32_t* used) { s_fs = fs; return __real_SPIFFS_info(fs, total, used); }
+}
+
 namespace MSFs {
 
 enum Op : uint8_t { OP_APPEND = 0, OP_REPLACE, OP_ROTATE, OP_REMOVE };
@@ -50,10 +59,31 @@ static void run(const Job& j) {
   if (d > s_slowest) s_slowest = d;
 }
 
+static volatile uint32_t gc_ready = 0, gc_steps = 0, gc_slowest = 0;
+
+// One step: asks for a little more ready space than last time. SPIFFS answers at once while it has that much, and cleans
+// about one block when it does not. Returns true while there is more to do.
+static bool idle_step() {
+  static uint32_t want = 0;
+  if (!s_fs) return false;
+  for (;;) {
+    if (want >= IDLE_FREE) { gc_ready = want; want = 0; return false; }   // enough: start over at the next check
+    uint32_t t0 = millis();
+    int32_t rc = SPIFFS_gc(s_fs, want + 2048);
+    uint32_t d = millis() - t0;
+    if (rc != 0) { want = 0; return false; }             // nothing left to clean
+    want += 2048;
+    if (d >= 5) { gc_ready = want; gc_steps++; if (d > gc_slowest) gc_slowest = d; return true; }
+  }
+}
+
 static void task(void*) {
   Job j;
+  SPIFFS.usedBytes();                                    // sets s_fs
+  bool more = false;
   for (;;) {
-    if (xQueueReceive(q, &j, portMAX_DELAY) == pdTRUE) {
+    if (xQueueReceive(q, &j, pdMS_TO_TICKS(more ? 200 : 20000)) != pdTRUE) { more = idle_step(); continue; }
+    {
       run(j);
       if (j.data) heap_caps_free(j.data);
       if (s_pending) s_pending--;
@@ -98,5 +128,6 @@ void drain(uint32_t max_ms) { uint32_t t0 = millis(); while (s_pending && millis
 uint32_t pending() { return s_pending; }
 uint32_t dropped() { return s_dropped; }
 uint32_t slowestMs() { return s_slowest; }
+void idleStats(uint32_t* ready, uint32_t* steps, uint32_t* slowest_ms) { *ready = gc_ready; *steps = gc_steps; *slowest_ms = gc_slowest; }
 
 }  // namespace MSFs

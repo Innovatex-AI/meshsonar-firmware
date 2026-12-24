@@ -554,12 +554,20 @@ static int hb_loop();
 
 // ------------------------------------------------------------------ migration from the 0.4 SPIFFS log
 // Once (NVS msup/jmig): records still pending in /msbk.bin ranges are copied from /mslog.old and /mslog.bin into the
-// journal, with their region looked up from their own position (pending when they have none). The old files are left
-// in place, read-only (the Wi-Fi API still serves /mslog.bin as "old"); deleting them to free ~2.4 MB of SPIFFS is
-// left for Andy to decide.
+// journal, with their region looked up from their own position (pending when they have none). The old files are
+// deleted at the next start, when the journal has everything: they held up to 2.4 MB that nothing used.
 static void import_old_log() {
   Preferences p;
-  if (p.begin("msup", true)) { bool done = p.getBool("jmig", false); p.end(); if (done) return; }
+  if (p.begin("msup", true)) { bool done = p.getBool("jmig", false), gone = p.getBool("jdel", false); p.end();
+    if (done && gone) return;
+    if (done) {
+      uint32_t t0 = millis();
+      if (p.begin("msup", false)) { p.putBool("jdel", true); p.end(); }   // first: one try only, whatever happens
+      for (const char* f : { "/mslog.old", "/mslog.bin", "/msbk.bin" }) if (SPIFFS.exists(f)) SPIFFS.remove(f);
+      Serial.printf("UPLINK old log deleted in %lu ms\n", (unsigned long)(millis() - t0));
+      return;
+    }
+  }
   struct Range { uint32_t from, to; };
   Range bk[24]; int nbk = 0;
   File b = SPIFFS.open("/msbk.bin", FILE_READ);

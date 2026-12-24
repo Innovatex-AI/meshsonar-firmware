@@ -14,6 +14,7 @@
 - A power cut in the middle of saving a message no longer loses the messages stored after it.
 - About 40 KB more working memory. The radio had so little left that Wi-Fi stopped answering while it uploaded, so the
   phone could not connect and messages waited.
+- Over Wi-Fi the app could not read the radio's channels, so channel chats stayed empty. Fixed.
 - Drives follow the same rules as the phone app: a spot counts as mapped when a repeater heard a ping there in the last
   3 days, and the region's own rules (days, floods an hour, scope, checks only, listening only) apply on the radio too.
 - Time zones: Atlantic, Newfoundland and Saskatchewan.

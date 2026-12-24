@@ -13,7 +13,7 @@ All frames ride the normal MeshCore companion BLE characteristic. First byte is 
 
 | Code | Name | Body | Notes |
 |---|---|---|---|
-| `0xE0` | BK_INFO | (none), or `u8 version` | Radio answers BK_INFO_RESP. `version` 2 (firmware 0.4+) starts a **v2 session**: journal + live records (see Behaviour). `version` 3 (firmware after 2.4.0) is a v2 session whose records carry their own region, so every region's records are offered. No body or 1 = v1 (app 0.49 and older). |
+| `0xE0` | BK_INFO | (none), or `u8 version` | Radio answers BK_INFO_RESP. `version` 2 (firmware 0.4+) starts a **v2 session**: journal + live records (see Behaviour). `version` 3 (firmware 2.4.0+) is a v2 session whose records carry their own region, so every region's records are offered. No body or 1 = v1 (app 0.49 and older). |
 | `0xE1` | BK_GET | `u32 from_seq`, `u8 max_records` | Sends up to `max_records` pending records with `seq >= from_seq` (0 = 16), then BK_DONE. |
 | `0xE2` | BK_ACK | `u8 n`, then `n` x (`u32 first_seq`, `u32 last_seq`) | Inclusive ranges the app uploaded and the broker acked. Removed from the backlog. No reply. |
 | `0xE3` | WEB_OPEN | `u16 minutes` | Opens the radio's local web server (maps, OTA, app API over Wi-Fi, mDNS) until `minutes` pass with no request. `0` closes it now. Body missing = 10. Radio answers WEB_INFO. |

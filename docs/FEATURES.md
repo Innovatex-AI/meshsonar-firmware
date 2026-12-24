@@ -538,7 +538,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
   line-of-sight free-space range for both. The screen says real ground range is often a tenth of that.
 - Console: `budget` (this radio's settings) or `budget <chip dBm> <gain tx> <gain rx> <loss> <margin> <sf> <bw>`.
 ### Drive exports from the radio's web page (src/net/MSWebDrives.cpp, src/drive/MSDriveExport.*)
-- Open the web page (Wi-Fi screen > Phone/computer transfer, or Drive sheet > MeshSonar > "Export drives"), then go to
+- Open the web page (Wi-Fi screen > Phone or computer, or Drive sheet > MeshSonar > "Export drives"), then go to
   `http://<radio ip>/drives` (also linked from `/`). The page asks for the 6-digit code shown on the Wi-Fi screen (and
   in the Drive sheet's "Exports" row); five wrong codes lock the code out for 60 s. A paired app's token
   (`Authorization: Bearer ...`) works instead: `GET /drives` lists the drives, `GET /drives/get?id=<8 hex>&fmt=csv|gpx|kml`
@@ -621,7 +621,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 - The safe answer is on the **left** in every dialog (checked: askYesNo, hold, pick list's Back).
 
 ### Backup and restore (src/net/MSBackup.*, MSBackupFmt.*, the radio's web page)
-- Settings > Phone and Wi-Fi > Wi-Fi > Phone/computer transfer, then the page at the radio's address. The page now has one code field for all
+- Settings > Phone and Wi-Fi > Wi-Fi > Phone or computer, then the page at the radio's address. The page now has one code field for all
   actions, plus **Back up** (downloads `meshsonar-backup-<key>.json`) and **Restore** (choose the file, tick groups,
   Restore). Same sign-in as the map upload: the code on the Wi-Fi screen or a paired app's token; 5 wrong codes lock
   backup and restore for a minute.

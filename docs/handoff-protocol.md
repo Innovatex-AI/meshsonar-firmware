@@ -131,7 +131,7 @@ First boot with this firmware: a radio whose old "share" setting was saved off s
 ## Local web server
 
 Off by default (it used to start on every Wi-Fi connect). It opens on WEB_OPEN or the Wi-Fi screen's
-"Phone/computer transfer" button (10 min idle), and closes after that many minutes with no request (a map pack
+"Phone or computer" button (10 min idle), and closes after that many minutes with no request (a map pack
 upload in progress counts as activity). mDNS (`meshsonar-xxxxxxxx.local`) answers only while it is open. The task
 and socket are freed when it closes.
 

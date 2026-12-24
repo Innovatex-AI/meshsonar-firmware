@@ -787,7 +787,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       section(body, "SOFTWARE"); row(body, 39, "Updates");
       section(body, "INPUT"); row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
       note(body, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
-      note(body, "Back up or restore settings, channels and contacts from a computer: Phone and Wi-Fi > Wi-Fi > Phone/computer transfer, then open the page it shows.");
+      note(body, "Back up or restore settings, channels and contacts from a computer: Phone and Wi-Fi > Wi-Fi > Phone or computer, then open the page it shows.");
       section(body, "POWER"); row(body, 15, "Restart the radio");
       st_about = label(body, &ms_font_11, C_MUTED, "");
       lv_obj_set_width(st_about, SW - 20); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP);
@@ -944,7 +944,7 @@ void refresh_settings() {
   sv(37, !MSWifi::enabled() ? "Off" : MSWifi::connected() ? MSWifi::ssid() : "On, not connected");
   sv(38, MSUplink::shareModeName(MSUplink::shareMode()));
   sv(39, "v" MS_FW_VERSION);
-  sv(41, "Radio, connections, memory");
+  sv(41, "Radio, battery, memory");
   { const char* un = MSUnits::pref() == MSUnits::AUTO ? (MSUnits::metric() ? "Automatic · km" : "Automatic · miles") : MSUnits::prefName(MSUnits::pref());
     sv(42, un); }
   // switch rows show their state (the value text stays set for the console and for "Fixed")

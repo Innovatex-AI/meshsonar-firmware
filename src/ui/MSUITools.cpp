@@ -238,7 +238,7 @@ void refresh_tools() {
     snprintf(b, sizeof(b), "%lus · %.1f %%", (unsigned long)radio_rep.air_rx_s, radio_rep.air_rx_s * 100.0f / up); lbl_set(ts_v[TS_RX], b);
   } else for (int i = TS_NOISE; i <= TS_RX; i++) lbl_set(ts_v[i], "Asking...");
   float af = T->prefs()->airtime_factor;
-  if (af > 0) snprintf(b, sizeof(b), "Airtime factor %.1f: at most about %.0f %% TX", af, 100.0f / (1.0f + af));
+  if (af > 0) snprintf(b, sizeof(b), "At most %.0f %% of the time", 100.0f / (1.0f + af));
   else snprintf(b, sizeof(b), "No limit (airtime factor 0)");
   lbl_set(ts_v[TS_BUDGET], b);
   if (have_pk) {

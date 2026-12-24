@@ -36,6 +36,7 @@ static bool t_to_bottom = true, t_to_top = false;
 // move the window.
 static const int T_WINDOW = 50, T_STEP = 46;   // a step keeps a few messages in view on both sides
 static int t_newer = 0;                          // messages after the window
+static int w_total = 0, w_n = 0; static uint32_t w_first = 0, w_last = 0; static bool w_ordered = true;   // what is drawn, for the console
 
 // One draft per chat (before 2.3 one shared field: text left in one chat turned up in the next). Kept in RAM until sent;
 // the 12 most recently used chats keep theirs.
@@ -636,12 +637,17 @@ static bool in_thread(const MSMessage* m, bool& mine) {
   mine = m->kind == MK_CH_OUT;
   return (m->kind == MK_CH_IN || m->kind == MK_CH_OUT) && m->key[0] == t_key[0] && UITask::chanCurrent(m);
 }
-static void window_cb(lv_event_t* e) {   // older (1) or newer (0); drawn after this event, which belongs to a button in the list
-  bool older = lv_event_get_user_data(e) != nullptr;
+static void window_move(bool older) {   // drawn after the event, which belongs to a button in the list
   t_newer += older ? T_STEP : -T_STEP;
   if (t_newer < 0) t_newer = 0;
   t_to_bottom = older; t_to_top = !older; t_scroll_unread = false;
   lv_async_call([](void*) { if (cur_page == P_THREAD) refresh_thread(); }, nullptr);
+}
+static void window_cb(lv_event_t* e) { window_move(lv_event_get_user_data(e) != nullptr); }
+void chat_console(const char* arg) {   // "chat", "chat older", "chat newer": for test scripts, no text is printed
+  if (cur_page != P_THREAD) { Serial.println("ERR no chat open"); return; }
+  if (arg) window_move(strcmp(arg, "older") == 0);
+  else Serial.printf("CHAT %d of %d messages, ids %lu to %lu, %d newer, in order: %s\n", w_n, w_total, (unsigned long)w_first, (unsigned long)w_last, t_newer, w_ordered ? "yes" : "NO");
 }
 
 // "direct · 2 hops · SNR 5.0": the stored route and the newest message heard here; unknown parts are left out
@@ -709,6 +715,7 @@ void refresh_thread() {
   bool mine = false;
   for (int i = 0; i < T->messageCount(); i++) if (in_thread(T->message(i), mine)) total++;
   if (t_newer > total - T_WINDOW) t_newer = total > T_WINDOW ? total - T_WINDOW : 0;
+  w_total = total; w_n = 0; w_first = w_last = 0; w_ordered = true;
   int to = total - t_newer, from = to > T_WINDOW ? to - T_WINDOW : 0;
   if (from > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Older messages", window_cb, (void*)1);
   if (t_unread_open > 0)
@@ -725,6 +732,8 @@ void refresh_thread() {
     int pos = at++;
     if (pos < from) continue;
     if (pos >= to) break;
+    if (!w_n++) w_first = m->id; else if (m->id <= w_last) w_ordered = false;
+    w_last = m->id;
     // day separator
     if (msWhen(m) > 1700000000UL) {
       time_t tt = msWhen(m); struct tm lt; localtime_r(&tt, &lt);

@@ -8,6 +8,7 @@
 #include <helpers/BaseSerialInterface.h>
 #include "MSInbox.h"
 #include "MSInboxCore.h"
+#include "MSMsgSync.h"
 #include <helpers/MultiSerialInterface.h>
 #include "MSWifi.h"
 #include "MSRoute.h"
@@ -78,6 +79,7 @@ public:
     if (len && !MSRoute::deliver(this, src)) return len;   // a reply to another link's command
     size_t w = enqueue(src, len);
     MSInbox::onWrite(this, src, len, w == len);
+    MSMsgSync::onWrite(this, src, len);
     return w;
   }
   size_t enqueue(const uint8_t src[], size_t len) {
@@ -90,6 +92,7 @@ public:
 
   void drop_client() {
     if (have_client) MSInbox::writeFailed(this);   // its unconfirmed message goes back (a new client can take over at once)
+    MSMsgSync::linkLost(this);
     if (client) client.stop();
     have_client = approved = asked = session_ok = false;
     ip = 0; addr[0] = 0; have_hdr = false; skip_left = 0; qn = 0;
@@ -136,6 +139,13 @@ public:
     accept();
     if (!have_client || !approved) return 0;   // an unapproved client's bytes stay in its socket
     flush();
+    for (int i = 0; i < 4 && !qn; i++) {   // chat history (docs/message-history.md), a few frames a pass
+      uint8_t h[MSInboxCore::FRAME_CAP];
+      size_t n = MSMsgSync::next(this, h);
+      if (!n) break;
+      enqueue(h, n);
+      if (!have_client) return 0;
+    }
     int avail = client.available();
     if (skip_left) {   // finish skipping a frame we do not take, as far as the bytes are here
       while (skip_left && avail > 0) { uint8_t junk[32]; int k = client.read(junk, skip_left < 32 ? skip_left : 32); if (k <= 0) break; skip_left -= k; avail -= k; }
@@ -155,6 +165,7 @@ public:
       reply_err(ERR_CODE_BAD_STATE);
       return 0;
     }
+    if (MSMsgSync::onCommand(this, dest, h_len)) return 0;
     uint8_t r[MSInboxCore::FRAME_CAP];
     size_t rn = MSInbox::onCommand(this, dest, h_len, r);   // SYNC_NEXT_MESSAGE: answered from the saved inbox
     if (rn) { if (enqueue(r, rn) != rn) MSInbox::writeFailed(this); return 0; }

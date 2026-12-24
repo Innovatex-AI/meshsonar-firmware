@@ -3,6 +3,7 @@
 #include "MSInboxCore.h"
 #include "../board/MSFsWriter.h"
 #include <helpers/BaseSerialInterface.h>
+#include "../ui/UITask.h"   // the_mesh
 #include <Arduino.h>
 #include <SPIFFS.h>
 #include <esp_heap_caps.h>
@@ -50,6 +51,7 @@ void begin() {
   img = (uint8_t*) heap_caps_malloc(Box::maxImage(CAP), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!store || !img) { Serial.println("INBOX no memory: MeshCore's own queue is used"); return; }
   box.begin(store, CAP);
+  box.pingSlot = [](uint8_t slot) { ChannelDetails d; return the_mesh.getChannel(slot, d) && strcasecmp(d.name, "#wardriving") == 0; };
   { char tmp[24]; snprintf(tmp, sizeof(tmp), "%s.tmp", PATH); if (!SPIFFS.exists(PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, PATH); }
   File f = SPIFFS.exists(PATH) ? SPIFFS.open(PATH, FILE_READ) : File();
   if (f) {
@@ -153,9 +155,9 @@ int waiting() { return ready ? box.total() : 0; }
 
 void describe(char* out, size_t n) {
   if (!ready) { snprintf(out, n, "INBOX off (no memory)"); return; }
-  snprintf(out, n, "INBOX waiting=%d queued=%d in_flight=%d cap=%d pulled=%lu served=%lu confirmed=%lu requeued=%lu dropped=%lu saves=%lu links=%d",
+  snprintf(out, n, "INBOX waiting=%d queued=%d in_flight=%d cap=%d pulled=%lu served=%lu confirmed=%lu requeued=%lu dropped=%lu dropped_pings=%lu saves=%lu links=%d",
            box.total(), box.queued(), box.inFlight(), CAP, (unsigned long)pulled, (unsigned long)box.served,
-           (unsigned long)box.confirmed, (unsigned long)box.requeued, (unsigned long)box.dropped, (unsigned long)saves, nlinks);
+           (unsigned long)box.confirmed, (unsigned long)box.requeued, (unsigned long)box.dropped, (unsigned long)box.dropped_pings, (unsigned long)saves, nlinks);
 }
 
 int injectTest(int n) {

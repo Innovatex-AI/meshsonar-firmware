@@ -16,6 +16,7 @@ namespace MSUI {
   void loop();
   void onEvent(Event e);
   void onIncoming(const MSMessage* m);   // new message: banner, wake the screen
+  bool clockTrusted();                   // set by GPS, internet, the phone or by hand (not restored or guessed)
   void onDelivery(bool delivered);       // a DM of ours was delivered (ACK) or finally failed: sound / flash
   bool keyInput(uint8_t key);            // hardware keyboard key (CardKB codes); true when used
 

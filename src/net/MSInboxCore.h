@@ -14,7 +14,8 @@
 //    timestamp and text), never a loss.
 //  - Frames are kept in the V3 form (SNR byte + 2 reserved) and handed to each link in the version that link asked
 //    for with CMD_DEVICE_QUERY, as MeshCore would.
-//  - Full: the oldest channel message makes room first (as MeshCore), then the oldest direct message.
+//  - Full: the oldest drive ping makes room first, then the oldest channel message (as MeshCore), then the oldest direct
+//    message. A drive ping never pushes out a message: with no older ping in the box, the new one is not kept.
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
@@ -40,12 +41,18 @@ inline bool isChannel(uint8_t code) { return code == RESP_CHANNEL_MSG || code ==
 // fit or is not a message.
 int convert(const uint8_t* in, int n, uint8_t* out, int cap, uint8_t ver);
 
+// A wardriving ping: two capital letters, a colon, then 6 to 24 letters, digits, '_' or '-' and nothing else
+// ("MS:" + 10 [0-9a-z] from MeshSonar, other apps' pings have the same shape). text: without the sender's name.
+bool pingShape(const char* text, size_t n);
+
 struct Frame { uint8_t len; uint8_t buf[FRAME_CAP]; };
 
 class Box {
 public:
   // storage: cap frames (PSRAM on the radio)
   void begin(Frame* storage, int cap);
+  // true for a channel slot that holds #wardriving: only there is a ping-shaped text a drive ping
+  bool (*pingSlot)(uint8_t slot) = nullptr;
 
   // a message taken out of MeshCore (any version): appended. False when it is not a message.
   bool push(const uint8_t* f, int n);
@@ -70,7 +77,7 @@ public:
   static constexpr size_t maxImage(int cap) { return 8 + (size_t)cap * (1 + FRAME_CAP); }
   bool load(const uint8_t* in, size_t len);
 
-  uint32_t pushed = 0, served = 0, confirmed = 0, requeued = 0, dropped = 0;
+  uint32_t pushed = 0, served = 0, confirmed = 0, requeued = 0, dropped = 0, dropped_pings = 0;
 
 private:
   Frame* q = nullptr;
@@ -82,7 +89,8 @@ private:
   Frame& at(int i) { return q[(head + i) % cap]; }
   const Frame& at(int i) const { return q[(head + i) % cap]; }
   void removeAt(int i);
-  void makeRoom();
+  bool makeRoom(bool for_ping);
+  bool isPing(const Frame& f) const;
   bool pushFront(const Frame& f);
   bool pushBack(const uint8_t* f, int n);
   Slot* slot(const void* link, bool create);

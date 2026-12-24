@@ -153,7 +153,7 @@ static Air air[64]; static int air_i = 0;
 // the ping being listened to (PSRAM)
 struct Echo { uint8_t rep[3]; uint8_t hs, hops; int8_t snr4, rssi; uint16_t delay; };
 struct Cur {
-  uint8_t uuid[16]; uint32_t ts, tx_epoch, msg_id; int32_t lat, lon; char tag[11]; char text[16 + MSPingNotes::NOTE_MAX];
+  uint8_t uuid[16]; uint32_t ts, tx_epoch; int32_t lat, lon; char tag[11]; char text[16 + MSPingNotes::NOTE_MAX];
   int8_t tx_dbm; int16_t noise; bool noise_ok, manual, has_hash, cut; uint8_t hash[8];
   uint32_t sent_ms, win_ms, ceil_ms; int32_t last_echo; float freq, bw; uint8_t sf;
   int n; Echo e[MAX_ECHO];
@@ -163,7 +163,6 @@ struct Cur {
 };
 static Cur* P = nullptr;
 static bool listening = false;
-static uint32_t own_msg_ids[2] = { 0, 0 };
 
 // trail points waiting to be appended
 static TrailRec trail_q[16]; static int trail_n = 0;
@@ -695,7 +694,6 @@ static bool user_sent_recently(uint32_t now) {
   for (int i = n - 1; i >= 0 && i >= n - 8; i--) {
     const MSMessage* m = T->message(i);
     if (!m || (m->kind != MK_DM_OUT && m->kind != MK_CH_OUT)) continue;
-    if (m->id == own_msg_ids[0] || m->id == own_msg_ids[1]) continue;
     if (m->sent_ms && now - m->sent_ms < USER_GAP_MS) return true;
   }
   return false;
@@ -844,13 +842,11 @@ static bool do_ping(bool manual, uint32_t now, const char* end_note) {
   }
   if (airtime_used(now) + at > BUDGET_MS) { set_status("Ping skipped: ping airtime budget used up for now"); retry_ms = now + SKIP_RETRY_MS; return false; }
   uint32_t ts = rtc_now();
-  if (!T->sendChannel(ch_idx, P->text)) { set_status("Ping failed: could not send"); retry_ms = now + 5000; return false; }
+  uint32_t epoch = ts;
+  if (!T->sendPing(ch_idx, P->text, &epoch)) { set_status("Ping failed: could not send"); retry_ms = now + 5000; return false; }
   flood_next = false;
   if (P->note) notes.sent(millis());
-  const MSMessage* m = T->messageCount() ? T->message(T->messageCount() - 1) : nullptr;
-  if (m && m->kind == MK_CH_OUT && strcmp(m->text, P->text) == 0) { P->tx_epoch = m->ts; P->msg_id = m->id; }
-  else P->tx_epoch = ts;
-  own_msg_ids[1] = own_msg_ids[0]; own_msg_ids[0] = P->msg_id;
+  P->tx_epoch = epoch;
   air[air_i] = { now, at }; air_i = (air_i + 1) % 64;
   new_uuid(P->uuid);
   P->ts = ts; P->lat = lat; P->lon = lon; P->manual = manual;

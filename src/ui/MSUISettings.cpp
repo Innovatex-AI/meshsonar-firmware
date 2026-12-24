@@ -64,15 +64,17 @@ static void save_settings() {
 // ------------------------------------------------------------------ font size
 // The Large set is the same Barlow faces two or three pixels bigger (lv_font_conv, see src/fonts headers). Every screen
 // uses &ms_font_11 / 13 / 15b, so the glyph sets are swapped inside those font objects and the screens rebuilt.
+static lv_font_t n11, n13, n15; static bool fonts_saved = false;
+const lv_font_t* font11_normal() { return fonts_saved ? &n11 : &ms_font_11; }
 void fonts_apply(bool large) {
-  static lv_font_t n11, n13, n15; static bool saved = false;
-  if (!saved) { n11 = ms_font_11; n13 = ms_font_13; n15 = ms_font_15b; saved = true; }
+  if (!fonts_saved) { n11 = ms_font_11; n13 = ms_font_13; n15 = ms_font_15b; fonts_saved = true; }
   lv_font_t* f11 = (lv_font_t*)&ms_font_11; lv_font_t* f13 = (lv_font_t*)&ms_font_13; lv_font_t* f15 = (lv_font_t*)&ms_font_15b;
   *f11 = large ? ms_font_11_l : n11;
   *f13 = large ? ms_font_13_l : n13;
   *f15 = large ? ms_font_15b_l : n15;
   // emoji (Noto Emoji, OFL: the ~55 most used on the mesh) behind the text fonts, sized to match; they in turn fall back
   // to Montserrat for the LVGL symbols. Before this, received 👍 and 👋 (the top two replies on the mesh) were boxes.
+  n11.fallback = &ms_emoji_13;
   f11->fallback = large ? &ms_emoji_13 : &ms_emoji_13;
   f13->fallback = large ? &ms_emoji_16 : &ms_emoji_13;
   f15->fallback = large ? &ms_emoji_18 : &ms_emoji_16;

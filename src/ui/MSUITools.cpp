@@ -238,7 +238,7 @@ void refresh_tools() {
     snprintf(b, sizeof(b), "%lus · %.1f %%", (unsigned long)radio_rep.air_rx_s, radio_rep.air_rx_s * 100.0f / up); lbl_set(ts_v[TS_RX], b);
   } else for (int i = TS_NOISE; i <= TS_RX; i++) lbl_set(ts_v[i], "Asking...");
   float af = T->prefs()->airtime_factor;
-  if (af > 0) snprintf(b, sizeof(b), "Airtime factor %.1f: at most about %.0f %% TX", af, 100.0f / (1.0f + af));
+  if (af > 0) snprintf(b, sizeof(b), "At most %.0f %% of the time", 100.0f / (1.0f + af));
   else snprintf(b, sizeof(b), "No limit (airtime factor 0)");
   lbl_set(ts_v[TS_BUDGET], b);
   if (have_pk) {
@@ -484,10 +484,11 @@ void refresh_rfmon() {
     lbl_color(rf_type[k], group_color(g));
     if (hops) snprintf(b, sizeof(b), "%s · %d hop%s", ROUTE[route], hops, hops == 1 ? "" : "s");
     else snprintf(b, sizeof(b), "%s · from sender", ROUTE[route]);
+    if (SW < 300) { if (hops) snprintf(b, sizeof(b), "%d hop%s", hops, hops == 1 ? "" : "s"); else strcpy(b, "from sender"); }   // portrait
     lbl_set(rf_route[k], b);
     fmt_ms_ago(b, sizeof(b), p.ms); lbl_set(rf_age[k], b);
-    if (hops) snprintf(b, sizeof(b), "SNR %+.1f · %d dBm · %d B · last hop %02X", p.snr4 / 4.0f, p.rssi, p.len, last_hop);
-    else snprintf(b, sizeof(b), "SNR %+.1f · %d dBm · %d B", p.snr4 / 4.0f, p.rssi, p.len);
+    if (hops) snprintf(b, sizeof(b), "%+.1f dB · %d dBm · %d B · via %02X", p.snr4 / 4.0f, p.rssi, p.len, last_hop);
+    else snprintf(b, sizeof(b), "%+.1f dB · %d dBm · %d B", p.snr4 / 4.0f, p.rssi, p.len);
     lbl_set(rf_sig[k], b);
   }
   for (int k = shown; k < RF_ROWS; k++) lv_obj_add_flag(rf_row[k], LV_OBJ_FLAG_HIDDEN);
@@ -738,7 +739,7 @@ void build_radio() {
 
 void refresh_radio() {
   if (!rd_loaded) rd_load();
-  lv_label_set_text_fmt(v_name, "Name: %s", T->prefs()->node_name);
+  lv_label_set_text(v_name, T->prefs()->node_name);
   lv_label_set_text_fmt(v_freq, "%.3f", e_freq);
   lv_label_set_text_fmt(v_bw, "%g kHz", e_bw);
   lv_label_set_text_fmt(v_sf, "SF%d", e_sf);

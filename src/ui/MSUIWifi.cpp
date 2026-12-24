@@ -375,7 +375,7 @@ static void phone_line(char* b, size_t n) {
   if (MSWeb::busy()) snprintf(b, n, "Receiving a map pack... %d %%", MSWeb::progress());
   else if (MSTcp::clientConnected()) snprintf(b, n, "App connected · %s", MSTcp::clientAddress());
   else if (MSWeb::isOpen()) snprintf(b, n, "Web page open · code %s", MSWeb::code());
-  else snprintf(b, n, "Maps, backups, updates, the app over Wi-Fi");
+  else snprintf(b, n, "Maps, backups, updates");
 }
 
 static void rebuild(bool on, bool conn, bool joining, int n_saved, const MSWifi::SavedInfo* si) {
@@ -427,7 +427,7 @@ static void rebuild(bool on, bool conn, bool joining, int n_saved, const MSWifi:
     lv_obj_add_event_cb(r, open_phone, LV_EVENT_CLICKED, nullptr);
     lv_obj_t* ic = label(r, &ms_icons_14, C_ACCENT, MSI_WORLD_UP);
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 13, 0);
-    lv_obj_t* t = label(r, &ms_font_13, C_TEXT, "Connect a phone or computer");
+    lv_obj_t* t = label(r, &ms_font_13, C_TEXT, "Phone or computer");
     lv_obj_set_size(t, SW - 12 - 40 - 30, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 40, 5);
     w_phone_sub = label(r, &ms_font_11, C_MUTED, b);
@@ -489,7 +489,7 @@ void refresh_wifi() {
   if (on) lv_obj_add_state(w_sw, LV_STATE_CHECKED); else lv_obj_remove_state(w_sw, LV_STATE_CHECKED);
   char b[120];
   if (!on) snprintf(b, sizeof(b), "Off");
-  else if (conn) snprintf(b, sizeof(b), "On · connected to %s", MSWifi::ssid());
+  else if (conn) snprintf(b, sizeof(b), "On · connected");
   else if (joining) snprintf(b, sizeof(b), "On · connecting to %s", MSWifi::connectingSsid());
   else snprintf(b, sizeof(b), "On · %s", MSWifi::stateText());
   lbl_set(w_sub, b);

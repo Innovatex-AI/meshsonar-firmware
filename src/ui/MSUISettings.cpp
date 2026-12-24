@@ -441,7 +441,7 @@ static void st_cb(lv_event_t* e) {
     case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
     case 14: clock_24 = !clock_24; save_settings(); refresh_page(P_SETTINGS, false); return;
     case 42: {   // Distances: Automatic follows the region (Canadian regions use km), like the site's Display menu
-      static const char* const UN[3] = { "Automatic (km in Canadian regions)", "Miles and feet", "Kilometres and metres" };
+      static const char* const UN[3] = { "Automatic (km in Canadian regions)", "Miles and feet", "Kilometers and meters" };
       pickList("Distances", UN, 3, (int)MSUnits::pref(), [](int i) {
         if (i < 0 || i == (int)MSUnits::pref()) return;
         MSUnits::setPref((MSUnits::Pref)i);
@@ -787,7 +787,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       section(body, "SOFTWARE"); row(body, 39, "Updates");
       section(body, "INPUT"); row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
       note(body, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
-      note(body, "Back up or restore settings, channels and contacts from a computer: Phone and Wi-Fi > Wi-Fi > Phone/computer transfer, then open the page it shows.");
+      note(body, "Back up or restore settings, channels and contacts from a computer: Phone and Wi-Fi > Wi-Fi > Phone or computer, then open the page it shows.");
       section(body, "POWER"); row(body, 15, "Restart the radio");
       st_about = label(body, &ms_font_11, C_MUTED, "");
       lv_obj_set_width(st_about, SW - 20); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP);
@@ -837,7 +837,7 @@ static void st_tile_values() {
     const char* code = d.code[0] ? d.code : MSUplink::iata();
     uint32_t w = MSUplink::pendingCount();   // what is waiting, and why when it is held (2.1.0)
     if (code && code[0] && !MSUplink::regionKnown()) snprintf(b, sizeof(b), "%s · %lu wait for GPS", code, (unsigned long)w);
-    else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · sharing · %lu waiting", code, (unsigned long)w);
+    else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · %lu waiting", code, (unsigned long)w);
     else if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
   } else snprintf(b, sizeof(b), "Sharing off");
   lbl_set(st_tv[3], b);
@@ -944,7 +944,7 @@ void refresh_settings() {
   sv(37, !MSWifi::enabled() ? "Off" : MSWifi::connected() ? MSWifi::ssid() : "On, not connected");
   sv(38, MSUplink::shareModeName(MSUplink::shareMode()));
   sv(39, "v" MS_FW_VERSION);
-  sv(41, "Radio, connections, memory");
+  sv(41, "Radio, battery, memory");
   { const char* un = MSUnits::pref() == MSUnits::AUTO ? (MSUnits::metric() ? "Automatic · km" : "Automatic · miles") : MSUnits::prefName(MSUnits::pref());
     sv(42, un); }
   // switch rows show their state (the value text stays set for the console and for "Fixed")
@@ -1004,7 +1004,7 @@ void build_gps() {
   gp_fix = fact(g, F_HALF, "Fix");                 gp_age = fact(g, F_HALF, "Last fix");
   gp_sats = fact(g, F_HALF, "Satellites");         gp_rx = fact(g, F_HALF, "Receiver");
   gp_lat = fact(g, F_HALF, "Latitude");            gp_lon = fact(g, F_HALF, "Longitude");
-  gp_alt = fact(g, F_HALF, "Altitude");            gp_speed = fact(g, F_HALF, "Speed (from fixes)");
+  gp_alt = fact(g, F_HALF, "Altitude");            gp_speed = fact(g, F_HALF, "Speed");
   gp_head = fact(g, F_HALF, "Heading");            gp_time = fact(g, F_HALF, "GPS time (UTC)");
   gp_clock = fact(g, F_HALF, "Radio clock");       gp_share = fact(g, F_HALF, "Position when announcing");
   gp_adv = fact(g, F_FULL, "Announced position (what announcements carry when shared)");

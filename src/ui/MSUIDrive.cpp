@@ -29,7 +29,7 @@ static uint32_t d_sheet_at = 0;
 // The best SNR and the best RSSI of the packets this radio heard in the last minute, worked out every 5 s, and a
 // 10-minute chart with one bar per 30 s (the best SNR heard in it). Walk or drive with the Drive sheet open to see where
 // the mesh reaches you; it never transmits. Packets come from MSUplink's raw listeners. While the Drive tab is open the
-// capture tap is forced on (who 1, next to the drive engine's own), so this works with "Log what this radio hears" off.
+// capture tap is forced on (who 1, next to the drive engine's own), so this works with "Log packets heard" off.
 // Samples are kept in PSRAM and gathered while packets reach the hooks (Drive tab open, logging on, or a drive running).
 static const uint32_t CV_STEP_MS = 5000, CV_BAR_MS = 30000;
 static const int CV_WIN = 12, CV_BARS = 20;                  // 12 x 5 s = the last minute; 20 x 30 s = 10 minutes
@@ -124,7 +124,7 @@ static void cv_build(lv_obj_t* parent) {
     lv_obj_add_flag(cv_bars[i], LV_OBJ_FLAG_HIDDEN);
   }
   y += CV_CHART_H + 2;
-  char cap[80]; snprintf(cap, sizeof(cap), "Best SNR per 30 s, last 10 minutes (%d to +%d dB)", CV_LO_DB, CV_HI_DB);
+  char cap[80]; snprintf(cap, sizeof(cap), "Last 10 minutes (%d to +%d dB)", CV_LO_DB, CV_HI_DB);
   lv_obj_t* c = label(cv_panel, &ms_font_11, C_MUTED, cap);
   lv_obj_set_size(c, w - 16, l11); lv_label_set_long_mode(c, LV_LABEL_LONG_DOT);
   lv_obj_set_pos(c, 8, y);
@@ -148,8 +148,8 @@ static void cv_show(bool force) {
   char b[96];
   if (n) {
     snprintf(b, sizeof(b), "SNR %+.1f dB", best / 4.0f); lbl_set(cv_snr, b); lbl_color(cv_snr, cv_grade_color(best));
-    snprintf(b, sizeof(b), "best RSSI %d dBm", rssi); lbl_set(cv_rssi, b);
-    snprintf(b, sizeof(b), "%s · %d packet%s in the last minute", cv_grade(best), n, n == 1 ? "" : "s"); lbl_set(cv_line, b);
+    snprintf(b, sizeof(b), "%d dBm", rssi); lbl_set(cv_rssi, b);
+    snprintf(b, sizeof(b), "%s · %d a minute", cv_grade(best), n); lbl_set(cv_line, b);
   } else {
     lbl_set(cv_snr, "--"); lbl_color(cv_snr, C_MUTED); lbl_set(cv_rssi, "");
     if (!MSUplink::tapOn()) lbl_set(cv_line, "Not listening (open the Drive tab)");
@@ -472,7 +472,7 @@ static void ping_cb(lv_event_t* e) {
   if (!MSDrive::pingNow()) toast("Drive", MSDrive::statusText(), -1);
   drive_ui_tick(true);
 }
-static void sheet_close(lv_event_t* e) { (void)e; if (d_sheet) lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); }
+static void sheet_close(lv_event_t* e) { (void)e; if (d_sheet) lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); release_pages(); }
 static void sheet_open_cb(lv_event_t* e) {
   (void)e;
   if (!d_sheet) return;
@@ -706,7 +706,7 @@ static void live_tick() {
     lv_obj_remove_flag(dk_start_c, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(dk_last, LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < 3; i++) { lv_obj_add_flag(dk_ib[i], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(dk_v[i], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(dk_k[i], LV_OBJ_FLAG_HIDDEN); }
     char t[48];
-    if (MSDrive::driveId() && st.pings) snprintf(t, sizeof(t), "Last drive %u%% heard", st.heard_pct);
+    if (MSDrive::driveId() && st.pings) snprintf(t, sizeof(t), "Last: %u%% heard", st.heard_pct);
     else if (!lv.gps_fix) snprintf(t, sizeof(t), "Needs a GPS fix to drive");
     else snprintf(t, sizeof(t), "No drive yet");
     lbl_set(dk_last, t);
@@ -1232,13 +1232,13 @@ static void hist_fill() {
     lv_obj_set_style_pad_all(row, 0, 0); lv_obj_set_style_margin_left(row, 4, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
     char when[32] = "time not set";
-    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), (clock_24 ? "%b %d · %H:%M" : "%b %d · %I:%M %p"), &lt); }
+    if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), (clock_24 ? "%b %d %H:%M" : "%b %d %I:%M %p"), &lt); }
     char a[48]; snprintf(a, sizeof(a), "%s%s", di.label[0] ? di.label : when, di.running ? " (now)" : "");
     char pc[8]; snprintf(pc, sizeof(pc), "%u%%", di.heard_pct);
     lv_obj_t* p = label(row, &ms_font_15b, di.pings == 0 ? C_MUTED : di.heard_pct >= 50 ? C_GOOD : di.heard_pct > 0 ? C_BEACON : C_DANGER, di.pings ? pc : "—");
     lv_obj_set_pos(p, 8, (rh - lh(&ms_font_15b)) / 2);
     lv_obj_t* t = label(row, &ms_font_13, C_TEXT, a);
-    lv_obj_set_size(t, w - 54 - 90, lh(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, 54, 4);   // one line
+    lv_obj_set_height(t, lh(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, 54, 4);   // one line
     char mi[16]; fmt_mi(mi, sizeof(mi), di.dist_m);
     char b[80];
     if (di.id == MSDrive::driveId()) snprintf(b, sizeof(b), "%s · %u pings · %d rptrs", mi, (unsigned)di.pings, MSDrive::repeaterCount());
@@ -1251,6 +1251,7 @@ static void hist_fill() {
     else { snprintf(u, sizeof(u), wifi ? "%u to upload" : "%u wait Wi-Fi", (unsigned)di.waiting); uc = C_BEACON; }
     lv_obj_t* ul = label(row, &ms_font_11, uc, u);
     lv_obj_align(ul, LV_ALIGN_TOP_RIGHT, -8, 6);
+    lv_obj_set_width(t, w - 54 - lv_text_get_width(u, strlen(u), &ms_font_11, 0) - 12);   // up to the state on the right
   }
 }
 static void hist_build(lv_obj_t* pn) {
@@ -1280,7 +1281,20 @@ static void tab_show(int t) {
   if (host) { if (t == TAB_LIVE) lv_obj_remove_flag(host, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(host, LV_OBJ_FLAG_HIDDEN); }
   rs_close();
   r_ver = h_sig = s_ver = 0xFFFFFFFF;
+  release_pages();
   drive_ui_tick(true);
+}
+
+void drive_release() {   // rows of the tabs and the sheet that are not shown; each is filled again when it is opened
+  bool away = cur_page != P_MAP;
+  if (!d_sheet || !d_list || !r_list || !h_list) return;
+  if (away || lv_obj_has_flag(d_sheet, LV_OBJ_FLAG_HIDDEN)) {
+    while (lv_obj_get_child_count(d_list) > 1) lv_obj_delete(lv_obj_get_child(d_list, 1));   // all but "Coverage now"
+    d_sheet_at = 0;   // still open when you come back: filled at once
+  }
+  if (away || d_tab != TAB_RPT) { lv_obj_clean(r_list); r_ver = 0xFFFFFFFF; }
+  if (away || d_tab != TAB_HIST) { lv_obj_clean(h_list); h_sig = 0xFFFFFFFF; }
+  if ((away || d_tab != TAB_STATS) && an_p) { heap_caps_free(an_p); an_p = nullptr; an.n = 0; an.ver = 0xFFFFFFFF; s_ver = 0xFFFFFFFF; }
 }
 
 void drive_ui_build(lv_obj_t* page) {

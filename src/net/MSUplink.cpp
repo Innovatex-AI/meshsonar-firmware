@@ -339,7 +339,7 @@ static void mqtt_event(void* arg, esp_event_base_t base, int32_t id, void* data)
   if (id == MQTT_EVENT_BEFORE_CONNECT) mq_wdt(c, true);
   else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED || id == MQTT_EVENT_ERROR) mq_wdt(c, false);
   if (!c->current) return;   // a client being stopped: its events are not ours any more
-  if (id == MQTT_EVENT_CONNECTED) { mq_up = true; snprintf(state, sizeof(state), "Connected to MeshSonar (%s)", iata_code); last_status = 0; Serial.println("UPLINK connected"); }
+  if (id == MQTT_EVENT_CONNECTED) { mq_up = true; strcpy(state, "Connected to MeshSonar"); last_status = 0; Serial.println("UPLINK connected"); }
   else if (id == MQTT_EVENT_PUBLISHED) {   // QoS 1 ack from the broker (handled in loop)
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
     if (ev) { ack_ring[ack_w % 32] = ev->msg_id; ack_w++; }
@@ -539,14 +539,13 @@ static void bk_step() {
   if ((int32_t)(millis() - bk_next_pass) < 0) return;
   drain_now = rtc_clock.getCurrentTime();
   static Rec r;
-  while (bucket >= 6 && nflight < 8) {
-    uint32_t res;
-    int k = MSJournal::next(bk_cur, true, want_backlog, nullptr, r, 2, &res);
-    if (k == 0) { bk_cur = res; return; }
-    if (k < 0) { bk_cur = 0; bk_next_pass = millis() + 120000; bk_pass_done = true; return; }   // a full pass; again in 2 min
-    bk_cur = r.seq + 1;
-    if (!publish_one(r, true)) break;
-  }
+  // one record a pass: each may read 8 KB of flash, slow while the flash writer is at work (eight in a row held the loop 2.4 s)
+  uint32_t res;
+  int k = MSJournal::next(bk_cur, true, want_backlog, nullptr, r, 2, &res);
+  if (k == 0) { bk_cur = res; return; }
+  if (k < 0) { bk_cur = 0; bk_next_pass = millis() + 120000; bk_pass_done = true; return; }   // a full pass; again in 2 min
+  bk_cur = r.seq + 1;
+  publish_one(r, true);
 }
 
 static void hb_start();
@@ -554,12 +553,20 @@ static int hb_loop();
 
 // ------------------------------------------------------------------ migration from the 0.4 SPIFFS log
 // Once (NVS msup/jmig): records still pending in /msbk.bin ranges are copied from /mslog.old and /mslog.bin into the
-// journal, with their region looked up from their own position (pending when they have none). The old files are left
-// in place, read-only (the Wi-Fi API still serves /mslog.bin as "old"); deleting them to free ~2.4 MB of SPIFFS is
-// left for Andy to decide.
+// journal, with their region looked up from their own position (pending when they have none). The old files are
+// deleted at the next start, when the journal has everything: they held up to 2.4 MB that nothing used.
 static void import_old_log() {
   Preferences p;
-  if (p.begin("msup", true)) { bool done = p.getBool("jmig", false); p.end(); if (done) return; }
+  if (p.begin("msup", true)) { bool done = p.getBool("jmig", false), gone = p.getBool("jdel", false); p.end();
+    if (done && gone) return;
+    if (done) {
+      uint32_t t0 = millis();
+      if (p.begin("msup", false)) { p.putBool("jdel", true); p.end(); }   // first: one try only, whatever happens
+      for (const char* f : { "/mslog.old", "/mslog.bin", "/msbk.bin" }) if (SPIFFS.exists(f)) SPIFFS.remove(f);
+      Serial.printf("UPLINK old log deleted in %lu ms\n", (unsigned long)(millis() - t0));
+      return;
+    }
+  }
   struct Range { uint32_t from, to; };
   Range bk[24]; int nbk = 0;
   File b = SPIFFS.open("/msbk.bin", FILE_READ);
@@ -996,7 +1003,7 @@ static int hb_loop() {
   char ts[40], name[70];
   MSPayload::jsonName(the_mesh.getNodePrefs()->node_name, name, sizeof(name));
   drain_now = rtc_clock.getCurrentTime();
-  int budget = 3;
+  int budget = 1;   // records a pass (see bk_step)
   while (hb_n < HB_MAX && budget-- > 0) {
     uint32_t res;
     int k = MSJournal::next(hb_cur, true, want_hb, nullptr, r, 2, &res);

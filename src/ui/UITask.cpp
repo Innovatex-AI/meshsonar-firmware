@@ -212,10 +212,10 @@ MSMessage* UITask::findById(uint32_t id) {
 }
 
 // Message store writes go through the background writer (MSFsWriter, in order): appends, update records and the
-// compaction (the whole ring as one fresh file) never stall the main loop. The file size is tracked here.
-static int32_t s_msg_file = -1;
+// compaction (the whole ring as one fresh file) never stall the main loop. The file size is tracked here, from
+// loadStore on.
+static int32_t s_msg_file = 0;
 void UITask::persistAdd(const MSMessage& m) {
-  if (s_msg_file < 0) { File f = SPIFFS.open(MSG_PATH, FILE_READ); s_msg_file = f ? (int32_t)f.size() : 0; if (f) f.close(); }
   MSMsgSync::changed(m.id);
   if ((size_t)s_msg_file > MSG_FILE_MAX) { rewriteStore(); return; }   // m is in the ring
   uint8_t rec[1 + sizeof(MSMessage)];
@@ -271,7 +271,8 @@ void UITask::loadStore() {
     if (p.begin("msui", false)) { p.putUInt("msgstore", _store_id); p.end(); }
   };
   File f = SPIFFS.open(MSG_PATH, FILE_READ);
-  if (!f || f.size() == 0) { if (f) f.close(); new_store(); return; }
+  s_msg_file = f ? (int32_t)f.size() : 0;
+  if (s_msg_file == 0) { if (f) f.close(); new_store(); return; }
   MSMessage tmp;
   uint32_t max_id = 0;
   bool damaged = false;
@@ -391,7 +392,7 @@ void UITask::readTo(uint8_t kind, const uint8_t* key, uint32_t up_to, const void
     if (kind == 1) _reads[slot].key[0] = key[0]; else memcpy(_reads[slot].key, key, 6);
   }
   _reads[slot].last_read_id = top;
-  saveReads();
+  _reads_dirty_ms = millis() | 1;   // written a second later: reading on a phone can mark many chats at once
   _seq++;
 }
 
@@ -401,15 +402,19 @@ void UITask::markAllRead() {
   for (int i = 0; i < n; i++) markRead(c[i].kind, c[i].key);
 }
 
+// Through the background writer: done here, one mark waited for the storage while messages were being saved and held the
+// screen and the mesh for seconds.
 void UITask::saveReads() {
-  File f = SPIFFS.open(READ_PATH, FILE_WRITE);
-  if (!f) return;
-  f.write((const uint8_t*)&_nreads, sizeof(_nreads));
-  f.write((const uint8_t*)_reads, sizeof(ReadMark) * _nreads);
-  f.close();
+  uint8_t b[sizeof(_nreads) + sizeof(ReadMark) * 64];
+  memcpy(b, &_nreads, sizeof(_nreads));
+  memcpy(b + sizeof(_nreads), _reads, sizeof(ReadMark) * _nreads);
+  _reads_dirty_ms = MSFs::replace(READ_PATH, b, sizeof(_nreads) + sizeof(ReadMark) * _nreads) ? 0 : (millis() | 1);
 }
 
 void UITask::loadReads() {
+  // a power cut between removing the old file and renaming the new one leaves only the .tmp
+  char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", READ_PATH);
+  if (!SPIFFS.exists(READ_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, READ_PATH);
   File f = SPIFFS.open(READ_PATH, FILE_READ);
   if (!f) return;
   int n = 0;
@@ -1095,7 +1100,7 @@ void UITask::loop() {
   MSBoard::g_step = "tcp+inbox"; t = millis(); MSTcp::loop(); MSInbox::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
   MSBoard::g_step = "drive"; t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);
   if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
-  MSBoard::g_step = "save"; t = millis(); xSaveIfDue(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
+  MSBoard::g_step = "save"; t = millis(); xSaveIfDue(); if (_reads_dirty_ms && millis() - _reads_dirty_ms > 1000) saveReads(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
   MSBoard::g_step = "ui"; t = millis(); MSUI::loop(); MSBoard::secAdd(MSBoard::SEC_UI, millis() - t);
   prev_end = millis();
 }

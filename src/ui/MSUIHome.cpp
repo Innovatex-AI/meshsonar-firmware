@@ -40,6 +40,10 @@ static lv_obj_t* line(lv_obj_t* parent, const lv_font_t* f, uint32_t color, int 
 static lv_obj_t* h_body = nullptr;
 static lv_obj_t *h_time, *h_date, *h_place;
 static int h_clock_ok = -1;
+// the first of these texts that fits the label; the last one when none does (dots)
+static void set_first_fit(lv_obj_t* l, const lv_font_t* f, const char* a, const char* b, const char* c = nullptr) {
+  lbl_set(l, lbl_fits(l, f, a) ? a : !c || lbl_fits(l, f, b) ? b : c);
+}
 
 // nearest place, refreshed when the position moves
 static char near_text[64] = "";    // console / long form: "In Evanston, IL"
@@ -247,16 +251,18 @@ static void refresh_header() {
     lbl_set(h_time, buf);
     char mon[8]; strftime(mon, sizeof(mon), "%b", &lt);
     char wd[8]; strftime(wd, sizeof(wd), "%a", &lt);
-    if (clock_24) snprintf(buf, sizeof(buf), "%s, %s %d", wd, mon, lt.tm_mday);
-    else snprintf(buf, sizeof(buf), "%s %s, %s %d", lt.tm_hour < 12 ? "AM" : "PM", wd, mon, lt.tm_mday);
-    lbl_set(h_date, buf);
+    char full[32]; const char* ap = lt.tm_hour < 12 ? "AM" : "PM";
+    if (clock_24) { snprintf(full, sizeof(full), "%s, %s %d", wd, mon, lt.tm_mday); snprintf(buf, sizeof(buf), "%s %d", mon, lt.tm_mday); }
+    else { snprintf(full, sizeof(full), "%s %s, %s %d", ap, wd, mon, lt.tm_mday); snprintf(buf, sizeof(buf), "%s %s %d", ap, mon, lt.tm_mday); }
+    set_first_fit(h_date, &ms_font_15b, full, buf);
   } else lbl_set(h_date, "Clock not set");
   int busy = mx_busy_pct();
   if (near_short[0] && busy >= 0) snprintf(buf, sizeof(buf), "%s · ch busy %d%%", near_short, busy);
   else if (near_short[0]) snprintf(buf, sizeof(buf), "%s", near_short);
   else if (busy >= 0) snprintf(buf, sizeof(buf), "ch busy %d%%", busy);
   else snprintf(buf, sizeof(buf), "No position yet");
-  lbl_set(h_place, buf);
+  if (near_short[0]) set_first_fit(h_place, &ms_font_11, buf, near_short, strncmp(near_short, "near ", 5) == 0 ? near_short + 5 : near_short);
+  else lbl_set(h_place, buf);
 }
 
 static void card_chats() {
@@ -306,7 +312,7 @@ static void card_nodes(int nheard) {
   int hh = heard_last_hour(heard_buf, nheard), bi = -1;
   for (int i = 0; i < nheard; i++) if (heard_buf[i].name[0] && (bi < 0 || heard_buf[i].recv_timestamp > heard_buf[bi].recv_timestamp)) bi = i;
   if (bi >= 0) { fmt_age(age, sizeof(age), heard_buf[bi].recv_timestamp); snprintf(buf, sizeof(buf), "%d%s live · %s %s", hh, hh >= HEARD_MAX ? "+" : "", heard_buf[bi].name, age); }
-  else snprintf(buf, sizeof(buf), "%d live · none heard yet", hh);
+  else { snprintf(buf, sizeof(buf), "%d live · none heard yet", hh); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, "None heard yet"); }
   lbl_set(d.sub, buf);
   lbl_color(d.sub, hh ? C_TEXT : C_MUTED);
 }
@@ -347,7 +353,7 @@ static void card_radio() {
   snprintf(buf, sizeof(buf), "%.3f", pr->freq);
   big_set(d, buf, C_TEXT);
   snprintf(buf, sizeof(buf), "%g kHz", pr->bw);
-  if (d.right) lbl_set(d.right, buf);
+  if (d.right) set_first_fit(d.right, &ms_font_11, buf, "");
   int nf = MSRfTools::noiseNow();
   if (nf) snprintf(buf, sizeof(buf), "SF%d · NF %d", pr->sf, nf); else snprintf(buf, sizeof(buf), "SF%d · CR%d", pr->sf, pr->cr);
   lbl_set(d.sub, buf);
@@ -360,12 +366,12 @@ static void card_drive() {
   MSDrive::Stats st; MSDrive::stats(st);
   if (ds == MSDrive::IDLE) {
     big_set(d, "Off", C_MUTED);
-    if (st.pings) snprintf(buf, sizeof(buf), "Last: %lu pings · %lu heard", (unsigned long)st.pings, (unsigned long)st.heard);
-    else snprintf(buf, sizeof(buf), "Start one from the Drive tab");
+    if (st.pings) snprintf(buf, sizeof(buf), "%lu of %lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
+    else snprintf(buf, sizeof(buf), "Tap to start one");
   } else {
     snprintf(buf, sizeof(buf), "%s %u%%", ds == MSDrive::PAUSED ? "Paused" : "Driving", (unsigned)st.heard_pct);
     big_set(d, buf, ds == MSDrive::PAUSED ? C_AREA_RADIO : C_AREA_DRIVE);
-    snprintf(buf, sizeof(buf), "%lu pings · %lu heard", (unsigned long)st.pings, (unsigned long)st.heard);
+    snprintf(buf, sizeof(buf), "%lu of %lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
   }
   lbl_set(d.sub, buf);
 }
@@ -384,9 +390,11 @@ static void card_sonar() {
   else if (region) { col = C_AREA_DRIVE; state = "Hand off"; }
   else { col = C_AREA_RADIO; state = "No region"; }
   big_set(d, code && code[0] ? code : "No region", code && code[0] ? col : C_MUTED);
-  if (d.right) { lbl_set(d.right, state); lbl_color(d.right, col); }
+  bool narrow = !d.right || !lbl_fits(d.right, &ms_font_11, "Hand off");   // portrait: the state goes in the bottom line
+  if (d.right) { lbl_set(d.right, narrow ? "" : state); lbl_color(d.right, col); }
   const char* app = T->appConnected() ? "App linked" : "No app";
-  if (MSWifi::connected()) snprintf(buf, sizeof(buf), "Wi-Fi on · %s", app);
+  if (narrow && code && code[0]) snprintf(buf, sizeof(buf), "%s%s", state, T->appConnected() ? " · app" : MSWifi::connected() ? " · Wi-Fi" : "");
+  else if (MSWifi::connected()) snprintf(buf, sizeof(buf), "Wi-Fi on · %s", app);
   else snprintf(buf, sizeof(buf), "Wi-Fi %s · %s", MSWifi::enabled() ? "no link" : "off", app);
   lbl_set(d.sub, buf);
 }

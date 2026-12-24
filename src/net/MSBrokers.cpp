@@ -189,7 +189,7 @@ void loop() {
     if (!ok) {
       if (s.c) stop(s, nullptr);
       strcpy(s.state, !MSUplink::shareOn() ? "Paused: MeshSonar sharing is off" : !MSWifi::connected() ? "Waiting for Wi-Fi"
-                      : !MSUplink::regionKnown() ? "Waiting for the MeshSonar region" : "Waiting for the clock");
+                      : !MSUplink::regionKnown() ? "Waiting for a GPS fix" : "Waiting for the clock");
       continue;
     }
     if (s.c && s.gate && (s.up || s.ended || now - s.started_ms > HANDSHAKE_MAX_MS)) release_gate(s);

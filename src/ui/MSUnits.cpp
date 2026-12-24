@@ -36,7 +36,7 @@ bool metric() {
 }
 
 const char* prefName(Pref v) {
-  switch (v) { case US: return "Miles and feet"; case METRIC: return "Kilometres and metres"; default: return "Automatic"; }
+  switch (v) { case US: return "Miles and feet"; case METRIC: return "Kilometers and meters"; default: return "Automatic"; }
 }
 const char* shortPrefName() {
   if (s_pref == AUTO) return metric() ? "km (auto)" : "mi (auto)";

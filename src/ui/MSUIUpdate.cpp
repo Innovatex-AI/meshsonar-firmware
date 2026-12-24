@@ -364,7 +364,7 @@ void refresh_update(bool lists) {
   u_last_state = (int)s; u_last_prog = pr;
   const MSOta::Offer& o = MSOta::offer();
 
-  lv_label_set_text_fmt(u_sub, "MeshSonar %s · %s channel", MS_FW_VERSION, MSOta::beta() ? "beta" : "stable");
+  lv_label_set_text_fmt(u_sub, "MeshSonar %s · %s", MS_FW_VERSION, MSOta::beta() ? "beta" : "stable");
   char t[220];
   uint32_t vin = MSOta::validInSeconds();
   if (MSOta::pendingVerify())

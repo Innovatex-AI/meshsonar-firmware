@@ -147,7 +147,7 @@ int kmlHeader(char* out, size_t n, const DriveMeta& m) {
   W w(out, n);
   w.s("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>");
   title(w, m);
-  w.s("</name><description>Pings coloured by the best SNR of the repeats heard: green +5 dB or better, yellow -5 to +5 dB, "
+  w.s("</name><description>Pings colored by the best SNR of the repeats heard: green +5 dB or better, yellow -5 to +5 dB, "
       "red below -5 dB, grey heard nothing.</description>\n");
   for (int k = 0; k < 4; k++) {
     w.s("<Style id=\""); w.s(STYLE_ID[k]); w.s("\"><IconStyle><color>"); w.s(STYLE_COL[k]);

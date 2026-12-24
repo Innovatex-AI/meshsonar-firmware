@@ -71,7 +71,7 @@ const char* setName(uint8_t s) { static const char* n[] = { "Beacon", "Chart", "
 const char* setHint(uint8_t s) {
   static const char* n[] = { "Map pins. The tip is the exact spot; the outline is the status",
                              "Flight-chart symbols. Hexagon repeaters, ticks when heard today",
-                             "Bold discs in the status colour, a soft glow when heard today" };
+                             "Bold discs in the status color, a soft glow when heard today" };
   return s < SET_COUNT ? n[s] : "";
 }
 const char* showName(uint8_t s) { static const char* n[] = { "Name + hash", "Name", "Hash" }; return s < SHOW_COUNT ? n[s] : "?"; }

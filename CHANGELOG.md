@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.4.1 (2026-12-24): no more pauses while saving
+- The map keeps its coverage squares, repeaters and the region's driving rules over a restart. On a radio with a full file
+  system they were not saved and had to be downloaded again.
+- The screen and the mesh no longer stop for seconds while the radio saves something. Deleted data was only cleaned up when
+  a write needed the room. The radio now does that while it is idle.
+- The radio no longer runs out of memory and restarts while you use the screens. Every page kept its rows after you left
+  it, so the map, contacts, New chat and a busy channel one after the other used up the memory. A page now frees its rows
+  when you leave it, and a chat shows 50 messages at a time, with buttons for older and newer ones.
+- Turning Wi-Fi off while the radio was loading something could restart it. Fixed.
+- With the radio held upright, text is no longer cut off on Home, in page titles, on Device info, on the MeshSonar page
+  and in the Rx log.
+- A channel no longer shows the person button, which did nothing there.
+- Contacts: the search button says Find, and "Announced recently" counts only what the list shows.
+- Updates waits a moment for memory instead of giving up at once, and an old memory warning no longer stays on the page.
+- The packet log from before 0.4 is deleted. Everything in it that was still waiting moved to the new log long ago.
+
 ## 2.4.0 (2026-12-23): the radio and the phone show the same chats
 - With the MeshSonar app 1.0.26 or newer, the phone gets the radio's own message history: what you typed on the radio,
   what another phone already took, and when each message really arrived. Reading a chat on one marks it read on the other.
@@ -27,6 +43,7 @@
 - The battery percent follows the same curve as the app, between your own empty and full points.
 - "Confirm delivery twice" is now Direct message acks, 1 or 2, as in the app. Hints name the page a setting is really on.
 - Time zones: Atlantic, Newfoundland and Saskatchewan.
+- Install page: Erase and install asks for your map area first, with "No offline map" as a choice.
 - Install page: MeshSonar's graphite and orange, and the reminder to save a backup first when you come from other MeshCore
   firmware.
 - Built on MeshCore companion v1.19.0, unchanged.

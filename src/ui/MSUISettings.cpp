@@ -41,9 +41,12 @@ static uint8_t lock_hash[8]; static bool lock_set = false; static bool locked = 
 
 static const uint32_t TIMEOUTS[6] = { 30000, 60000, 120000, 300000, 600000, 0 };
 static const char* TIMEOUT_NAMES[6] = { "30 s", "1 min", "2 min", "5 min", "10 min", "Never" };
-static const char* TZ_NAMES[8] = { "Eastern", "Central", "Mountain", "Arizona", "Pacific", "Alaska", "Hawaii", "UTC" };
-static const char* TZ_RULES[8] = { "EST5EDT,M3.2.0,M11.1.0", "CST6CDT,M3.2.0,M11.1.0", "MST7MDT,M3.2.0,M11.1.0", "MST7",
-                                   "PST8PDT,M3.2.0,M11.1.0", "AKST9AKDT,M3.2.0,M11.1.0", "HST10", "UTC0" };
+static const char* TZ_NAMES[] = { "Eastern", "Central", "Mountain", "Arizona", "Pacific", "Alaska", "Hawaii", "UTC",
+                                  "Atlantic", "Newfoundland", "Saskatchewan" };   // the saved number is the place in this list: add at the end
+static const char* TZ_RULES[] = { "EST5EDT,M3.2.0,M11.1.0", "CST6CDT,M3.2.0,M11.1.0", "MST7MDT,M3.2.0,M11.1.0", "MST7",
+                                   "PST8PDT,M3.2.0,M11.1.0", "AKST9AKDT,M3.2.0,M11.1.0", "HST10", "UTC0",
+                                   "AST4ADT,M3.2.0,M11.1.0", "NST3:30NDT,M3.2.0,M11.1.0", "CST6" };
+static const int TZ_N = sizeof(TZ_NAMES) / sizeof(TZ_NAMES[0]);
 
 // ------------------------------------------------------------------ stored settings
 static void save_settings() {
@@ -96,6 +99,7 @@ static bool clk_manual_pending = false;
 // however long the radio was off, until GPS, the phone app or Wi-Fi corrects it). Settings > Clock sets it by hand.
 static void clock_save(uint32_t t) { Preferences p; if (p.begin("msui", false)) { p.putUInt("clkt", t); p.end(); } }
 bool clock_set() { return rtc_clock.getCurrentTime() >= T2025; }
+bool clockTrusted() { return clock_set() && (clk_src == CS_GPS || clk_src == CS_NTP || clk_src == CS_APP || clk_src == CS_MANUAL); }
 const char* clock_source() {
   if (!clock_set()) return "Not set";
   switch (clk_src) {
@@ -121,19 +125,27 @@ void clock_watch(uint32_t now) {
     else if (t >= T2025) clk_src = CS_EST;
     saved_ms = now ? now : 1;
   } else if (clk_manual_pending) {
+    int32_t by = (int32_t)(t - (last_t + (now - last_ms) / 1000));
+    bool was = clockTrusted();
     clk_manual_pending = false; clk_src = CS_MANUAL; clock_save(t); saved_ms = now ? now : 1;
     Serial.printf("CLOCK set by hand: %lu\n", (unsigned long)t);
+    if (T && (by > 5 || by < -5)) T->clockMoved(by, was);
   } else {
     int32_t drift = (int32_t)(t - (last_t + (now - last_ms) / 1000));
     if (drift > 5 || drift < -5) {
+      bool was = clockTrusted();
       if (ntp && !ntp_was) clk_src = CS_NTP;
       else if (gps) clk_src = CS_GPS;
       else if (T && T->appConnected()) clk_src = CS_APP;
       else clk_src = CS_MESH;
       Serial.printf("CLOCK set by %s (moved %ld s)\n", clock_source(), (long)drift);
+      if (T) T->clockMoved(drift, was);
     } else if (ntp && !ntp_was && t >= T2025) clk_src = CS_NTP;
   }
   if (gps_since && now - gps_since > 10000 && t >= T2025 && clk_src != CS_GPS) clk_src = CS_GPS;
+  static bool trusted = false;
+  if (T && !trusted && clockTrusted()) T->clockMoved(0, false);   // it was right all along: the times are good
+  trusted = clockTrusted();
   if (t >= T2025 && now - saved_ms > 60000UL) { clock_save(t); saved_ms = now ? now : 1; }
   ntp_was = ntp; last_ms = now ? now : 1; last_t = t;
 }
@@ -162,7 +174,7 @@ void settings_load() {
   if (p.begin("msui", true)) {
     screen_timeout_ms = p.getUInt("scrto", 120000);
     channel_banners = p.getBool("chbn", true);
-    tz_idx = p.getUChar("tz", 0) % 8;
+    tz_idx = p.getUChar("tz", 0) % TZ_N;
     lock_set = p.getBool("lset", false);
     if (p.getBytesLength("lhash") == 8) p.getBytes("lhash", lock_hash, 8);
     batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", 4150);
@@ -375,7 +387,7 @@ static void st_cb(lv_event_t* e) {
       if (!imu()->isOk()) setRotation((rotation() + 1) % 4, true);
       else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
       break;
-    case 3: tz_idx = (tz_idx + 1) % 8; apply_time_zone(); save_settings(); break;
+    case 3: tz_idx = (tz_idx + 1) % TZ_N; apply_time_zone(); save_settings(); break;
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done); return;
     case 5: T->setBle(!T->bleOn()); break;
     case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done); return;

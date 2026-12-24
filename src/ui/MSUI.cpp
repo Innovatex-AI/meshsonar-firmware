@@ -1594,6 +1594,24 @@ enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
        I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
 static lv_obj_t* i_v[I_COUNT];
 
+// one button that shows or hides what is under it (Device info, Sharing): "> Technical" / "v Technical"
+static void fold_cb(lv_event_t* e) {
+  lv_obj_t* b = (lv_obj_t*)lv_event_get_target(e); lv_obj_t* in = (lv_obj_t*)lv_event_get_user_data(e);
+  bool open = lv_obj_has_flag(in, LV_OBJ_FLAG_HIDDEN);
+  if (open) lv_obj_remove_flag(in, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(in, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_t* l = lv_obj_get_child(b, 0);
+  char t[48]; snprintf(t, sizeof(t), "%s%s", open ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, lv_label_get_text(l) + strlen(LV_SYMBOL_RIGHT));
+  lv_label_set_text(l, t);
+}
+static lv_obj_t* fold(lv_obj_t* body, int w, const char* closed_text, int gap) {
+  lv_obj_t* b = button(body, w, 34, C_SURF_HI, C_TEXT, closed_text, nullptr, nullptr);
+  lv_obj_t* in = box(body, w, LV_SIZE_CONTENT, NONE);
+  flex(in, LV_FLEX_FLOW_COLUMN, gap, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_add_flag(in, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_event_cb(b, fold_cb, LV_EVENT_CLICKED, in);
+  return in;
+}
+
 static void info_back(lv_event_t* e) { (void)e; nav_back(); }
 
 static void build_info() {
@@ -1607,9 +1625,14 @@ static void build_info() {
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 4, 0);
   int iw = SW - 12;
-  fact_caption(body, "RADIO");
   lv_obj_t* g = fact_grid(body, iw);
   i_v[I_NAME] = fact(g, F_WIDE, "Name");               i_v[I_KEY] = fact(g, F_WIDE, "Public key");
+  i_v[I_FW] = fact(g, F_HALF, "Firmware");   i_v[I_CORE] = fact(g, F_HALF, "MeshCore");
+  i_v[I_BATT] = fact(g, F_HALF, "Battery");            i_v[I_UP] = fact(g, F_HALF, "Uptime");
+  button(body, iw, 34, C_SURF_HST, C_TEXT, "Sensors and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
+  body = fold(body, iw, LV_SYMBOL_RIGHT " Technical", 4);
+  fact_caption(body, "RADIO");
+  g = fact_grid(body, iw);
   i_v[I_FREQ] = fact(g, F_HALF, "Frequency");          i_v[I_MOD] = fact(g, F_HALF, "kHz · SF · CR");
   i_v[I_TX] = fact(g, F_HALF, "TX power");             i_v[I_AIR] = fact(g, F_HALF, "Airtime");
   i_v[I_NOISE] = fact(g, F_HALF, "Noise floor");       i_v[I_LAST] = fact(g, F_HALF, "Last packet");
@@ -1618,19 +1641,16 @@ static void build_info() {
   i_v[I_BLE] = fact(g, F_HALF, "Bluetooth");           i_v[I_APP] = fact(g, F_HALF, "Phone app");
   i_v[I_WIFI] = fact(g, F_HALF, "Wi-Fi");              i_v[I_IP] = fact(g, F_HALF, "IP address");
   i_v[I_WEB] = fact(g, F_FULL, "Web page (upload code)");
-  i_v[I_UPLINK] = fact(g, F_HALF, "MeshSonar uplink"); i_v[I_OWNER] = fact(g, F_HALF, "MeshSonar account");
+  i_v[I_UPLINK] = fact(g, F_HALF, "MeshSonar uplink"); i_v[I_OWNER] = fact(g, F_HALF, "Account");
   i_v[I_DRIVEKEY] = fact(g, F_FULL, "Drive upload (driver key)");
   fact_caption(body, "DEVICE");
   g = fact_grid(body, iw);
   i_v[I_BOARD] = fact(g, F_FULL, "Board");
-  i_v[I_FW] = fact(g, F_HALF, "MeshSonar firmware");   i_v[I_CORE] = fact(g, F_HALF, "MeshCore");
-  i_v[I_BATT] = fact(g, F_HALF, "Battery");            i_v[I_UP] = fact(g, F_HALF, "Uptime");
-  i_v[I_RAM] = fact(g, F_WIDE, "Internal RAM free · largest block"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
-  i_v[I_FLASH] = fact(g, F_WIDE, "Flash storage (SPIFFS)"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
+  i_v[I_RAM] = fact(g, F_WIDE, "RAM free · largest"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
+  i_v[I_FLASH] = fact(g, F_WIDE, "Storage"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
   i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temperature");
-  i_v[I_RESTART] = fact(g, F_WIDE, "Last restart");    i_v[I_LOOP] = fact(g, F_WIDE, "Slowest screen update");
-  button(body, iw, 34, C_SURF_HST, C_TEXT, "Sensor readings and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
+  i_v[I_RESTART] = fact(g, F_WIDE, "Last restart");    i_v[I_LOOP] = fact(g, F_WIDE, "Slowest update");
   fact_caption(body, "CONTACTS AND MESSAGES");
   g = fact_grid(body, iw);
   i_v[I_CONTACTS] = fact(g, F_HALF, "Contacts");       i_v[I_HEARD1H] = fact(g, F_HALF, "Heard recently");
@@ -1745,7 +1765,7 @@ static void refresh_info() {
 // Wi-Fi page: MSUIWifi.cpp (build_wifi, refresh_wifi)
 
 // ------------------------------------------------------------------ MeshSonar page: sharing switches and the on-device analyzer
-static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap, *s_note;
+static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap;
 static lv_obj_t *s_brk_lbl[2], *s_brk_sub[2];   // "Also share with" (MSBrokers slots)
 
 static void sonar_back(lv_event_t* e) { (void)e; if (settings_return == P_SONAR) settings_return = -1; nav_back(); }
@@ -1768,8 +1788,39 @@ static void build_sonar() {
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 6, 0);
   static const char* titles[3] = { "Log packets heard", "Share packets", "GPS track" };
+  // Share packets and the numbers people look at; the rest is under Advanced (2.4.4)
+  lv_obj_t* top = box(body, SW - 12, LV_SIZE_CONTENT, NONE), *adv;
+  flex(top, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  s_state = label(body, &ms_font_11, C_ON_ACCENT_CT, "");
+  lv_obj_set_width(s_state, SW - 12);
+  lv_label_set_long_mode(s_state, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_bg_color(s_state, C(C_ACCENT_CT), 0);
+  lv_obj_set_style_bg_opa(s_state, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(s_state, 8, 0);
+  lv_obj_set_style_pad_all(s_state, 6, 0);
+
+  lv_obj_t* grid = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
+  flex(grid, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  s_chart_cap = label(body, &ms_font_11, C_MUTED, "Per hour, last 24 h");
+  lv_obj_t* chart = card(body, SW - 12, 64);
+  int bw = (SW - 12 - 12) / 24;
+  for (int i = 0; i < 24; i++) {
+    s_bars[i] = box(chart, bw - 2, 2, i == 23 ? C_ACCENT : C_CHART_BAR, 1);
+    lv_obj_set_pos(s_bars[i], 6 + i * bw, 58);
+  }
+  adv = fold(body, SW - 12, LV_SYMBOL_RIGHT " Advanced", 6);
+  lv_obj_t* grid2 = box(adv, SW - 12, LV_SIZE_CONTENT, NONE);
+  flex(grid2, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  const int cols = 2, w = (SW - 12 - 5) / 2;   // four across cut the captions beside the rail
+  static const char* caps[8] = { "Heard 1 h", "Heard total", "Sent 1 h", "To upload", "Repeaters 1 h", "Best SNR", "Log", "GPS points" };
+  for (int i = 0; i < 8; i++) {
+    bool main = i == 0 || i == 2 || i == 3 || i == 4;
+    lv_obj_t* t = card(main ? grid : grid2, w, 40);
+    lv_obj_t* cl = label(t, &ms_font_11, C_MUTED, caps[i]); lv_obj_align(cl, LV_ALIGN_TOP_LEFT, 7, 2);
+    s_stat[i] = label(t, &ms_font_15b, C_TEXT, "0"); lv_obj_align(s_stat[i], LV_ALIGN_BOTTOM_LEFT, 7, -2);
+  }
   for (int i = 0; i < 3; i++) {
-    lv_obj_t* c = card(body, SW - 12, 42);
+    lv_obj_t* c = card(i == 1 ? top : adv, SW - 12, 42);
     pressable(c);
     lv_obj_add_event_cb(c, sonar_toggle, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     s_sw_lbl[i] = label(c, &ms_font_13, C_TEXT, titles[i]);
@@ -1778,14 +1829,14 @@ static void build_sonar() {
     s_sw_sub[i] = label(c, &ms_font_11, C_MUTED, "");
     lv_obj_set_width(s_sw_sub[i], SW - 100); lv_label_set_long_mode(s_sw_sub[i], LV_LABEL_LONG_DOT);
     lv_obj_align(s_sw_sub[i], LV_ALIGN_BOTTOM_LEFT, 10, -4);
-    lv_obj_t* pill = box(c, 62, 22, C_SURF_HI, 11);
+    lv_obj_t* pill = box(c, 72, 22, C_SURF_HI, 11);
     lv_obj_align(pill, LV_ALIGN_RIGHT_MID, -8, 0);
     label(pill, &ms_font_11, C_TEXT, "");
     lv_obj_center(lv_obj_get_child(pill, 0));
   }
   // extra observer brokers (MSBrokers): Off until picked; live packets + status, same region as MeshSonar
   for (int i = 0; i < MSBrokers::slots(); i++) {
-    lv_obj_t* c = card(body, SW - 12, 42);
+    lv_obj_t* c = card(adv, SW - 12, 42);
     pressable(c);
     lv_obj_add_event_cb(c, [](lv_event_t* e) {
       static int slot; slot = (int)(intptr_t)lv_event_get_user_data(e);
@@ -1804,33 +1855,6 @@ static void build_sonar() {
     lv_obj_set_width(s_brk_sub[i], SW - 40); lv_label_set_long_mode(s_brk_sub[i], LV_LABEL_LONG_DOT);
     lv_obj_align(s_brk_sub[i], LV_ALIGN_BOTTOM_LEFT, 10, -4);
   }
-  s_state = label(body, &ms_font_11, C_ON_ACCENT_CT, "");
-  lv_obj_set_width(s_state, SW - 12);
-  lv_label_set_long_mode(s_state, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_bg_color(s_state, C(C_ACCENT_CT), 0);
-  lv_obj_set_style_bg_opa(s_state, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(s_state, 8, 0);
-  lv_obj_set_style_pad_all(s_state, 6, 0);
-
-  lv_obj_t* grid = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(grid, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  int cols = portrait() ? 2 : 4, w = (SW - 12 - (cols - 1) * 5) / cols;
-  static const char* caps[8] = { "Heard 1 h", "Heard total", "Sent 1 h", "To upload", "Repeaters 1 h", "Best SNR", "Log", "GPS points" };
-  for (int i = 0; i < 8; i++) {
-    lv_obj_t* t = card(grid, w, 40);
-    lv_obj_t* cl = label(t, &ms_font_11, C_MUTED, caps[i]); lv_obj_align(cl, LV_ALIGN_TOP_LEFT, 7, 2);
-    s_stat[i] = label(t, &ms_font_15b, C_TEXT, "0"); lv_obj_align(s_stat[i], LV_ALIGN_BOTTOM_LEFT, 7, -2);
-  }
-  s_chart_cap = label(body, &ms_font_11, C_MUTED, "Packets heard per hour, last 24 h");
-  lv_obj_t* chart = card(body, SW - 12, 64);
-  int bw = (SW - 12 - 12) / 24;
-  for (int i = 0; i < 24; i++) {
-    s_bars[i] = box(chart, bw - 2, 2, i == 23 ? C_ACCENT : C_CHART_BAR, 1);
-    lv_obj_set_pos(s_bars[i], 6 + i * bw, 58);
-  }
-  s_note = label(body, &ms_font_11, C_MUTED, "");
-  lv_obj_set_width(s_note, SW - 12);
-  lv_label_set_long_mode(s_note, LV_LABEL_LONG_WRAP);
 }
 
 static void refresh_sonar() {
@@ -1853,15 +1877,14 @@ static void refresh_sonar() {
   }
   MSUplink::Stats st; MSUplink::getStats(st);
   if (MSUplink::shareMode() == MSUplink::SHARE_HANDOFF && !MSUplink::mqttConnected())
-    lv_label_set_text_fmt(s_state, "Hand off: kept in the log and uploaded by the MeshSonar app over Bluetooth, or in a short burst every 15 min on Wi-Fi. %lu to upload.",
-                          (unsigned long)MSUplink::pendingCount());
+    lv_label_set_text(s_state, "The MeshSonar app uploads what this radio hears. On Wi-Fi it uploads by itself every 15 min.");
   else if (MSUplink::shareOn() && !MSWifi::connected())
-    lv_label_set_text(s_state, "Sharing is on. The radio uploads when it is on Wi-Fi; until then everything is kept in its log.");
+    lv_label_set_text(s_state, "Waiting for Wi-Fi. Packets are kept until then.");
   else if (MSUplink::shareOn())
     lv_label_set_text_fmt(s_state, "%s%s%s · as observer %02X%02X%02X%02X", MSUplink::stateText(),
                           MSUplink::regionKnown() ? " · region " : "", MSUplink::iata(),
                           the_mesh.self_id.pub_key[0], the_mesh.self_id.pub_key[1], the_mesh.self_id.pub_key[2], the_mesh.self_id.pub_key[3]);
-  else lv_label_set_text(s_state, "Sharing is off. Turn it on to send what this radio hears to MeshSonar (raw packets, signal, time).");
+  else lv_label_set_text(s_state, "Off. Turn it on to send what this radio hears to MeshSonar.");
   char v[24];
   lv_label_set_text_fmt(s_stat[0], "%lu", (unsigned long)st.heard_hour);
   lv_label_set_text_fmt(s_stat[1], "%lu", (unsigned long)st.heard_total);
@@ -1879,11 +1902,7 @@ static void refresh_sonar() {
     lv_obj_set_height(s_bars[i], bh);
     lv_obj_set_y(s_bars[i], 58 - bh + 2);
   }
-  lv_label_set_text_fmt(s_chart_cap, "Packets heard per hour, last 24 h (peak %u)", mx);
-  if (MSUplink::backlogMax() < 7200)
-    lv_label_set_text(s_note, "To upload = packets heard while sharing was on that have not reached MeshSonar yet. They are kept on the radio, even through power-off. Up to 1 hour old they go up now; older ones wait for the MeshSonar server update (kept up to 7 days).");
-  else
-    lv_label_set_text(s_note, "To upload = packets heard while sharing was on that have not reached MeshSonar yet. They are kept on the radio, even through power-off, and sent when it is online, up to 7 days old.");
+  lv_label_set_text_fmt(s_chart_cap, "Per hour, last 24 h (peak %u)", mx);
 }
 
 // ------------------------------------------------------------------ refresh

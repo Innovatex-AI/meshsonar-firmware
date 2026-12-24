@@ -15,8 +15,8 @@ dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/
     <board>/<channel>.json                   update feed read by the radio (MSOta)
     <board>/<channel>-update.json            ESP Web Tools manifest: bootloader + partitions + boot_app0 + app, never
                                              erases: keeps nvs, spiffs and the map, from MeshSonar or stock MeshCore
-    <board>/<channel>-install.json           ESP Web Tools manifest: bootloader + partitions + boot_app0 + app + the default
-                                             map pack (erases); the page's area picker rewrites both to add a region's pack
+    <board>/<channel>-install.json           ESP Web Tools manifest: bootloader + partitions + boot_app0 + app (erases);
+                                             the page's area picker rewrites both to add a region's pack
     <board>/partitions.json                  offset and size of the maps partition (for the area picker)
     <board>/<version>/meshsonar-<board>-<version>.bin              app image (the over-the-air file)
     <board>/<version>/meshsonar-<board>-<version>-bootloader.bin
@@ -343,11 +343,11 @@ def main() -> None:
     ap.add_argument("--no-build", action="store_true", help="use the existing .pio builds")
     ap.add_argument("--base-url", default=DEFAULT_BASE, help="where dist/firmware is served (default %(default)s)")
     ap.add_argument("--dist", default=str(ROOT / "dist"))
-    ap.add_argument("--map-pack", default=str(ROOT / "assets" / "maps" / "cmh-20261108-slim.msmp"),
-                    help="MSMP base map for the static manifests when --map-dir has none ('' = none; default %(default)s)")
+    ap.add_argument("--map-pack", default="",
+                    help="MSMP base map for the static manifests when --map-dir has none (default: none, the page asks for an area)")
     ap.add_argument("--map-dir", default=str(ROOT / "dist" / "maps") if (ROOT / "dist" / "maps" / "index.json").exists() else "",
                     help="region packs + index.json/index.txt from tools/regionpacks.py ('' = none; default %(default)s)")
-    ap.add_argument("--default-region", default="cmh", help="region pack in the static manifests (default %(default)s)")
+    ap.add_argument("--default-region", default="", help="region pack in the static manifests (default: none, the page asks for an area)")
     ap.add_argument("--site", help="copy dist/firmware here (the website's public/firmware)")
     a = ap.parse_args()
 

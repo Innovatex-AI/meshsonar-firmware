@@ -39,6 +39,7 @@ select{font:inherit;color:var(--text);background:var(--surf-hi);border:1px solid
 .btns .wide{grid-column:1/-1}
 .warn{border-left:3px solid var(--warn);padding:2px 0 2px 12px;margin:12px 0}
 pre.notes{white-space:pre-wrap;background:var(--surf-hi);border-radius:8px;padding:10px 12px;margin:10px 0 0;font:13px/1.5 "IBM Plex Mono",ui-monospace,Menlo,monospace}
+#areainfo.ask{color:var(--warn)}
 .files{font-size:12.5px;color:var(--muted);word-break:break-all;margin-top:10px}
 ol{padding-left:22px}li{margin:6px 0}
 esp-web-install-button{display:block}
@@ -112,12 +113,12 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
   <ol>
     <li>Use a computer with <b>Chrome</b> or <b>Edge</b>.</li>
     <li>Plug the radio in with a USB-C cable that carries <b>data</b> (some cables only charge; if nothing shows up, try another cable).</li>
-    <li>Pick your <b>area</b> under "Offline map for your area" (or press <b>Use my location</b>).</li>
+    <li>Pick your <b>area</b> under "Offline map for your area" (or press <b>Use my location</b>). Choose <b>No offline map</b> if you don't want one.</li>
     <li>Press <b>Install and keep my data</b> for your board. Only a radio that never ran MeshCore needs <b>Erase and install</b>.</li>
     <li>Pick the port in the browser's list: <code>USB JTAG/serial debug unit</code> (on a Mac <code>cu.usbmodem…</code>) and press Connect.</li>
     <li><b>No port in the list?</b> Hold the radio's <b>BOOT</b> button (also labelled PRG or USER), tap <b>RST</b> (reset), let go of BOOT, then press the button again.</li>
     <li>Wait for "Installation complete" (about a minute), then press <b>RST</b> on the radio or unplug it and plug it back in.</li>
-    <li>The touch screen needs no calibration. If taps feel too eager or too slow, change <b>Settings &gt; Touch sensitivity</b>.</li>
+    <li>The touch screen needs no calibration. If taps feel too eager or too slow, change <b>Settings &gt; Display &gt; Touch sensitivity</b>.</li>
     <li>Pair your phone over Bluetooth with PIN <code>000000</code>, or the PIN you set (shown in Settings &gt; Phone and Wi-Fi). Coming from
       MeshCore, remove the radio from your phone's Bluetooth list first, then pair it again.</li>
   </ol>
@@ -201,7 +202,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
         <li>Wardrive mode adds a GPS point every 15 seconds.</li>
         <li>Offline log: everything it hears is kept in its own 1.5 MB log with the region it was heard in, and is only cleared once MeshSonar or the phone app confirms it, so a drive across regions uploads each part to the right place.</li>
         <li>Home shows your MeshSonar region's numbers: repeaters and companions active today, packets in 24 hours.</li>
-        <li>Settings &gt; MeshSonar region: one region for Home, the map and repeater names (automatic, or a code you set). <b>Refresh region data</b> pulls repeater names and positions, coverage and the figures at once, and it refreshes by itself every 6 hours on Wi-Fi.</li>
+        <li>Settings &gt; MeshSonar &gt; Region: one region for Home, the map and repeater names (automatic, or a code you set). <b>Refresh region data</b> pulls repeater names and positions, coverage and the figures at once, and it refreshes by itself every 6 hours on Wi-Fi.</li>
       </ul>
     </section>
     <section>
@@ -253,9 +254,9 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
   var chan = document.getElementById('chan'), host = document.getElementById('boards');
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  // ---- offline map area (maps/index.json from tools/regionpacks.py). The board's static manifests carry the default
-  // pack (Columbus) in "erase" only; with an area picked, both get a manifest made here (a blob: URL, which ESP Web Tools
-  // reads with absolute part URLs) that writes that region's pack instead, or no pack.
+  // ---- offline map area (maps/index.json from tools/regionpacks.py). The board's static manifests carry no
+  // map. With an area picked, both buttons get a manifest made here (a blob: URL, which ESP Web Tools reads with absolute
+  // part URLs) that also writes that region's pack. "Erase and install" asks for an area, or "No offline map", first.
   var area = document.getElementById('area'), near = document.getElementById('near'), info = document.getElementById('areainfo');
   var mapsBase = new URL(MS.base + 'maps/', location.href).toString(), regions = [], KEEP = '-keep', NONE = '-none';
   function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
@@ -280,10 +281,11 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
     area.value = keep && (keep === KEEP || keep === NONE || region(keep)) ? keep : KEEP;
   }
   function areaInfo() {
+    info.classList.remove('ask');
     var r = region(area.value);
     info.textContent = r ? 'Installing writes the ' + r.name + ' map (' + (r.size / 1048576).toFixed(1) + ' MB, zoom ' + r.zmin + ' to ' + r.zmax +
       '). Map data © OpenStreetMap contributors (ODbL).' : area.value === NONE ? 'Installing writes no map: the radio shows the online map on Wi-Fi only.' :
-      'No area picked: a map already on the radio stays. Erase and install writes the Columbus, Ohio map.';
+      'No area picked: a map already on the radio stays.';
   }
   area.onchange = function () { store('ms-area', area.value); areaInfo(); render(); };
   near.onclick = function () {
@@ -303,7 +305,10 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
     fillAreas(null, null);
     var s = stored('ms-area'); if (s && (s === NONE || region(s))) area.value = s;
     areaInfo(); render();
-  }).catch(function () { document.getElementById('mapcard').hidden = true; });
+  }).catch(function () {   // no list of maps: installing still works, without a map
+    fillAreas(null, null); area.value = NONE; render();
+    document.getElementById('mapcard').hidden = true;
+  });
 
   // the board's manifest with the map part swapped for the picked area (null = use the static file as it is)
   var made = {};
@@ -341,8 +346,21 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
       '<span slot="not-allowed" class="unsup">Installing only works on the https:// page.</span>';
     return b;
   }
+  // "Erase and install" with no area picked yet: goes to the area list and says what to do there
+  function askArea() {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn btn-update';
+    b.innerHTML = 'Erase and install<small>New radio, or start over. Pick an area first</small>';
+    b.onclick = function () {
+      info.textContent = 'Pick your area, or "No offline map", then press Erase and install again.';
+      info.classList.add('ask');
+      document.getElementById('mapcard').scrollIntoView({ block: 'center' });
+      area.focus({ preventScroll: true });
+    };
+    return b;
+  }
   function render() {
-    var c = chan.value;
+    var c = chan.value, ask = (!area.value || area.value === KEEP) && 'serial' in navigator;
     host.innerHTML = '';
     MS.boards.forEach(function (bd) {
       var dir = MS.base + bd.slug + '/';
@@ -358,8 +376,8 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
       var pk = region(area.value);
       btns.appendChild(button(dir + c + '-update.json', 'btn-install', 'Install and keep my data',
         'For a radio running MeshCore or MeshSonar' + (pk ? '. Writes the ' + pk.code + ' map' : '')));
-      btns.appendChild(button(dir + c + '-install.json', 'btn-update', 'Erase and install',
-        'New radio, or start over' + (pk ? '. Writes the ' + pk.code + ' map' : area.value === NONE ? '' : '. Writes the Columbus map')));
+      btns.appendChild(ask ? askArea() : button(dir + c + '-install.json', 'btn-update', 'Erase and install',
+        'New radio, or start over' + (pk ? '. Writes the ' + pk.code + ' map' : area.value === NONE ? '. Writes no map' : '')));
       var ra = region(area.value);
       if (ra) {
         var mb = button(dir + c + '-update.json', 'btn-map', 'Write map: ' + esc(ra.name),

@@ -839,7 +839,7 @@ static void st_tile_values() {
     const MSNetStats::Data& d = MSNetStats::data();
     const char* code = d.code[0] ? d.code : MSUplink::iata();
     uint32_t w = MSUplink::pendingCount();   // what is waiting, and why when it is held (2.1.0)
-    if (code && code[0] && !MSUplink::regionKnown()) snprintf(b, sizeof(b), "%s · %lu wait for GPS", code, (unsigned long)w);
+    if (code && code[0] && !MSUplink::regionKnown()) snprintf(b, sizeof(b), "%s · needs GPS", code);
     else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · %lu waiting", code, (unsigned long)w);
     else if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
   } else snprintf(b, sizeof(b), "Sharing off");

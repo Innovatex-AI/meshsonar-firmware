@@ -175,6 +175,8 @@ static void nt_row(lv_obj_t* body, int id, const char* title, int test_ev = -1) 
   pressable(r);
   lv_obj_add_event_cb(r, nt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   lv_obj_t* l = label(r, &ms_font_13, C_TEXT, title);
+  int room = SW - 12 - 10 - (test_ev >= 0 ? 50 : 10) - lv_text_get_width("Off", 3, &ms_font_13, 0) - 8;
+  if (lv_text_get_width(title, strlen(title), &ms_font_13, 0) > room) lv_obj_set_style_text_font(l, &ms_font_11, 0);   // Large text
   lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
   nv[id] = label(r, &ms_font_13, C_ACCENT, "");
   if (test_ev >= 0) {
@@ -186,7 +188,7 @@ static void nt_row(lv_obj_t* body, int id, const char* title, int test_ev = -1) 
 
 void build_notify() {
   lv_obj_t* p = pages[P_NOTIFY] = make_page(true);
-  header(p, "Sounds and quiet hours", notify_back, nullptr, nullptr, nullptr);
+  header(p, "Sounds", notify_back, nullptr, nullptr, nullptr);
   lv_obj_t* body = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);

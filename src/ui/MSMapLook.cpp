@@ -69,7 +69,7 @@ void pickSet(uint8_t s) {
 
 const char* setName(uint8_t s) { static const char* n[] = { "Beacon", "Chart", "Pulse" }; return s < SET_COUNT ? n[s] : "?"; }
 const char* setHint(uint8_t s) {
-  static const char* n[] = { "Pins, the outline is the status",
+  static const char* n[] = { "Pins, outline is status",
                              "Flight-chart symbols",
                              "Discs in the status color" };
   return s < SET_COUNT ? n[s] : "";

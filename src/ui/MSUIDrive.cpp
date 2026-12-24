@@ -290,7 +290,7 @@ static void drive_sheet_fill() {
     lv_obj_set_style_pad_hor(kl2, 8, 0); lv_obj_set_width(kl2, SW - 16); lv_label_set_long_mode(kl2, LV_LABEL_LONG_WRAP);
   }
   // the states a driver needs to see plainly: inside the home zone, GPS fix too old to ping, the last two-way check
-  if (lv.in_home) list_row(d_list, LV_SYMBOL_HOME, C_SURF_HI, C_BEACON, "Home zone", "You are inside it: no pings or uploads here", nullptr);
+  if (lv.in_home) list_row(d_list, LV_SYMBOL_HOME, C_SURF_HI, C_BEACON, "Home zone", "No pings or uploads here", nullptr);
   if (on && lv.fix_old) list_row(d_list, LV_SYMBOL_GPS, C_SURF_HI, C_BEACON, "GPS fix is old", "Pings wait for a fix less than 5 s old", nullptr);
   if (lv.tw_state) {
     char tw[80], age[16] = "";
@@ -329,13 +329,13 @@ static void drive_sheet_fill() {
   };
   snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
   fmt_dist_m(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
-  snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping, longer while repeats arrive", a);
+  snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping", a);
   row(3, LV_SYMBOL_WIFI, "Upload while driving", "To MeshSonar over Wi-Fi", s.upload_live ? "On" : "Off");
   snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving and on Wi-Fi", a);
-  row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "After each ping: how well a repeater hears you", s.two_way ? "On" : "Off");
+  row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "How well a repeater hears you", s.two_way ? "On" : "Off");
   if (s.home_radius_m) fmt_dist_m(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
-  row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads near home (set where you are now)", a);
-  row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Mapped in the last few days: a quiet check of nearby repeaters, no flood. Gaps get a full ping", s.smart ? "On" : "Off");
+  row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads around where you are now", a);
+  row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Full pings only where the map has gaps", s.smart ? "On" : "Off");
 
   // upload and the radio's own MeshSonar driver key
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
@@ -350,11 +350,10 @@ static void drive_sheet_fill() {
   if (us.last && *us.last) { lv_obj_t* ll = label(d_list, &ms_font_11, C_MUTED, us.last); lv_obj_set_style_pad_hor(ll, 8, 0); }
   // drive exports (CSV, GPX, KML) on the radio's web page: MSWebDrives.cpp
   if (MSWeb::isOpen() && MSWeb::running() && MSWifi::connected()) {
-    snprintf(a, sizeof(a), "Exports: open http://%s/drives on Wi-Fi", MSWifi::ip().c_str());
-    snprintf(b, sizeof(b), "Code %s · CSV, GPX, KML · closes after %u min idle", MSWeb::code(), (unsigned)MSWeb::minutesLeft());
-    list_row(d_list, LV_SYMBOL_DOWNLOAD, C_ACCENT_CT, C_ON_ACCENT_CT, a, b, nullptr);
+    snprintf(b, sizeof(b), "Open http://%s/drives on this Wi-Fi. Code %s", MSWifi::ip().c_str(), MSWeb::code());
+    list_row(d_list, LV_SYMBOL_DOWNLOAD, C_ACCENT_CT, C_ON_ACCENT_CT, "Export drives", b, nullptr);
   } else if (MSWifi::connected()) {
-    lv_obj_t* r = list_row(d_list, LV_SYMBOL_DOWNLOAD, C_SURF_HI, C_TEXT, "Export drives", "Tap to open the radio's web page (CSV, GPX, KML)", nullptr);
+    lv_obj_t* r = list_row(d_list, LV_SYMBOL_DOWNLOAD, C_SURF_HI, C_TEXT, "Export drives", "CSV, GPX or KML, from the radio's web page", nullptr);
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)10);
   } else {
     lv_obj_t* el = label(d_list, &ms_font_11, C_MUTED, "Exports (CSV, GPX, KML): join Wi-Fi, then tap Export drives here");
@@ -1248,6 +1247,7 @@ static void hist_fill() {
     if (di.id == MSDrive::driveId()) snprintf(b, sizeof(b), "%s · %u pings · %d rptrs", mi, (unsigned)di.pings, MSDrive::repeaterCount());
     else snprintf(b, sizeof(b), "%s · %u pings", mi, (unsigned)di.pings);
     lv_obj_t* s = label(row, &ms_font_11, C_MUTED, b);
+    if (tx(b, &ms_font_11) > w - 62) { snprintf(b, sizeof(b), "%s · %u pings", mi, (unsigned)di.pings); lv_label_set_text(s, b); }
     lv_obj_set_size(s, w - 62, lh(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT); lv_obj_set_pos(s, 54, 4 + lh(&ms_font_13));
     char u[40]; uint32_t uc;
     if (di.synced) { snprintf(u, sizeof(u), "uploaded"); uc = C_GOOD; }

@@ -196,5 +196,8 @@ int cellAt(const CovCell* c, int n, int res, double lat, double lon) {
   return best >= 0 && bd <= lim ? best : -1;
 }
 bool cellCovered(const CovCell& c) { return c.pings > 0 && c.heard_pct >= 50; }
+bool cellRecent(const CovCell& c, uint32_t now, uint32_t days) {
+  return c.heard_pct > 0 && c.last && (c.last >= now || now - c.last <= days * 86400UL);
+}
 
 }  // namespace MSDriveExport

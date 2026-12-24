@@ -433,7 +433,7 @@ static const char* fetch_json(const char* url, JRows& rows, char* buf, int bufn)
 static void do_overlay() {
   uint32_t t0 = millis();
   load_region();
-  if (!slug[0]) { strcpy(ov_state, "No MeshSonar region set (Map options)"); ov_ok = false; return; }
+  if (!slug[0]) { strcpy(ov_state, "No MeshSonar region set (Map layers)"); ov_ok = false; return; }
   if (!MSWifi::connected()) { strcpy(ov_state, "No Wi-Fi: showing saved data"); return; }
   if (!alloc_overlay() || ps_free() < PSRAM_RESERVE + 60 * 1024) {
     snprintf(ov_state, sizeof(ov_state), "Not enough free memory (%u KB)", (unsigned)(ps_free() / 1024)); ov_ok = false; return;
@@ -556,7 +556,7 @@ bool fetchOverlays(double flat, double flon) {
   if (!ov_loaded) loadCache();
   load_region();
   ov_try = millis();
-  if (!slug[0]) { strcpy(ov_state, "No MeshSonar region set (Map options)"); return false; }
+  if (!slug[0]) { strcpy(ov_state, "No MeshSonar region set (Map layers)"); return false; }
   if (!MSWifi::connected()) { strcpy(ov_state, "No Wi-Fi: showing saved data"); return false; }
   focus_lat = (float)flat; focus_lon = (float)flon;
   ov_want = true;

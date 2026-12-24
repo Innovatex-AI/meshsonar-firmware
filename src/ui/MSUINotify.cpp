@@ -158,8 +158,8 @@ static void nt_cb(lv_event_t* e) {
     case 2: flash_on = !flash_on; break;
     case 3: case 4: case 5: case 6: case 7: case 8: ev_mask ^= 1 << (id - 3); break;
     case 9: quiet_on = !quiet_on; break;
-    case 10: snprintf(b, sizeof(b), "%02u:%02u", quiet_start / 60, quiet_start % 60); promptText("Quiet hours start (HH:MM)", b, qs_done); return;
-    case 11: snprintf(b, sizeof(b), "%02u:%02u", quiet_end / 60, quiet_end % 60); promptText("Quiet hours end (HH:MM)", b, qe_done); return;
+    case 10: snprintf(b, sizeof(b), "%02u:%02u", quiet_start / 60, quiet_start % 60); promptText("Quiet hours start (HH:MM)", b, qs_done, true); return;
+    case 11: snprintf(b, sizeof(b), "%02u:%02u", quiet_end / 60, quiet_end % 60); promptText("Quiet hours end (HH:MM)", b, qe_done, true); return;
   }
   save();
   refresh_page(P_NOTIFY, false);
@@ -175,6 +175,8 @@ static void nt_row(lv_obj_t* body, int id, const char* title, int test_ev = -1) 
   pressable(r);
   lv_obj_add_event_cb(r, nt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   lv_obj_t* l = label(r, &ms_font_13, C_TEXT, title);
+  int room = SW - 12 - 10 - (test_ev >= 0 ? 50 : 10) - lv_text_get_width("Off", 3, &ms_font_13, 0) - 8;
+  if (lv_text_get_width(title, strlen(title), &ms_font_13, 0) > room) lv_obj_set_style_text_font(l, &ms_font_11, 0);   // Large text
   lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
   nv[id] = label(r, &ms_font_13, C_ACCENT, "");
   if (test_ev >= 0) {
@@ -186,7 +188,7 @@ static void nt_row(lv_obj_t* body, int id, const char* title, int test_ev = -1) 
 
 void build_notify() {
   lv_obj_t* p = pages[P_NOTIFY] = make_page(true);
-  header(p, "Sounds and quiet hours", notify_back, nullptr, nullptr, nullptr);
+  header(p, "Sounds", notify_back, nullptr, nullptr, nullptr);
   lv_obj_t* body = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
@@ -208,7 +210,7 @@ void refresh_notify(bool lists) {
   else if (buzz_fitted) lv_label_set_text_fmt(nv[0], "Fitted (GPIO %d)", MSBuzzer::pin());
   else lv_label_set_text(nv[0], "Not fitted");
   lv_label_set_text(nv[1], buzzer_usable() ? VOL[volume & 3] : "-");
-  lv_label_set_text(nv[2], buzzer_usable() ? (flash_on ? "On" : "Off") : "On (no buzzer)");
+  lv_label_set_text(nv[2], buzzer_usable() ? (flash_on ? "On" : "Off") : "On");   // no buzzer: always on
   for (int i = 0; i < NE_COUNT; i++) lv_label_set_text(nv[3 + i], (ev_mask & (1 << i)) ? "On" : "Off");
   lv_label_set_text(nv[9], quiet_on ? "On" : "Off");
   lv_label_set_text_fmt(nv[10], "%02u:%02u", quiet_start / 60, quiet_start % 60);

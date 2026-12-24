@@ -1172,18 +1172,15 @@ static void opts_fill() {
     lv_obj_t* r = list_row(m_opts_list, tag, on ? C_ACCENT_CT : C_SURF_HI, on ? C_ON_ACCENT_CT : C_MUTED, title, sub, on ? "On" : "Off");
     lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   };
-  if (PACK.isOpen()) snprintf(sub, sizeof(sub), "Offline pack %s (zoom %d-%d)%s", PACK.name(), PACK.minZoom(), PACK.maxZoom(),
-                              opt.online ? ", MeshSonar map over Wi-Fi where it has no tiles" : " only: zoom stays within the pack");
-  else snprintf(sub, sizeof(sub), "%s", opt.online ? "No pack loaded: MeshSonar map over Wi-Fi" : "No pack loaded and online map off");
-  lv_obj_t* r = list_row(m_opts_list, LV_SYMBOL_IMAGE, C_SURF_HI, C_TEXT, opt.online ? "Map tiles: pack, then online" : "Map tiles: offline pack only", sub,
-                         opt.online ? (MSWifi::connected() ? "Wi-Fi" : "No Wi-Fi") : nullptr);
-  lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)0);
-  row(1, LV_SYMBOL_GPS, opt.markers, "Contacts and repeaters", "Your contacts that have a position. Tap one for details");
-  row(2, LV_SYMBOL_WIFI, opt.pulses, "Traffic pulses", "Rings where packets are sent, heard, delivered and repeated");
-  row(3, "Cov", opt.coverage, "MeshSonar coverage", "Signal from drives: green strong, yellow fair, red weak or no reply");
-  row(4, "Rpt", opt.rpts, "MeshSonar repeaters", "Repeater locations known to MeshSonar for the region");
-  row(9, "Aa", opt.places, "Town names", "Where the map has no names of its own (online tiles, outside the pack). GeoNames");
-  row(5, LV_SYMBOL_LOOP, opt.follow, "Follow my position", "Keeps you in the center until you drag the map");
+  if (PACK.isOpen()) snprintf(sub, sizeof(sub), "%s%s", PACK.name(), opt.online ? " + Wi-Fi" : " only");
+  else snprintf(sub, sizeof(sub), "%s", !opt.online ? "Off, and no map pack loaded" : MSWifi::connected() ? "Over Wi-Fi" : "Needs Wi-Fi");
+  row(0, LV_SYMBOL_IMAGE, opt.online, "Online map", sub);
+  row(1, LV_SYMBOL_GPS, opt.markers, "Contacts", "Those with a position");
+  row(2, LV_SYMBOL_WIFI, opt.pulses, "Traffic pulses", "Rings as packets move");
+  row(3, "Cov", opt.coverage, "Coverage", "Green strong, red weak");
+  row(4, "Rpt", opt.rpts, "Repeaters", "In your region");
+  row(9, "Aa", opt.places, "Town names", "If the map has none");
+  row(5, LV_SYMBOL_LOOP, opt.follow, "Follow me", "Until you drag the map");
   // Icons and names: the same choices as the Style tab on meshsonar.com and Layers > Appearance in the apps (tap to change)
   {
     using namespace MSMapLook;
@@ -1192,30 +1189,30 @@ static void opts_fill() {
       lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
     };
     pick(20, LV_SYMBOL_IMAGE, "Icons", setHint(look.set), setName(look.set));
-    pick(21, "Sz", "Icon size", "Small, medium, large or extra large symbols", sizeName(look.icon));
-    pick(22, "#", "Names show", "The hash (first byte of the key) and the name, or one of them", showName(look.show));
-    pick(23, "Aa", "Name style", look.style == STYLE_PILL ? "The name on a dark rounded tag" : look.style == STYLE_OUTLINE ? "The name with a dark outline, nothing behind it" : "Capitals with an outline, like a flight chart", styleName(look.style));
-    pick(24, "Ff", "Name font", "IBM Plex Sans, Plex Mono or the radio's standard font", fontName(look.font));
-    pick(25, "Cc", "Name color", "White, gray, warm, or the node's status color", inkName(look.ink));
-    pick(26, "Tt", "Name size", "Small, medium or large names", sizeName(look.name));
-    pick(27, LV_SYMBOL_REFRESH, "Reset icons and names", "Beacon pins, Name + hash on a pill, Plex Sans, white, medium", nullptr);
+    pick(21, "Sz", "Icon size", "S, M, L or XL", sizeName(look.icon));
+    pick(22, "#", "Names show", "What stands by an icon", showName(look.show));
+    pick(23, "Aa", "Name style", look.style == STYLE_PILL ? "On a dark tag" : look.style == STYLE_OUTLINE ? "With a dark outline" : "Capitals with an outline", styleName(look.style));
+    pick(24, "Ff", "Name font", "The font of the names", fontName(look.font));
+    pick(25, "Cc", "Name color", "Status: the icon's color", inkName(look.ink));
+    pick(26, "Tt", "Name size", "S, M or L", sizeName(look.name));
+    pick(27, LV_SYMBOL_REFRESH, "Reset icon style", "Back to the first look", nullptr);
   }
   {
     int np = MSDrive::pointCount();
     MSDrive::State st = MSDrive::state();
-    if (st == MSDrive::RUNNING) snprintf(sub, sizeof(sub), "Drive running: %d points. Green heard, red not heard, amber waiting", np);
-    else if (np > 0) snprintf(sub, sizeof(sub), "Last drive: %d points. Green heard, red not heard, amber waiting", np);
-    else snprintf(sub, sizeof(sub), "Your drive's route and pings (start one from the Drive tab)");
+    if (st == MSDrive::RUNNING) snprintf(sub, sizeof(sub), "%d points, this drive", np);
+    else if (np > 0) snprintf(sub, sizeof(sub), "%d points, last drive", np);
+    else snprintf(sub, sizeof(sub), "Route and pings");
     row(8, LV_SYMBOL_SHUFFLE, opt.trail, "Drive trail", sub);
   }
   snprintf(sub, sizeof(sub), "%s", MSMapNet::region()[0] ? MSMapNet::region() : "not set");
-  r = list_row(m_opts_list, LV_SYMBOL_EDIT, C_SURF_HI, C_TEXT, "MeshSonar region", sub, nullptr);
+  lv_obj_t* r = list_row(m_opts_list, LV_SYMBOL_EDIT, C_SURF_HI, C_TEXT, "MeshSonar region", sub, nullptr);
   lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)6);
   if (MSMapNet::overlayFetchedAt()) { fmt_age(age, sizeof(age), MSMapNet::overlayFetchedAt()); snprintf(sub, sizeof(sub), "%s · data from %s ago", MSMapNet::overlayState(), age); }
   else snprintf(sub, sizeof(sub), "%s", MSMapNet::overlayState());
-  r = list_row(m_opts_list, LV_SYMBOL_DOWNLOAD, C_SURF_HI, C_TEXT, MSMapNet::overlayBusy() ? "Getting MeshSonar data..." : "Get MeshSonar data now", sub, nullptr);
+  r = list_row(m_opts_list, LV_SYMBOL_DOWNLOAD, C_SURF_HI, C_TEXT, MSMapNet::overlayBusy() ? "Updating..." : "Update map data", sub, nullptr);
   lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)7);
-  snprintf(sub, sizeof(sub), "%u online tiles this boot (%u KB) · %d cache slots", (unsigned)MSMapNet::tilesFetched(), (unsigned)(MSMapNet::tileBytes() / 1024), PACK.slotCount());
+  snprintf(sub, sizeof(sub), "%u tiles, %u KB since restart", (unsigned)MSMapNet::tilesFetched(), (unsigned)(MSMapNet::tileBytes() / 1024));
   list_row(m_opts_list, LV_SYMBOL_LIST, C_SURF_HI, C_MUTED, "Map data", sub, nullptr);
 }
 
@@ -1389,7 +1386,7 @@ void build_map() {
   lv_obj_t* hdr = box(m_opts, SW, 34, C_SURF);
   lv_obj_t* hb = button(hdr, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, opts_close, nullptr);
   lv_obj_align(hb, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* ht = label(hdr, &ms_font_15b, C_TEXT, "Map options"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);
+  lv_obj_t* ht = label(hdr, &ms_font_15b, C_TEXT, "Map layers"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);
   m_opts_list = scroll_list(m_opts, SW, CH() - 34);
   lv_obj_set_pos(m_opts_list, 0, 34);
   lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN);

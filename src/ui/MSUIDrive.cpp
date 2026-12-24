@@ -998,9 +998,9 @@ static void stats_tick() {
     if (nc_covered_cells > 0 && nc_heard > 0) {
       float pct = nc_heard * 100.0f / nc_covered_cells;
       snprintf(b, sizeof(b), pct < 10 ? "+%.1f%% area" : "+%.0f%% area", pct);
-    } else snprintf(b, sizeof(b), "%s", nc ? "not on MeshSonar" : "all covered");
+    } else snprintf(b, sizeof(b), "%s", nc ? "not on the map" : "all covered");
     set_fig(sc_val[3], sc_sub[3], a, nc ? C_ACCENT : C_TEXT, b);
-  } else set_fig(sc_val[3], sc_sub[3], "—", C_MUTED, MSMapNet::overlayBusy() ? "map data loading" : "no coverage data");
+  } else set_fig(sc_val[3], sc_sub[3], "—", C_MUTED, MSMapNet::overlayBusy() ? "loading" : "no data");
   if (MSDrive::version() == s_ver) return;
   s_ver = MSDrive::version();
   analyse();

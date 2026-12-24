@@ -18,4 +18,8 @@ namespace MSFs {
   uint32_t pending();                                          // jobs waiting
   uint32_t dropped();                                          // jobs refused (queue full or no memory)
   uint32_t slowestMs();                                        // slowest job, for "prof"
+  // SPIFFS only marks deleted data. With no empty blocks left, every write first has to clean up, which held the radio for
+  // seconds. So the same task cleans up while it has no jobs, one block at a time, until IDLE_FREE bytes are ready to write.
+  static const uint32_t IDLE_FREE = 384 * 1024;
+  void idleStats(uint32_t* ready, uint32_t* steps, uint32_t* slowest_ms);   // bytes known ready, blocks cleaned, slowest step
 }

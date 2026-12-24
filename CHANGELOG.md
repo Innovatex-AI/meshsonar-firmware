@@ -7,8 +7,8 @@
   a write needed the room. The radio now does that while it is idle.
 - Opening a busy channel no longer restarts the radio. All its messages were drawn at once, which could use up the memory.
   A chat now shows 50 messages, with buttons for older and newer ones.
-- Upright, nothing on the screens is cut off that matters: the date, place and sharing state on Home, page titles, Device
-  info, the MeshSonar page and the Rx log.
+- With the radio held upright, text is no longer cut off on Home, in page titles, on Device info, on the MeshSonar page
+  and in the Rx log.
 - Updates waits a moment for memory instead of giving up at once, and an old memory warning no longer stays on the page.
 - The packet log from before 0.4 is deleted. Everything in it that was still waiting moved to the new log long ago.
 

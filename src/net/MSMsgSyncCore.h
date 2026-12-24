@@ -104,8 +104,10 @@ struct Item {
 
 bool sameMessage(const Item& stored, const Item& staged);
 // Puts the staged messages the radio does not have among the stored ones by time; the stored ones keep their order.
-// `add` is reordered. out: room for `keep` items, the newest ones. Returns how many are in out, `added` of them new;
-// added 0: nothing to do.
+// `add` is reordered. out: room for n_have + n_add items; `keep` of them stay. As when a message comes in, a full radio
+// lets the oldest channel or deleted messages go before a chat (contacts, rooms, command replies, notes), as long as
+// there are fewer than CHAT_KEEP of those. Returns how many are in out, `added` of them new; added 0: nothing to do.
+static const int CHAT_KEEP = 200;
 int mergePlan(const Item* have, int n_have, Item* add, int n_add, int keep, Item* out, int& added);
 // The read mark of one chat after a merge, as an index in `out` (-1: none). was: its mark before (an old id).
 int mergeMark(const Item* out, int n, uint8_t conv, const uint8_t key[6], uint32_t was);

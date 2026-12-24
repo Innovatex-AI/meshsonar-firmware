@@ -7,6 +7,9 @@
   deleted on the radio does not come back while the radio still remembers it.
 - When a phone app sets the time and the radio's clock was already right, the clock now counts as set by the phone.
   Before, the times of received messages stayed marked as unsure.
+- A Bluetooth link could move only a few frames every four seconds although the phone was right beside the radio, so
+  contacts and messages took minutes. The radio now notices that, puts Bluetooth before its own Wi-Fi and asks the phone
+  for another connection timing. The console command `ble` shows the link.
 
 ## 2.4.2: every question and line readable
 - A question above the keyboard is shown whole. PINs, times, voltages and the frequency open the number keys.

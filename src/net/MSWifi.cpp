@@ -318,7 +318,8 @@ static void ntp_check() {
 
 void loop() {
   if (!en) {
-    if (s_off_at && millis() - s_off_at > 30000) { s_off_at = 0; WiFi.mode(WIFI_OFF); }
+    // signed: "| 1" can put s_off_at 1 ms ahead, and unsigned that read as 49 days, so the driver went off at once
+    if (s_off_at && (int32_t)(millis() - s_off_at) > 30000) { s_off_at = 0; WiFi.mode(WIFI_OFF); }
     return;
   }
   uint32_t now = millis();

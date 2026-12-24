@@ -887,7 +887,7 @@ static void join_hashtag_done(const char* typed) {
   toast("Channel joined", name, -1);
   open_thread(1, key, name);
 }
-static void join_cb(lv_event_t* e) { (void)e; promptText("Hashtag channel to join, e.g. your town", "#", join_hashtag_done); }
+static void join_cb(lv_event_t* e) { (void)e; promptText("Hashtag channel to join, like your town", "#", join_hashtag_done); }
 
 static char pc_name[32];
 static void private_key_done(const char* hex) {
@@ -926,7 +926,7 @@ void build_newchat() {
 
 void refresh_newchat() {
   lv_obj_clean(nc_list);
-  lv_obj_t* r1 = list_row(nc_list, "#", C_ACCENT_CT, C_ON_ACCENT_CT, "Join a hashtag channel", "Public, like #hiking", nullptr);
+  lv_obj_t* r1 = list_row(nc_list, "#", C_ACCENT_CT, C_ON_ACCENT_CT, "Join a #channel", "Public, like #hiking", nullptr);
   lv_obj_add_event_cb(r1, join_cb, LV_EVENT_CLICKED, nullptr);
   lv_obj_t* r2 = list_row(nc_list, LV_SYMBOL_EYE_CLOSE, C_SURF_HI, C_TEXT, "Add a private channel", "Name and secret key", nullptr);
   lv_obj_add_event_cb(r2, private_cb, LV_EVENT_CLICKED, nullptr);
@@ -953,7 +953,7 @@ void refresh_newchat() {
     char tg[4], sub[48], age[12];
     if (ci.type == ADV_TYPE_ROOM) snprintf(tg, sizeof(tg), "RM"); else snprintf(tg, sizeof(tg), "%c%c", ci.name[0] ? ci.name[0] : '?', ci.name[1] && ci.name[1] != ' ' ? ci.name[1] : ' ');
     fmt_age(age, sizeof(age), ci.lastmod);
-    snprintf(sub, sizeof(sub), "%s%s · %s", ci.fav ? LV_SYMBOL_OK " " : "", type_name(ci.type), ci.path ? "path known" : "no path");
+    snprintf(sub, sizeof(sub), "%s%s · %s", ci.fav ? LV_SYMBOL_OK " " : "", type_name(ci.type), ci.path ? "has path" : "no path");
     lv_obj_t* r = list_row(nc_list, tg, C_SURF_HST, ci.type == ADV_TYPE_ROOM ? C_ACCENT : C_TEXT, ci.name, sub, age);
     lv_obj_add_event_cb(r, nc_contact_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }

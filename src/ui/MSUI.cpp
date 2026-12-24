@@ -575,6 +575,8 @@ static void show_page(Page p, bool push) {
   cur_page = p;
   release_pages();
   refresh_page(p, true);
+  // the first pass over fresh Settings rows left a long value on top of its name until the next refresh: do that one now
+  if (p == P_SETTINGS) lv_async_call([](void*) { if (cur_page == P_SETTINGS) refresh_settings(); }, nullptr);
 }
 
 bool ui_mem_low() { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 90 * 1024; }
@@ -857,7 +859,8 @@ static void update_status() {
   if (MSDrive::state() == MSDrive::RUNNING) {
     // the engine's running totals (before: every point of the drive was copied out of PSRAM once a second)
     uint32_t pings = 0, heard = 0; MSDrive::totals(pings, heard);
-    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS "%s %lu/%lu", portrait() ? "" : " DRIVE", (unsigned long)heard, (unsigned long)pings);   // held upright there is no room for the word
+    if (portrait() && font_large) strcpy(buf, LV_SYMBOL_GPS);   // no room for the count either: the mark alone
+    else snprintf(buf, sizeof(buf), LV_SYMBOL_GPS "%s %lu/%lu", portrait() ? "" : " DRIVE", (unsigned long)heard, (unsigned long)pings);   // held upright there is no room for the word
   } else buf[0] = 0;
   status_set(status_drive, buf);
   int p = batt_pct();

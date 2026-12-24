@@ -311,7 +311,7 @@ static void drive_sheet_fill() {
       MSDrive::Repeater rp; if (!MSDrive::repeaterAt(i, rp)) break;
       const char* nm = rpt_name(rp.hex);
       snprintf(a, sizeof(a), "%s", nm ? nm : rp.hex);
-      snprintf(b, sizeof(b), "%u ping%s · best %.1f dB%s%s", rp.count, rp.count == 1 ? "" : "s", rp.best_snr4 / 4.0f, nm ? " · " : "", nm ? rp.hex : "");
+      snprintf(b, sizeof(b), "%u ping%s · best %.1f dB%s%s", rp.count, rp.count == 1 ? "" : "s", rp.best_snr4 / 4.0f, nm && !portrait() ? " · " : "", nm && !portrait() ? rp.hex : "");   // the key too where there is room
       list_row(d_list, "RPT", C_SURF_HI, C_BEACON, a, b, nullptr);
     }
   }
@@ -330,8 +330,8 @@ static void drive_sheet_fill() {
   snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
   fmt_dist_m(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
   snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping", a);
-  row(3, LV_SYMBOL_WIFI, "Upload while driving", "To MeshSonar over Wi-Fi", s.upload_live ? "On" : "Off");
-  snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving and on Wi-Fi", a);
+  row(3, LV_SYMBOL_WIFI, "Live upload", "While driving, on Wi-Fi", s.upload_live ? "On" : "Off");
+  snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving", a);
   row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "How well a repeater hears you", s.two_way ? "On" : "Off");
   if (s.home_radius_m) fmt_dist_m(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
   row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads around where you are now", a);
@@ -364,21 +364,6 @@ static void drive_sheet_fill() {
     lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; MSDrive::newKey(); drive_sheet_fill(); }, LV_EVENT_CLICKED, nullptr);
   }
 
-  // past drives, newest first
-  int nd = MSDrive::driveCount();
-  if (nd > 0) {
-    cap("Drives on this radio");
-    for (int i = 0; i < nd && i < 12; i++) {
-      MSDrive::DriveInfo di; if (!MSDrive::driveAt(i, di)) break;
-      char when[24] = "?";
-      if (di.start > 1700000000UL) { time_t tt = di.start; struct tm lt; localtime_r(&tt, &lt); strftime(when, sizeof(when), (clock_24 ? "%a %b %d %H:%M" : "%a %b %d %I:%M %p"), &lt); }
-      snprintf(a, sizeof(a), "%s%s", di.label[0] ? di.label : when, di.running ? " (now)" : "");
-      fmt_dur(d2, sizeof(d2), di.end > di.start ? di.end - di.start : 0);
-      snprintf(b, sizeof(b), "%u pings · %u%% heard · %s", (unsigned)di.pings, di.heard_pct, d2);
-      list_row(d_list, di.synced ? LV_SYMBOL_OK : LV_SYMBOL_UPLOAD, di.synced ? C_ACCENT_CT : C_SURF_HI, di.synced ? C_ON_ACCENT_CT : C_MUTED, a, b,
-               di.synced ? "uploaded" : "to upload");
-    }
-  }
   lv_obj_update_layout(d_list);
   lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF);
 }
@@ -1335,6 +1320,7 @@ void drive_ui_build(lv_obj_t* page) {
   for (int i = 0; i < TAB_N; i++) {
     d_tabs[i] = button(tr, tw, th - 4, C_AREA_DRIVE, C_MUTED, TN[i], tab_cb, (void*)(intptr_t)i);   // the Map tab's green
     lv_obj_set_style_radius(d_tabs[i], (th - 4) / 2, 0);
+    if (lv_text_get_width(TN[i], strlen(TN[i]), &ms_font_13, 0) + 6 > tw) lv_obj_set_style_text_font(lv_obj_get_child(d_tabs[i], 0), &ms_font_11, 0);   // Large text
     lv_obj_set_pos(d_tabs[i], 4 + i * (tw + 4), 2);
   }
   // panels (Live's map is the Map page's view, placed by map_set_viewport)

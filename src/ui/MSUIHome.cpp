@@ -372,6 +372,8 @@ static void card_drive() {
     else snprintf(buf, sizeof(buf), "Tap to start one");
   } else {
     snprintf(buf, sizeof(buf), "%s %u%%", ds == MSDrive::PAUSED ? "Paused" : "Driving", (unsigned)st.heard_pct);
+    if (lv_text_get_width(buf, strlen(buf), &ms_font_15b, 0) > d.w - 2 * BORDER_W - 14)   // Large text, held upright
+      snprintf(buf, sizeof(buf), "%s", ds == MSDrive::PAUSED ? "Paused" : "Driving");
     big_set(d, buf, ds == MSDrive::PAUSED ? C_AREA_RADIO : C_AREA_DRIVE);
     snprintf(buf, sizeof(buf), "%lu of %lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
   }

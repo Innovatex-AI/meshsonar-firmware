@@ -368,14 +368,18 @@ void build_wifi() {
 
 static void cur_line(char* b, size_t n) {
   if (MSWifi::connected())
+  {
     snprintf(b, n, "%s · %s", signal_word(MSWifi::rssi()), MSWifi::ip().c_str());
+    char* sp = strstr(b, " signal ");   // held upright with Large text the address has to stay whole
+    if (sp && portrait() && font_large) memmove(sp, sp + 7, strlen(sp + 7) + 1);
+  }
   else snprintf(b, n, "%s", MSWifi::stateText());
 }
 static void phone_line(char* b, size_t n) {
   if (MSWeb::busy()) snprintf(b, n, "Receiving a map pack... %d %%", MSWeb::progress());
   else if (MSTcp::clientConnected()) snprintf(b, n, "App connected · %s", MSTcp::clientAddress());
   else if (MSWeb::isOpen()) snprintf(b, n, "Web page open · code %s", MSWeb::code());
-  else snprintf(b, n, "Maps, backups, updates");
+  else snprintf(b, n, "Maps and backups");
 }
 
 static void rebuild(bool on, bool conn, bool joining, int n_saved, const MSWifi::SavedInfo* si) {
@@ -429,6 +433,7 @@ static void rebuild(bool on, bool conn, bool joining, int n_saved, const MSWifi:
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 13, 0);
     lv_obj_t* t = label(r, &ms_font_13, C_TEXT, "Phone or computer");
     lv_obj_set_size(t, SW - 12 - 40 - 30, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lbl_set_fit(t, &ms_font_13, &ms_font_11, "Phone or computer");
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 40, 5);
     w_phone_sub = label(r, &ms_font_11, C_MUTED, b);
     lv_obj_set_size(w_phone_sub, SW - 12 - 40 - 30, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(w_phone_sub, LV_LABEL_LONG_DOT);

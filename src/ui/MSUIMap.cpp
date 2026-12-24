@@ -1718,6 +1718,8 @@ bool mapConsole(const char* cmd, const char* arg) {
     else {
       Serial.printf("MAPOV region=%s busy=%d ok=%d cells=%d rpts=%d fetched_at=%lu state=\"%s\" err=\"%s\"\n", MSMapNet::region(), MSMapNet::overlayBusy(),
                     MSMapNet::overlayOk(), MSMapNet::cellCount(), MSMapNet::rptCount(), (unsigned long)MSMapNet::overlayFetchedAt(), MSMapNet::overlayState(), MSMapNet::lastError());
+      { const MSDriveRules::Rules r = MSMapNet::driveRules();
+        Serial.printf("MAPOV rules floods=%u/h fresh=%u days forced=%u scope=\"%s\"\n", r.floods_per_hour, r.fresh_days, r.forced, r.scope); }
       for (int i = 0; i < MSMapNet::rptCount() && i < 3; i++) {
         const MSMapNet::Rpt& r = MSMapNet::rpts()[i];
         Serial.printf("  rpt %d %s %.5f %.5f status=%d\n", i, r.name, r.lat_e6 / 1e6, r.lon_e6 / 1e6, r.status);

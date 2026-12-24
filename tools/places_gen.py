@@ -6,7 +6,7 @@ Download cities15000.zip (or the unzipped cities15000.txt) and run:
 
     python3 tools/places_gen.py cities15000.zip src/ui/MSPlacesData.h
 
-Only rows with country code US or CA are kept. Each place is stored as latitude and longitude in 1/100 degree (int16, about
+Only rows with country code US or CA are kept, without the neighborhoods of Canadian cities. Each place is stored as latitude and longitude in 1/100 degree (int16, about
 1 km), an offset into one blob of ASCII names (GeoNames' asciiname column) and an index into the state code table
 (the two-letter postal code: GeoNames' admin1 code for the US, looked up in CA_PROVINCE for Canada). Rows are sorted by latitude so the radio can
 search only a band around its own position.
@@ -62,6 +62,8 @@ def main():
         state = c[10].strip().upper()
         if c[8] == "CA":
             state = CA_PROVINCE.get(state, "")
+            if c[7] == "PPLX":   # a part of a city: "near Ottawa", not "near Centretown"
+                continue
         if not name or len(state) != 2:
             continue
         lat, lon = float(c[4]), float(c[5])

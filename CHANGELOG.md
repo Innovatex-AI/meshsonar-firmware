@@ -5,6 +5,9 @@
   system they were not saved and had to be downloaded again.
 - The screen and the mesh no longer stop for seconds while the radio saves something. Deleted data was only cleaned up when
   a write needed the room. The radio now does that while it is idle.
+- Upright, nothing on the screens is cut off that matters: the date, place and sharing state on Home, page titles, Device
+  info, the MeshSonar page and the Rx log.
+- Updates waits a moment for memory instead of giving up at once, and an old memory warning no longer stays on the page.
 - The packet log from before 0.4 is deleted. Everything in it that was still waiting moved to the new log long ago.
 
 ## 2.4.0 (2026-12-23): the radio and the phone show the same chats

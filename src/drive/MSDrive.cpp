@@ -605,7 +605,7 @@ bool start(const char* label) {
   trail_n = 0; stopping = false; listening = false; metres_to_go = -1; air_i = 0; memset(air, 0, sizeof(air));
   tw_state = 0; fix_old = false; at_home = false;
   flood_next = false; last_disc_ms = 0; s_disc = s_disc_miss = 0;
-  MSUplink::setTapForced(true);   // echoes reach us even with "Log what this radio hears" off
+  MSUplink::setTapForced(true);   // echoes reach us even with "Log packets heard" off
   st = RUNNING;
   last_live_up = millis();
   set_status(joining ? "Joining #wardriving" : "Driving");

@@ -202,6 +202,15 @@ bool lbl_set(lv_obj_t* l, const char* t) {
   lv_label_set_text(l, t);
   return true;
 }
+bool lbl_fits(lv_obj_t* l, const lv_font_t* f, const char* t) {
+  return (int)lv_text_get_width(t, strlen(t), f, 0) <= (int)lv_obj_get_style_width(l, 0);
+}
+void lbl_set_fit(lv_obj_t* l, const lv_font_t* f, const lv_font_t* small, const char* t) {
+  if (!l) return;
+  const lv_font_t* want = lbl_fits(l, f, t) ? f : small;
+  if (lv_obj_get_style_text_font(l, 0) != want) lv_obj_set_style_text_font(l, want, 0);
+  lbl_set(l, t);
+}
 void lbl_color(lv_obj_t* l, uint32_t c) {
   if (!l) return;
   lv_color_t want = C(c);
@@ -601,6 +610,7 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   if (lv_font_get_line_height(&ms_font_15b) + lv_font_get_line_height(&ms_font_11) > 33) {
     lv_obj_set_style_text_font(t, &ms_font_13, 0); lv_obj_set_height(t, lv_font_get_line_height(&ms_font_13));
   }
+  if ((int)lv_text_get_width(title, strlen(title), &ms_font_15b, 0) > SW - 52) lv_obj_set_style_text_font(t, &ms_font_13, 0);   // a long title in portrait
   if (title_out) *title_out = t;
   if (sub_out) *sub_out = s;
   return h;
@@ -1513,7 +1523,7 @@ static void build_info() {
   lv_obj_t* p = pages[P_INFO] = make_page(true);
   lv_obj_t* sub = nullptr;
   header(p, "Device info", info_back, nullptr, nullptr, &sub);
-  lv_label_set_text(sub, "MeshSonar " MS_FW_VERSION " · MeshCore " MS_CORE_VERSION);
+  lv_label_set_text(sub,  MS_FW_VERSION " · MeshCore " MS_CORE_VERSION);
   lv_obj_set_width(sub, SW - 56); lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
   lv_obj_t* body = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(body, 0, 34);
@@ -1523,8 +1533,8 @@ static void build_info() {
   fact_caption(body, "RADIO");
   lv_obj_t* g = fact_grid(body, iw);
   i_v[I_NAME] = fact(g, F_WIDE, "Name");               i_v[I_KEY] = fact(g, F_WIDE, "Public key");
-  i_v[I_FREQ] = fact(g, F_HALF, "Frequency");          i_v[I_MOD] = fact(g, F_HALF, "Bandwidth · SF · CR");
-  i_v[I_TX] = fact(g, F_HALF, "TX power");             i_v[I_AIR] = fact(g, F_HALF, "Airtime since start");
+  i_v[I_FREQ] = fact(g, F_HALF, "Frequency");          i_v[I_MOD] = fact(g, F_HALF, "kHz · SF · CR");
+  i_v[I_TX] = fact(g, F_HALF, "TX power");             i_v[I_AIR] = fact(g, F_HALF, "Airtime");
   i_v[I_NOISE] = fact(g, F_HALF, "Noise floor");       i_v[I_LAST] = fact(g, F_HALF, "Last packet");
   fact_caption(body, "CONNECTIONS");
   g = fact_grid(body, iw);
@@ -1554,6 +1564,8 @@ static void fmt_kb(char* out, size_t n, uint32_t bytes) {
   if (bytes >= 1048576) snprintf(out, n, "%.1f MB", bytes / 1048576.0f); else snprintf(out, n, "%u KB", (unsigned)(bytes / 1024));
 }
 
+static void fact_set(lv_obj_t* v, const char* t) { lbl_set_fit(v, &ms_font_13, &ms_font_11, t); }
+
 static void refresh_info() {
   NodePrefs* pr = T->prefs();
   const uint8_t* pk = the_mesh.self_id.pub_key;
@@ -1563,94 +1575,94 @@ static void refresh_info() {
   uint32_t now = millis();
   if (!asked || now - asked > 15000) { asked = now; MSCmd::stats(1); }
   // radio
-  lbl_set(i_v[I_NAME], pr->node_name);
+  fact_set(i_v[I_NAME], pr->node_name);
   snprintf(b, sizeof(b), "%02X%02X%02X%02X %02X%02X%02X%02X...", pk[0], pk[1], pk[2], pk[3], pk[4], pk[5], pk[6], pk[7]);
-  lbl_set(i_v[I_KEY], b);
-  snprintf(b, sizeof(b), "%.3f MHz", pr->freq); lbl_set(i_v[I_FREQ], b);
-  snprintf(b, sizeof(b), "%g kHz · SF%d · CR%d", pr->bw, pr->sf, pr->cr); lbl_set(i_v[I_MOD], b);
+  fact_set(i_v[I_KEY], b);
+  snprintf(b, sizeof(b), "%.3f MHz", pr->freq); fact_set(i_v[I_FREQ], b);
+  snprintf(b, sizeof(b), "%g · SF%d · CR%d", pr->bw, pr->sf, pr->cr); fact_set(i_v[I_MOD], b);
   { int16_t a = MSBoard::antennaDbm10(pr->tx_power_dbm);
-    if (a != INT16_MIN) snprintf(b, sizeof(b), "%d dBm · ~%.0f at antenna", pr->tx_power_dbm, a / 10.0f);
+    if (a != INT16_MIN) snprintf(b, sizeof(b), "%d dBm · %.0f out", pr->tx_power_dbm, a / 10.0f);
     else snprintf(b, sizeof(b), "%d dBm", pr->tx_power_dbm);
-    lbl_set(i_v[I_TX], b); }
+    fact_set(i_v[I_TX], b); }
   const MSCmd::Reply* rr = MSCmd::lastRadio();
   if (rr) {
     uint32_t up = now / 1000; if (!up) up = 1;
-    snprintf(b, sizeof(b), "TX %.2f %% · RX %.1f %%", rr->air_tx_s * 100.0f / up, rr->air_rx_s * 100.0f / up); lbl_set(i_v[I_AIR], b);
-    snprintf(b, sizeof(b), "%d dBm", rr->noise_floor); lbl_set(i_v[I_NOISE], b);
+    snprintf(b, sizeof(b), "TX %.1f · RX %.1f %%", rr->air_tx_s * 100.0f / up, rr->air_rx_s * 100.0f / up); fact_set(i_v[I_AIR], b);
+    snprintf(b, sizeof(b), "%d dBm", rr->noise_floor); fact_set(i_v[I_NOISE], b);
     { int8_t lr, ls; uint32_t la;
-      if (MSUplink::lastHeard(lr, ls, la)) snprintf(b, sizeof(b), "%d dBm · SNR %+.1f", lr, ls / 4.0f);
+      if (MSUplink::lastHeard(lr, ls, la)) snprintf(b, sizeof(b), "%d dBm · %+.1f dB", lr, ls / 4.0f);
       else if (MSUplink::tapOn()) snprintf(b, sizeof(b), "None yet");
-      else snprintf(b, sizeof(b), "%d dBm · SNR %+.1f", rr->last_rssi, rr->last_snr4 / 4.0f); } lbl_set(i_v[I_LAST], b);
-  } else { lbl_set(i_v[I_AIR], "Asking..."); lbl_set(i_v[I_NOISE], "Asking..."); lbl_set(i_v[I_LAST], "-"); }
+      else snprintf(b, sizeof(b), "%d dBm · %+.1f dB", rr->last_rssi, rr->last_snr4 / 4.0f); } fact_set(i_v[I_LAST], b);
+  } else { fact_set(i_v[I_AIR], "Asking..."); fact_set(i_v[I_NOISE], "Asking..."); fact_set(i_v[I_LAST], "-"); }
   // connections
-  if (!T->bleOn()) lbl_set(i_v[I_BLE], "Off");
-  else { snprintf(b, sizeof(b), "On · PIN %06u", (unsigned)the_mesh.getBLEPin()); lbl_set(i_v[I_BLE], b); }
-  lbl_set(i_v[I_APP], T->appConnected() ? "Connected" : "Not connected");
+  if (!T->bleOn()) fact_set(i_v[I_BLE], "Off");
+  else { snprintf(b, sizeof(b), "On · PIN %06u", (unsigned)the_mesh.getBLEPin()); fact_set(i_v[I_BLE], b); }
+  fact_set(i_v[I_APP], T->appConnected() ? "Connected" : "Not connected");
   lbl_color(i_v[I_APP], T->appConnected() ? C_GOOD : C_TEXT);
   bool wc = MSWifi::connected();
   String ip = MSWifi::ip();
-  if (wc) { snprintf(b, sizeof(b), "%s · %d dBm", MSWifi::ssid(), MSWifi::rssi()); lbl_set(i_v[I_WIFI], b); }
-  else lbl_set(i_v[I_WIFI], MSWifi::enabled() ? MSWifi::stateText() : "Off");
-  lbl_set(i_v[I_IP], wc && ip.length() ? ip.c_str() : "-");
-  if (wc && ip.length()) { snprintf(b, sizeof(b), "http://%s · code %s", ip.c_str(), MSWeb::code()); lbl_set(i_v[I_WEB], b); }
-  else lbl_set(i_v[I_WEB], "Waiting for Wi-Fi");
-  lbl_set(i_v[I_UPLINK], MSUplink::shareOn() ? (MSUplink::mqttConnected() ? "Sharing" : MSUplink::stateText()) : (MSUplink::captureOn() ? "Off (logging only)" : "Off"));
+  if (wc) { snprintf(b, sizeof(b), "%s · %d dBm", MSWifi::ssid(), MSWifi::rssi()); fact_set(i_v[I_WIFI], b); }
+  else fact_set(i_v[I_WIFI], MSWifi::enabled() ? MSWifi::stateText() : "Off");
+  fact_set(i_v[I_IP], wc && ip.length() ? ip.c_str() : "-");
+  if (wc && ip.length()) { snprintf(b, sizeof(b), "http://%s · code %s", ip.c_str(), MSWeb::code()); fact_set(i_v[I_WEB], b); }
+  else fact_set(i_v[I_WEB], "Waiting for Wi-Fi");
+  fact_set(i_v[I_UPLINK], MSUplink::shareOn() ? (MSUplink::mqttConnected() ? "Sharing" : MSUplink::stateText()) : (MSUplink::captureOn() ? "Off (logging only)" : "Off"));
   lbl_color(i_v[I_UPLINK], MSUplink::shareOn() && MSUplink::mqttConnected() ? C_GOOD : C_TEXT);
-  lbl_set(i_v[I_OWNER], MSUplink::linked() ? (MSUplink::ownerName()[0] ? MSUplink::ownerName() : "Linked") : "Not linked");
+  fact_set(i_v[I_OWNER], MSUplink::linked() ? (MSUplink::ownerName()[0] ? MSUplink::ownerName() : "Linked") : "Not linked");
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
   const char* ks = us.key == MSDrive::KEY_OK ? "key OK" : us.key == MSDrive::KEY_REQUESTING ? "asking for a key" : us.key == MSDrive::KEY_BAD ? "key refused" : "no key yet (needs Wi-Fi)";
   if (us.key == MSDrive::KEY_OK && us.key_prefix && us.key_prefix[0]) snprintf(b, sizeof(b), "Key %s... · %lu waiting · %s", us.key_prefix, (unsigned long)us.pending, us.last ? us.last : "");
   else snprintf(b, sizeof(b), "%c%s · %lu waiting", toupper(ks[0]), ks + 1, (unsigned long)us.pending);
-  lbl_set(i_v[I_DRIVEKEY], b);
+  fact_set(i_v[I_DRIVEKEY], b);
   lbl_color(i_v[I_DRIVEKEY], us.key == MSDrive::KEY_BAD ? C_DANGER : C_TEXT);
   // device
-  snprintf(b, sizeof(b), "%s · front end %s", MSBoard::caps().model, MSBoard::femName()); lbl_set(i_v[I_BOARD], b);
+  snprintf(b, sizeof(b), "%s · front end %s", MSBoard::caps().model, MSBoard::femName()); fact_set(i_v[I_BOARD], b);
   if (MSBoard::lastWasCrash() && MSBoard::lastCrashNote()[0]) snprintf(b, sizeof(b), "%s · was on %s", MSBoard::resetReason(), MSBoard::lastCrashNote());
   else snprintf(b, sizeof(b), "%s", MSBoard::resetReason());
-  lbl_set(i_v[I_RESTART], b); lbl_color(i_v[I_RESTART], MSBoard::lastWasCrash() ? C_DANGER : C_TEXT);
+  fact_set(i_v[I_RESTART], b); lbl_color(i_v[I_RESTART], MSBoard::lastWasCrash() ? C_DANGER : C_TEXT);
   snprintf(b, sizeof(b), "%lu ms · %lu over 100 ms", (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount());
-  lbl_set(i_v[I_LOOP], b);
-  lbl_set(i_v[I_FW], MS_FW_VERSION);
-  lbl_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
-  { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); lbl_set(i_v[I_BATT], b); }
+  fact_set(i_v[I_LOOP], b);
+  fact_set(i_v[I_FW], MS_FW_VERSION);
+  fact_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
+  { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); fact_set(i_v[I_BATT], b); }
   { uint32_t m = now / 60000;
     if (m < 60) snprintf(b, sizeof(b), "%lu min", (unsigned long)m);
     else if (m < 1440) snprintf(b, sizeof(b), "%lu h %lu min", (unsigned long)(m / 60), (unsigned long)(m % 60));
     else snprintf(b, sizeof(b), "%lu d %lu h", (unsigned long)(m / 1440), (unsigned long)(m / 60 % 24));
-    lbl_set(i_v[I_UP], b); }
+    fact_set(i_v[I_UP], b); }
   fmt_kb(x, sizeof(x), heap_caps_get_free_size(MALLOC_CAP_INTERNAL)); fmt_kb(y, sizeof(y), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
-  snprintf(b, sizeof(b), "%s · %s", x, y); lbl_set(i_v[I_RAM], b);
+  snprintf(b, sizeof(b), "%s · %s", x, y); fact_set(i_v[I_RAM], b);
   lbl_color(i_v[I_RAM], heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 10240 ? C_BEACON : C_TEXT);
   if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM)) {
     fmt_kb(x, sizeof(x), heap_caps_get_free_size(MALLOC_CAP_SPIRAM)); fmt_kb(y, sizeof(y), heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
-    snprintf(b, sizeof(b), "%s of %s", x, y); lbl_set(i_v[I_PSRAM], b);
-  } else lbl_set(i_v[I_PSRAM], "No PSRAM");
+    snprintf(b, sizeof(b), "%s of %s", x, y); fact_set(i_v[I_PSRAM], b);
+  } else fact_set(i_v[I_PSRAM], "No PSRAM");
   if (!fs_at || now - fs_at > 10000) {   // filesystem info: every 10 s, not every refresh
     fs_at = now ? now : 1;
     size_t tot = SPIFFS.totalBytes(), used = SPIFFS.usedBytes();
     if (tot) { fmt_kb(x, sizeof(x), used); fmt_kb(y, sizeof(y), tot); snprintf(fs_txt, sizeof(fs_txt), "%s of %s used", x, y); }
     else snprintf(fs_txt, sizeof(fs_txt), "Not mounted");
   }
-  lbl_set(i_v[I_FLASH], fs_txt);
-  lbl_set(i_v[I_SD], MSSd::stateText());   // worked out when the card is mounted (reading the FAT usage is slow)
+  fact_set(i_v[I_FLASH], fs_txt);
+  fact_set(i_v[I_SD], MSSd::stateText());   // worked out when the card is mounted (reading the FAT usage is slow)
   static const char* const SENS[] = { "low", "medium", "high" };
   snprintf(b, sizeof(b), "%s", TOUCH.isOk() ? "OK" : "Not found");
   if (TOUCH.isOk()) snprintf(b, sizeof(b), "OK · sensitivity %s", SENS[TOUCH.sensitivity() % 3]);
-  lbl_set(i_v[I_TOUCH], b);
-  lbl_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
-  snprintf(b, sizeof(b), "%.1f C (not air)", temperatureRead()); lbl_set(i_v[I_TEMP], b);
-  snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); lbl_set(i_v[I_ROT], b);
+  fact_set(i_v[I_TOUCH], b);
+  fact_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
+  snprintf(b, sizeof(b), "%.1f C (not air)", temperatureRead()); fact_set(i_v[I_TEMP], b);
+  snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); fact_set(i_v[I_ROT], b);
   // contacts and messages
-  snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); lbl_set(i_v[I_CONTACTS], b);
-  snprintf(b, sizeof(b), "%d", T->messageCount()); lbl_set(i_v[I_MSGS], b);
-  snprintf(b, sizeof(b), "%d", T->unread()); lbl_set(i_v[I_UNREAD], b);
+  snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); fact_set(i_v[I_CONTACTS], b);
+  snprintf(b, sizeof(b), "%d", T->messageCount()); fact_set(i_v[I_MSGS], b);
+  snprintf(b, sizeof(b), "%d", T->unread()); fact_set(i_v[I_UNREAD], b);
   lbl_color(i_v[I_UNREAD], T->unread() ? C_ACCENT : C_TEXT);
   { static AdvertPath* hb = nullptr;   // PSRAM
     if (!hb) hb = (AdvertPath*) heap_caps_calloc(16, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     int n = hb ? T->getRecentlyHeard(hb, 16) : 0, h1 = 0;
     uint32_t t = rtc_clock.getCurrentTime();
     for (int i = 0; i < n; i++) if (hb[i].recv_timestamp && t - hb[i].recv_timestamp < 3600) h1++;
-    snprintf(b, sizeof(b), "%d in the last hour", h1); lbl_set(i_v[I_HEARD1H], b); }
+    snprintf(b, sizeof(b), "%d in the last hour", h1); fact_set(i_v[I_HEARD1H], b); }
 }
 
 // Wi-Fi page: MSUIWifi.cpp (build_wifi, refresh_wifi)
@@ -1678,7 +1690,7 @@ static void build_sonar() {
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 6, 0);
-  static const char* titles[3] = { "Log what this radio hears", "Share with MeshSonar (tap: mode)", "Wardrive: GPS track" };
+  static const char* titles[3] = { "Log packets heard", "Share packets", "GPS track" };
   for (int i = 0; i < 3; i++) {
     lv_obj_t* c = card(body, SW - 12, 42);
     pressable(c);
@@ -1749,11 +1761,11 @@ static void refresh_sonar() {
     int pi = MSBrokers::slotPreset(i);
     lv_label_set_text_fmt(s_brk_lbl[i], "Also share with%s: %s", MSBrokers::slots() > 1 ? (i ? " (2)" : " (1)") : "",
                           pi < 0 ? "Off" : MSBrokers::preset(pi).label);
-    lv_label_set_text(s_brk_sub[i], pi < 0 ? "Tap to pick a community analyzer (live packets only)" : MSBrokers::slotState(i));
+    lv_label_set_text(s_brk_sub[i], pi < 0 ? "Tap to pick one" : MSBrokers::slotState(i));
     lv_obj_set_style_text_color(s_brk_sub[i], C(MSBrokers::slotConnected(i) ? C_GOOD : C_MUTED), 0);
   }
   bool on[3] = { MSUplink::captureOn(), MSUplink::shareOn(), MSUplink::wardriveOn() };
-  const char* subs[3] = { "Kept on the radio, works with no network", MSUplink::stateText(), "Adds a position point every 15 s while GPS has a fix" };
+  const char* subs[3] = { "Kept on the radio", MSUplink::stateText(), "A point every 15 s" };
   for (int i = 0; i < 3; i++) {
     lv_label_set_text(s_sw_sub[i], subs[i]);
     lv_obj_t* pill = lv_obj_get_child(lv_obj_get_parent(s_sw_lbl[i]), 2);
@@ -1769,7 +1781,8 @@ static void refresh_sonar() {
   else if (MSUplink::shareOn() && !MSWifi::connected())
     lv_label_set_text(s_state, "Sharing is on. The radio uploads when it is on Wi-Fi; until then everything is kept in its log.");
   else if (MSUplink::shareOn())
-    lv_label_set_text_fmt(s_state, "%s · region %s · as observer %02X%02X%02X%02X", MSUplink::stateText(), MSUplink::iata(),
+    lv_label_set_text_fmt(s_state, "%s%s%s · as observer %02X%02X%02X%02X", MSUplink::stateText(),
+                          MSUplink::regionKnown() ? " · region " : "", MSUplink::iata(),
                           the_mesh.self_id.pub_key[0], the_mesh.self_id.pub_key[1], the_mesh.self_id.pub_key[2], the_mesh.self_id.pub_key[3]);
   else lv_label_set_text(s_state, "Sharing is off. Turn it on to send what this radio hears to MeshSonar (raw packets, signal, time).");
   char v[24];

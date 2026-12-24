@@ -29,7 +29,7 @@ static uint32_t d_sheet_at = 0;
 // The best SNR and the best RSSI of the packets this radio heard in the last minute, worked out every 5 s, and a
 // 10-minute chart with one bar per 30 s (the best SNR heard in it). Walk or drive with the Drive sheet open to see where
 // the mesh reaches you; it never transmits. Packets come from MSUplink's raw listeners. While the Drive tab is open the
-// capture tap is forced on (who 1, next to the drive engine's own), so this works with "Log what this radio hears" off.
+// capture tap is forced on (who 1, next to the drive engine's own), so this works with "Log packets heard" off.
 // Samples are kept in PSRAM and gathered while packets reach the hooks (Drive tab open, logging on, or a drive running).
 static const uint32_t CV_STEP_MS = 5000, CV_BAR_MS = 30000;
 static const int CV_WIN = 12, CV_BARS = 20;                  // 12 x 5 s = the last minute; 20 x 30 s = 10 minutes
@@ -706,7 +706,7 @@ static void live_tick() {
     lv_obj_remove_flag(dk_start_c, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(dk_last, LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < 3; i++) { lv_obj_add_flag(dk_ib[i], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(dk_v[i], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(dk_k[i], LV_OBJ_FLAG_HIDDEN); }
     char t[48];
-    if (MSDrive::driveId() && st.pings) snprintf(t, sizeof(t), "Last drive %u%% heard", st.heard_pct);
+    if (MSDrive::driveId() && st.pings) snprintf(t, sizeof(t), "Last: %u%% heard", st.heard_pct);
     else if (!lv.gps_fix) snprintf(t, sizeof(t), "Needs a GPS fix to drive");
     else snprintf(t, sizeof(t), "No drive yet");
     lbl_set(dk_last, t);

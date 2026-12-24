@@ -124,7 +124,7 @@ Sent after WEB_OPEN, and again on its own whenever the server comes up or goes d
 |---|---|---|
 | Hand off (default) | 1 | Logged; uploaded by the phone over BLE (above) and in Wi-Fi batches: every 15 min, when more than 200 are pending, or when Wi-Fi comes up, the radio opens MQTT, publishes the backlog (QoS 1, acks clear it) and disconnects. The persistent connection is never held. Built with `-D MS_HTTPS_BATCH`, a batch first tries `POST https://ingest.meshsonar.com/observer-batch` (Bearer broker token, `x-observer-key`, `{"iata","messages":[...]}`, 50 per request; 2xx clears them, 429/503 keeps them for the next batch, 404/401/403/no connection falls back to the MQTT burst for the rest of the boot). Off by default until meshsonar-infra PR #80 is deployed. |
 | Live | 2 | The persistent MQTT-over-WSS connection while on Wi-Fi (live queue + backlog), as before. |
-| Off | 0 | Nothing is shared or handed off (still logged if "Log what this radio hears" is on). |
+| Off | 0 | Nothing is shared or handed off (still logged if "Log packets heard" is on). |
 
 First boot with this firmware: a radio whose old "share" setting was saved off starts in Off; otherwise Hand off.
 

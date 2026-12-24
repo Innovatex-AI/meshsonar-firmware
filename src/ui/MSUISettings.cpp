@@ -1004,7 +1004,7 @@ void build_gps() {
   gp_fix = fact(g, F_HALF, "Fix");                 gp_age = fact(g, F_HALF, "Last fix");
   gp_sats = fact(g, F_HALF, "Satellites");         gp_rx = fact(g, F_HALF, "Receiver");
   gp_lat = fact(g, F_HALF, "Latitude");            gp_lon = fact(g, F_HALF, "Longitude");
-  gp_alt = fact(g, F_HALF, "Altitude");            gp_speed = fact(g, F_HALF, "Speed (from fixes)");
+  gp_alt = fact(g, F_HALF, "Altitude");            gp_speed = fact(g, F_HALF, "Speed");
   gp_head = fact(g, F_HALF, "Heading");            gp_time = fact(g, F_HALF, "GPS time (UTC)");
   gp_clock = fact(g, F_HALF, "Radio clock");       gp_share = fact(g, F_HALF, "Position when announcing");
   gp_adv = fact(g, F_FULL, "Announced position (what announcements carry when shared)");

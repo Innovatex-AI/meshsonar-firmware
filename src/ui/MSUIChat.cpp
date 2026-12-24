@@ -17,7 +17,7 @@ static int t_kind = 0;            // 0 = contact (DM or room), 1 = channel
 static uint8_t t_key[6];
 static char t_name[32];
 
-static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login, *t_bell, *t_extra, *t_field_lbl;
+static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login, *t_bell, *t_person, *t_extra, *t_field_lbl;
 static lv_obj_t *c_list, *c_chip[5];
 static int c_filter = 0;          // 0 all, 1 unread, 2 unread and not replied, 3 direct, 4 channels
 // PSRAM, allocated on first use (Arduino adds PSRAM to the heap after static constructors run)
@@ -590,7 +590,7 @@ void build_thread() {
   lv_obj_t* p = pages[P_THREAD] = make_page(true);
   lv_obj_t* h = header(p, "", thread_back, nullptr, &t_title, &t_sub);
   hdr_btn(h, MSI_DOTS, thread_menu_cb, 2);
-  hdr_btn(h, MSI_USER, thread_info, 36);
+  t_person = hdr_btn(h, MSI_USER, thread_info, 36);
   t_bell = hdr_btn(h, MSI_BELL, bell_cb, 70);
   lv_obj_set_width(lv_obj_get_child(h, 1), SW - 46 - 106);
 
@@ -701,6 +701,9 @@ void refresh_thread() {
   lv_obj_set_style_text_font(bl, muted ? &ms_font_13 : &ms_icons_14, 0);
   lv_label_set_text(bl, muted ? LV_SYMBOL_MUTE : MSI_BELL);
   lv_obj_set_style_text_color(bl, C(muted ? C_AREA_RADIO : C_MUTED), 0);
+  // a channel has no single contact to open: no person button, and the bell takes its place
+  if (t_kind == 0) lv_obj_remove_flag(t_person, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t_person, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_align(t_bell, LV_ALIGN_RIGHT_MID, t_kind == 0 ? -70 : -36, 0);
   lv_obj_center(bl);
   bool rpt = thread_is_repeater();
   bool pinging = rpt && ping_active(t_key);

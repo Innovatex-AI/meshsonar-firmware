@@ -7,12 +7,12 @@
 if (!/\/$|\.html$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
 <title>MeshSonar Firmware</title>
 <meta name="description" content="Install or update MeshSonar touch firmware on a Heltec V4 or V4-R8 radio over USB, from Chrome or Edge.">
-<meta name="theme-color" content="#05080f">
+<meta name="theme-color" content="#0a0e13">
 <style>
 @font-face{font-family:"IBM Plex Sans";font-weight:400;font-display:swap;src:url(/fonts/ibm-plex-sans-400-latin.woff2) format("woff2")}
 @font-face{font-family:"IBM Plex Sans";font-weight:600;font-display:swap;src:url(/fonts/ibm-plex-sans-600-latin.woff2) format("woff2")}
 @font-face{font-family:"IBM Plex Mono";font-weight:400;font-display:swap;src:url(/fonts/ibm-plex-mono-400-latin.woff2) format("woff2")}
-:root{--bg:#05080f;--surf:#0b1522;--surf-hi:#102033;--line:#1f3a52;--text:#e8f1ff;--muted:#8fa6bf;--accent:#29e0b0;--on-accent:#00231a;--danger:#ff6b5b;--warn:#ffb547}
+:root{--bg:#0a0e13;--surf:#11161d;--surf-hi:#161c24;--line:#222a35;--text:#e3e8ee;--muted:#8d98a6;--accent:#ff7a00;--on-accent:#1a0b00;--danger:#f2545b;--warn:#e8b10c}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "IBM Plex Sans",-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:860px;margin:0 auto;padding:32px 16px 56px}
@@ -26,7 +26,7 @@ code{background:var(--surf-hi);padding:1px 5px;border-radius:4px}
 .card{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:20px;margin:18px 0}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 11px;font-size:13px;color:var(--muted)}
-.pill.ok{color:var(--accent);border-color:#1d5b4b}
+.pill.ok{color:#2fc27d;border-color:#1c5a3e}
 .pill.new{color:var(--warn);border-color:#5a4520}
 select{font:inherit;color:var(--text);background:var(--surf-hi);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
@@ -58,13 +58,13 @@ footer{margin-top:28px;font-size:13px;color:var(--muted)}
 .shot{flex:0 0 auto;scroll-snap-align:start;margin:0;width:min(330px,82vw);cursor:zoom-in}
 .shot.tall{width:min(192px,52vw)}
 .bezel{position:relative;background:#000;border:1px solid var(--line);border-radius:14px;padding:8px;
-  box-shadow:0 0 0 1px #000 inset,0 10px 30px -12px rgba(41,224,176,.35)}
-.bezel img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:6px;background:#0a0f18;image-rendering:auto}
+  box-shadow:0 0 0 1px #000 inset,0 10px 30px -12px rgba(255,122,0,.25)}
+.bezel img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:6px;background:#0a0e13;image-rendering:auto}
 .shot.tall .bezel img{aspect-ratio:3/4}
 .shot:hover .bezel,.shot:focus-visible .bezel{border-color:var(--accent);outline:none}
 .shot figcaption{font-size:14px;line-height:1.4;margin-top:9px;color:var(--muted)}
 .shot figcaption b{display:block;color:var(--text);font-size:15px}
-.nav{position:absolute;top:calc(50% - 40px);width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:rgba(11,21,34,.92);
+.nav{position:absolute;top:calc(50% - 40px);width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:rgba(17,22,29,.92);
   color:var(--text);font-size:20px;line-height:1;cursor:pointer;display:none}
 .nav.l{left:4px}.nav.r{right:4px}
 @media (hover:hover) and (min-width:700px){.nav{display:block}}
@@ -78,7 +78,7 @@ footer{margin-top:28px;font-size:13px;color:var(--muted)}
 .feat .wide{grid-column:1/-1}
 .built{font-size:14px;color:var(--muted);margin:16px 0 0}
 dialog.lb{border:1px solid var(--line);border-radius:14px;background:var(--surf);color:var(--text);padding:12px;max-width:min(96vw,980px);width:auto}
-dialog.lb::backdrop{background:rgba(2,4,8,.85)}
+dialog.lb::backdrop{background:rgba(0,0,0,.85)}
 dialog.lb img{display:block;max-width:100%;max-height:78vh;width:auto;height:auto;margin:0 auto;border-radius:8px;image-rendering:pixelated}
 dialog.lb p{margin:10px 4px 2px;font-size:14px;color:var(--muted)}dialog.lb p b{color:var(--text)}
 dialog.lb .row{justify-content:space-between;margin-top:8px}
@@ -126,6 +126,7 @@ Chrome or Edge on a computer (Windows, Mac, Linux or ChromeOS). Phones, Safari a
   <p class="muted"><b>Install</b> erases the whole radio first: its identity key, contacts, channels, messages, settings, Wi-Fi networks and
   maps are deleted and it gets a new identity. <b>Update</b> replaces only the firmware and keeps all of that; when the installer asks
   "Erase device", leave it <b>unticked</b> and press Next. A radio already on Wi-Fi can also update itself: <b>Settings &gt; Device &gt; Updates &gt; Check now</b>.</p>
+  <p><b>Coming from other MeshCore firmware?</b> Save a backup first: in the MeshSonar app, open <b>Settings &gt; Radio &gt; Radio settings &gt; Export backup</b>. It holds your contacts and channels, and your identity key if the radio allows exporting it. After installing, use <b>Import backup</b> on the same page.</p>
   <p><b>Coming from 0.3.1 or 0.4?</b> 2.0.0 uses a new flash layout, so update once over USB with <b>Update</b> on this page. Your identity, contacts, channels and settings are kept; the map pack for the area you pick is written again.</p>
 </div>
 

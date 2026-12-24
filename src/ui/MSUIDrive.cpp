@@ -986,12 +986,12 @@ static void stats_tick() {
   else set_fig(sc_val[0], sc_sub[0], "—", C_MUTED, on ? "no pings yet" : "no drive yet");
   fmt_mi(a, sizeof(a), st.distance_m);
   if (st.duration_s >= 60 && st.distance_m > 0) { char sp[16]; MSUnits::speed(sp, sizeof(sp), st.distance_m / (double)st.duration_s); snprintf(b, sizeof(b), "%s avg", sp); }
-  else snprintf(b, sizeof(b), "%s", st.duration_s < 60 ? "under a minute" : "not moved");
+  else snprintf(b, sizeof(b), "%s", st.duration_s < 60 ? "just started" : "not moved");
   set_fig(sc_val[1], sc_sub[1], MSDrive::startedAt() ? a : "—", C_TEXT, MSDrive::startedAt() ? b : "no drive yet");
   int nr = MSDrive::repeaterCount(), nnew = 0;
   for (int i = 0; i < nr; i++) { MSDrive::Repeater rp; if (MSDrive::repeaterAt(i, rp) && !rpt_name(rp.hex)) nnew++; }
   snprintf(a, sizeof(a), "%d", st.repeaters); snprintf(b, sizeof(b), "%d new", nnew);
-  set_fig(sc_val[2], sc_sub[2], nr ? a : "—", nr ? C_TEXT : C_MUTED, nr ? b : "none heard yet");
+  set_fig(sc_val[2], sc_sub[2], nr ? a : "—", nr ? C_TEXT : C_MUTED, nr ? b : "none yet");
   int nc;
   if (new_cells(nc)) {
     snprintf(a, sizeof(a), "%d", nc);
@@ -1008,6 +1008,7 @@ static void stats_tick() {
     char w[8], m[8], bs[8];
     snprintf(w, sizeof(w), "%.4g", an.worst4 / 4.0f); snprintf(m, sizeof(m), "%.4g", an.med4 / 4.0f); snprintf(bs, sizeof(bs), "%+.4g", an.best4 / 4.0f);
     char c[96]; snprintf(c, sizeof(c), "worst %s · median %s · best %s", w, m, bs);
+    if (!lbl_fits(sp_cap, &ms_font_11, c)) snprintf(c, sizeof(c), "%s to %s · median %s", w, bs, m);   // Large text
     lbl_set(sp_cap, c);
   } else lbl_set(sp_cap, "— no repeats heard yet");
   lv_obj_invalidate(sp_bar);

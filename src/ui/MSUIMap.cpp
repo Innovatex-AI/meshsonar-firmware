@@ -1206,7 +1206,7 @@ static void opts_fill() {
     row(8, LV_SYMBOL_SHUFFLE, opt.trail, "Drive trail", sub);
   }
   snprintf(sub, sizeof(sub), "%s", MSMapNet::region()[0] ? MSMapNet::region() : "not set");
-  r = list_row(m_opts_list, LV_SYMBOL_EDIT, C_SURF_HI, C_TEXT, "MeshSonar region", sub, nullptr);
+  lv_obj_t* r = list_row(m_opts_list, LV_SYMBOL_EDIT, C_SURF_HI, C_TEXT, "MeshSonar region", sub, nullptr);
   lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)6);
   if (MSMapNet::overlayFetchedAt()) { fmt_age(age, sizeof(age), MSMapNet::overlayFetchedAt()); snprintf(sub, sizeof(sub), "%s · data from %s ago", MSMapNet::overlayState(), age); }
   else snprintf(sub, sizeof(sub), "%s", MSMapNet::overlayState());

@@ -85,16 +85,17 @@ static void set_text(const char* fmt, ...) {
   portENTER_CRITICAL(&mux); memcpy(state_text, tmp, sizeof(tmp)); portEXIT_CRITICAL(&mux);
 }
 
-static void save_result(const char* fmt, ...) {
-  va_list ap; va_start(ap, fmt);
+// The outcome shown on the Updates page. "keep" also stores it, for after a restart; a passing problem is not stored.
+static void put_result(bool keep, const char* fmt, va_list ap) {
   char tmp[sizeof(result)];
   vsnprintf(tmp, sizeof(tmp), fmt, ap);
-  va_end(ap);
   portENTER_CRITICAL(&mux); memcpy(result, tmp, sizeof(tmp)); portEXIT_CRITICAL(&mux);
   Preferences p;
-  if (p.begin("msota", false)) { p.putString("result", tmp); p.end(); }
+  if (p.begin("msota", false)) { p.putString("result", keep ? tmp : ""); p.end(); }
   Serial.printf("OTA %s\n", tmp);
 }
+static void save_result(const char* fmt, ...) { va_list ap; va_start(ap, fmt); put_result(true, fmt, ap); va_end(ap); }
+static void show_result(const char* fmt, ...) { va_list ap; va_start(ap, fmt); put_result(false, fmt, ap); va_end(ap); }
 
 State state() { return st; }
 bool busy() { return st == CHECKING || st == DOWNLOADING || st == RECEIVING; }
@@ -475,23 +476,24 @@ static int room_job = -1; static uint32_t room_since = 0;
 static bool start_job(Job j) {
   if (busy() || task) return false;
   if (st == REBOOTING) return false;
-  if (!MSWifi::connected()) { save_result("No Wi-Fi: connect to a network first (Settings > Phone and Wi-Fi)."); return false; }
+  if (!MSWifi::connected()) { show_result("No Wi-Fi: connect to a network first (Settings > Phone and Wi-Fi)."); return false; }
   // TLS buffers go to PSRAM (MSUplink sets the mbedTLS allocator); the task stack must be internal RAM (it writes flash)
-  if (!MSUplink::makeRoom(6144 + 2048) && MSUplink::roomComing()) {   // started from loop() once the RAM is back
+  if (!MSUplink::makeRoom(6144 + 2048)) {   // started from loop() once the RAM is back, or tried anyway after the wait
     if (room_job < 0) room_since = millis();
     room_job = (int)j;
-    if (millis() - room_since < 30000) return true;
+    if (millis() - room_since < (MSUplink::roomComing() ? 30000 : 10000)) { set_text("Waiting for free memory..."); return true; }
   }
   room_job = -1;
+  set_text("");
   size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   uint32_t stack = big >= 6144 + 2048 ? 6144 : 5120;
-  if (big < stack + 1024) { save_result("Not enough free memory right now (%u KB). Turn off sharing or Bluetooth and try again.", (unsigned)(big / 1024)); return false; }
+  if (big < stack + 1024) { show_result("Not enough free memory right now (%u KB). Turn off sharing or Bluetooth and try again.", (unsigned)(big / 1024)); return false; }
   prog = 0;
   st = (j == J_CHECK || j == J_CHECK_QUIET) ? CHECKING : DOWNLOADING;
   MSUplink::jobStart();
   if (xTaskCreatePinnedToCore(ota_task, "msota", stack, (void*)(intptr_t)j, 0,   /* idle priority: long TLS handshakes must not starve the CPU 0 idle task (task watchdog) */ &task, 0) != pdPASS) {
     MSUplink::jobEnd(); task = nullptr; st = IDLE;
-    save_result("Could not start the update task (memory).");
+    show_result("Could not start the update task (memory).");
     return false;
   }
   return true;
@@ -655,6 +657,7 @@ static void init() {
     String f = p.getString("feed", "");
     strncpy(feed_override, f.c_str(), sizeof(feed_override) - 1);
     String r = p.getString("result", "");
+    if (r.startsWith("Not enough free memory")) r = "";   // stored by 2.4.0 and older
     strncpy(result, r.c_str(), sizeof(result) - 1);
     pend_ver = p.getString("pend_ver", "");
     pend_part = p.getString("pend_part", "");

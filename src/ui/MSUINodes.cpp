@@ -87,7 +87,7 @@ void cli_state(const MSMessage* m, char* out, size_t n) {
 // ------------------------------------------------------------------ what was heard from each node (types, SNR)
 // MeshCore's "recently heard" table (getRecentlyHeard) has no node type and ContactInfo keeps no SNR, so every advert
 // heard is noted here (PSRAM, newest 256): its node type, the SNR of the packet as it reached this radio (the last hop:
-// the node itself when it is a direct neighbour) and when. Needs raw packets ("Log what this radio hears", or a drive).
+// the node itself when it is a direct neighbour) and when. Needs raw packets ("Log packets heard", or a drive).
 struct NodeSig { uint8_t prefix[6]; uint8_t type; int8_t snr4; uint32_t at; };   // at: RTC seconds
 static const int NS_MAX = 256;
 static NodeSig* ns = nullptr; static int ns_n = 0;
@@ -1163,7 +1163,7 @@ static void dv_again(lv_event_t* e) { (void)e; discover_ack_new(); dv_begin(); r
 
 void build_discover() {
   lv_obj_t* p = pages[P_DISCOVER] = make_page(true);
-  lv_obj_t* h = header(p, "Discover nearby", dv_back, nullptr, nullptr, &dv_status);
+  lv_obj_t* h = header(p, "Discover", dv_back, nullptr, nullptr, &dv_status);
   lv_obj_t* b = button(h, 76, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_LOOP " Again", dv_again, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_width(lv_obj_get_child(h, 1), SW - 130);
@@ -1183,16 +1183,16 @@ static void dv_status_update() {
   int n = T->discovered(d, 24);
   if (dv_running()) {
     uint32_t el = millis() - s;
-    lv_label_set_text_fmt(dv_status, "Listening... %d s left · %d answered", (int)((DV_LISTEN_MS - el + 999) / 1000), n);
+    lv_label_set_text_fmt(dv_status, "%d s · %d answered", (int)((DV_LISTEN_MS - el + 999) / 1000), n);
     lv_obj_set_width(dv_bar_fill, (int32_t)((uint64_t)SW * el / DV_LISTEN_MS));
     lv_obj_remove_flag(dv_bar, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_add_flag(dv_bar, LV_OBJ_FLAG_HIDDEN);
-    if (!s) lv_label_set_text(dv_status, "Tap Again to ask nodes in direct range");
+    if (!s) lv_label_set_text(dv_status, "Direct range only");
     else {
       int nn = 0; for (int i = 0; i < n; i++) if (dv_is_new(d[i].prefix)) nn++;
-      if (nn) lv_label_set_text_fmt(dv_status, "%d answered · %d new · direct range only", n, nn);
-      else lv_label_set_text_fmt(dv_status, "%d answered · direct range only", n);
+      if (nn) lv_label_set_text_fmt(dv_status, "%d answered · %d new", n, nn);
+      else lv_label_set_text_fmt(dv_status, "%d answered", n);
     }
   }
 }

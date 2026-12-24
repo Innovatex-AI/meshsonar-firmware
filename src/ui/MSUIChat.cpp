@@ -873,9 +873,9 @@ void build_newchat() {
 
 void refresh_newchat() {
   lv_obj_clean(nc_list);
-  lv_obj_t* r1 = list_row(nc_list, "#", C_ACCENT_CT, C_ON_ACCENT_CT, "Join a hashtag channel", "Public #name channels for your area", nullptr);
+  lv_obj_t* r1 = list_row(nc_list, "#", C_ACCENT_CT, C_ON_ACCENT_CT, "Join a hashtag channel", "Public, like #hiking", nullptr);
   lv_obj_add_event_cb(r1, join_cb, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* r2 = list_row(nc_list, LV_SYMBOL_EYE_CLOSE, C_SURF_HI, C_TEXT, "Add a private channel", "Name and the 32-character key", nullptr);
+  lv_obj_t* r2 = list_row(nc_list, LV_SYMBOL_EYE_CLOSE, C_SURF_HI, C_TEXT, "Add a private channel", "Name and secret key", nullptr);
   lv_obj_add_event_cb(r2, private_cb, LV_EVENT_CLICKED, nullptr);
   lv_obj_t* cap = label(nc_list, &ms_font_11, C_MUTED, "Message a contact");
   lv_obj_set_style_pad_all(cap, 8, 0);

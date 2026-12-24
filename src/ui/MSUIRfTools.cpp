@@ -126,7 +126,7 @@ static void nz_refresh() {
   }
   snprintf(b, sizeof(b), "Last hour, one bar a minute (%d to %d dBm)", s_lo, s_hi); lbl_set(nz_cap1, b);
   snprintf(b, sizeof(b), "Last 24 hours, average per hour (%lu samples)", (unsigned long)MSRfTools::noiseSamples()); lbl_set(nz_cap2, b);
-  lbl_set(rt_sub, "Passive: the mesh keeps running");
+  lbl_set(rt_sub, "The mesh keeps running");
 }
 
 // ------------------------------------------------------------------ channel scan

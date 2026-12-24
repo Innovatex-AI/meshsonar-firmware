@@ -339,7 +339,7 @@ static void mqtt_event(void* arg, esp_event_base_t base, int32_t id, void* data)
   if (id == MQTT_EVENT_BEFORE_CONNECT) mq_wdt(c, true);
   else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED || id == MQTT_EVENT_ERROR) mq_wdt(c, false);
   if (!c->current) return;   // a client being stopped: its events are not ours any more
-  if (id == MQTT_EVENT_CONNECTED) { mq_up = true; snprintf(state, sizeof(state), "Connected to MeshSonar (%s)", iata_code); last_status = 0; Serial.println("UPLINK connected"); }
+  if (id == MQTT_EVENT_CONNECTED) { mq_up = true; strcpy(state, "Connected to MeshSonar"); last_status = 0; Serial.println("UPLINK connected"); }
   else if (id == MQTT_EVENT_PUBLISHED) {   // QoS 1 ack from the broker (handled in loop)
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
     if (ev) { ack_ring[ack_w % 32] = ev->msg_id; ack_w++; }

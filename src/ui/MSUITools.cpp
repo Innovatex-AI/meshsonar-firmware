@@ -524,7 +524,7 @@ static void step_cb(lv_event_t* e) {
     case 6: if (e_cr > 5) e_cr--; break;  case 7: if (e_cr < 8) e_cr++; break;
     case 8: if (e_tx > -9) e_tx--; break; case 9: if (e_tx < MAX_LORA_TX_POWER) e_tx++; break;
     case 10: e_freq = 910.525f; e_bw = 62.5f; e_sf = 7; e_cr = 5; break;   // USA/Canada (recommended) preset
-    case 11: promptText("Frequency in MHz", "", freq_done); return;
+    case 11: promptText("Frequency in MHz", "", freq_done, true); return;
   }
   refresh_radio();
 }

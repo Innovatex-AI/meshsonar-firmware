@@ -607,7 +607,7 @@ static void action_cb(lv_event_t* e) {
     case A_TRACE: do_trace(); break;
     case A_MAP: map_show_node(c->id.pub_key); return;
     case A_CMD:
-      promptText("Command (e.g. get name, clock, ver)", "", cli_done); return;
+      promptText("Command, like get name, clock or ver", "", cli_done); return;
     case A_LOG: cd_view = V_CONSOLE; break;
     case A_RESET: MSCmd::resetPath(cd_pub); wait_ack(MSCmd::C_RESET_PATH, "Path", "Path reset: the next message goes by flood"); break;
     case A_SHARE: MSCmd::shareContact(cd_pub); wait_ack(MSCmd::C_SHARE_CONTACT, "Shared", "Contact sent to nodes in direct range"); break;

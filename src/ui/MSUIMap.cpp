@@ -1179,7 +1179,7 @@ static void opts_fill() {
   row(2, LV_SYMBOL_WIFI, opt.pulses, "Traffic pulses", "Rings as packets move");
   row(3, "Cov", opt.coverage, "Coverage", "Green strong, red weak");
   row(4, "Rpt", opt.rpts, "Repeaters", "In your region");
-  row(9, "Aa", opt.places, "Town names", "Where the map has none");
+  row(9, "Aa", opt.places, "Town names", "If the map has none");
   row(5, LV_SYMBOL_LOOP, opt.follow, "Follow me", "Until you drag the map");
   // Icons and names: the same choices as the Style tab on meshsonar.com and Layers > Appearance in the apps (tap to change)
   {

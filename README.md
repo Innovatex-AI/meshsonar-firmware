@@ -174,7 +174,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 
 1. Bump `MS_FW_VERSION` in `platformio.ini`, update `CHANGELOG.md`, commit.
 2. `~/.venvs/inx/bin/python tools/release.py --channel stable --notes "..." --site <meshcore-insights checkout>/public/firmware`
-   (builds both boards, checks every image, writes feeds, manifests, the page, screenshots from `web/flasher/shots/`
+   (builds the V4; add `--boards v4,r8` once a build has run on an R8. Checks the image, writes feeds, manifests, the page, screenshots from `web/flasher/shots/`
    and the region map packs from `dist/maps`, built with `tools/regionpacks.py build --out dist/maps`, about 3 hours).
 3. Commit in meshcore-insights, PR, merge.
 4. Deploy the site: `meshsonar-infra/docs/deploy-runbook.md` (`scripts/deploy/release.sh`), then `scripts/release/smoke.sh`

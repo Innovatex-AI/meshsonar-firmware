@@ -166,6 +166,9 @@ public:
       return 0;
     }
     if (MSMsgSync::onCommand(this, dest, h_len)) return 0;
+    // Hand-off and file commands (docs/handoff-protocol.md) work over Bluetooth only. They have no answer: an ERR from
+    // MeshCore was taken by the app as the answer to its next command, and it read no channels over Wi-Fi.
+    if (dest[0] >= 0xE0 && dest[0] <= 0xE7) return 0;
     uint8_t r[MSInboxCore::FRAME_CAP];
     size_t rn = MSInbox::onCommand(this, dest, h_len, r);   // SYNC_NEXT_MESSAGE: answered from the saved inbox
     if (rn) { if (enqueue(r, rn) != rn) MSInbox::writeFailed(this); return 0; }

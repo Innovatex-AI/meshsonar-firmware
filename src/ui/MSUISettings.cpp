@@ -16,6 +16,7 @@ void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE 
 #include "MSMapNet.h"
 #include "MSHomeData.h"
 #include "MSUnits.h"
+#include "MSRfMath.h"
 #include <Preferences.h>
 #include <math.h>
 #include <stdarg.h>
@@ -79,10 +80,7 @@ void fonts_apply(bool large) {
 
 // ------------------------------------------------------------------ battery scale
 int batt_percent(int mv) {
-  int lo = batt_empty_mv, hi = batt_full_mv;
-  if (hi <= lo + 100) { lo = 3300; hi = 4150; }
-  int p = (mv - lo) * 100 / (hi - lo);
-  return p < 0 ? 0 : (p > 100 ? 100 : p);
+  return MSRf::batteryPercent(mv, batt_empty_mv, batt_full_mv);
 }
 
 // ------------------------------------------------------------------ clock: is it set, and what set it
@@ -434,7 +432,7 @@ static void st_cb(lv_event_t* e) {
                refresh_page(P_SETTINGS, false);
              }); return;
     case 33:
-      if (!MSWifi::connected()) { toast("Region data", "Needs Wi-Fi: More > Wi-Fi", -1); return; }
+      if (!MSWifi::connected()) { toast("Region data", "Needs Wi-Fi: Settings > Phone and Wi-Fi", -1); return; }
       region_refresh_all();
       toast("Region data", "Updating repeater names, coverage and figures", -1);
       refresh_page(P_SETTINGS, false);
@@ -752,7 +750,8 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 2:   // Messages
       section(body, "DIRECT MESSAGES");
-      row(body, 35, "Auto-retry DMs", true); row(body, 12, "Confirm delivery twice", true);
+      row(body, 35, "Auto-retry DMs", true); row(body, 12, "Direct message acks");
+      note(body, "Acks 2: the radio sends each delivery confirmation twice. Helps on weak links.");
       note(body, "A channel's own flood scope: open the channel and use its menu.");
       break;
     case 3:   // MeshSonar
@@ -829,8 +828,8 @@ static void st_tile_values() {
   snprintf(b, sizeof(b), "%s · %s", !T->bleOn() ? "BT off" : (T->appConnected() ? "BT linked" : "BT on"),
            !MSWifi::enabled() ? "Wi-Fi off" : (MSWifi::connected() ? "Wi-Fi on" : "Wi-Fi joining"));
   lbl_set(st_tv[1], b);
-  // Messages: auto-retry, extra ACKs
-  snprintf(b, sizeof(b), "Auto-retry %s%s", T->autoRetry() ? "on" : "off", p->multi_acks ? " · extra ACKs" : "");
+  // Messages: auto-retry, direct message acks
+  snprintf(b, sizeof(b), "Auto-retry %s%s", T->autoRetry() ? "on" : "off", p->multi_acks ? " · 2 acks" : "");
   lbl_set(st_tv[2], b);
   // MeshSonar: region code and whether packets are shared
   if (MSUplink::shareOn()) {
@@ -915,7 +914,7 @@ void refresh_settings() {
   sv(9, WHO[p->telemetry_mode_base % 3]);
   sv(10, WHO[p->telemetry_mode_loc % 3]);
   sv(11, WHO[p->telemetry_mode_env % 3]);
-  sv(12, p->multi_acks ? "On" : "Off");
+  sv(12, p->multi_acks ? "2" : "1");
   sv(13, channel_banners ? "On" : "Off");
   sv(15, LV_SYMBOL_RIGHT);
   sv(16, LV_SYMBOL_RIGHT);

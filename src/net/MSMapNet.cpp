@@ -162,12 +162,13 @@ static void cell_field(const char* k, const char* v, bool str) {
   else if (!strcmp(k, "lon")) cur_cell.lon = atof(v);
   else if (!strcmp(k, "pings")) { long p = atol(v); cur_cell.pings = p > 65535 ? 65535 : (uint16_t)p; }
   else if (!strcmp(k, "heard")) cur_heard = atoi(v);
-  else if (!strcmp(k, "medianSnr") && !null) cur_cell.snr = (int8_t)lroundf(atof(v));
-  else if (!strcmp(k, "bestSnr") && !null && cur_cell.snr == -128) cur_cell.snr = (int8_t)lroundf(atof(v));
+  else if (!strcmp(k, "medianSnr") && !null) cur_cell.snr = (int8_t)floorf(atof(v) + 0.5f);
+  else if (!strcmp(k, "bestSnr") && !null && cur_cell.snr == -128) cur_cell.snr = (int8_t)floorf(atof(v) + 0.5f);   // halves go up, so a band edge (-2.5 dB) stays in its band
 }
 static void cell_end() {
   if (cell_has_pos && n_cells < MAX_CELLS && km_from_focus(cur_cell.lat, cur_cell.lon) <= KEEP_KM) {
     int pct = cur_cell.pings ? (cur_heard * 100) / cur_cell.pings : 0;
+    if (cur_heard > 0 && pct < 1) pct = 1;   // heard at all is never 'No reply'
     cur_cell.heard_pct = pct > 100 ? 100 : (pct < 0 ? 0 : pct);
     cell_a[n_cells] = cur_cell; n_cells = n_cells + 1;
   }

@@ -1,7 +1,7 @@
 # Firmware updates
 
 ## On the radio
-More > Updates shows this firmware (MeshSonar `MS_FW_VERSION`, MeshCore `FIRMWARE_VERSION`, the running app slot),
+Settings > Device > Updates shows this firmware (MeshSonar `MS_FW_VERSION`, MeshCore `FIRMWARE_VERSION`, the running app slot),
 the channel (Stable / Beta, saved in NVS `msota`), **Check now**, the newest build's notes with **Install**, a progress
 bar, the last result, a daily check switch, and how to update from a computer.
 

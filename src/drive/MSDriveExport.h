@@ -68,6 +68,6 @@ struct CovCell { float lat, lon; uint16_t pings; uint8_t heard_pct; int8_t snr; 
 double h3EdgeKm(int res);  // average H3 hexagon edge (= centre to corner) at this resolution
 // the cell the point lies in: the nearest centre, if no farther than one edge length (-1 = none)
 int cellAt(const CovCell* c, int n, int res, double lat, double lon);
-bool cellCovered(const CovCell& c);   // MeshSonar shows it as covered: heard on at least half its pings (the Map's green)
+bool cellCovered(const CovCell& c);   // MeshSonar shows it as covered: heard on at least half its pings
 
 }  // namespace MSDriveExport

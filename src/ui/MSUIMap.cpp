@@ -20,6 +20,7 @@
 #include <esp_heap_caps.h>
 #include <Preferences.h>
 #include "MSThemePal.h"
+#include "MSRfMath.h"
 #include "MSHomeData.h"
 #include "MSPlaceLabels.h"
 #include "MSBoard.h"
@@ -753,7 +754,7 @@ static void ovl_draw_cb(lv_event_t* e) {
     int side = (int)lround(px_per_km * (res >= 0 && res < 16 && side_km[res] > 0 ? side_km[res] : 0.92f));
     if (side < 3) side = 3;
     lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
-    d.bg_opa = LV_OPA_40; d.radius = side > 8 ? 2 : 0;
+    d.radius = side > 8 ? 2 : 0;
     const MSMapNet::Cell* c = MSMapNet::cells();
     for (int i = 0; i < M->n_cell_xy; i++) {
       int px = (int)lround(M->cell_xy[i].nx * n - left), py = (int)lround(M->cell_xy[i].ny * n - top);
@@ -761,8 +762,9 @@ static void ovl_draw_cb(lv_event_t* e) {
       lv_area_t a = { (int32_t)(oa.x1 + px - side / 2), (int32_t)(oa.y1 + py - side / 2), 0, 0 };
       a.x2 = a.x1 + side - 1; a.y2 = a.y1 + side - 1;
       if (!hits(a, clip)) continue;
-      uint8_t h = c[i].heard_pct;
-      d.bg_color = C(h >= 50 ? C_ACCENT : h > 0 ? C_BEACON : C_DANGER);
+      int band = MSRf::coverageBand(c[i].heard_pct > 0, c[i].snr != -128, c[i].snr, 7);   // SF7: the preset the site's bands use
+      d.bg_color = C(MSTheme::cov_color(theme_id, band));
+      d.bg_opa = c[i].pings < 3 ? LV_OPA_40 : LV_OPA_60;   // few pings: fainter, as on the site
       lv_draw_rect(layer, &d, &a);
     }
   }
@@ -1173,7 +1175,7 @@ static void opts_fill() {
   lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)0);
   row(1, LV_SYMBOL_GPS, opt.markers, "Contacts and repeaters", "Your contacts that have a position. Tap one for details");
   row(2, LV_SYMBOL_WIFI, opt.pulses, "Traffic pulses", "Rings where packets are sent, heard, delivered and repeated");
-  row(3, "Cov", opt.coverage, "MeshSonar coverage", "Green heard, amber partly, red not heard (from drives)");
+  row(3, "Cov", opt.coverage, "MeshSonar coverage", "Signal from drives: green strong, yellow fair, red weak or no reply");
   row(4, "Rpt", opt.rpts, "MeshSonar repeaters", "Repeater locations known to MeshSonar for the region");
   row(9, "Aa", opt.places, "Town names", "Where the map has no names of its own (online tiles, outside the pack). GeoNames");
   row(5, LV_SYMBOL_LOOP, opt.follow, "Follow my position", "Keeps you in the centre until you drag the map");
@@ -1278,12 +1280,15 @@ static void legend_show() {
                        { SW_SYM, sym(ROLE_REPEATER, ST_SILENT, RING_NONE), nullptr, "Older" }, { SW_SYM, sym(ROLE_ROOM, ST_ACTIVE, RING_SOLID), nullptr, "Room" },
                        { SW_SYM, sym(ROLE_SENSOR, ST_PLAIN, RING_SOLID), nullptr, "Sensor" }, { SW_ME, C_DANGER, nullptr, "Pinned point" } };
   const It sonar[] = { { SW_SYM, sym(ROLE_REPEATER, ST_ACTIVE, RING_SOLID), nullptr, "Active repeater" }, { SW_SYM, sym(ROLE_REPEATER, ST_DEGRADED, RING_DASHED), nullptr, "Quiet repeater" },
-                       { SW_SYM, sym(ROLE_REPEATER, ST_SILENT, RING_NONE), nullptr, "Stale repeater" },
-                       { SW_CELL, C_ACCENT, nullptr, "Heard" }, { SW_CELL, C_BEACON, nullptr, "Partly heard" }, { SW_CELL, C_DANGER, nullptr, "Not heard" } };
+                       { SW_SYM, sym(ROLE_REPEATER, ST_SILENT, RING_NONE), nullptr, "Stale repeater" } };
+  It cov[MSTheme::COV_BANDS];   // strongest first, then the two that are not a strength, as in the site's legend
+  static const uint8_t ORDER[MSTheme::COV_BANDS] = { 5, 4, 3, 2, 1, 0, 6 };
+  for (int i = 0; i < MSTheme::COV_BANDS; i++) cov[i] = { SW_CELL, MSTheme::cov_color(theme_id, ORDER[i]), nullptr, MSTheme::cov_name(ORDER[i]) };
   const It drive[] = { { SW_PING, C_HEARD, nullptr, "Ping heard" }, { SW_PING, C_DANGER, nullptr, "Not heard" },
                               { SW_PING, C_BEACON, nullptr, "Waiting" }, { SW_LINE, C_ACCENT, nullptr, "Route" } };
   section("Contacts (tap one for details)", marks, 8);
-  section("MeshSonar coverage and repeaters", sonar, 6);
+  section("MeshSonar repeaters", sonar, 3);
+  section("MeshSonar coverage", cov, MSTheme::COV_BANDS);
   section("Drive pings", drive, 4);
   int h = y + 6, maxh = MH - 12;
   lv_obj_set_height(m_legend, h < maxh ? h : maxh);

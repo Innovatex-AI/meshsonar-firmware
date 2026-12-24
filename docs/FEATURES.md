@@ -168,7 +168,7 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
   `*` = with transport codes), hops or "from sender", age (from `millis()`, so right even with the clock unset); SNR,
   RSSI, size in bytes, last hop. Pause freezes the list (counts keep going). Rows are made once; the page refreshes with
   the 2 s label refresh instead of rebuilding its list.
-- **Device info** (More > Device info): RADIO (name, public key, frequency, bandwidth · SF · CR, TX power, airtime since
+- **Device info** (Settings > Device > Device info): RADIO (name, public key, frequency, bandwidth · SF · CR, TX power, airtime since
   start, noise floor, last packet), CONNECTIONS (Bluetooth and pairing PIN, phone app, Wi-Fi and its signal, IP address,
   web page address and upload code, MeshSonar uplink, MeshSonar account, drive upload with the driver key state and
   pings waiting), DEVICE (board `MS_MODEL_NAME`, firmware, MeshCore version, battery, uptime, internal RAM free and its
@@ -180,7 +180,7 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
   banners, sounds and quiet hours), Bluetooth (on / off, pairing PIN), Radio (receive gain, front-end amplifier; a note
   points to Tools > Radio for frequency and power), Position and privacy (position in adverts, who can read position /
   battery / sensors, add new contacts), Clock (clock, time zone), Battery (empty, full, calibrate), Device and advanced
-  (extra ACKs, IO button double tap, CardKB, Bluetooth keyboard note, MeshSonar account, restart, about). A row whose
+  (direct message acks, IO button double tap, CardKB, Bluetooth keyboard note, MeshSonar account, restart, about). A row whose
   title and value do not fit on one line becomes two lines (title, value under it) instead of overlapping.
 - Not verified on the radio when written: the layouts were checked by line-height arithmetic only (both builds compile);
   screenshots in both orientations at Normal and Large text are still to be taken.
@@ -620,7 +620,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 - The safe answer is on the **left** in every dialog (checked: askYesNo, hold, pick list's Back).
 
 ### Backup and restore (src/net/MSBackup.*, MSBackupFmt.*, the radio's web page)
-- More > Wi-Fi > Phone/computer transfer, then the page at the radio's address. The page now has one code field for all
+- Settings > Phone and Wi-Fi > Wi-Fi > Phone/computer transfer, then the page at the radio's address. The page now has one code field for all
   actions, plus **Back up** (downloads `meshsonar-backup-<key>.json`) and **Restore** (choose the file, tick groups,
   Restore). Same sign-in as the map upload: the code on the Wi-Fi screen or a paired app's token; 5 wrong codes lock
   backup and restore for a minute.
@@ -637,7 +637,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 ## 0.4 Phase 5 (2026-12-03): messaging and radio
 
 ### DM auto-retry (src/ui/MSRetry.h, UITask::sendAttempt / checkTimeouts)
-- Settings > Direct messages > **Auto-retry DMs** (with Confirm delivery twice, named so on site, app and radio since 2.3; it was Extra ACKs for DMs) (default On, NVS `msui/dmretry`).
+- Settings > Direct messages > **Auto-retry DMs** (with Direct message acks 1 or 2, the name the app uses) (default On, NVS `msui/dmretry`).
 - On (2.3, 2026-12-12): exactly the official MeshCore app's policy (v1.51) and the phone app's (`lib/chat/outbox.dart`):
   up to 8 tries. Tries 1-4 go the way MeshCore chooses (direct on the stored route, flood when there is none); before
   try 5 the route is forgotten once (`resetPathTo`, only when one is stored); tries 5-8 follow (floods unless a reply

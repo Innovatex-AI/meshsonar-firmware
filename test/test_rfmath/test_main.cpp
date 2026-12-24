@@ -132,6 +132,27 @@ void test_hata_ground_range() {
   TEST_ASSERT_EQUAL_FLOAT(200.0f, MSRf::hataKm(400.0f, 910.525f, 15.0f, 1.5f));   // clamped
 }
 
+void test_coverage_band() {   // the site's bandOf / the app's coverageBandOf at SF7 (floor -7.5 dB)
+  TEST_ASSERT_EQUAL(0, coverageBand(false, true, 9, 7));
+  TEST_ASSERT_EQUAL(6, coverageBand(true, false, 0, 7));
+  TEST_ASSERT_EQUAL(1, coverageBand(true, true, -8, 7));
+  TEST_ASSERT_EQUAL(2, coverageBand(true, true, -7.5f, 7));
+  TEST_ASSERT_EQUAL(2, coverageBand(true, true, -3, 7));
+  TEST_ASSERT_EQUAL(3, coverageBand(true, true, -2.5f, 7));
+  TEST_ASSERT_EQUAL(4, coverageBand(true, true, 3, 7));
+  TEST_ASSERT_EQUAL(5, coverageBand(true, true, 7.5f, 7));
+}
+
+void test_battery_percent() {
+  // at the curve's own end points it is the app's curve
+  const int v[] = { 3200, 3300, 3500, 3650, 3700, 3800, 3900, 4000, 4100, 4200, 4300 }, p[] = { 0, 0, 5, 23, 30, 50, 70, 82, 92, 100, 100 };
+  for (int i = 0; i < 11; i++) TEST_ASSERT_INT_WITHIN(1, p[i], batteryPercent(v[i], 3300, 4200));
+  TEST_ASSERT_EQUAL(100, batteryPercent(4150, 3300, 4150));   // the radio's default full point
+  TEST_ASSERT_EQUAL(0, batteryPercent(3400, 3400, 4100));
+  for (int mv = 3000; mv < 4400; mv++) TEST_ASSERT_TRUE(batteryPercent(mv + 1, 3300, 4150) >= batteryPercent(mv, 3300, 4150));
+  TEST_ASSERT_EQUAL(batteryPercent(3800, 3300, 4150), batteryPercent(3800, 4000, 4000));   // a broken scale falls back
+}
+
 int main(int argc, char** argv) {
   (void)argc; (void)argv;
   UNITY_BEGIN();
@@ -145,5 +166,7 @@ int main(int argc, char** argv) {
   RUN_TEST(test_trace_quality);
   RUN_TEST(test_band_plan);
   RUN_TEST(test_hata_ground_range);
+  RUN_TEST(test_coverage_band);
+  RUN_TEST(test_battery_percent);
   return UNITY_END();
 }

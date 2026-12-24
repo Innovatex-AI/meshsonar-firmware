@@ -484,7 +484,7 @@ void refresh_rfmon() {
     lbl_color(rf_type[k], group_color(g));
     if (hops) snprintf(b, sizeof(b), "%s · %d hop%s", ROUTE[route], hops, hops == 1 ? "" : "s");
     else snprintf(b, sizeof(b), "%s · from sender", ROUTE[route]);
-    if (!lbl_fits(rf_route[k], &ms_font_13, b)) { if (hops) snprintf(b, sizeof(b), "%d hop%s", hops, hops == 1 ? "" : "s"); else strcpy(b, "from sender"); }   // portrait
+    if (SW < 300) { if (hops) snprintf(b, sizeof(b), "%d hop%s", hops, hops == 1 ? "" : "s"); else strcpy(b, "from sender"); }   // portrait
     lbl_set(rf_route[k], b);
     fmt_ms_ago(b, sizeof(b), p.ms); lbl_set(rf_age[k], b);
     if (hops) snprintf(b, sizeof(b), "%+.1f dB · %d dBm · %d B · via %02X", p.snr4 / 4.0f, p.rssi, p.len, last_hop);

@@ -366,7 +366,7 @@ static void card_drive() {
   MSDrive::Stats st; MSDrive::stats(st);
   if (ds == MSDrive::IDLE) {
     big_set(d, "Off", C_MUTED);
-    if (st.pings) snprintf(buf, sizeof(buf), "Last: %lu of %lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
+    if (st.pings) snprintf(buf, sizeof(buf), "%lu of %lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
     else snprintf(buf, sizeof(buf), "Tap to start one");
   } else {
     snprintf(buf, sizeof(buf), "%s %u%%", ds == MSDrive::PAUSED ? "Paused" : "Driving", (unsigned)st.heard_pct);

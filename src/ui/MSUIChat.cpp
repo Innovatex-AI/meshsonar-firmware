@@ -30,7 +30,12 @@ static int t_unread_open = 0;     // unread in this chat when it was opened: the
 static bool t_scroll_unread = false;
 // The view goes to the newest message when the chat opens and after you send; otherwise a refresh (an ACK, a repeat
 // heard, a retry, a message in another chat) keeps the place you scrolled back to (before 2.3 every refresh jumped down).
-static bool t_to_bottom = true;
+static bool t_to_bottom = true, t_to_top = false;
+// A bubble costs 2 to 3 KB of memory, and a busy channel can hold all 300 messages: drawing them all used up the memory
+// and restarted the radio (V4, 2026-12-24). So the list shows T_WINDOW messages; "Older messages" and "Newer messages"
+// move the window.
+static const int T_WINDOW = 50, T_STEP = 46;   // a step keeps a few messages in view on both sides
+static int t_newer = 0;                          // messages after the window
 
 // One draft per chat (before 2.3 one shared field: text left in one chat turned up in the next). Kept in RAM until sent;
 // the 12 most recently used chats keep theirs.
@@ -79,7 +84,8 @@ void open_thread(int kind, const uint8_t* key, const char* name) {
   strncpy(t_name, name ? name : "", sizeof(t_name) - 1); t_name[sizeof(t_name) - 1] = 0;
   t_unread_open = T->unreadFor(kind, key);
   t_scroll_unread = t_unread_open > 0;
-  t_to_bottom = true;
+  t_to_bottom = true; t_to_top = false;
+  t_newer = t_unread_open > T_STEP ? t_unread_open - T_STEP : 0;   // start at the first unread one
   T->markRead(kind, key);
   showPage(P_THREAD);
 }
@@ -106,7 +112,7 @@ bool thread_last_rx(int8_t& snr4, uint8_t& hops) {
 // False when the radio refused it at once (no such contact or channel any more, no room in the radio's queue): the
 // compose field then keeps the text.
 bool thread_send_text(const char* text) {
-  t_to_bottom = true;
+  t_to_bottom = true; t_newer = 0;
   if (thread_is_repeater()) return T->sendCLI(t_key, text);   // a repeater's thread is its command line
   return t_kind == 0 ? T->sendDM(t_key, text) : T->sendChannel(t_key[0], text);
 }
@@ -619,6 +625,25 @@ void build_thread() {
   lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
 }
 
+// is this message shown in the open thread?
+static bool in_thread(const MSMessage* m, bool& mine) {
+  if (m->flags & 1) return false;
+  if (t_kind == 0) {
+    bool ok = m->kind == MK_DM_IN || m->kind == MK_DM_OUT || m->kind == MK_ROOM_IN || m->kind == MK_CLI_IN || m->kind == MK_CLI_OUT || m->kind == MK_NOTE;
+    mine = m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT;
+    return ok && memcmp(m->key, t_key, 6) == 0;
+  }
+  mine = m->kind == MK_CH_OUT;
+  return (m->kind == MK_CH_IN || m->kind == MK_CH_OUT) && m->key[0] == t_key[0] && UITask::chanCurrent(m);
+}
+static void window_cb(lv_event_t* e) {   // older (1) or newer (0); drawn after this event, which belongs to a button in the list
+  bool older = lv_event_get_user_data(e) != nullptr;
+  t_newer += older ? T_STEP : -T_STEP;
+  if (t_newer < 0) t_newer = 0;
+  t_to_bottom = older; t_to_top = !older; t_scroll_unread = false;
+  lv_async_call([](void*) { if (cur_page == P_THREAD) refresh_thread(); }, nullptr);
+}
+
 // "direct · 2 hops · SNR 5.0": the stored route and the newest message heard here; unknown parts are left out
 static void thread_subline(char* sub, size_t n, bool& room) {
   room = false;
@@ -671,7 +696,7 @@ void refresh_thread() {
 
   T->markRead(t_kind, t_key);
   // where the reader is: at the newest message (follow new ones) or scrolled back (stay there)
-  bool at_bottom = t_to_bottom || lv_obj_get_scroll_bottom(t_list) <= 8;
+  bool at_bottom = !t_to_top && (t_to_bottom || lv_obj_get_scroll_bottom(t_list) <= 8);
   int32_t keep_y = lv_obj_get_scroll_y(t_list);
   t_to_bottom = false;
   lv_obj_clean(t_list);
@@ -679,8 +704,13 @@ void refresh_thread() {
   int shown = 0, bw = SW * 78 / 100;    // bubble max width
   uint32_t last_day = 0;
   // where the "N new" line goes: before the first of the last t_unread_open incoming messages
-  int in_total = 0, in_seen = 0;
+  int in_total = 0, in_seen = 0, total = 0, at = 0;
   lv_obj_t* new_line = nullptr;
+  bool mine = false;
+  for (int i = 0; i < T->messageCount(); i++) if (in_thread(T->message(i), mine)) total++;
+  if (t_newer > total - T_WINDOW) t_newer = total > T_WINDOW ? total - T_WINDOW : 0;
+  int to = total - t_newer, from = to > T_WINDOW ? to - T_WINDOW : 0;
+  if (from > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Older messages", window_cb, (void*)1);
   if (t_unread_open > 0)
     for (int i = 0; i < T->messageCount(); i++) {
       const MSMessage* m = T->message(i);
@@ -690,14 +720,11 @@ void refresh_thread() {
     }
   for (int i = 0; i < T->messageCount(); i++) {
     const MSMessage* m = T->message(i);
-    if (m->flags & 1) continue;
-    bool mine;
-    if (t_kind == 0) {
-      bool ok = m->kind == MK_DM_IN || m->kind == MK_DM_OUT || m->kind == MK_ROOM_IN || m->kind == MK_CLI_IN || m->kind == MK_CLI_OUT || m->kind == MK_NOTE;
-      if (!ok || memcmp(m->key, t_key, 6) != 0) continue;
-      mine = m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT;
-    }
-    else { if ((m->kind != MK_CH_IN && m->kind != MK_CH_OUT) || m->key[0] != t_key[0] || !UITask::chanCurrent(m)) continue; mine = m->kind == MK_CH_OUT; }
+    if (!in_thread(m, mine)) continue;
+    bool first_new = !mine && (m->kind == MK_DM_IN || m->kind == MK_ROOM_IN || m->kind == MK_CH_IN) && t_unread_open > 0 && ++in_seen == in_total - t_unread_open + 1;
+    int pos = at++;
+    if (pos < from) continue;
+    if (pos >= to) break;
     // day separator
     if (msWhen(m) > 1700000000UL) {
       time_t tt = msWhen(m); struct tm lt; localtime_r(&tt, &lt);
@@ -721,7 +748,7 @@ void refresh_thread() {
       shown++;
       continue;
     }
-    if (!mine && (m->kind == MK_DM_IN || m->kind == MK_ROOM_IN || m->kind == MK_CH_IN) && t_unread_open > 0 && ++in_seen == in_total - t_unread_open + 1) {
+    if (first_new) {
       new_line = box(t_list, RW, 18, NONE);
       lv_obj_t* ln = box(new_line, RW, 1, C_ACCENT); lv_obj_center(ln);
       char nt[16]; snprintf(nt, sizeof(nt), "%d new", t_unread_open);
@@ -792,6 +819,7 @@ void refresh_thread() {
     }
     shown++;
   }
+  if (t_newer > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Newer messages", window_cb, nullptr);
   if (shown == 0) {
     lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." : rpt ? "Tap the round arrows to ping this repeater, or type a command (log in as admin first)." : "No messages yet. Tap Message to write one. Hold a message later for reply, copy and details.");
     lv_obj_set_width(l, RW); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
@@ -799,7 +827,8 @@ void refresh_thread() {
   lv_obj_update_layout(t_list);
   if (t_scroll_unread && new_line) { lv_obj_scroll_to_view(new_line, LV_ANIM_OFF); t_scroll_unread = false; }
   else if (at_bottom) lv_obj_scroll_to_y(t_list, LV_COORD_MAX, LV_ANIM_OFF);
-  else lv_obj_scroll_to_y(t_list, keep_y, LV_ANIM_OFF);
+  else lv_obj_scroll_to_y(t_list, t_to_top ? 0 : keep_y, LV_ANIM_OFF);
+  t_to_top = false;
 }
 
 // ------------------------------------------------------------------ new chat: contacts, join channels

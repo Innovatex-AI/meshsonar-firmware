@@ -5,6 +5,8 @@
   system they were not saved and had to be downloaded again.
 - The screen and the mesh no longer stop for seconds while the radio saves something. Deleted data was only cleaned up when
   a write needed the room. The radio now does that while it is idle.
+- Opening a busy channel no longer restarts the radio. All its messages were drawn at once, which could use up the memory.
+  A chat now shows 50 messages, with buttons for older and newer ones.
 - Upright, nothing on the screens is cut off that matters: the date, place and sharing state on Home, page titles, Device
   info, the MeshSonar page and the Rx log.
 - Updates waits a moment for memory instead of giving up at once, and an old memory warning no longer stays on the page.

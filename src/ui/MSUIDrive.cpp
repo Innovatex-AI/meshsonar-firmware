@@ -319,7 +319,7 @@ static void drive_sheet_fill() {
   // settings: tap to step through the values
   MSDrive::Settings s = MSDrive::settings();
   {
-    lv_obj_t* r = list_row(d_list, LV_SYMBOL_IMAGE, C_SURF_HI, C_TEXT, "Map layers", "Coverage, repeaters, contacts, trail, online tiles", nullptr);
+    lv_obj_t* r = list_row(d_list, LV_SYMBOL_IMAGE, C_SURF_HI, C_TEXT, "Map layers", "What the map shows", nullptr);
     lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; if (d_sheet) lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); map_opts_open(); }, LV_EVENT_CLICKED, nullptr);
   }
   cap("Settings (tap to change)");
@@ -1225,6 +1225,10 @@ static void hist_fill() {
     lv_obj_set_style_pad_all(e, 10, 0);
   }
   int w = SW - 8, rh = lh(&ms_font_13) + lh(&ms_font_11) + 10;
+  // the upload state stands beside the date when both fit (sideways), else on a line of its own, the same in every row
+  auto tx = [](const char* t, const lv_font_t* f) { return (int)lv_text_get_width(t, strlen(t), f, 0); };
+  bool beside = tx(clock_24 ? "Dec 28 20:58" : "Dec 28 12:58 PM", &ms_font_13) + tx("888 wait for Wi-Fi", &ms_font_11) + 54 + 20 <= w;
+  if (!beside) rh += lh(&ms_font_11);
   bool wifi = MSWifi::connected();
   for (int i = 0; i < nd && i < 30; i++) {
     MSDrive::DriveInfo di; if (!MSDrive::driveAt(i, di)) break;
@@ -1248,10 +1252,15 @@ static void hist_fill() {
     char u[40]; uint32_t uc;
     if (di.synced) { snprintf(u, sizeof(u), "uploaded"); uc = C_GOOD; }
     else if (di.pings == 0) { snprintf(u, sizeof(u), "nothing to send"); uc = C_MUTED; }
-    else { snprintf(u, sizeof(u), wifi ? "%u to upload" : "%u wait Wi-Fi", (unsigned)di.waiting); uc = C_BEACON; }
+    else { snprintf(u, sizeof(u), wifi ? "%u to upload" : "%u wait for Wi-Fi", (unsigned)di.waiting); uc = C_BEACON; }
     lv_obj_t* ul = label(row, &ms_font_11, uc, u);
-    lv_obj_align(ul, LV_ALIGN_TOP_RIGHT, -8, 6);
-    lv_obj_set_width(t, w - 54 - lv_text_get_width(u, strlen(u), &ms_font_11, 0) - 12);   // up to the state on the right
+    if (beside) {
+      lv_obj_align(ul, LV_ALIGN_TOP_RIGHT, -8, 6);
+      lv_obj_set_width(t, w - 54 - tx(u, &ms_font_11) - 12);   // up to the state on the right
+    } else {
+      lv_obj_set_pos(ul, 54, 4 + lh(&ms_font_13) + lh(&ms_font_11));
+      lv_obj_set_width(t, w - 62);
+    }
   }
 }
 static void hist_build(lv_obj_t* pn) {
@@ -1307,7 +1316,7 @@ void drive_ui_build(lv_obj_t* page) {
   lv_obj_set_pos(hdr, 0, 0);
   lv_obj_t* ic = label(hdr, &ms_icons_14, C_AREA_DRIVE, MSI_MAP); lv_obj_align(ic, LV_ALIGN_LEFT_MID, 6, 0);
   d_title = label(hdr, &ms_font_15b, C_TEXT, "Map");
-  lv_obj_set_width(d_title, SW - 26 - 110); lv_label_set_long_mode(d_title, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(d_title, SW - 26 - 110, lh(&ms_font_15b)); lv_label_set_long_mode(d_title, LV_LABEL_LONG_DOT);   // one line
   lv_obj_align(d_title, LV_ALIGN_LEFT_MID, 24, 0);
   lv_obj_t* gear = button(hdr, 40, hh, C_BG, C_TEXT, LV_SYMBOL_SETTINGS, sheet_open_cb, nullptr);
   lv_obj_align(gear, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -1368,16 +1377,26 @@ void drive_ui_tick(bool force) {
   bool on = stt != MSDrive::IDLE;
   MSDrive::Stats st; MSDrive::stats(st);
   MSDrive::Live lv; MSDrive::live(lv);
-  char a[64], du[16], mi[16];
+  char a[64], du[16], mi[16], ttl[64], tts[40];
   bool pz = MSDrive::paused();
-  if (on) { fmt_dur(du, sizeof(du), st.duration_s); fmt_mi(mi, sizeof(mi), st.distance_m); snprintf(a, sizeof(a), "%s · %s · %s", pz ? "Paused" : "Drive", du, mi); }
-  else snprintf(a, sizeof(a), "Map");   // v2: one Map tab; the title says Drive while driving
-  lbl_set(d_title, a); lbl_color(d_title, pz ? C_BEACON : C_TEXT);
+  if (on) { fmt_dur(du, sizeof(du), st.duration_s); fmt_mi(mi, sizeof(mi), st.distance_m); 
+    snprintf(ttl, sizeof(ttl), "%s · %s · %s", pz ? "Paused" : "Drive", du, mi);
+    if (pz) snprintf(tts, sizeof(tts), "Paused · %s", du); else snprintf(tts, sizeof(tts), "%s · %s", du, mi);
+  }
+  else { strcpy(ttl, "Map"); strcpy(tts, "Map"); }   // v2: one Map tab; the title says Drive while driving
+  lbl_color(d_title, pz ? C_BEACON : C_TEXT);
   float mps;
   if (!lv.gps_fix) { snprintf(a, sizeof(a), "no GPS fix"); lbl_color(d_right, C_BEACON); }
   else if (speed_mps(mps)) { char sp[16]; MSUnits::speed(sp, sizeof(sp), mps); snprintf(a, sizeof(a), LV_SYMBOL_GPS " %s", sp); lbl_color(d_right, C_GOOD); }
   else { snprintf(a, sizeof(a), LV_SYMBOL_GPS " fix"); lbl_color(d_right, C_GOOD); }
   lbl_set(d_right, a);
+  {   // the title gets what the GPS state and the gear leave; without the word "Drive" when that is too little
+    int tw = SW - 24 - 42 - lv_text_get_width(a, strlen(a), &ms_font_11, 0) - 6;
+    if (lv_obj_get_style_width(d_title, 0) != tw) lv_obj_set_width(d_title, tw);
+    const char* t[] = { ttl, tts };
+    const lv_font_t* f[] = { &ms_font_15b, &ms_font_13, &ms_font_11 };
+    lbl_set_first_fit(d_title, t, 2, f, 3);
+  }
   lv_indev_t* in = lv_indev_get_next(nullptr);
   bool touching = in && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;
   if (d_tab == TAB_LIVE) live_tick();

@@ -211,6 +211,16 @@ void lbl_set_fit(lv_obj_t* l, const lv_font_t* f, const lv_font_t* small, const 
   if (lv_obj_get_style_text_font(l, 0) != want) lv_obj_set_style_text_font(l, want, 0);
   lbl_set(l, t);
 }
+void lbl_set_first_fit(lv_obj_t* l, const char* const* texts, int nt, const lv_font_t* const* fonts, int nf) {
+  if (!l || nt <= 0 || nf <= 0) return;
+  const char* t = texts[nt - 1]; const lv_font_t* f = fonts[nf - 1];
+  bool found = false;
+  for (int i = 0; i < nf && !found; i++)
+    for (int j = 0; j < nt && !found; j++)
+      if (lbl_fits(l, fonts[i], texts[j])) { f = fonts[i]; t = texts[j]; found = true; }
+  if (lv_obj_get_style_text_font(l, 0) != f) lv_obj_set_style_text_font(l, f, 0);
+  lbl_set(l, t);
+}
 void lbl_color(lv_obj_t* l, uint32_t c) {
   if (!l) return;
   lv_color_t want = C(c);
@@ -645,12 +655,14 @@ lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t ta
   lv_obj_t* tg = box(r, 32, 32, tag_bg, 7);
   lv_obj_align(tg, LV_ALIGN_LEFT_MID, 6, 0);
   lv_obj_t* tl = label(tg, &ms_font_11, tag_fg, tag); lv_obj_center(tl);
-  int tw = SW - 46 - (right ? 48 : 8);
+  // the value on the right takes the room it needs beside the title; the line under them has the whole width
+  int rw = right ? lv_text_get_width(right, strlen(right), &ms_font_11, 0) + 14 : 8;
+  int tw = SW - 46 - rw;
   lv_obj_t* t = label(r, &ms_font_13, C_TEXT, title);
   lv_obj_set_size(t, tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);   // one line: dots, never wrap
   lv_obj_align(t, LV_ALIGN_TOP_LEFT, 46, 4);
   lv_obj_t* s = label(r, &ms_font_11, C_MUTED, sub);
-  lv_obj_set_size(s, tw, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(s, SW - 46 - 8, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
   lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 46, -4);
   if (right) { lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right); lv_obj_align(rl, LV_ALIGN_TOP_RIGHT, -8, 6); }
   return r;
@@ -840,7 +852,7 @@ static void update_status() {
   if (MSDrive::state() == MSDrive::RUNNING) {
     // the engine's running totals (before: every point of the drive was copied out of PSRAM once a second)
     uint32_t pings = 0, heard = 0; MSDrive::totals(pings, heard);
-    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " DRIVE %lu/%lu", (unsigned long)heard, (unsigned long)pings);
+    snprintf(buf, sizeof(buf), LV_SYMBOL_GPS "%s %lu/%lu", portrait() ? "" : " DRIVE", (unsigned long)heard, (unsigned long)pings);   // held upright there is no room for the word
   } else buf[0] = 0;
   status_set(status_drive, buf);
   int p = batt_pct();
@@ -911,7 +923,10 @@ static char k_note[64] = "";      // password prompt: a line under the title (re
 static bool k_note_err = false, k_reveal = false;
 static lv_obj_t* k_eye = nullptr; // password prompt: show / hide
 static char k_toname[40] = "";
-static char k_title[48] = "";
+static char k_title[96] = "";
+static bool k_digits = false;     // text prompt: open on the number keys
+static int k_ky = 0;              // where the keyboard starts for messages and passwords
+static void prompt_layout();
 static void (*k_done)(const char*) = nullptr;
 // Quick messages, ranked by what MeshCore users really send on public channels (MeshSonar data, 354k channel messages,
 // 30 days to 2026-11-28; bot commands left out). {hops} and {snr} fill in from the last message heard in this chat,
@@ -1096,6 +1111,40 @@ static void quick_panel_show(bool on) {
 static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); if (k_mode != 0) { k_mode = 0; lv_textarea_set_text(k_ta, ""); } }
 static void compose_send_cb(lv_event_t* e) { (void)e; compose_send(); }
 
+// Where the question, the text field and the keyboard go. A message or password: the field under a one-line title.
+// A question (k_mode 2) is shown whole, wrapped: held upright under the buttons, sideways between them. When it needs more
+// room than there is, the keyboard gives it.
+static void prompt_layout() {
+  if (!k_kb) return;
+  bool por = portrait();
+  int ta_y = por ? 36 : 32, ta_h = por ? 52 : 28, ky = k_ky;
+  const lv_font_t* f = &ms_font_11;
+  if (k_mode == 2) {
+    int x = por ? 8 : 50, y = por ? 38 : 2, w = por ? SW - 16 : SW - 50 - 74;
+    ta_h = lv_font_get_line_height(&ms_font_13) + 12;
+    if (ta_h < 28) ta_h = 28;
+    int room = por ? ky - 2 - ta_h - 4 - y : 28;
+    lv_point_t sz;
+    f = &ms_font_13;
+    lv_text_get_size(&sz, k_title, f, 0, 0, w, LV_TEXT_FLAG_NONE);
+    if (sz.y > room) { f = &ms_font_11; lv_text_get_size(&sz, k_title, f, 0, 0, w, LV_TEXT_FLAG_NONE); }
+    lv_label_set_long_mode(k_to, LV_LABEL_LONG_WRAP);
+    lv_obj_set_size(k_to, w, LV_SIZE_CONTENT);
+    lv_obj_set_pos(k_to, x, !por && sz.y < 28 ? 2 + (28 - sz.y) / 2 : y);
+    lv_obj_set_style_text_color(k_to, C(C_TEXT), 0);
+    ta_y = por ? y + sz.y + 4 : 2 + (sz.y > 28 ? sz.y : 28) + 2;
+    if (ta_y + ta_h + 2 > ky) ky = ta_y + ta_h + 2;
+  } else {
+    lv_label_set_long_mode(k_to, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(k_to, LV_SIZE_CONTENT);
+  }
+  lv_obj_set_style_text_font(k_to, f, 0);
+  lv_obj_set_pos(k_ta, 4, ta_y);
+  lv_obj_set_height(k_ta, ta_h);
+  lv_obj_set_height(k_kb, SH - ky);
+  lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+}
+
 static void compose_open(lv_event_t* e) {
   (void)e;
   if (k_mode == 1) lv_label_set_text_fmt(k_to, "%s%s%s", k_title, k_note[0] ? "\n" : "", k_note);
@@ -1118,7 +1167,8 @@ static void compose_open(lv_event_t* e) {
   }
   lv_obj_set_width(k_to, to_w);
   lv_textarea_set_one_line(k_ta, k_mode != 0);   // a message takes new lines; a password or name is one line
-  if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
+  if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, k_mode == 2 && k_digits ? LV_KEYBOARD_MODE_SPECIAL : LV_KEYBOARD_MODE_TEXT_LOWER);
+  prompt_layout();
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Password" : (k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
   compose_bytes_update();
@@ -1319,7 +1369,8 @@ void promptPassword(const char* title, const char* note, bool note_is_error, con
   compose_open(nullptr);
 }
 
-void promptText(const char* title, const char* initial, void (*done)(const char* text)) {
+void promptText(const char* title, const char* initial, void (*done)(const char* text), bool digits) {
+  k_digits = digits;
   k_mode = 2; k_for_chat = false;
   strncpy(k_title, title ? title : "", sizeof(k_title) - 1); k_title[sizeof(k_title) - 1] = 0;
   k_done = done;
@@ -1443,6 +1494,7 @@ static void build_compose() {
     ky = ta_y + ta_h + 2;   // 62: 178 px of keyboard, 41 px rows
   }
 
+  k_ky = ky;
   k_kb = lv_keyboard_create(k_overlay);
   lv_obj_set_size(k_kb, SW, SH - ky);
   lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);

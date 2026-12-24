@@ -386,9 +386,9 @@ static void st_cb(lv_event_t* e) {
       else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
       break;
     case 3: tz_idx = (tz_idx + 1) % TZ_N; apply_time_zone(); save_settings(); break;
-    case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done); return;
+    case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done, true); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done, true); return;
     case 5: T->setBle(!T->bleOn()); break;
-    case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done); return;
+    case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done, true); return;
     case 7: n.advert_loc_policy = p->advert_loc_policy ? 0 : 1; send_other(&n); break;
     case 8: {   // Automatically (all) -> Companions -> Repeaters -> Companions and rooms -> Ask me (none)
       static const uint8_t PRE[4] = { 0x02, 0x04, 0x0A, 0x00 };
@@ -458,11 +458,11 @@ static void st_cb(lv_event_t* e) {
     case 20: {
       char b[24] = "";
       if (clock_set()) { time_t tt = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&tt, &lt); strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &lt); }   // typed back in: always 24-hour
-      promptText("Date and time (YYYY-MM-DD HH:MM, local)", b, clock_manual_done);
+      promptText("Date and time (YYYY-MM-DD HH:MM, local)", b, clock_manual_done, true);
       return;
     }
-    case 21: { char b[8]; snprintf(b, sizeof(b), "%u", batt_empty_mv); promptText("Empty battery voltage, mV (2900-3700)", b, batt_empty_done); return; }
-    case 22: { char b[8]; snprintf(b, sizeof(b), "%u", batt_full_mv); promptText("Full battery voltage, mV (3800-4450)", b, batt_full_done); return; }
+    case 21: { char b[8]; snprintf(b, sizeof(b), "%u", batt_empty_mv); promptText("Empty battery voltage, mV (2900-3700)", b, batt_empty_done, true); return; }
+    case 22: { char b[8]; snprintf(b, sizeof(b), "%u", batt_full_mv); promptText("Full battery voltage, mV (3800-4450)", b, batt_full_done, true); return; }
     case 23: {
       static char q[120];
       snprintf(q, sizeof(q), "Use the battery reading now (%.2f V) as 100 %%? Charge to full and unplug USB first.", T->board()->getBattMilliVolts() / 1000.0f);
@@ -706,10 +706,11 @@ static void st_list(lv_obj_t* body) {
     lv_obj_t* ic = label(r, &ms_icons_22, *CATS[i].color, CATS[i].icon);
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 10, 0);
     lv_obj_t* nm = label(r, &ms_font_15b, C_TEXT, CATS[i].title);
-    lv_obj_set_width(nm, SW - 12 - 44 - 34); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(nm, SW - 12 - 42 - 28, l15); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);   // one line, up to the arrow
+    lbl_set_fit(nm, &ms_font_15b, &ms_font_13, CATS[i].title);
     lv_obj_set_pos(nm, 42, 8);
     lv_obj_t* v = label(r, &ms_font_11, C_MUTED, "");
-    lv_obj_set_width(v, SW - 12 - 44 - 34); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(v, SW - 12 - 42 - 28, l11); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
     lv_obj_set_pos(v, 42, 8 + l15);
     st_tv[i] = v;
     lv_obj_t* ch = label(r, &ms_font_13, st_open[i] ? C_ACCENT : C_MUTED, st_open[i] ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT);
@@ -773,7 +774,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 6:   // Privacy
       section(body, "POSITION");
       row(body, 7, "Share position in announces", true);
-      section(body, "WHO CAN REQUEST MY TELEMETRY");
+      section(body, "WHO GETS MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "CONTACTS"); row(body, 8, "Add new contacts");
       break;

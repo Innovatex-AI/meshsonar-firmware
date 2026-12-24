@@ -158,8 +158,8 @@ static void nt_cb(lv_event_t* e) {
     case 2: flash_on = !flash_on; break;
     case 3: case 4: case 5: case 6: case 7: case 8: ev_mask ^= 1 << (id - 3); break;
     case 9: quiet_on = !quiet_on; break;
-    case 10: snprintf(b, sizeof(b), "%02u:%02u", quiet_start / 60, quiet_start % 60); promptText("Quiet hours start (HH:MM)", b, qs_done); return;
-    case 11: snprintf(b, sizeof(b), "%02u:%02u", quiet_end / 60, quiet_end % 60); promptText("Quiet hours end (HH:MM)", b, qe_done); return;
+    case 10: snprintf(b, sizeof(b), "%02u:%02u", quiet_start / 60, quiet_start % 60); promptText("Quiet hours start (HH:MM)", b, qs_done, true); return;
+    case 11: snprintf(b, sizeof(b), "%02u:%02u", quiet_end / 60, quiet_end % 60); promptText("Quiet hours end (HH:MM)", b, qe_done, true); return;
   }
   save();
   refresh_page(P_NOTIFY, false);
@@ -208,7 +208,7 @@ void refresh_notify(bool lists) {
   else if (buzz_fitted) lv_label_set_text_fmt(nv[0], "Fitted (GPIO %d)", MSBuzzer::pin());
   else lv_label_set_text(nv[0], "Not fitted");
   lv_label_set_text(nv[1], buzzer_usable() ? VOL[volume & 3] : "-");
-  lv_label_set_text(nv[2], buzzer_usable() ? (flash_on ? "On" : "Off") : "On (no buzzer)");
+  lv_label_set_text(nv[2], buzzer_usable() ? (flash_on ? "On" : "Off") : "Always on");
   for (int i = 0; i < NE_COUNT; i++) lv_label_set_text(nv[3 + i], (ev_mask & (1 << i)) ? "On" : "Off");
   lv_label_set_text(nv[9], quiet_on ? "On" : "Off");
   lv_label_set_text_fmt(nv[10], "%02u:%02u", quiet_start / 60, quiet_start % 60);

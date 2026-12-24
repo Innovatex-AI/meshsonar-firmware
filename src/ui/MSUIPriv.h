@@ -103,6 +103,7 @@ lv_obj_t* fact(lv_obj_t* grid, int span, const char* key);   // returns the valu
 lv_obj_t* fact_caption(lv_obj_t* parent, const char* t);     // section caption (accent)
 bool lbl_set(lv_obj_t* l, const char* t);                   // changes the label only when the text differs
 bool lbl_fits(lv_obj_t* l, const lv_font_t* f, const char* t);   // t in font f fits the width the label was given
+void lbl_set_first_fit(lv_obj_t* l, const char* const* texts, int nt, const lv_font_t* const* fonts, int nf);   // the first text and font that fit, texts before fonts
 void lbl_set_fit(lv_obj_t* l, const lv_font_t* f, const lv_font_t* small, const char* t);   // the smaller font when f is too wide
 void lbl_color(lv_obj_t* l, uint32_t c);
 // launcher tiles (MSUI.cpp): one look for the Home, Tools and More grids. A tile is a card with a big icon, its name
@@ -139,7 +140,8 @@ const char* type_name(uint8_t t);
 void hex6(const uint8_t* k, char* out);   // "A1B2C3D4E5F6"
 
 // text entry on the screen keyboard; done() gets the text (never called on cancel)
-void promptText(const char* title, const char* initial, void (*done)(const char* text));
+// digits: the keyboard opens on its number keys (PINs, times, voltages, frequency)
+void promptText(const char* title, const char* initial, void (*done)(const char* text), bool digits = false);
 // password entry on the screen keyboard: masked, an eye to show it, Join; note = a line under the title (red when an error)
 void promptPassword(const char* title, const char* note, bool note_is_error, const char* initial, void (*done)(const char* text));
 // a short banner at the top of the screen; tap opens the conversation when kind >= 0

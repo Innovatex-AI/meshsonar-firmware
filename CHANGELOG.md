@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.2: every question and line readable
+- A question above the keyboard is shown whole. PINs, times, voltages and the frequency open the number keys.
+- No more cut-off or overlapping text: the drive title, dates in the drive history, Map layers, the list in Settings with
+  large text, the date on Home, and Sounds.
+- Map layers have short names and one short line each.
+
 ## 2.4.1 (2026-12-24): no more pauses while saving
 - The map keeps its coverage squares, repeaters and the region's driving rules over a restart. On a radio with a full file
   system they were not saved and had to be downloaded again.

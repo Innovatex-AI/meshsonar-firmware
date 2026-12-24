@@ -69,15 +69,15 @@ void pickSet(uint8_t s) {
 
 const char* setName(uint8_t s) { static const char* n[] = { "Beacon", "Chart", "Pulse" }; return s < SET_COUNT ? n[s] : "?"; }
 const char* setHint(uint8_t s) {
-  static const char* n[] = { "Map pins. The tip is the exact spot; the outline is the status",
-                             "Flight-chart symbols. Hexagon repeaters, ticks when heard today",
-                             "Bold discs in the status color, a soft glow when heard today" };
+  static const char* n[] = { "Pins, the outline is the status",
+                             "Flight-chart symbols",
+                             "Discs in the status color" };
   return s < SET_COUNT ? n[s] : "";
 }
 const char* showName(uint8_t s) { static const char* n[] = { "Name + hash", "Name", "Hash" }; return s < SHOW_COUNT ? n[s] : "?"; }
 const char* styleName(uint8_t s) { static const char* n[] = { "Pill", "Outline", "Caps" }; return s < STYLE_COUNT ? n[s] : "?"; }
 const char* fontName(uint8_t s) { static const char* n[] = { "Plex Sans", "Plex Mono", "Standard" }; return s < FONT_COUNT ? n[s] : "?"; }
-const char* inkName(uint8_t s) { static const char* n[] = { "White", "Grey", "Warm", "Status" }; return s < INK_COUNT ? n[s] : "?"; }
+const char* inkName(uint8_t s) { static const char* n[] = { "White", "Gray", "Warm", "Status" }; return s < INK_COUNT ? n[s] : "?"; }
 const char* sizeName(uint8_t s) { static const char* n[] = { "S", "M", "L", "XL" }; return s < SIZE_COUNT ? n[s] : "?"; }
 
 static int find(const char* v, const char* const* names, int n) {

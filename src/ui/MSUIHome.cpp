@@ -254,7 +254,9 @@ static void refresh_header() {
     char full[32]; const char* ap = lt.tm_hour < 12 ? "AM" : "PM";
     if (clock_24) { snprintf(full, sizeof(full), "%s, %s %d", wd, mon, lt.tm_mday); snprintf(buf, sizeof(buf), "%s %d", mon, lt.tm_mday); }
     else { snprintf(full, sizeof(full), "%s %s, %s %d", ap, wd, mon, lt.tm_mday); snprintf(buf, sizeof(buf), "%s %s %d", ap, mon, lt.tm_mday); }
-    set_first_fit(h_date, &ms_font_15b, full, buf);
+    const char* t[] = { full, buf };
+    const lv_font_t* f[] = { &ms_font_15b, &ms_font_13, &ms_font_11 };
+    lbl_set_first_fit(h_date, t, 2, f, 3);
   } else lbl_set(h_date, "Clock not set");
   int busy = mx_busy_pct();
   if (near_short[0] && busy >= 0) snprintf(buf, sizeof(buf), "%s · ch busy %d%%", near_short, busy);

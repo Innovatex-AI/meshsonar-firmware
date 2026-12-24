@@ -2,6 +2,8 @@
 #include "MSRoute.h"
 #include "MSInbox.h"
 #include "MSInboxCore.h"
+#include "MSMsgSync.h"
+#include "MSMsgSyncCore.h"
 #include "MSHandoff.h"
 #include "MSMapDl.h"    // Wi-Fi map download (same partition)
 #include "MSUplink.h"
@@ -28,7 +30,7 @@ enum : uint8_t {
   PUSH_BK_INFO_RESP = 0xE8, PUSH_BK_REC = 0xE9, PUSH_BK_DONE = 0xEA, PUSH_WEB_INFO = 0xEB,
   PUSH_FX_STATUS = 0xEC, PUSH_FX_DATA = 0xED, PUSH_LIVE_REC = 0xEE,
 };
-static const size_t FRAME_MAX = 176, REC_HDR = 25, PART_MAX = FRAME_MAX - REC_HDR;   // 151 raw bytes per part
+static const size_t FRAME_MAX = MSHandRec::FRAME_MAX;
 static const uint32_t PUSH_GAP_MS = 70;   // the stock BLE link sends one queued frame per 60 ms: leave its queue room
 #ifdef MS_BLE_NIMBLE
 static const uint32_t FX_GAP_MS = 15;     // NimBLE: paced, and isWriteBusy keeps 1/3 of its queue free for MeshCore frames
@@ -330,6 +332,7 @@ public:
     if (len && !MSRoute::deliver(this, src)) return len;   // a reply to another link's command (MSRoute)
     size_t w = in->writeFrame(src, len);
     MSInbox::onWrite(this, src, len, w == len);
+    MSMsgSync::onWrite(this, src, len);
     return w;
   }
 
@@ -343,6 +346,7 @@ public:
     for (int i = 0; i < rounds; i++) {
       size_t n = in->checkRecvFrame(dest);   // (the stock BLE link also sends its queued frames from here)
       if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_FX_ABORT) { ms_session = true; handle(dest, n); n = 0; }
+      else if (n > 0 && MSMsgSync::onCommand(this, dest, n)) n = 0;   // chat history (docs/message-history.md)
       else if (n > 0) {
         size_t r = MSInbox::onCommand(this, dest, n, inbox_reply);   // SYNC_NEXT_MESSAGE: answered from the saved inbox
         if (r) { if (in->writeFrame(inbox_reply, r) != r) MSInbox::writeFailed(this); return 0; }
@@ -371,7 +375,8 @@ private:
   // web info pushes on change
   bool was_web = false, web_due = false, info_due = false;
   // hand off v2: live record pushes
-  bool v2 = false;
+  bool v2 = false;              // journal + live records (also true in a v3 session)
+  bool v3 = false;              // every region, each record with its own
   uint32_t live_seq = 0;
   MSUplink::HandRec lrec;
   bool have_live = false;
@@ -381,7 +386,7 @@ private:
   // MeshCore app (or any other companion) never asked for WEB_INFO and must never get one unasked.
   bool ms_session = false;
 
-  void reset() { ms_session = false; st = IDLE; out_len = 0; have_rec = false; done_due = false; info_due = false; web_due = false; v2 = false; have_live = false; }
+  void reset() { MSMsgSync::linkLost(this); ms_session = false; st = IDLE; out_len = 0; have_rec = false; done_due = false; info_due = false; web_due = false; v2 = false; v3 = false; MSUplink::setHandoffAllRegions(false); have_live = false; }
 
   bool fx_turn = false;          // FX and the backlog take turns when both have frames
 
@@ -421,7 +426,7 @@ private:
 
   bool try_push() {   // true when nothing waits
     if (!out_len) return true;
-    uint32_t gap = (out[0] == PUSH_FX_DATA || out[0] == PUSH_FX_STATUS) ? FX_GAP_MS : PUSH_GAP_MS;
+    uint32_t gap = (out[0] == PUSH_FX_DATA || out[0] == PUSH_FX_STATUS || out[0] == MSMsgSyncCore::PUSH_REC) ? FX_GAP_MS : PUSH_GAP_MS;
     if (millis() - last_push < gap || in->isWriteBusy()) return false;
     if (in->writeFrame(out, out_len) != out_len) { last_push = millis(); return false; }   // queue full: retry later
     last_push = millis(); out_len = 0;
@@ -440,6 +445,12 @@ private:
     switch (f[0]) {
       case CMD_BK_INFO:
         info_due = true;   // answered when no transfer is running (pump)
+        if (v3 != (n >= 2 && MSHandRec::answer(f[1]) == 3)) {   // the record layout changes: a half-sent record starts over
+          v3 = !v3; part = 0; lpart = 0;
+          if (have_rec) parts = MSHandRec::parts(rec, v3);
+          if (have_live) lparts = MSHandRec::parts(lrec, v3);
+        }
+        MSUplink::setHandoffAllRegions(v3);
         if (n >= 2 && f[1] >= 2) {
           // v2 app (journal + ack): every packet stays in the backlog until the app acks it, and each new one is pushed
           // at once as PUSH_LIVE_REC with the radio's seq and time. A packet published live and later from the backlog
@@ -518,17 +529,6 @@ private:
     }
   }
 
-  // BK_REC layout (docs/handoff-protocol.md), also used for PUSH_LIVE_REC
-  void rec_frame(uint8_t code, const MSUplink::HandRec& r, uint8_t pt, uint8_t pts) {
-    size_t off = (size_t)pt * PART_MAX, take = r.len > off ? r.len - off : 0;
-    if (take > PART_MAX) take = PART_MAX;
-    out[0] = code; put32(out + 1, r.seq); put32(out + 5, r.ts); put16(out + 9, r.ms);
-    put32(out + 11, (uint32_t)r.lat); put32(out + 15, (uint32_t)r.lon);
-    out[19] = (uint8_t)r.snr4; out[20] = (uint8_t)r.rssi; out[21] = r.kind; out[22] = pt; out[23] = pts; out[24] = r.len;
-    if (take) memcpy(out + REC_HDR, r.raw + off, take);
-    out_len = REC_HDR + take;
-  }
-
   void info_resp(uint32_t oldest_ts) {
     out[0] = PUSH_BK_INFO_RESP;
     put32(out + 1, MSUplink::phonePending()); put32(out + 5, oldest_ts);
@@ -539,7 +539,7 @@ private:
     // when the phone has no region picked; older apps ignore the extra bytes
     const char* ia = MSUplink::iata();
     memcpy(out + 18, ia && strlen(ia) == 3 ? ia : "\0\0\0", 3);
-    out[21] = 2;   // hand-off protocol version this radio speaks (2: journal + live records); older apps ignore it
+    out[21] = v3 ? 3 : 2;   // hand-off protocol version of this session (MSHandRec::answer); older apps ignore it
     out_len = 22;
   }
 
@@ -548,14 +548,15 @@ private:
     // file transfer frames go between whole backlog records, taking turns with the backlog when both have work
     if (!have_rec && (fx_turn || st == IDLE) && fx_frame()) { fx_turn = false; try_push(); return; }
     fx_turn = true;
+    if ((out_len = MSMsgSync::next(this, out)) != 0) { try_push(); return; }   // chats before the packet backlog
     if (!have_rec) {   // between records: web server state (asked for, or it came up / went down)
       bool on = MSWeb::running() && MSWifi::connected();
       if (web_due || (ms_session && on != was_web)) { web_due = false; web_info(); return; }
     }
     if (v2 && st == IDLE && !info_due) {   // v2: push each new packet with its seq and time (whole record, all parts)
-      if (!have_live && MSUplink::liveAfter(live_seq, lrec)) { have_live = true; lpart = 0; lparts = lrec.len ? (uint8_t)((lrec.len + PART_MAX - 1) / PART_MAX) : 1; }
+      if (!have_live && MSUplink::liveAfter(live_seq, lrec)) { have_live = true; lpart = 0; lparts = MSHandRec::parts(lrec, v3); }
       if (have_live) {
-        rec_frame(PUSH_LIVE_REC, lrec, lpart, lparts);
+        out_len = MSHandRec::frame(out, PUSH_LIVE_REC, lrec, lpart, v3);
         if (++lpart >= lparts) { have_live = false; live_seq = lrec.seq; }
         return;
       }
@@ -580,14 +581,11 @@ private:
           int r = MSUplink::handoffNext(rec, 40);
           if (r == 0) return;
           if (r < 0) { done_due = true; if (sent == 0 && get_from <= MSUplink::pendingFirst()) MSUplink::handoffDropOrphans(); }
-          else { have_rec = true; part = 0; parts = rec.len ? (uint8_t)((rec.len + PART_MAX - 1) / PART_MAX) : 1; }
+          else { have_rec = true; part = 0; parts = MSHandRec::parts(rec, v3); }
         }
       }
       if (have_rec) {
-        size_t off = (size_t)part * PART_MAX, take = rec.len > off ? rec.len - off : 0;
-        if (take > PART_MAX) take = PART_MAX;
-        (void)take;
-        rec_frame(PUSH_BK_REC, rec, part, parts);
+        out_len = MSHandRec::frame(out, PUSH_BK_REC, rec, part, v3);
         if (++part >= parts) { have_rec = false; sent++; last_sent = rec.seq; }
         return;
       }

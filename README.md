@@ -22,6 +22,13 @@ MeshCore phone apps still pair over Bluetooth whenever you want them.
 
 Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were MIT).
 
+### New in 2.4.0
+
+- **The radio and the phone show the same chats** with the MeshSonar app: messages typed on the radio, sent from the
+  phone or received while the phone was away, in order, with the time they were sent. Read on one is read on the other.
+- Messages sent from any MeshCore app also show on the radio.
+- Drive pings never push messages out, and carry no text besides the ping.
+
 ### New in 2.3.2
 Fixes the radio restarting by itself every minute or so when the MeshSonar uplink could not connect while a
 download wanted memory (it also made some 2.3.0 updates go back to 2.1.2). Details in CHANGELOG.md.
@@ -57,14 +64,14 @@ Full list: [CHANGELOG.md](CHANGELOG.md).
 ## Install
 
 1. Open **<https://meshsonar.com/firmware/>** in **Chrome or Edge** on a computer.
-2. Plug the radio in with a USB-C **data** cable and press **Install** (first time; erases the radio) or **Update** (keeps everything).
+2. Plug the radio in with a USB-C **data** cable and press **Install and keep my data** (a radio running
+   MeshCore or MeshSonar) or **Erase and install** (a new radio, or to start over).
 3. Wait for "Installation complete" (about a minute) and press RST. The touch screen needs no calibration.
 
-Every US MeshSonar region has an offline street map: pick your area on the flasher page and press **Write map** (or
-Install / Update, which write it too),
-or download it on the radio over Wi-Fi (More > Updates > Offline map: the radio suggests your region, two taps). With no
-area picked, Install writes the **Columbus, OH** map. Firmware updates after that can come over Wi-Fi from the radio
-itself (More > Updates). See [docs/map-packs.md](docs/map-packs.md).
+Every US MeshSonar region has an offline street map: pick your area on the flasher page and press **Write map** (installing writes it too),
+or download it on the radio over Wi-Fi (Settings > Device > Updates > Offline map: the radio suggests your region, two taps). With no
+area picked, **Erase and install** writes the **Columbus, OH** map. Firmware updates after that can come over Wi-Fi from the radio
+itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md).
 
 | Board | Status |
 |---|---|
@@ -193,7 +200,7 @@ V4-R8 + Kit V2: pins from MeshCore's `variants/heltec_v4_r8` and Heltec's backbo
 The microSD card shares the display's SPI bus (CS GPIO 3) and is optional storage: a map pack copied to
 `/maps/map.msmp` on the card is used when the flash `maps` partition is empty. Console `sd` shows the card.
 
-Wi-Fi TCP build: join a network in More > Wi-Fi on the screen, then point the MeshCore app (TCP/IP connection) at
+Wi-Fi TCP build: join a network in Settings > Phone and Wi-Fi on the screen, then point the MeshCore app (TCP/IP connection) at
 `<radio IP>:5000`. Console `tcp` shows the state.
 
 ## Tests and checks

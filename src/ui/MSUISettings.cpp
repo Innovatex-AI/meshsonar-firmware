@@ -16,6 +16,7 @@ void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE 
 #include "MSMapNet.h"
 #include "MSHomeData.h"
 #include "MSUnits.h"
+#include "MSRfMath.h"
 #include <Preferences.h>
 #include <math.h>
 #include <stdarg.h>
@@ -41,9 +42,12 @@ static uint8_t lock_hash[8]; static bool lock_set = false; static bool locked = 
 
 static const uint32_t TIMEOUTS[6] = { 30000, 60000, 120000, 300000, 600000, 0 };
 static const char* TIMEOUT_NAMES[6] = { "30 s", "1 min", "2 min", "5 min", "10 min", "Never" };
-static const char* TZ_NAMES[8] = { "Eastern", "Central", "Mountain", "Arizona", "Pacific", "Alaska", "Hawaii", "UTC" };
-static const char* TZ_RULES[8] = { "EST5EDT,M3.2.0,M11.1.0", "CST6CDT,M3.2.0,M11.1.0", "MST7MDT,M3.2.0,M11.1.0", "MST7",
-                                   "PST8PDT,M3.2.0,M11.1.0", "AKST9AKDT,M3.2.0,M11.1.0", "HST10", "UTC0" };
+static const char* TZ_NAMES[] = { "Eastern", "Central", "Mountain", "Arizona", "Pacific", "Alaska", "Hawaii", "UTC",
+                                  "Atlantic", "Newfoundland", "Saskatchewan" };   // the saved number is the place in this list: add at the end
+static const char* TZ_RULES[] = { "EST5EDT,M3.2.0,M11.1.0", "CST6CDT,M3.2.0,M11.1.0", "MST7MDT,M3.2.0,M11.1.0", "MST7",
+                                   "PST8PDT,M3.2.0,M11.1.0", "AKST9AKDT,M3.2.0,M11.1.0", "HST10", "UTC0",
+                                   "AST4ADT,M3.2.0,M11.1.0", "NST3:30NDT,M3.2.0,M11.1.0", "CST6" };
+static const int TZ_N = sizeof(TZ_NAMES) / sizeof(TZ_NAMES[0]);
 
 // ------------------------------------------------------------------ stored settings
 static void save_settings() {
@@ -76,10 +80,7 @@ void fonts_apply(bool large) {
 
 // ------------------------------------------------------------------ battery scale
 int batt_percent(int mv) {
-  int lo = batt_empty_mv, hi = batt_full_mv;
-  if (hi <= lo + 100) { lo = 3300; hi = 4150; }
-  int p = (mv - lo) * 100 / (hi - lo);
-  return p < 0 ? 0 : (p > 100 ? 100 : p);
+  return MSRf::batteryPercent(mv, batt_empty_mv, batt_full_mv);
 }
 
 // ------------------------------------------------------------------ clock: is it set, and what set it
@@ -96,6 +97,7 @@ static bool clk_manual_pending = false;
 // however long the radio was off, until GPS, the phone app or Wi-Fi corrects it). Settings > Clock sets it by hand.
 static void clock_save(uint32_t t) { Preferences p; if (p.begin("msui", false)) { p.putUInt("clkt", t); p.end(); } }
 bool clock_set() { return rtc_clock.getCurrentTime() >= T2025; }
+bool clockTrusted() { return clock_set() && (clk_src == CS_GPS || clk_src == CS_NTP || clk_src == CS_APP || clk_src == CS_MANUAL); }
 const char* clock_source() {
   if (!clock_set()) return "Not set";
   switch (clk_src) {
@@ -121,19 +123,27 @@ void clock_watch(uint32_t now) {
     else if (t >= T2025) clk_src = CS_EST;
     saved_ms = now ? now : 1;
   } else if (clk_manual_pending) {
+    int32_t by = (int32_t)(t - (last_t + (now - last_ms) / 1000));
+    bool was = clockTrusted();
     clk_manual_pending = false; clk_src = CS_MANUAL; clock_save(t); saved_ms = now ? now : 1;
     Serial.printf("CLOCK set by hand: %lu\n", (unsigned long)t);
+    if (T && (by > 5 || by < -5)) T->clockMoved(by, was);
   } else {
     int32_t drift = (int32_t)(t - (last_t + (now - last_ms) / 1000));
     if (drift > 5 || drift < -5) {
+      bool was = clockTrusted();
       if (ntp && !ntp_was) clk_src = CS_NTP;
       else if (gps) clk_src = CS_GPS;
       else if (T && T->appConnected()) clk_src = CS_APP;
       else clk_src = CS_MESH;
       Serial.printf("CLOCK set by %s (moved %ld s)\n", clock_source(), (long)drift);
+      if (T) T->clockMoved(drift, was);
     } else if (ntp && !ntp_was && t >= T2025) clk_src = CS_NTP;
   }
   if (gps_since && now - gps_since > 10000 && t >= T2025 && clk_src != CS_GPS) clk_src = CS_GPS;
+  static bool trusted = false;
+  if (T && !trusted && clockTrusted()) T->clockMoved(0, false);   // it was right all along: the times are good
+  trusted = clockTrusted();
   if (t >= T2025 && now - saved_ms > 60000UL) { clock_save(t); saved_ms = now ? now : 1; }
   ntp_was = ntp; last_ms = now ? now : 1; last_t = t;
 }
@@ -162,7 +172,7 @@ void settings_load() {
   if (p.begin("msui", true)) {
     screen_timeout_ms = p.getUInt("scrto", 120000);
     channel_banners = p.getBool("chbn", true);
-    tz_idx = p.getUChar("tz", 0) % 8;
+    tz_idx = p.getUChar("tz", 0) % TZ_N;
     lock_set = p.getBool("lset", false);
     if (p.getBytesLength("lhash") == 8) p.getBytes("lhash", lock_hash, 8);
     batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", 4150);
@@ -375,7 +385,7 @@ static void st_cb(lv_event_t* e) {
       if (!imu()->isOk()) setRotation((rotation() + 1) % 4, true);
       else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
       break;
-    case 3: tz_idx = (tz_idx + 1) % 8; apply_time_zone(); save_settings(); break;
+    case 3: tz_idx = (tz_idx + 1) % TZ_N; apply_time_zone(); save_settings(); break;
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done); return;
     case 5: T->setBle(!T->bleOn()); break;
     case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done); return;
@@ -401,7 +411,7 @@ static void st_cb(lv_event_t* e) {
     }
     case 31: scope_pick_default(); return;   // MSUIScope.cpp: None, known regions, type one, find regions nearby
     case 35: T->setAutoRetry(!T->autoRetry()); save_settings();
-      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (hold it to send again)", -1);
+      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (tap it to resend)", -1);
       break;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
     case 10: n.telemetry_mode_loc = next_mode(p->telemetry_mode_loc); send_other(&n); break;
@@ -422,7 +432,7 @@ static void st_cb(lv_event_t* e) {
                refresh_page(P_SETTINGS, false);
              }); return;
     case 33:
-      if (!MSWifi::connected()) { toast("Region data", "Needs Wi-Fi: More > Wi-Fi", -1); return; }
+      if (!MSWifi::connected()) { toast("Region data", "Needs Wi-Fi: Settings > Phone and Wi-Fi", -1); return; }
       region_refresh_all();
       toast("Region data", "Updating repeater names, coverage and figures", -1);
       refresh_page(P_SETTINGS, false);
@@ -740,7 +750,8 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 2:   // Messages
       section(body, "DIRECT MESSAGES");
-      row(body, 35, "Auto-retry DMs", true); row(body, 12, "Confirm delivery twice", true);
+      row(body, 35, "Auto-retry DMs", true); row(body, 12, "Direct message acks");
+      note(body, "Acks 2: the radio sends each delivery confirmation twice. Helps on weak links.");
       note(body, "A channel's own flood scope: open the channel and use its menu.");
       break;
     case 3:   // MeshSonar
@@ -817,8 +828,8 @@ static void st_tile_values() {
   snprintf(b, sizeof(b), "%s · %s", !T->bleOn() ? "BT off" : (T->appConnected() ? "BT linked" : "BT on"),
            !MSWifi::enabled() ? "Wi-Fi off" : (MSWifi::connected() ? "Wi-Fi on" : "Wi-Fi joining"));
   lbl_set(st_tv[1], b);
-  // Messages: auto-retry, extra ACKs
-  snprintf(b, sizeof(b), "Auto-retry %s%s", T->autoRetry() ? "on" : "off", p->multi_acks ? " · extra ACKs" : "");
+  // Messages: auto-retry, direct message acks
+  snprintf(b, sizeof(b), "Auto-retry %s%s", T->autoRetry() ? "on" : "off", p->multi_acks ? " · 2 acks" : "");
   lbl_set(st_tv[2], b);
   // MeshSonar: region code and whether packets are shared
   if (MSUplink::shareOn()) {
@@ -903,7 +914,7 @@ void refresh_settings() {
   sv(9, WHO[p->telemetry_mode_base % 3]);
   sv(10, WHO[p->telemetry_mode_loc % 3]);
   sv(11, WHO[p->telemetry_mode_env % 3]);
-  sv(12, p->multi_acks ? "On" : "Off");
+  sv(12, p->multi_acks ? "2" : "1");
   sv(13, channel_banners ? "On" : "Off");
   sv(15, LV_SYMBOL_RIGHT);
   sv(16, LV_SYMBOL_RIGHT);

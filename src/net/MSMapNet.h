@@ -9,6 +9,7 @@
 //   https://<region>.meshsonar.com/api/cmh/region-repeaters              repeaters with positions, gzip
 // The overlays are kept in PSRAM and in /msmapov.bin on SPIFFS, so they stay on the map with no network.
 #pragma once
+#include "../drive/MSDriveRules.h"
 #include <Arduino.h>
 
 namespace MSMapNet {
@@ -24,7 +25,7 @@ namespace MSMapNet {
   uint32_t tileBytes();                    // downloaded so far (this boot)
 
   // ---- overlays
-  struct Cell { float lat, lon; uint16_t pings; uint8_t heard_pct; int8_t snr; };   // 12 bytes
+  struct Cell { float lat, lon; uint16_t pings; uint8_t heard_pct; int8_t snr; uint32_t last; };   // 16 bytes; last = newest ping (epoch, 0 = not known)
   struct Rpt { int32_t lat_e6, lon_e6; uint32_t heard; uint8_t key[4]; uint8_t status; uint8_t role; char name[22]; };   // 40 bytes
   enum { ST_ACTIVE = 0, ST_QUIET, ST_NEW, ST_STALE, ST_OTHER };
 
@@ -39,6 +40,7 @@ namespace MSMapNet {
   uint32_t overlayVersion();               // changes whenever the data changes
   int  cellCount(); const Cell* cells(); int cellRes();
   int  rptCount();  const Rpt* rpts();
+  const MSDriveRules::Rules& driveRules(); // the region's driving rules (the defaults until they were fetched)
   bool loadCache();                        // from SPIFFS (done once automatically)
   void clearCache();                       // PSRAM and file
 

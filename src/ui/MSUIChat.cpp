@@ -146,39 +146,39 @@ static lv_obj_t* line_label(lv_obj_t* parent, const lv_font_t* f, uint32_t col, 
 // by ACK, heard repeated, failed), the MSRetry cycle packed in MSMessage::flags (tries on the stored route and floods)
 // and, for channel posts, MSMessage::hops (repeats heard). icon/col: the list preview and the thread's state line.
 static void out_state(const MSMessage* m, const char*& icon, uint32_t& col, char* txt, size_t n) {
-  char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
+  char clk[8]; fmt_clock(clk, sizeof(clk), msWhen(m));
   icon = MSI_CHECK; col = C_MUTED;
   if (m->kind == MK_CLI_OUT) {
     char st[40]; cli_state(m, st, sizeof(st));
     if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; }
     else if (m->status == MS_DELIVERED) { icon = MSI_CHECKS; col = C_GOOD; }
     else { icon = MSI_REFRESH; col = C_AREA_RADIO; }
-    snprintf(txt, n, "command · %s · %s", st, clk);
+    snprintf(txt, n, "Command · %s · %s", st, clk);
     return;
   }
   if (m->kind == MK_CH_OUT) {
-    if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "not sent · %s", clk); }
-    else if (m->status == MS_HEARD) { icon = MSI_CHECKS; col = C_GOOD; snprintf(txt, n, "heard by %d · %s", m->hops, clk); }
-    else if (m->status == MS_SENDING) { icon = MSI_REFRESH; snprintf(txt, n, "sending · %s", clk); }
-    else snprintf(txt, n, "sent · no repeat heard yet · %s", clk);
+    if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "Not sent · %s", clk); }
+    else if (m->status == MS_HEARD) { icon = MSI_CHECKS; col = C_GOOD; snprintf(txt, n, "Heard by %d · %s", m->hops, clk); }
+    else if (m->status == MS_SENDING) { icon = MSI_REFRESH; snprintf(txt, n, "Sending · %s", clk); }
+    else snprintf(txt, n, "Sent · no repeat heard yet · %s", clk);
     return;
   }
   switch (m->status) {
     case MS_DELIVERED:
       icon = MSI_CHECKS; col = C_GOOD;
-      if (m->timeout_ms) snprintf(txt, n, "delivered · %s · %.1f s", clk, m->timeout_ms / 1000.0f);
-      else snprintf(txt, n, "delivered · %s", clk);
+      if (m->timeout_ms) snprintf(txt, n, "Delivered · %s · %.1f s", clk, m->timeout_ms / 1000.0f);
+      else snprintf(txt, n, "Delivered · %s", clk);
       break;
-    case MS_FAILED: icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "not delivered · tap to resend"); break;
-    case MS_SENDING: icon = MSI_REFRESH; snprintf(txt, n, "sending · %s", clk); break;
+    case MS_FAILED: icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "Not delivered · tap to resend"); break;
+    case MS_SENDING: icon = MSI_REFRESH; snprintf(txt, n, "Sending · %s", clk); break;
     default: {   // out, waiting for the ACK: the first try, or MSRetry working through its tries
       MSRetry::Cycle cy = MSRetry::unpack(m->flags);
       bool flood = m->status == MS_SENT_FLOOD;
       // "try 3 of 8", as the phone app's "Waiting for confirmation (try 3 of 8)"
-      if (cy.no_auto || MSRetry::tries(cy) <= 1) snprintf(txt, n, "sent %s · waiting · %s", flood ? "by flood" : "direct", clk);
+      if (cy.no_auto || MSRetry::tries(cy) <= 1) snprintf(txt, n, "Sent %s · waiting · %s", flood ? "by flood" : "direct", clk);
       else {
         icon = MSI_REFRESH; col = C_AREA_RADIO;
-        snprintf(txt, n, "try %d of %d · %s", MSRetry::tries(cy), MSRetry::maxTries(cy, strlen(m->text)), flood ? "by flood" : "direct");
+        snprintf(txt, n, "Try %d of %d · %s", MSRetry::tries(cy), MSRetry::maxTries(cy, strlen(m->text)), flood ? "by flood" : "direct");
       }
     }
   }
@@ -442,7 +442,7 @@ static void show_details(const MSMessage* m) {
   char v[400], w[48];
   lv_obj_t* tx = label(c, &ms_font_13, C_TEXT, m->text);
   lv_obj_set_width(tx, LV_PCT(100)); lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
-  d_when(w, sizeof(w), m->ts);
+  d_when(w, sizeof(w), msWhen(m));
   if (!out) {
     if (m->sender[0]) { snprintf(v, sizeof(v), "%s in %s", m->sender, m->peer); d_row(c, "From", v); }
     else d_row(c, "From", m->peer);
@@ -699,8 +699,8 @@ void refresh_thread() {
     }
     else { if ((m->kind != MK_CH_IN && m->kind != MK_CH_OUT) || m->key[0] != t_key[0] || !UITask::chanCurrent(m)) continue; mine = m->kind == MK_CH_OUT; }
     // day separator
-    if (m->ts > 1700000000UL) {
-      time_t tt = m->ts; struct tm lt; localtime_r(&tt, &lt);
+    if (msWhen(m) > 1700000000UL) {
+      time_t tt = msWhen(m); struct tm lt; localtime_r(&tt, &lt);
       uint32_t day = (lt.tm_year * 400) + lt.tm_yday;
       if (day != last_day) {
         last_day = day;
@@ -714,7 +714,7 @@ void refresh_thread() {
       lv_obj_set_style_pad_all(nb, 6, 0);
       lv_obj_set_style_border_color(nb, C(C_AREA_RADIO), 0); lv_obj_set_style_border_width(nb, 1, 0);
       lv_obj_set_style_border_opa(nb, LV_OPA_60, 0);
-      char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
+      char clk[8]; fmt_clock(clk, sizeof(clk), msWhen(m));
       char line[200]; snprintf(line, sizeof(line), "%s  %s", clk, m->text);
       lv_obj_t* nl = label(nb, &ms_font_11, C_TEXT, line);
       lv_obj_set_width(nl, RW - 12); lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
@@ -738,7 +738,7 @@ void refresh_thread() {
     lv_obj_set_style_pad_ver(b, 6, 0);
     if (BORDER_W > 1) { lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(b, 1, 0); }
     flex(b, LV_FLEX_FLOW_COLUMN, 2, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
-    char clk[8]; fmt_clock(clk, sizeof(clk), m->ts);
+    char clk[8]; fmt_clock(clk, sizeof(clk), msWhen(m));
     // theirs: the sender in the area colour and the time on top (channels and rooms name every sender)
     bool named = !mine && (t_kind == 1 || m->kind == MK_ROOM_IN) && m->sender[0];
     if (named) {
@@ -770,6 +770,11 @@ void refresh_thread() {
       lv_obj_set_style_pad_right(sr, 4, 0);
       label(sr, &ms_icons_14, col, ic);
       line_label(sr, &ms_font_11, col, st, RW - 24);
+      if (m->status == MS_FAILED && m->kind == MK_DM_OUT) {   // "tap to resend": the words take the tap, not only the bubble
+        lv_obj_add_flag(sr, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(sr, 6);
+        lv_obj_add_event_cb(sr, resend_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)m->id);
+      }
       if (m->status == MS_FAILED) { lv_obj_set_style_border_color(b, C(C_DANGER), 0); lv_obj_set_style_border_width(b, 1, 0); }
     }
     if (!mine && notify_is_mention(m->text)) {   // you were mentioned: make it stand out

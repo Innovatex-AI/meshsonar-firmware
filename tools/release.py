@@ -9,11 +9,12 @@ Steps: build each board's PlatformIO env (skip with --no-build), check every app
 slot size, the MeshSonar marker carrying the version in platformio.ini), read the partition table, then write
 dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/):
 
-    index.html, ewt/                         landing page: pick a board, Install (erases) or Update (keeps settings)
+    index.html, ewt/                         landing page: pick a board, install and keep the data, or erase
     shots/                                   screenshots for the "What's on the radio" gallery (web/flasher/shots/)
     <board>/index.html                       the same page for one board (old links: /firmware/heltec-v4-touch/)
     <board>/<channel>.json                   update feed read by the radio (MSOta)
-    <board>/<channel>-update.json            ESP Web Tools manifest: boot_app0 + app (keeps nvs, spiffs and the map)
+    <board>/<channel>-update.json            ESP Web Tools manifest: bootloader + partitions + boot_app0 + app, never
+                                             erases: keeps nvs, spiffs and the map, from MeshSonar or stock MeshCore
     <board>/<channel>-install.json           ESP Web Tools manifest: bootloader + partitions + boot_app0 + app + the default
                                              map pack (erases); the page's area picker rewrites both to add a region's pack
     <board>/partitions.json                  offset and size of the maps partition (for the area picker)
@@ -171,15 +172,17 @@ def check_image(app: Path, version: str, marker: str, slot_size: int) -> None:
         die(f"{app}: firmware marker {found!r} is not ({marker}, {version}) (rebuild after changing platformio.ini)")
 
 
-def manifest(name: str, version: str, parts: list[tuple[str, int]], erase_prompt: bool) -> dict:
+def manifest(name: str, version: str, parts: list[tuple[str, int]], keep_data: bool) -> dict:
     m = {
         "name": f"MeshSonar firmware ({name})",
         "version": version,
         "new_install_improv_wait_time": 0,
         "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": p, "offset": o} for p, o in parts]}],
     }
-    # update: ESP Web Tools asks "Erase device?" (unticked = keep data); fresh install: always erases
-    if erase_prompt:
+    # keep_data is ours (web/flasher/ewt/README.md): never erase, never ask. An installer still cached from before it falls
+    # back to new_install_prompt_erase and asks, with "Erase device" unticked. Without either: always erases.
+    if keep_data:
+        m["keep_data"] = True
         m["new_install_prompt_erase"] = True
     return m
 
@@ -261,11 +264,12 @@ def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Pat
 
     def publish(channel: str) -> None:
         write_json(out / f"{channel}.json", {**feed, "channel": channel})
-        # --layout-update: this release changes the flash layout (2.0.0: app slots, maps moved, new mslog partition), so
-        # Update also writes the bootloader, the new partition table and the default map pack. nvs and spiffs keep their
-        # offsets, so the radio's identity, contacts, channels and settings stay; only the map pack is rewritten.
-        upd = ([(f"{version}/{stem}-bootloader.bin", OFF_BOOTLOADER), (f"{version}/{stem}-partitions.bin", OFF_PARTITIONS)]
-               if a.layout_update else []) + [(f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)] + \
+        # Keeping the data writes the same firmware parts as a fresh install, without the erase: nvs and spiffs are at the
+        # same offsets in MeshSonar and stock MeshCore (tools/check_store.py), so the identity, contacts, channels and
+        # settings stay whichever of the two the radio runs. --layout-update (a release that moves the maps partition) also
+        # writes the default map pack.
+        upd = [(f"{version}/{stem}-bootloader.bin", OFF_BOOTLOADER), (f"{version}/{stem}-partitions.bin", OFF_PARTITIONS),
+               (f"{version}/boot_app0.bin", off_otadata), (f"{version}/{app_name}", off_app)] + \
               (map_parts if a.layout_update else [])
         write_json(out / f"{channel}-update.json", manifest(b["name"], version, upd, True))
         write_json(out / f"{channel}-install.json",

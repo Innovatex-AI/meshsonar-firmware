@@ -66,6 +66,16 @@ namespace MSRetry {
     return timeoutFor(firmware_estimate_ms) + rnd % (JITTER_MS + 1);
   }
 
+  // After a restart: does a message that was still out go on? As the phone app does when the radio restarts under it, the
+  // tries left are made, with the same text and timestamp and the next attempt number. Not when the message is more than
+  // 10 minutes old, or when its age is unknown (now = 0: the radio lost power, so its clock cannot say for how long): a
+  // message must not go out by itself hours later. The saved clock can be up to a minute behind, so now may be before sent.
+  static const uint32_t RESUME_MAX_S = 600, CLOCK_LAG_S = 90;
+  inline bool resumes(uint32_t now_s, uint32_t sent_s, uint32_t timeout_ms) {
+    if (now_s == 0 || sent_s == 0 || timeout_ms == 0) return false;
+    return now_s >= sent_s ? now_s - sent_s <= RESUME_MAX_S : sent_s - now_s <= CLOCK_LAG_S;
+  }
+
   // waiting: the message is out (flood or direct) and has a timeout; now/sent are millis() (wrap-safe). RETRY means the
   // wait is over: ask next() whether there is another try.
   inline Action decide(bool waiting, uint32_t now_ms, uint32_t sent_ms, uint32_t timeout_ms) {

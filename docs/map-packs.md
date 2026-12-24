@@ -92,7 +92,7 @@ Three ways were weighed:
 | Way | What the owner does | Typing on the radio |
 | --- | --- | --- |
 | Area picker on the web flasher, written during Install / Update | picks the area in a list on the computer (or "Use my location") | none, but needs a computer and USB |
-| Download on the radio over Wi-Fi (More > Updates > Offline map) | opens Updates, taps Download, taps Download again to confirm | none: the area is suggested |
+| Download on the radio over Wi-Fi (Settings > Device > Updates > Offline map) | opens Updates, taps Download, taps Download again to confirm | none: the area is suggested |
 | Copy to the microSD card (R8 + Kit V2 only) | downloads the file on a computer, renames it to `/maps/map.msmp`, moves the card | none on the radio, but a file rename and a card swap |
 
 **Pick: the download on the radio.** It is the only way with nothing to type, no computer and no cable: the radio
@@ -103,7 +103,7 @@ and the microSD route stays for the R8 kit (the card label on the Updates page s
 
 ### On the radio (implemented)
 
-More > Updates, "Offline map" card (`src/ui/MSUIUpdate.cpp`, `src/net/MSMapDl.*`):
+Settings > Device > Updates, "Offline map" card (`src/ui/MSUIUpdate.cpp`, `src/net/MSMapDl.*`):
 
 - shows the pack on the radio ("On the radio: Columbus (CMH) · 6.4 MB") or "No offline map";
 - the first time the page is open on Wi-Fi it loads `index.txt` (about 30 KB) by itself;
@@ -124,9 +124,10 @@ More > Updates, "Offline map" card (`src/ui/MSUIUpdate.cpp`, `src/net/MSMapDl.*`
 
 `web/flasher/index.html`: an "Offline map for your area" card with a list of all regions and "Use my location"
 (browser geolocation, nearest region within 300 km; the list is then sorted by distance). The choice is remembered in
-the browser. With an area picked, Install and Update get a manifest made in the page (blob: URL, absolute part URLs,
+the browser. With an area picked, both install buttons get a manifest made in the page (blob: URL, absolute part URLs,
 supported by ESP Web Tools 10.4) that writes that region's pack at the maps offset; "No offline map" leaves it out;
-"Keep" uses the static manifests (Install writes Columbus, Update keeps the radio's map).
+with nothing picked the static manifests are used ("Erase and install" writes Columbus, "Install and keep my data" keeps
+the radio's map).
 
 ### microSD (R8 + Kit V2, existing)
 
@@ -135,11 +136,11 @@ partition holds no pack (existing reader behaviour).
 
 ## What still needs a radio test
 
-- More > Updates > Offline map on both boards: list loads, suggestion, download of a 6.4 MB pack, map reopens it, the
+- Settings > Device > Updates > Offline map on both boards: list loads, suggestion, download of a 6.4 MB pack, map reopens it, the
   Drive tab shows the new area; pull Wi-Fi mid-download and check the map shows no pack (not a broken one) and a second
   download works.
 - Free internal RAM during the download with the MeshSonar uplink connected (one TLS session each, MSNetGate keeps the
   map download and tile/overlay fetches apart).
-- Web flasher Install and Update with an area picked (blob manifest), with "No offline map", and with "Keep".
+- Both web flasher installs with an area picked (blob manifest), with "No offline map", and with "Keep".
 - A browser upload to `/maps` while a download runs is refused, and the other way round.
 - Packs for regions far from Columbus look right (spot check a big one, e.g. Greater Montana `fca`, and a coastal one).

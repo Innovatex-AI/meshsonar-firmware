@@ -76,6 +76,20 @@ inline uint16_t map565(int theme, uint16_t c) {
   int ar = y, ag = (y * 141) >> 8;                       // 0.55
   return (uint16_t)(((ar >> 3) << 11) | ((ag >> 2) << 5));
 }
+// Coverage squares: the site's and the apps' signal bands (map definition, Standard palette, dark), 0 = No reply,
+// 1-5 = Edge, Weak, Fair, Good, Excellent, 6 = heard but no direct signal. Amber night has no blue and no green light,
+// so there the same bands run from dark red to bright amber.
+static const int COV_BANDS = 7;
+inline uint32_t cov_color(int theme, int band) {
+  static const uint32_t STD[COV_BANDS] = { 0xA6302F, 0xF63647, 0xFB8F41, 0xFCE738, 0x8DCE3C, 0x0AA349, 0x6E6E6E };
+  static const uint32_t AMB[COV_BANDS] = { 0x601000, 0xA02800, 0xB85000, 0xD07800, 0xE8A000, 0xFFD000, 0x584000 };
+  if (band < 0 || band >= COV_BANDS) band = COV_BANDS - 1;
+  return theme == AMBER ? AMB[band] : STD[band];
+}
+inline const char* cov_name(int band) {
+  static const char* const N[COV_BANDS] = { "No reply", "Edge", "Weak", "Fair", "Good", "Excellent", "Heard, no direct signal" };
+  return band >= 0 && band < COV_BANDS ? N[band] : "?";
+}
 // the map view's background (no tile) as 0xRRGGBB
 inline uint32_t map_bg(int theme) { return theme == AMBER ? 0x0C0600 : (theme == CONTRAST ? 0x000000 : 0x0D1B26); }
 

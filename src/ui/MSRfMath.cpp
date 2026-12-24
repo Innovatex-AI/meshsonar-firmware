@@ -105,6 +105,26 @@ Quality snrQuality(float snr_db, int sf) {
   return Q_POOR;
 }
 
+int coverageBand(bool heard, bool has_snr, float snr_db, int sf) {
+  if (!heard) return 0;
+  if (!has_snr) return 6;
+  float m = snr_db - snrLimit(sf);
+  return m < 0 ? 1 : m < 5 ? 2 : m < 10 ? 3 : m < 15 ? 4 : 5;
+}
+
+int batteryPercent(int mv, int empty_mv, int full_mv) {
+  static const int V[] = { 3300, 3500, 3600, 3700, 3800, 3900, 4000, 4100, 4200 };
+  static const int P[] = { 0, 5, 15, 30, 50, 70, 82, 92, 100 };
+  static const int N = sizeof(V) / sizeof(V[0]);
+  if (full_mv <= empty_mv + 100) { empty_mv = 3300; full_mv = 4150; }
+  if (mv <= empty_mv) return 0;
+  if (mv >= full_mv) return 100;
+  float v = V[0] + (float)(mv - empty_mv) * (V[N - 1] - V[0]) / (full_mv - empty_mv);
+  int i = 1;
+  while (i < N - 1 && v > V[i]) i++;
+  return (int)lroundf(P[i - 1] + (P[i] - P[i - 1]) * (v - V[i - 1]) / (V[i] - V[i - 1]));
+}
+
 Band scanBand(float f) {
   if (f >= 902.0f && f <= 928.0f) return { 902.5f, 1.0f, 26, "US 902-928 MHz" };
   if (f >= 863.0f && f <= 870.0f) return { 863.125f, 0.25f, 28, "EU 863-870 MHz" };

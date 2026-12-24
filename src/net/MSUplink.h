@@ -9,6 +9,7 @@
 // broker (MQTT over WSS, Ed25519 token signed with the radio's own key). Older records wait for a backlog route.
 #pragma once
 #include <Arduino.h>
+#include "MSHandRec.h"
 
 class MultiSerialInterface;
 
@@ -97,9 +98,12 @@ namespace MSUplink {
 
   // BLE hand-off (MSHandoff, docs/handoff-protocol.md): read pending (shared, unsent) records from the flash log by seq,
   // and clear the ranges the phone uploaded. Arduino loop task only (same as loop()).
-  struct HandRec { uint32_t seq, ts; uint16_t ms; int32_t lat, lon; int8_t snr4, rssi; uint8_t kind, len; uint8_t raw[184]; };
+  typedef MSHandRec::Rec HandRec;
+  // v3 apps read the region from each record, so they get the records of every region; v1/v2 apps only those of the
+  // current one. Set by each BK_INFO, cleared on disconnect.
+  void setHandoffAllRegions(bool on);
   uint32_t pendingCount();                 // records waiting for MeshSonar (any region)
-  uint32_t phonePending();                 // of those, the ones a v1/v2 app can take (the current region)
+  uint32_t phonePending();                 // of those, the ones the connected app can take (setHandoffAllRegions)
   // while a MeshSonar app on BLE has done BK_INFO in Hand off mode it publishes live packets itself: records heard then are
   // logged with shared = 0 (not backlog). Cleared on disconnect.
   void setPhoneLive(bool on);

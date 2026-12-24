@@ -52,11 +52,31 @@ void Box::removeAt(int i) {   // shift the older ones up one place: the ring kee
   n--;
 }
 
-void Box::makeRoom() {
-  if (n < cap) return;
-  for (int i = 0; i < n; i++) if (isChannel(at(i).buf[0])) { removeAt(i); dropped++; return; }
+bool pingShape(const char* t, size_t n) {
+  if (n < 9 || n > 27 || !(t[0] >= 'A' && t[0] <= 'Z' && t[1] >= 'A' && t[1] <= 'Z' && t[2] == ':')) return false;
+  for (size_t i = 3; i < n; i++) {
+    char c = t[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-')) return false;
+  }
+  return true;
+}
+
+bool Box::isPing(const Frame& f) const {   // V3 channel frame: code, snr, 2 reserved, slot, path, type, timestamp 4, "Name: text"
+  if (f.buf[0] != RESP_CHANNEL_MSG_V3 || f.len <= 11 || !pingSlot || !pingSlot(f.buf[4])) return false;
+  const char* t = (const char*)f.buf + 11;
+  size_t len = f.len - 11;
+  for (size_t i = 0; i + 1 < len; i++) if (t[i] == ':' && t[i + 1] == ' ') { t += i + 2; len -= i + 2; break; }
+  return pingShape(t, len);
+}
+
+bool Box::makeRoom(bool for_ping) {   // false: full, and the new one is a ping with no older ping to replace
+  if (n < cap) return true;
+  for (int i = 0; i < n; i++) if (isPing(at(i))) { removeAt(i); dropped_pings++; return true; }
+  if (for_ping) { dropped_pings++; return false; }
+  for (int i = 0; i < n; i++) if (isChannel(at(i).buf[0])) { removeAt(i); dropped++; return true; }
   removeAt(0);   // all direct messages: the oldest goes
   dropped++;
+  return true;
 }
 
 bool Box::pushBack(const uint8_t* f, int len) {
@@ -65,7 +85,7 @@ bool Box::pushBack(const uint8_t* f, int len) {
   int m = convert(f, len, tmp.buf, FRAME_CAP, 3);
   if (m <= 0) return false;
   tmp.len = (uint8_t)m;
-  makeRoom();
+  if (!makeRoom(isPing(tmp))) return true;   // handled: not kept
   at(n) = tmp;
   n++;
   _dirty = true;
@@ -74,7 +94,7 @@ bool Box::pushBack(const uint8_t* f, int len) {
 
 bool Box::pushFront(const Frame& f) {
   if (!q || cap <= 0) return false;
-  makeRoom();
+  makeRoom(false);
   head = (head + cap - 1) % cap;
   q[head] = f;
   n++;

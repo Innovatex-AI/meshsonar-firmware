@@ -36,6 +36,7 @@ static bool t_to_bottom = true, t_to_top = false;
 // move the window.
 static const int T_WINDOW = 50, T_STEP = 46;   // a step keeps a few messages in view on both sides
 static int t_newer = 0;                          // messages after the window
+static int t_win = T_WINDOW; static bool t_left_bottom = true; static int32_t t_left_y = 0;
 static int w_total = 0, w_n = 0; static uint32_t w_first = 0, w_last = 0; static bool w_ordered = true;   // what is drawn, for the console
 
 // One draft per chat (before 2.3 one shared field: text left in one chat turned up in the next). Kept in RAM until sent;
@@ -637,8 +638,17 @@ static bool in_thread(const MSMessage* m, bool& mine) {
   mine = m->kind == MK_CH_OUT;
   return (m->kind == MK_CH_IN || m->kind == MK_CH_OUT) && m->key[0] == t_key[0] && UITask::chanCurrent(m);
 }
+void chats_release() {
+  if (cur_page != P_CHATS && c_list) lv_obj_clean(c_list);
+  if (cur_page != P_NEWCHAT && nc_list) lv_obj_clean(nc_list);
+  if (cur_page != P_THREAD && t_list && lv_obj_get_child_count(t_list)) {
+    t_left_bottom = lv_obj_get_scroll_bottom(t_list) <= 8; t_left_y = lv_obj_get_scroll_y(t_list);
+    lv_obj_clean(t_list);
+  }
+}
 static void window_move(bool older) {   // drawn after the event, which belongs to a button in the list
-  t_newer += older ? T_STEP : -T_STEP;
+  int step = t_win - (T_WINDOW - T_STEP);
+  t_newer += older ? step : -step;
   if (t_newer < 0) t_newer = 0;
   t_to_bottom = older; t_to_top = !older; t_scroll_unread = false;
   lv_async_call([](void*) { if (cur_page == P_THREAD) refresh_thread(); }, nullptr);
@@ -702,10 +712,12 @@ void refresh_thread() {
 
   T->markRead(t_kind, t_key);
   // where the reader is: at the newest message (follow new ones) or scrolled back (stay there)
-  bool at_bottom = !t_to_top && (t_to_bottom || lv_obj_get_scroll_bottom(t_list) <= 8);
-  int32_t keep_y = lv_obj_get_scroll_y(t_list);
+  bool freed = lv_obj_get_child_count(t_list) == 0;   // the page was left: the place was kept in t_left_*
+  bool at_bottom = !t_to_top && (t_to_bottom || (freed ? t_left_bottom : lv_obj_get_scroll_bottom(t_list) <= 8));
+  int32_t keep_y = freed ? t_left_y : lv_obj_get_scroll_y(t_list);
   t_to_bottom = false;
   lv_obj_clean(t_list);
+  t_win = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 220 * 1024 ? T_WINDOW / 2 : T_WINDOW;
   const int RW = SW - 12;               // row width inside the list padding
   int shown = 0, bw = SW * 78 / 100;    // bubble max width
   uint32_t last_day = 0;
@@ -714,9 +726,9 @@ void refresh_thread() {
   lv_obj_t* new_line = nullptr;
   bool mine = false;
   for (int i = 0; i < T->messageCount(); i++) if (in_thread(T->message(i), mine)) total++;
-  if (t_newer > total - T_WINDOW) t_newer = total > T_WINDOW ? total - T_WINDOW : 0;
+  if (t_newer > total - t_win) t_newer = total > t_win ? total - t_win : 0;
   w_total = total; w_n = 0; w_first = w_last = 0; w_ordered = true;
-  int to = total - t_newer, from = to > T_WINDOW ? to - T_WINDOW : 0;
+  int to = total - t_newer, from = to > t_win ? to - t_win : 0;
   if (from > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Older messages", window_cb, (void*)1);
   if (t_unread_open > 0)
     for (int i = 0; i < T->messageCount(); i++) {
@@ -933,7 +945,7 @@ void refresh_newchat() {
       NcItem t = a; a = b; b = t;
     }
   int shown = nc_n < 60 ? nc_n : 60;
-  for (int i = 0; i < shown; i++) {
+  for (int i = 0; i < shown && !ui_mem_low(); i++) {
     NcItem& ci = nc_cache[i];
     char tg[4], sub[48], age[12];
     if (ci.type == ADV_TYPE_ROOM) snprintf(tg, sizeof(tg), "RM"); else snprintf(tg, sizeof(tg), "%c%c", ci.name[0] ? ci.name[0] : '?', ci.name[1] && ci.name[1] != ' ' ? ci.name[1] : ' ');

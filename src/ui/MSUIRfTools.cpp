@@ -230,7 +230,7 @@ static void sc_refresh() {
   }
   if (mesh >= 0 && c && c[mesh].sweeps)
     snprintf(b, sizeof(b), "%.3f MHz: %.1f dBm, peak %.1f%s", T->prefs()->freq, c[mesh].avg10 / 10.0f, c[mesh].peak10 / 10.0f, c[mesh].act ? ", LoRa heard" : "");
-  else if (mesh >= 0) snprintf(b, sizeof(b), "%.3f MHz (bar in colour)", T->prefs()->freq);
+  else if (mesh >= 0) snprintf(b, sizeof(b), "%.3f MHz (bar in color)", T->prefs()->freq);
   else snprintf(b, sizeof(b), "%.3f MHz, outside this band", T->prefs()->freq);
   lbl_set(sc_mine, b);
   if (q >= 0) { snprintf(b, sizeof(b), "%.2f MHz at %.1f dBm", MSRf::bandFreq(band, q), c[q].avg10 / 10.0f); lbl_set(sc_quiet, b); } else lbl_set(sc_quiet, "-");

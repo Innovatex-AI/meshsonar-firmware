@@ -441,7 +441,7 @@ static void st_cb(lv_event_t* e) {
     case 18: font_large = !font_large; save_settings(); fonts_apply(font_large); request_rebuild(); return;
     case 14: clock_24 = !clock_24; save_settings(); refresh_page(P_SETTINGS, false); return;
     case 42: {   // Distances: Automatic follows the region (Canadian regions use km), like the site's Display menu
-      static const char* const UN[3] = { "Automatic (km in Canadian regions)", "Miles and feet", "Kilometres and metres" };
+      static const char* const UN[3] = { "Automatic (km in Canadian regions)", "Miles and feet", "Kilometers and meters" };
       pickList("Distances", UN, 3, (int)MSUnits::pref(), [](int i) {
         if (i < 0 || i == (int)MSUnits::pref()) return;
         MSUnits::setPref((MSUnits::Pref)i);

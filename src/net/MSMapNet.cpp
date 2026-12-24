@@ -129,16 +129,31 @@ bool loadCache() {
   return true;
 }
 
+// In 1 KB pieces, as MSFsWriter does: SPIFFS makes room for one write call at a time and gives up after ten tries, so 32 KB
+// of squares in one call failed ("not saved") on a radio with few empty blocks.
+static bool write_all(File& f, const void* data, size_t n) {
+  const uint8_t* d = (const uint8_t*)data;
+  for (size_t o = 0; o < n; ) {
+    size_t k = n - o > 1024 ? 1024 : n - o;
+    if (f.write(d + o, k) != k) return false;
+    o += k;
+    vTaskDelay(1);
+  }
+  return true;
+}
+
 static bool save_cache() {
   File f = SPIFFS.open(OV_FILE, FILE_WRITE);
   if (!f) return false;
   OvHeader h = {};
   h.magic = OV_MAGIC; h.version = OV_VERSION; h.res = cell_res; strncpy(h.region, slug, sizeof(h.region) - 1);
   h.ts = ov_ts; h.ncells = n_cells; h.nrpts = n_rpts; h.flat = focus_lat; h.flon = focus_lon; h.rules = drive_rules;
-  bool ok = f.write((const uint8_t*)&h, sizeof(h)) == sizeof(h) &&
-            f.write((const uint8_t*)cell_a, sizeof(Cell) * n_cells) == sizeof(Cell) * n_cells &&
-            f.write((const uint8_t*)rpt_a, sizeof(Rpt) * n_rpts) == sizeof(Rpt) * n_rpts;
+  bool ok = write_all(f, &h, sizeof(h)) && write_all(f, cell_a, sizeof(Cell) * n_cells) && write_all(f, rpt_a, sizeof(Rpt) * n_rpts);
+  f.flush();
+  size_t want = sizeof(h) + sizeof(Cell) * n_cells + sizeof(Rpt) * n_rpts;
+  ok = ok && f.size() == want;   // the last bytes go out with the flush
   f.close();
+  if (!ok) SPIFFS.remove(OV_FILE);
   return ok;
 }
 

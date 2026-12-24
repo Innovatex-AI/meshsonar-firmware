@@ -96,7 +96,7 @@ async def send_test(app, d):
     slot = None
     for i in range(1, 40):
         f = await app.cmd([31, i])
-        if f and f[0] == 18 and not f[2:34].strip(b"\0"): slot = i; break
+        if f and f[0] == 18 and f[2] == 0: slot = i; break
     if slot is None: print("no empty channel slot: send test skipped"); return True
     name = b"ms-test"
     try:

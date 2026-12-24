@@ -22,7 +22,7 @@
 - A direct message still being tried when the radio restarts keeps its remaining tries.
 - Packets logged in another region are handed to the phone and filed in the region they were heard in. This needs the
   matching app version; older apps work as before.
-- The built-in place list has 507 Canadian towns.
+- The built-in place list has 281 Canadian cities and towns.
 - Coverage squares on the map use the same signal colors and names as the site and the app. Heard squares were orange.
 - The battery percent follows the same curve as the app, between your own empty and full points.
 - "Confirm delivery twice" is now Direct message acks, 1 or 2, as in the app. Hints name the page a setting is really on.

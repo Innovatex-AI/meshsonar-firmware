@@ -90,6 +90,9 @@ void test_us_and_canada() {
   TEST_ASSERT_TRUE(has("Calgary", "AB", 5105, -11408));
   TEST_ASSERT_TRUE(has("Montreal", "QC", 4551, -7359));
   TEST_ASSERT_TRUE(has("Halifax", "NS", 4465, -6357));
+  TEST_ASSERT_TRUE(has("Ottawa", "ON", 4541, -7570));
+  TEST_ASSERT_FALSE(has("Centretown", "ON", 4542, -7570));   // parts of a city would hide its name
+  TEST_ASSERT_FALSE(has("Beltline", "AB", 5104, -11407));
   TEST_ASSERT_TRUE(has("St. John's", "NL", 4756, -5271));
   TEST_ASSERT_TRUE(has("Saskatoon", "SK", 5212, -10667));
   TEST_ASSERT_TRUE(has("Whitehorse", "YT", 6072, -13505));

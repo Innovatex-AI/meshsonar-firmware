@@ -770,6 +770,11 @@ void refresh_thread() {
       lv_obj_set_style_pad_right(sr, 4, 0);
       label(sr, &ms_icons_14, col, ic);
       line_label(sr, &ms_font_11, col, st, RW - 24);
+      if (m->status == MS_FAILED && m->kind == MK_DM_OUT) {   // "tap to resend": the words take the tap, not only the bubble
+        lv_obj_add_flag(sr, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(sr, 6);
+        lv_obj_add_event_cb(sr, resend_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)m->id);
+      }
       if (m->status == MS_FAILED) { lv_obj_set_style_border_color(b, C(C_DANGER), 0); lv_obj_set_style_border_width(b, 1, 0); }
     }
     if (!mine && notify_is_mention(m->text)) {   // you were mentioned: make it stand out

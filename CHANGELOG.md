@@ -8,8 +8,10 @@
 - The radio no longer runs out of memory and restarts while you use the screens. Every page kept its rows after you left
   it, so the map, contacts, New chat and a busy channel one after the other used up the memory. A page now frees its rows
   when you leave it, and a chat shows 50 messages at a time, with buttons for older and newer ones.
+- Turning Wi-Fi off while the radio was loading something could restart it. Fixed.
 - With the radio held upright, text is no longer cut off on Home, in page titles, on Device info, on the MeshSonar page
   and in the Rx log.
+- A channel no longer shows the person button, which did nothing there.
 - Contacts: the search button says Find, and "Announced recently" counts only what the list shows.
 - Updates waits a moment for memory instead of giving up at once, and an old memory warning no longer stays on the page.
 - The packet log from before 0.4 is deleted. Everything in it that was still waiting moved to the new log long ago.

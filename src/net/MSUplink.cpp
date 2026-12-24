@@ -262,8 +262,8 @@ static void on_rx_frame(const uint8_t* f, size_t len) {
   if (!MSJournal::add(r)) return;   // RAM queue full: counted in MSJournal::lost()
   logged++;
   if (share_on && !r.region[0]) pending_note(r.seq, r.ts);
-  // v2 live push to the MeshSonar app: only records of the region the app is told (BK_INFO_RESP), the rest wait in the journal
-  if (recent && share_on && share_mode == SHARE_HANDOFF && r.region[0] && strcmp(r.region, iata_code) == 0) {
+  // live push to the MeshSonar app (liveAfter leaves out what the connected app cannot take; that waits in the journal)
+  if (recent && share_on && share_mode == SHARE_HANDOFF && r.region[0]) {
     portENTER_CRITICAL(&q_mux);
     recent[recent_w] = r; recent_w = (recent_w + 1) % RECENT_N; if (recent_n < RECENT_N) recent_n++;
     portEXIT_CRITICAL(&q_mux);
@@ -839,20 +839,20 @@ int uniqueLastHops(int window_s) {
   return n;
 }
 // ------------------------------------------------------------------ BLE hand-off reader (MSHandoff)
-// Same thread as loop() (the Arduino loop task). v1/v2 apps publish every record they get under one region (the one in
-// BK_INFO_RESP), so they get only records of the radio's current region; the others wait for the Wi-Fi batch (one
-// POST per region) or a later app that reads the region per record.
-static uint32_t hf_cur = 0; static bool hf_end = false;
+// Same thread as loop() (the Arduino loop task). Which records an app is offered: MSHandRec::offered. What a v1/v2 app
+// cannot take waits for the Wi-Fi batch or a v3 app.
+static uint32_t hf_cur = 0; static bool hf_end = false, hf_all = false;
+void setHandoffAllRegions(bool on) { hf_all = on; }
 static void to_hand(const Rec& x, HandRec& o) {
   o.seq = x.seq; o.ts = x.ts; o.ms = x.ms; o.lat = x.lat; o.lon = x.lon; o.snr4 = x.snr4; o.rssi = x.rssi;
-  o.kind = x.kind; o.len = x.len; memcpy(o.raw, x.raw, x.len);
+  o.kind = x.kind; o.len = x.len; memcpy(o.region, x.region, 4); memcpy(o.raw, x.raw, x.len);
 }
 static bool want_phone(const Rec& r, void*) {
-  return r.kind == MSJ::K_PACKET && r.region[0] && strcmp(r.region, iata_code) == 0 && drain_now - r.ts <= SERVER_MAX;
+  return r.kind == MSJ::K_PACKET && MSHandRec::offered(r.region, iata_code, hf_all) && drain_now - r.ts <= SERVER_MAX;
 }
 
 uint32_t pendingCount() { return MSJournal::waiting(); }
-uint32_t phonePending() { return strlen(iata_code) == 3 ? MSJournal::waitingIn(iata_code) : 0; }
+uint32_t phonePending() { if (hf_all) return to_upload(); return strlen(iata_code) == 3 ? MSJournal::waitingIn(iata_code) : 0; }
 void setPhoneLive(bool on) { if (on != phone_live) Serial.printf("HANDOFF phone live %s\n", on ? "on" : "off"); phone_live = on; }
 bool phoneLive() { return phone_live; }
 
@@ -861,7 +861,7 @@ bool liveAfter(uint32_t seq, HandRec& o) {   // the oldest recent record with a 
   portENTER_CRITICAL(&q_mux);
   for (int i = 0; i < recent_n && recent; i++) {
     const Rec& x = recent[(recent_w - recent_n + i + RECENT_N) % RECENT_N];
-    if (x.seq > seq) { to_hand(x, o); found = true; break; }
+    if (x.seq > seq && MSHandRec::offered(x.region, iata_code, hf_all)) { to_hand(x, o); found = true; break; }
   }
   portEXIT_CRITICAL(&q_mux);
   return found;
@@ -881,7 +881,7 @@ void flushNow() { MSJournal::flushSoon(); }
 void handoffBegin(uint32_t from_seq) { hf_cur = from_seq; hf_end = false; }
 uint32_t handoffDropOrphans() { return 0; }   // the journal has no range list that could hold orphans
 int handoffNext(HandRec& o, int budget) {
-  if (strlen(iata_code) != 3) { hf_end = true; return -1; }
+  if (!hf_all && strlen(iata_code) != 3) { hf_end = true; return -1; }
   drain_now = rtc_clock.getCurrentTime();
   static Rec r;
   uint32_t res;

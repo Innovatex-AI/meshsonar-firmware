@@ -25,7 +25,7 @@ static const char* RT_TILE[RT_COUNT] = { "Noise floor", "Channel scan", "Hear me
 static const char* RT_ICON[RT_COUNT] = { MSI_STATS, MSI_RADIO, MSI_FLOOD, MSI_INFO };
 static int rt_mode = RT_NOISE;
 static lv_obj_t *rt_title, *rt_sub, *rt_body;
-static const uint32_t C_BAR = 0x2E5A66, C_WARN_BG = 0x5A1A14;
+static const uint32_t C_BAR = 0x56606C, C_WARN_BG = 0x5A1A14;
 
 static void rt_build_mode();
 static void hm_start();
@@ -83,7 +83,7 @@ static void nz_build() {
   lv_obj_t* g = fact_grid(rt_body, SW - 12);
   nz_now = fact(g, F_HALF, "Now"); nz_avg = fact(g, F_HALF, "24 h average");
   nz_lo = fact(g, F_HALF, "24 h lowest"); nz_hi = fact(g, F_HALF, "24 h highest");
-  nz_cap1 = label(rt_body, &ms_font_11, C_MUTED, "Last hour, one bar a minute");
+  nz_cap1 = label(rt_body, &ms_font_11, C_MUTED, "Last hour");
   lv_obj_set_width(nz_cap1, SW - 12); lv_label_set_long_mode(nz_cap1, LV_LABEL_LONG_WRAP);   // portrait: two lines, not cut
   bar_chart(rt_body, 60, NZ_H, nz_min, C_BAR);
   nz_cap2 = label(rt_body, &ms_font_11, C_MUTED, "Last 24 hours, average per hour");
@@ -123,9 +123,8 @@ static void nz_refresh() {
     set_bar(nz_hr[i], NZ_H, h[i].n ? scale(h[i].avg, s_lo, s_hi, NZ_H - 12) : 2);
     set_bg(nz_hr[i], !h[i].n ? C_SURF_HI : i == 23 ? C_ACCENT : (avg && h[i].avg >= avg + 10) ? C_BEACON : C_BAR);
   }
-  snprintf(b, sizeof(b), "Last hour, one bar a minute (%d to %d dBm)", s_lo, s_hi); lbl_set(nz_cap1, b);
-  snprintf(b, sizeof(b), "Last 24 hours, average per hour (%lu samples)", (unsigned long)MSRfTools::noiseSamples()); lbl_set(nz_cap2, b);
-  lbl_set(rt_sub, "The mesh keeps running");
+  snprintf(b, sizeof(b), "Last hour, %d to %d dBm", s_lo, s_hi); lbl_set(nz_cap1, b);
+    lbl_set(rt_sub, "The mesh keeps running");
 }
 
 // ------------------------------------------------------------------ channel scan

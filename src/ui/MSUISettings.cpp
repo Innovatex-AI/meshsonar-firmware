@@ -1075,7 +1075,7 @@ void refresh_gps() {
   char ub[16];
   if (on && diag_field(d, "na:", f, sizeof(f))) {
     if (!strcmp(f, "never")) lbl_set(gp_rx, diag_field(d, "ub:", ub, sizeof(ub)) && strtoul(ub, nullptr, 10) ? "Data, no NMEA" : "No data");
-    else { uint32_t a = strtoul(f, nullptr, 10); if (a < 3000) lbl_set(gp_rx, "Talking"); else { fmt_ms_age(b, sizeof(b), a); char q[40]; snprintf(q, sizeof(q), "Quiet, %s", b); lbl_set(gp_rx, q); } }
+    else { uint32_t a = strtoul(f, nullptr, 10); if (a < 3000) lbl_set(gp_rx, "Working"); else { fmt_ms_age(b, sizeof(b), a); char q[40]; snprintf(q, sizeof(q), "Quiet, %s", b); lbl_set(gp_rx, q); } }
   } else lbl_set(gp_rx, "-");
   // position, altitude, speed, heading, time
   if (fix) {
@@ -1223,7 +1223,7 @@ void refresh_sensors() {
     }
     if (!have_temp) {
       float t = temperatureRead();
-      if (!isnan(t) && t > -40 && t < 125) { sn_temp(v, sizeof(v), t); sn_put("Chip temperature", v); }
+      if (!isnan(t) && t > -40 && t < 125) { sn_temp(v, sizeof(v), t); sn_put("Chip temp", v); }
     }
     for (int i = sn_n; i < SN_ROWS; i++) lv_obj_add_flag(sn_row[i], LV_OBJ_FLAG_HIDDEN);
     snprintf(nm, sizeof(nm), "%d reading%s", sn_n, sn_n == 1 ? "" : "s");

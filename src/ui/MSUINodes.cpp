@@ -1190,7 +1190,7 @@ static void dv_again(lv_event_t* e) { (void)e; discover_ack_new(); dv_begin(); r
 void build_discover() {
   lv_obj_t* p = pages[P_DISCOVER] = make_page(true);
   lv_obj_t* h = header(p, "Discover", dv_back, nullptr, nullptr, &dv_status);
-  lv_obj_t* b = button(h, 76, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_LOOP " Again", dv_again, nullptr);
+  lv_obj_t* b = button(h, 76, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_LOOP " Scan", dv_again, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_width(lv_obj_get_child(h, 1), SW - 130);
   lv_obj_set_width(dv_status, SW - 134); lv_label_set_long_mode(dv_status, LV_LABEL_LONG_DOT);
@@ -1332,7 +1332,7 @@ void refresh_discover() {
   }
   if (n == 0) {
     lv_obj_t* l = label(dv_list, &ms_font_13, C_MUTED, dv_running() ? "Asking nodes in direct range to answer (no hops). Answers arrive within a few seconds."
-                                                                   : T->discoveryStartedMs() ? "No node answered. Move to open ground or higher up, then tap Again." : "Asks nodes in direct range to answer.");
+                                                                   : T->discoveryStartedMs() ? "No node answered. Move to open ground or higher up, then tap Scan." : "Tap Scan to ask nodes in direct range to answer.");
     lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
   }
   // earlier runs, newest first

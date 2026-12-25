@@ -144,6 +144,7 @@ int my_position_source();   // where the last my_position() came from
 void region_refresh_all();
 bool region_refreshing();
 const char* type_name(uint8_t t);
+void name_tag(char out[4], const char* name);
 void hex6(const uint8_t* k, char* out);   // "A1B2C3D4E5F6"
 
 // text entry on the screen keyboard; done() gets the text (never called on cancel)

@@ -316,9 +316,9 @@ static void card_nodes(int nheard) {
   big_set(d, buf, C_TEXT);
   int hh = heard_last_hour(heard_buf, nheard), bi = -1;
   for (int i = 0; i < nheard; i++) if (heard_buf[i].name[0] && (bi < 0 || heard_buf[i].recv_timestamp > heard_buf[bi].recv_timestamp)) bi = i;
-  if (bi >= 0) { fmt_age(age, sizeof(age), heard_buf[bi].recv_timestamp); snprintf(buf, sizeof(buf), "%d%s live · %s %s", hh, hh >= HEARD_MAX ? "+" : "", heard_buf[bi].name, age);
-    if (!lbl_fits(d.sub, &ms_font_11, buf)) snprintf(buf, sizeof(buf), "%d%s live · %s", hh, hh >= HEARD_MAX ? "+" : "", age); }   // the name does not fit: the newest one's age alone
-  else { snprintf(buf, sizeof(buf), "%d live · none heard yet", hh); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, lbl_fits(d.sub, &ms_font_11, "None heard yet") ? "None heard yet" : "None yet"); }
+  if (bi >= 0) { fmt_age(age, sizeof(age), heard_buf[bi].recv_timestamp); snprintf(buf, sizeof(buf), "%d%s heard · %s %s", hh, hh >= HEARD_MAX ? "+" : "", heard_buf[bi].name, age);
+    if (!lbl_fits(d.sub, &ms_font_11, buf)) snprintf(buf, sizeof(buf), "%d%s heard · %s", hh, hh >= HEARD_MAX ? "+" : "", age); }   // the name does not fit: the newest one's age alone
+  else { snprintf(buf, sizeof(buf), "None heard in the last hour"); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, lbl_fits(d.sub, &ms_font_11, "None heard yet") ? "None heard yet" : "None yet"); }
   lbl_set(d.sub, buf);
   lbl_color(d.sub, hh ? C_TEXT : C_MUTED);
 }

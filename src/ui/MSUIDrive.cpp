@@ -149,7 +149,7 @@ static void cv_show(bool force) {
   if (n) {
     snprintf(b, sizeof(b), "SNR %+.1f dB", best / 4.0f); lbl_set(cv_snr, b); lbl_color(cv_snr, cv_grade_color(best));
     snprintf(b, sizeof(b), "%d dBm", rssi); lbl_set(cv_rssi, b);
-    snprintf(b, sizeof(b), "%s · %d a minute", cv_grade(best), n); lbl_set(cv_line, b);
+    snprintf(b, sizeof(b), "%s · %d in 1 min", cv_grade(best), n); lbl_set(cv_line, b);
   } else {
     lbl_set(cv_snr, "--"); lbl_color(cv_snr, C_MUTED); lbl_set(cv_rssi, "");
     if (!MSUplink::tapOn()) lbl_set(cv_line, "Listens on the Map tab");
@@ -249,21 +249,6 @@ static void cap(const char* t) {
 }
 
 // repeaters that repeated you, most pings first: last on the sheet, the settings stay in reach above it
-static void drive_sheet_repeaters() {
-  char a[64], b[96];
-  int nr = MSDrive::repeaterCount();
-  if (nr > 0) {
-    cap("Repeaters that heard you");
-    for (int i = 0; i < nr && i < 20; i++) {
-      MSDrive::Repeater rp; if (!MSDrive::repeaterAt(i, rp)) break;
-      const char* nm = rpt_name(rp.hex);
-      snprintf(a, sizeof(a), "%s", nm ? nm : rp.hex);
-      snprintf(b, sizeof(b), "%u ping%s · best %.1f dB%s%s", rp.count, rp.count == 1 ? "" : "s", rp.best_snr4 / 4.0f, nm && !portrait() ? " · " : "", nm && !portrait() ? rp.hex : "");   // the key too where there is room
-      list_row(d_list, "RPT", C_SURF_HI, C_BEACON, a, b, nullptr);
-    }
-  }
-}
-
 static void drive_sheet_fill() {
   if (!d_list) return;
   d_sheet_at = millis();
@@ -333,7 +318,7 @@ static void drive_sheet_fill() {
   snprintf(a, sizeof(a), "%u waiting · %u uploaded", (unsigned)us.pending, (unsigned)us.synced);
   lv_obj_t* ur = list_row(d_list, LV_SYMBOL_UPLOAD, C_ACCENT_CT, C_ON_ACCENT_CT, us.busy ? "Uploading..." : "Upload now", a, nullptr);
   lv_obj_add_event_cb(ur, set_cb, LV_EVENT_CLICKED, (void*)5);
-  if (us.last && *us.last) { lv_obj_t* ll = label(d_list, &ms_font_11, C_MUTED, us.last); lv_obj_set_style_pad_hor(ll, 8, 0); }
+  if (us.last && *us.last && strcmp(us.last, "Nothing to upload") != 0) { lv_obj_t* ll = label(d_list, &ms_font_11, C_MUTED, us.last); lv_obj_set_style_pad_hor(ll, 8, 0); }
   row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Full pings only where the map has gaps", s.smart ? "On" : "Off");
   if (s.home_radius_m) fmt_dist_m(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
   row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads around where you are now", a);
@@ -344,7 +329,7 @@ static void drive_sheet_fill() {
   // what almost nobody changes, and the exports
   lv_obj_t* ad = list_row(d_list, d_adv ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, C_SURF_HI, C_TEXT, "Advanced", d_adv ? "Tap to close" : "Timing, uploads, exports, layers", nullptr);
   lv_obj_add_event_cb(ad, set_cb, LV_EVENT_CLICKED, (void*)11);
-  if (!d_adv) { drive_sheet_repeaters(); lv_obj_update_layout(d_list); lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF); return; }
+  if (!d_adv) { lv_obj_update_layout(d_list); lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF); return; }
   snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
   fmt_dist_m(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
   snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping", a);
@@ -369,7 +354,6 @@ static void drive_sheet_fill() {
     lv_obj_set_style_pad_hor(el, 8, 0); lv_obj_set_width(el, SW - 16); lv_label_set_long_mode(el, LV_LABEL_LONG_WRAP);
   }
 
-  drive_sheet_repeaters();
   lv_obj_update_layout(d_list);
   lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF);
 }
@@ -913,7 +897,7 @@ static void stats_build(lv_obj_t* pn) {
   for (int i = 0; i < 4; i++) fig_card(g, cw, fig_h(), T4[i], *C4[i], &sc_val[i], &sc_sub[i]);
   int w = SW - 8, l11 = lh(&ms_font_11);
   // signal spread
-  lv_obj_t* k = dash_card(l, w, dash_top() + 22 + l11 + 6, MSI_CHART, "SIGNAL SPREAD", C_AREA_SONAR);
+  lv_obj_t* k = dash_card(l, w, dash_top() + 22 + l11 + 6, MSI_CHART, "SNR RANGE (dB)", C_AREA_SONAR);
   lv_obj_set_style_margin_left(k, 4, 0); lv_obj_remove_flag(k, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(k, LV_OBJ_FLAG_EVENT_BUBBLE);
   sp_bar = box(k, w - 16, 22, NONE); lv_obj_set_pos(sp_bar, 6, dash_top());
   lv_obj_remove_flag(sp_bar, LV_OBJ_FLAG_CLICKABLE);
@@ -936,7 +920,7 @@ static void stats_build(lv_obj_t* pn) {
   lv_obj_set_style_pad_all(in_box, 6, 0); lv_obj_set_style_pad_left(in_box, 9, 0);
   flex(in_box, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_remove_flag(in_box, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(in_box, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t* it = label(in_box, &ms_font_11, C_AREA_SONAR, "INSIGHTS");
+  lv_obj_t* it = label(in_box, &ms_font_11, C_AREA_SONAR, "DETAILS");
   (void)it;
   for (int i = 0; i < 4; i++) {
     in_l[i] = label(in_box, &ms_font_11, C_TEXT, "");
@@ -1019,8 +1003,7 @@ static void stats_tick() {
   } else lbl_set(sp_cap, "— no repeats heard yet");
   lv_obj_invalidate(sp_bar);
   if (an.n) {
-    char c[96], mi[16]; fmt_mi(mi, sizeof(mi), (uint32_t)an.total_m);
-    snprintf(c, sizeof(c), "%d pings over %s · width = distance driven", an.n, mi);
+    char c[48]; snprintf(c, sizeof(c), "%d pings, start to end", an.n);
     lbl_set(rt_cap, c);
   } else lbl_set(rt_cap, "— no pings yet");
   lv_obj_invalidate(rt_bar);

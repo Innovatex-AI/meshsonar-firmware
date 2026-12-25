@@ -138,6 +138,7 @@ static void finish(State st) {
   Reply& s = SLOT(inflight_req);
   s.state = st; s.at_ms = millis(); s.seq = ++rseq;
   inflight = false;
+  if (st == ST_DONE) { int i = login_find(s.prefix); if (i >= 0) logins[i].stale = false; }   // it answered: it still knows us
   // one line per finished request, for testing from the serial console (no passwords, no payloads)
   static const char* RQN[] = { "login", "status", "telemetry", "neighbors", "owner", "regions", "?" };
   static const char* STN[] = { "none", "queued", "sending", "waiting", "answered", "refused", "error", "no answer" };

@@ -8,7 +8,10 @@
   things you use. The rest is one tap away, under Advanced, Look, Technical, Admin commands or More.
 - The buttons on a contact or repeater page no longer lose the ends of their names when the screen is held sideways.
 - The check-up of a repeater comes below its buttons, so nothing moves under your finger. What to do about it is under More.
-- MeshSonar sharing says so when it already sends without a GPS fix, instead of "waiting for the region".
+- Without a GPS fix, sharing stays connected and sends the radio's battery and uptime from its last position. Before, it
+  dropped the connection after every packet indoors, and the website kept an old battery value.
+- Answers to commands sent from the phone no longer fill the chats on the radio. They go to the app, as before.
+- After a restart, a repeater that answers a request counts as logged in again.
 - Held upright, Device info shows long lines whole.
 - The app can show how many repeaters passed on a channel message typed on the radio. This needs a MeshSonar app that reads it.
 - Chats and contact pages say "via 2 repeaters" or "Direct" instead of hops, as the app does.

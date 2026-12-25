@@ -11,6 +11,9 @@
 - Without a GPS fix, sharing stays connected and sends the radio's battery and uptime from its last position. Before, it
   dropped the connection after every packet indoors, and the website kept an old battery value.
 - Answers to commands sent from the phone no longer fill the chats on the radio. They go to the app, as before.
+- In Settings, the setting you pressed stays in the middle of the screen when the screen turns or is redrawn. On a radio
+  without a motion sensor you can turn it all the way round without moving your finger. The quick panel stays open too.
+- Close and back buttons at the top left have a larger touch area, also held upright.
 - After a restart, a repeater that answers a request counts as logged in again.
 - Held upright, Device info shows long lines whole.
 - The app can show how many repeaters passed on a channel message typed on the radio. This needs a MeshSonar app that reads it.

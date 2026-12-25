@@ -1360,6 +1360,7 @@ void drive_ui_build(lv_obj_t* page) {
   lv_obj_t* sh = box(d_sheet, SW, 34, C_SURF);
   lv_obj_t* hb = button(sh, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, sheet_close, nullptr);
   lv_obj_align(hb, LV_ALIGN_LEFT_MID, 0, 0);
+  reach_later(d_sheet, hb);
   lv_obj_t* ht = label(sh, &ms_font_15b, C_TEXT, "Drive settings"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);
   d_list = scroll_list(d_sheet, SW, CH() - 34);
   lv_obj_set_pos(d_list, 0, 34);

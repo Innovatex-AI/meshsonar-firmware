@@ -61,10 +61,10 @@ static void q_tile_cb(lv_event_t* e) {
     case QT_ROT: {
       bool imu_ok = imu() && imu()->isOk();
       quick_close();   // rotating rebuilds every screen: close first
-      if (!imu_ok) setRotation((rotation() + 1) % 4, true);
-      else if (rotationLocked()) setAutoRotate();
+      if (!imu_ok) { setRotation((rotation() + 1) % 4, true); quick_open(); return; }   // each tap turns a quarter: the panel stays for the next one
+      if (rotationLocked()) setAutoRotate();
       else setRotation(rotation(), true);
-      toast("Rotation", !imu_ok ? "Turned" : rotationLocked() ? "Locked as it is now" : "Turns with the radio", -1);
+      toast("Rotation", rotationLocked() ? "Locked as it is now" : "Turns with the radio", -1);
       return;
     }
   }

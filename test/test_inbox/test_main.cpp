@@ -198,6 +198,9 @@ void test_ping_shape_only_counts_on_the_wardriving_channel() {
   box.push(f, ping(f, 9, 2));
   TEST_ASSERT_EQUAL_UINT32(dp, box.dropped_pings);            // an ordinary channel: the oldest message went
   TEST_ASSERT_TRUE(pingShape("MM:T1V2XUPB0g", 13));
+  TEST_ASSERT_TRUE(pingShape("MM:O_L2VS7sTA:39.99497,-82.97965", 32));
+  TEST_ASSERT_FALSE(pingShape("MM:O_L2VS7sTA:see you there", 27));
+  TEST_ASSERT_FALSE(pingShape("MM:O_L2VS7sTA:", 14));
   TEST_ASSERT_FALSE(pingShape("OK: see you there", 17));
   TEST_ASSERT_FALSE(pingShape("MS:abc", 6));
   box.pingSlot = nullptr;

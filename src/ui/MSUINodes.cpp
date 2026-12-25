@@ -501,7 +501,7 @@ static int cd_seen_secs = -1;
 // a plain command whose answer from this radio we wait for before saying it worked (reset path, share, favourite)
 static uint8_t ack_wait_cmd = 0; static uint32_t ack_wait_seq = 0, ack_wait_t0 = 0; static char ack_wait_ok[64], ack_wait_title[16];
 
-enum Act { A_MSG, A_LOGIN, A_PING, A_STATUS, A_TELEM, A_NEIGH, A_TRACE, A_MAP, A_CMD, A_LOG, A_RESET, A_SHARE, A_FAV, A_REMOVE,
+enum Act { A_MSG, A_LOGIN, A_STATUS, A_TELEM, A_NEIGH, A_TRACE, A_MAP, A_CMD, A_RESET, A_SHARE, A_FAV, A_REMOVE,
            A_NB_MORE, A_MORE, A_ADMIN,
            AD_CLOCK, AD_SYNC, AD_ADVERT, AD_ZEROHOP, AD_VER, AD_RADIO, AD_TX, AD_REPEAT, AD_POS, AD_OWNER, AD_CLEAR, AD_REBOOT };
 
@@ -537,7 +537,6 @@ static void cli_send(const char* cmd) {
   if (!T->sendCLI(cd_pub, cmd)) { toast("Command", "Not sent: radio busy, try again", -1); return; }
   cd_view = V_CONSOLE; refresh_contact();
 }
-static void cli_done(const char* cmd) { if (*cmd) cli_send(cmd); }
 static void remove_done(void*) {
   MSCmd::removeContact(cd_pub);
   wait_ack(MSCmd::C_REMOVE_CONTACT, "Remove", "Contact removed");
@@ -597,6 +596,7 @@ static void action_cb(lv_event_t* e) {
     case A_MORE: cd_more_open = !cd_more_open; cd_sig = 0; break;
     case A_ADMIN: cd_admin_open = !cd_admin_open; cd_sig = 0; break;
     case A_MSG: open_thread(0, c->id.pub_key, c->name); return;
+    case A_CMD: open_cmdline(c->id.pub_key); return;
     case A_LOGIN:
       promptText(c->type == ADV_TYPE_ROOM ? "Room password (blank for guest)" : c->type == ADV_TYPE_SENSOR ? "Sensor password (blank for guest)" : "Repeater admin password (blank for guest)", "", cd_login_done);
       return;
@@ -610,14 +610,10 @@ static void action_cb(lv_event_t* e) {
     }
     case A_TRACE: do_trace(); break;
     case A_MAP: map_show_node(c->id.pub_key); return;
-    case A_CMD:
-      promptText("Command, like get name, clock or ver", "", cli_done); return;
-    case A_LOG: cd_view = V_CONSOLE; break;
     case A_RESET: MSCmd::resetPath(cd_pub); wait_ack(MSCmd::C_RESET_PATH, "Path", "Path reset: the next message goes by flood"); break;
     case A_SHARE: MSCmd::shareContact(cd_pub); wait_ack(MSCmd::C_SHARE_CONTACT, "Shared", "Contact sent to nodes in direct range"); break;
     case A_FAV: MSCmd::setFavourite(*c, !c->isFav()); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Favorite", c->isFav() ? "Removed from favorites" : "Added to favorites"); break;
     case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its path and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
-    case A_PING: ping_repeater(c->id.pub_key); open_thread(0, c->id.pub_key, c->name); return;   // result is a line in its thread
     case AD_CLOCK: cli_send("clock"); return;
     case AD_SYNC: cli_send("clock sync"); return;
     case AD_ADVERT: cli_send("advert"); return;
@@ -700,7 +696,7 @@ void build_contact() {
   lv_obj_set_width(cd_check_lbl, SW - 31);
   lv_label_set_long_mode(cd_check_lbl, LV_LABEL_LONG_WRAP);
   lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
-  // admin commands (logged in as admin): sent as CLI, the answers land in the command log and the thread
+  // admin commands (logged in as admin): sent as CLI, the answers show here and in the command line
   cd_admin = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_admin, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   cd_admin_grid = box(cd_admin, SW - 12, LV_SIZE_CONTENT, NONE);
@@ -852,7 +848,7 @@ static bool render_result(char* buf, size_t n, bool* more) {
   const MSCmd::Reply* s = nullptr;
   switch (cd_view) {
     case V_LOGIN:
-      if (req_line(MSCmd::RQ_LOGIN, "Log in", buf, n, &s)) snprintf(buf, n, "Logged in to %s as %s%s", who(), MSCmd::roleName(s->role), s->role == 3 ? ": Admin commands is open to you" : "");
+      if (req_line(MSCmd::RQ_LOGIN, "Log in", buf, n, &s)) snprintf(buf, n, "Logged in to %s as %s%s", who(), MSCmd::roleName(s->role), s->role == 3 ? ": Commands is open to you" : "");
       break;
     case V_STATUS: if (req_line(MSCmd::RQ_STATUS, "Status", buf, n, &s)) fmt_status(buf, n, s->status); break;
     case V_TELEMETRY: if (req_line(MSCmd::RQ_TELEMETRY, "Telemetry", buf, n, &s)) fmt_lpp(buf, n, s->lpp, s->lpp_len); break;
@@ -1043,11 +1039,13 @@ void refresh_contact() {
       if (has_pos(*c)) add_btn(cd_actions, A_MAP, LV_SYMBOL_GPS " On map", false, true);
     }
 
+    if (can_login) add_btn(cd_actions, A_CMD, LV_SYMBOL_KEYBOARD " Commands", admin, true);
+
     // admin panel (repeaters and rooms run MeshCore's CommonCLI). Serial-only commands are not offered.
     if ((rpt || room) && admin) {
       lv_obj_remove_flag(cd_admin, LV_OBJ_FLAG_HIDDEN);
       lv_obj_clean(cd_admin_grid);
-      add_btn(cd_admin_grid, A_ADMIN, cd_admin_open ? LV_SYMBOL_DOWN " Admin commands" : LV_SYMBOL_RIGHT " Admin commands", false, true, 1);
+      add_btn(cd_admin_grid, A_ADMIN, cd_admin_open ? LV_SYMBOL_DOWN " Quick commands" : LV_SYMBOL_RIGHT " Quick commands", false, true, 1);
       if (cd_admin_open) {
       add_btn(cd_admin_grid, AD_CLOCK, "Clock", false, true);
       if (clock_ok()) add_btn(cd_admin_grid, AD_SYNC, "Sync clock", false, true);
@@ -1069,9 +1067,7 @@ void refresh_contact() {
     lv_obj_clean(cd_more);
     add_btn(cd_more, A_MORE, cd_more_open ? LV_SYMBOL_DOWN " Less" : LV_SYMBOL_RIGHT " More", false, true, 1);
     if (cd_more_open) {
-    if (rpt) add_btn(cd_more, A_MSG, LV_SYMBOL_ENVELOPE " Thread", false, true);
-    if (can_login) add_btn(cd_more, A_CMD, LV_SYMBOL_KEYBOARD " Send cmd", false, true);
-    if (can_login) add_btn(cd_more, A_LOG, LV_SYMBOL_LIST " Cmd log", false, true);
+    if (!can_login) add_btn(cd_more, A_CMD, LV_SYMBOL_KEYBOARD " Commands", false, true);
     if (!chat && c->type != ADV_TYPE_NONE && has_pos(*c)) add_btn(cd_more, A_MAP, LV_SYMBOL_GPS " On map", false, true);
     add_btn(cd_more, A_RESET, LV_SYMBOL_REFRESH " Reset path", false, hops >= 0);
     add_btn(cd_more, A_SHARE, LV_SYMBOL_UPLOAD " Share", false, true);
@@ -1247,7 +1243,7 @@ static void dv_ping(lv_event_t* e) {
   const uint8_t* k = (const uint8_t*) lv_event_get_user_data(e);
   ContactInfo* c = the_mesh.lookupContactByPubKey(k, 8);
   if (!c) return;
-  ping_repeater(c->id.pub_key); open_thread(0, c->id.pub_key, c->name);   // the result is a line in its thread
+  ping_repeater(c->id.pub_key); open_cmdline(c->id.pub_key);   // the result is a line there
 }
 static void dv_trace(lv_event_t* e) {
   const uint8_t* k = (const uint8_t*) lv_event_get_user_data(e);

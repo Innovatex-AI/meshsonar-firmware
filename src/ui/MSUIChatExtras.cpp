@@ -433,11 +433,11 @@ bool chat_console(const char* cmd, const char* arg) {
     ContactInfo* c = find_contact(arg);
     if (!c) { Serial.println("ERR no contact with that name"); return true; }
     ping_repeater(c->id.pub_key);
-    open_thread(0, c->id.pub_key, c->name);
+    open_cmdline(c->id.pub_key);
     Serial.printf("OK ping %s (%s)\n", c->name, MSCmd::loggedIn(c->id.pub_key) ? "logged in" : "guest login first");
     return true;
   }
-  if (strcmp(cmd, "rcmd") == 0 && arg) {   // rcmd <repeater name> <command>: CLI command, reply shows in the thread
+  if (strcmp(cmd, "rcmd") == 0 && arg) {   // rcmd <repeater name> <command>: CLI command, the answer shows in its command line
     const char* sp = strchr(arg, ' ');
     if (!sp) { Serial.println("ERR rcmd <name> <command>"); return true; }
     char nm[32]; int l = sp - arg; if (l > 31) l = 31; memcpy(nm, arg, l); nm[l] = 0;

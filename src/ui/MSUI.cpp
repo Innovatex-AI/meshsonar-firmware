@@ -27,6 +27,7 @@
 #include <src/display/lv_display_private.h>
 #include <src/widgets/buttonmatrix/lv_buttonmatrix_private.h>   // the key rectangles, for nearest-key picking
 #include "MSKeySnap.h"
+#include "MSCliCore.h"
 #include <target.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
@@ -407,7 +408,7 @@ void fmt_clock_ampm(char* out, size_t n, uint32_t t) {
 
 int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Battery
 
-// screen saver (Settings > Display > Idle screen): v2 shows the Home dashboard as the idle clock face on a dim screen
+// screen saver (Settings > Display > Idle screen): Home (clock, new messages, how to wake it) on a dim screen
 // instead of turning the screen off. The page you were on is pushed on the back stack; waking goes back to it.
 static bool ss_on = false;
 static uint8_t ss_bright = 0;
@@ -544,6 +545,7 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
     // held past one read pressed whatever was under it once the screen lit)
     if (was_off) wake_swallow = true;
+    if (was_off && wake_button_only && ss_on) home_wake_hint();
     if (wake_swallow) { finger_down = false; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return; }
     finger_down = true;
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
@@ -605,7 +607,7 @@ static void show_page(Page p, bool push) {
   if (is_tab(p)) origin_tab = p;
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
-  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS);
+  bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS || p == P_CMD);
   if (full && !RAIL) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   // each tab has its own colour (Chats blue, Contacts purple, Map green, Tools amber, Settings teal), shown on the
   // open tab as a tinted pill with coloured icon and name; the others stay grey (v2 look, 2026-12-06)
@@ -630,10 +632,10 @@ bool ui_mem_low() { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 90 * 102
 void release_pages() {
   static bool queued = false;
   if (queued) return;
-  queued = lv_async_call([](void*) { queued = false; chats_release(); nodes_release(); discover_release(); map_release(); drive_release(); }, nullptr) == LV_RESULT_OK;
+  queued = lv_async_call([](void*) { queued = false; chats_release(); nodes_release(); discover_release(); map_release(); drive_release(); cmdline_release(); }, nullptr) == LV_RESULT_OK;
 }
 
-static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "notify", "update", "link", "rftools" };
+static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "notify", "update", "link", "rftools", "cmd" };
 const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] : "?"; }
 
 bool pageByName(const char* n) {
@@ -991,7 +993,7 @@ static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
   K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
   K_FN3,K_LET,(lv_buttonmatrix_ctrl_t)(9 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG) };
 
-static int k_mode = 0;            // 0 = message, 1 = password (masked, eye, Join), 2 = text prompt
+static int k_mode = 0;            // 0 = message, 1 = password (masked, eye, Join), 2 = text prompt, 3 = a node's command line
 static char k_note[64] = "";      // password prompt: a line under the title (red when k_note_err)
 static bool k_note_err = false, k_reveal = false;
 static lv_obj_t* k_eye = nullptr; // password prompt: show / hide
@@ -1081,11 +1083,46 @@ static void compose_bytes_update() {
   lv_label_set_text_fmt(k_left, "%d", left);
   lv_obj_set_style_text_color(k_left, C(left <= 10 ? C_DANGER : C_MUTED), 0);
 }
-static void ta_changed_cb(lv_event_t* e) { (void)e; if (!k_trimming) compose_bytes_update(); }
+// A node's command (k_mode 3): the chips show what fits the text so far, the title says what the command does and takes
+static uint8_t k_node = 0;               // MSCliCore::For bit of the node
+static MSCliCore::Offer k_offer[8]; static int k_offer_n = 0;
+static void offer_take(int i) {
+  if (i < 0 || i >= k_offer_n) return;
+  char t[64]; strcpy(t, k_offer[i].text);
+  lv_textarea_set_text(k_ta, t);         // the change event fills the chips again
+}
+static void command_help() {
+  const char* t = lv_textarea_get_text(k_ta);
+  const MSCliCore::Cmd* c = MSCliCore::find(t);
+  k_offer_n = cmdline_offers(t, k_node, k_offer, 8);
+  const char* say = !c ? (*t && !k_offer_n && !MSCliCore::asksForList(t) ? "Unknown command" : k_toname)
+                 : (c->args && strncasecmp(t, "get ", 4) != 0 ? c->args : c->what);   // measured from here: the label keeps its dots
+  // up to two lines beside the buttons, in the middle of the bar
+  int w = DW - 50 - 72, lh = lv_font_get_line_height(&ms_font_11);
+  lv_point_t sz; int sp = lv_obj_get_style_text_line_space(k_to, 0); lv_text_get_size(&sz, say, &ms_font_11, 0, sp, w, LV_TEXT_FLAG_NONE);
+  int h = sz.y > lh ? 2 * lh + sp : lh;
+  lv_obj_set_size(k_to, w, h);
+  lv_label_set_text(k_to, say);
+  lv_obj_set_y(k_to, 17 - h / 2 < 0 ? 0 : 17 - h / 2);
+  lv_obj_set_style_text_color(k_to, C(c ? C_TEXT : C_MUTED), 0);
+  if (!k_qrow) return;
+  lv_obj_clean(k_qrow);
+  for (int i = 0; i < k_offer_n; i++) {
+    lv_obj_t* b = button(k_qrow, LV_SIZE_CONTENT, 26, C_ACCENT_CT, C_ON_ACCENT_CT, k_offer[i].text,
+                         [](lv_event_t* e) { static int at; at = (int)(intptr_t) lv_event_get_user_data(e); lv_async_call([](void*) { offer_take(at); }, nullptr); }, (void*)(intptr_t)i);
+    lv_obj_set_style_pad_hor(b, 10, 0); lv_obj_set_style_radius(b, 13, 0);
+  }
+  lv_obj_scroll_to_x(k_qrow, 0, LV_ANIM_OFF);
+}
+static void ta_changed_cb(lv_event_t* e) { (void)e; if (k_mode == 3) command_help(); else if (!k_trimming) compose_bytes_update(); }
 
 static void compose_send() {
   const char* txt = lv_textarea_get_text(k_ta);
-  if (k_mode == 1 || k_mode == 2) {   // password or text prompt: hand the text to whoever asked
+  if (k_mode == 3 && MSCliCore::needsValue(txt)) {
+    lv_obj_set_style_text_color(k_to, C(C_DANGER), 0);   // the line over the field says what goes after it
+    return;
+  }
+  if (k_mode != 0) {   // password, command or text prompt: hand the text to whoever asked
     static char buf[160];
     strncpy(buf, txt ? txt : "", sizeof(buf) - 1); buf[sizeof(buf) - 1] = 0;
     lv_textarea_set_text(k_ta, "");
@@ -1148,7 +1185,7 @@ static void quick_more_cb(lv_event_t* e) { (void)e; quick_panel_show(k_qpanel &&
 static void quick_fill() {
   if (!k_qpanel) return;
   char q[64];
-  if (k_qrow) {   // portrait: chips above the keyboard (landscape has no room for them: the keys get it)
+  if (k_qrow && portrait()) {   // chips above the keyboard (landscape has no room for them: the keys get it)
   lv_obj_clean(k_qrow);
   lv_obj_t* more = button(k_qrow, LV_SIZE_CONTENT, 26, C_SURF_HI, C_TEXT, LV_SYMBOL_LIST " All", quick_more_cb, nullptr);
   lv_obj_set_style_pad_hor(more, 10, 0); lv_obj_set_style_radius(more, 13, 0);
@@ -1161,10 +1198,10 @@ static void quick_fill() {
   }
   lv_obj_t* list = lv_obj_get_child(k_qpanel, 1);
   lv_obj_clean(list);
-  int bw = portrait() ? (SW - 18) / 2 : (SW - 24) / 3;
+  int bw = portrait() ? (DW - 18) / 2 : (DW - 24) / 3;
   for (int g = 0; g < QG_COUNT; g++) {
     lv_obj_t* cap = label(list, &ms_font_11, C_MUTED, QG_NAMES[g]);
-    lv_obj_set_width(cap, SW - 12);
+    lv_obj_set_width(cap, DW - 12);
     for (int i = 0; i < QUICK_N; i++) {
       if (QUICK[i].group != g || !quick_expand(QUICK[i].text, q, sizeof(q))) continue;
       // sized to the phrase (a fixed grid wrapped and clipped the longer ones), at least a comfortable tap width
@@ -1193,7 +1230,7 @@ static void prompt_layout() {
   int ta_y = por ? 36 : 32, ta_h = por ? 52 : 28, ky = k_ky;
   const lv_font_t* f = &ms_font_11;
   if (k_mode == 2) {
-    int x = por ? 8 : 50, y = por ? 38 : 2, w = por ? SW - 16 : SW - 50 - 74;
+    int x = por ? 8 : 50, y = por ? 38 : 2, w = por ? DW - 16 : DW - 50 - 74;
     ta_h = lv_font_get_line_height(&ms_font_13) + 12;
     if (ta_h < 28) ta_h = 28;
     int room = por ? ky - 2 - ta_h - 4 - y : 28;
@@ -1211,6 +1248,11 @@ static void prompt_layout() {
     lv_label_set_long_mode(k_to, LV_LABEL_LONG_DOT);
     lv_obj_set_height(k_to, LV_SIZE_CONTENT);
   }
+  if (k_mode == 3) {   // one line, and the chips under it: sideways the keyboard gives them the room
+    ta_h = lv_font_get_line_height(&ms_font_13) + 12;
+    ky = ta_y + ta_h + 34;
+  }
+  if (k_qrow) lv_obj_set_y(k_qrow, ta_y + ta_h + 3);
   lv_obj_set_style_text_font(k_to, f, 0);
   lv_obj_set_pos(k_ta, 4, ta_y);
   lv_obj_set_height(k_ta, ta_h);
@@ -1233,23 +1275,25 @@ static void compose_open(lv_event_t* e) {
     if (k_mode == 1) lv_obj_remove_flag(k_eye, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(k_eye, LV_OBJ_FLAG_HIDDEN);
     if (lv_obj_get_child(k_eye, 0)) lv_label_set_text(lv_obj_get_child(k_eye, 0), k_reveal ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
   }
-  int to_w = SW - 50 - (k_mode == 1 || !portrait() ? 116 : 72);
+  int to_w = DW - 50 - (k_mode == 1 || !portrait() ? 116 : 72);
   if (k_mode == 0 && k_left) {   // room for the bytes-left count between the recipient and the buttons
     to_w -= 30;
     lv_obj_set_pos(k_left, 50 + to_w + 2, portrait() ? 11 : 9);
   }
   lv_obj_set_width(k_to, to_w);
   lv_textarea_set_one_line(k_ta, k_mode != 0);   // a message takes new lines; a password or name is one line
+  if (k_qrow) lv_obj_clean(k_qrow);
   if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, k_mode == 2 && k_digits ? LV_KEYBOARD_MODE_SPECIAL : LV_KEYBOARD_MODE_TEXT_LOWER);
   prompt_layout();
-  lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Password" : (k_mode == 2 ? "" : "Message"));
+  lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Password" : (k_mode == 3 ? "Command" : k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
   compose_bytes_update();
-  if (k_qrow) { if (k_mode != 0) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); }
+  if (k_mode == 3) command_help();
+  if (k_qrow) { if (k_mode != 3 && (k_mode != 0 || !portrait())) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); }
   if (k_qbtn) { if (k_mode != 0) lv_obj_add_flag(k_qbtn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qbtn, LV_OBJ_FLAG_HIDDEN); }
   if (k_mode == 0) quick_fill();
   lv_obj_t* sendb = k_send;
-  if (sendb && lv_obj_get_child(sendb, 0)) lv_label_set_text(lv_obj_get_child(sendb, 0), k_mode == 0 ? "Send" : (k_mode == 1 ? "Join" : "OK"));
+  if (sendb && lv_obj_get_child(sendb, 0)) lv_label_set_text(lv_obj_get_child(sendb, 0), k_mode == 0 || k_mode == 3 ? "Send" : (k_mode == 1 ? "Join" : "OK"));
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(k_overlay);
   auto_shift();
@@ -1452,6 +1496,14 @@ void promptText(const char* title, const char* initial, void (*done)(const char*
   compose_open(nullptr);
 }
 
+void promptCommand(const char* to_name, uint8_t type, const char* initial, void (*done)(const char* text)) {
+  k_mode = 3; k_for_chat = false; k_node = type;
+  strlcpy(k_toname, to_name ? to_name : "", sizeof(k_toname));
+  k_done = done;
+  lv_textarea_set_text(k_ta, initial ? initial : "");
+  compose_open(nullptr);
+}
+
 // ---- key picking on the screen keyboard (MSKeySnap): nearest key, decided on lift
 static const int KB_SNAP_MAX = 14;   // px: a lift further than this from every key types nothing
 static int kb_lx = -1, kb_ly = -1;   // where the finger is (UI frame)
@@ -1505,8 +1557,9 @@ static void kb_touch_cb(lv_event_t* e) {
 // Landscape (0.4 Phase 7): the keyboard gets every pixel it can, so each of its 4 rows is at least 40 px tall (about
 // 30 x 41 px keys): one thin top bar (close, recipient, quick messages, Send) and a one-line text field. The chip row
 // does not fit there; the quick-message button opens the same grouped list over the keyboard.
+// The whole panel (DW), the tab rail included: before 2.4.7 the page behind showed in a strip on the right.
 static void build_compose() {
-  k_overlay = box(scr, SW, SH, C_BG);
+  k_overlay = box(scr, DW, SH, C_BG);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_CLICKABLE);
   k_kb = nullptr; k_qrow = nullptr; k_qpanel = nullptr; k_send = nullptr; k_qbtn = nullptr; k_eye = nullptr;
@@ -1519,29 +1572,29 @@ static void build_compose() {
   reach_later(k_overlay, close);
   k_to = label(k_overlay, &ms_font_11, C_MUTED, "To");
   lv_obj_set_pos(k_to, 50, 10);
-  lv_obj_set_width(k_to, SW - 50 - (por ? 72 : 116));
+  lv_obj_set_width(k_to, DW - 50 - (por ? 72 : 116));
   lv_label_set_long_mode(k_to, LV_LABEL_LONG_DOT);
   k_send = button(k_overlay, 64, bar_h, C_ACCENT, C_ON_ACCENT, "Send", compose_send_cb, nullptr);
-  lv_obj_set_pos(k_send, SW - 68, por ? 3 : 2);
+  lv_obj_set_pos(k_send, DW - 68, por ? 3 : 2);
   k_left = label(k_overlay, &ms_font_11, C_MUTED, "");
   lv_obj_set_width(k_left, 26);
   lv_obj_set_style_text_align(k_left, LV_TEXT_ALIGN_RIGHT, 0);
   lv_obj_add_flag(k_left, LV_OBJ_FLAG_HIDDEN);
   if (!por) {
     k_qbtn = button(k_overlay, 40, bar_h, C_ACCENT_CT, C_ON_ACCENT_CT, LV_SYMBOL_LIST, quick_more_cb, nullptr);
-    lv_obj_set_pos(k_qbtn, SW - 112, 2);
+    lv_obj_set_pos(k_qbtn, DW - 112, 2);
   }
   // password prompt: show / hide what is typed
   k_eye = button(k_overlay, 44, bar_h, C_SURF_HI, C_TEXT, LV_SYMBOL_EYE_OPEN,
                  [](lv_event_t*) { k_reveal = !k_reveal; lv_textarea_set_password_mode(k_ta, k_mode == 1 && !k_reveal);
                                    lv_label_set_text(lv_obj_get_child(k_eye, 0), k_reveal ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN); }, nullptr);
-  lv_obj_set_pos(k_eye, SW - 116, por ? 3 : 2);
+  lv_obj_set_pos(k_eye, DW - 116, por ? 3 : 2);
   lv_obj_add_flag(k_eye, LV_OBJ_FLAG_HIDDEN);
 
   int ta_y = por ? 36 : 32, ta_h = por ? 52 : 28;
   k_ta = lv_textarea_create(k_overlay);
   lv_obj_set_pos(k_ta, 4, ta_y);
-  lv_obj_set_size(k_ta, SW - 8, ta_h);
+  lv_obj_set_size(k_ta, DW - 8, ta_h);
   lv_textarea_set_one_line(k_ta, k_mode != 0);
   lv_textarea_set_max_length(k_ta, 160);   // characters; the byte limit is kept by compose_bytes_update
   lv_obj_add_event_cb(k_ta, ta_changed_cb, LV_EVENT_VALUE_CHANGED, nullptr);
@@ -1554,16 +1607,16 @@ static void build_compose() {
   lv_obj_set_style_pad_all(k_ta, por ? 5 : 4, 0);
 
   int ky;
+  // chips above the keyboard: quick messages (upright only: one tap adds the phrase, hold sends it), or what fits a command
+  int qy = ta_y + ta_h + 3;
+  k_qrow = box(k_overlay, DW, 30, NONE);
+  lv_obj_set_pos(k_qrow, 0, qy);
+  lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(k_qrow, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(k_qrow, LV_SCROLLBAR_MODE_OFF);
+  flex(k_qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(k_qrow, 4, 0);
   if (por) {
-    // quick-message chips: one tap adds the phrase, hold sends it
-    int qy = ta_y + ta_h + 3;
-    k_qrow = box(k_overlay, SW, 30, NONE);
-    lv_obj_set_pos(k_qrow, 0, qy);
-    lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(k_qrow, LV_DIR_HOR);
-    lv_obj_set_scrollbar_mode(k_qrow, LV_SCROLLBAR_MODE_OFF);
-    flex(k_qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(k_qrow, 4, 0);
     ky = qy + 30 + 2;
   } else {
     ky = ta_y + ta_h + 2;   // 62: 178 px of keyboard, 41 px rows
@@ -1571,7 +1624,7 @@ static void build_compose() {
 
   k_ky = ky;
   k_kb = lv_keyboard_create(k_overlay);
-  lv_obj_set_size(k_kb, SW, SH - ky);
+  lv_obj_set_size(k_kb, DW, SH - ky);
   lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER, KM_LOWER, KC_ROWS);
   lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER, KM_UPPER, KC_ROWS);
@@ -1602,12 +1655,12 @@ static void build_compose() {
   kb_lx = kb_ly = -1;
 
   // the full quick-message list, over the keyboard
-  k_qpanel = box(k_overlay, SW, SH - ky, C_BG);
+  k_qpanel = box(k_overlay, DW, SH - ky, C_BG);
   lv_obj_set_pos(k_qpanel, 0, ky);
   lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED, "Tap adds to the message · hold sends now");
   lv_obj_set_pos(hint, 6, 2);
-  lv_obj_t* list = box(k_qpanel, SW, SH - ky - 18, NONE);
+  lv_obj_t* list = box(k_qpanel, DW, SH - ky - 18, NONE);
   lv_obj_set_pos(list, 0, 18);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
@@ -1984,6 +2037,7 @@ void refresh_page(Page p, bool lists) {
     case P_SONAR: refresh_sonar(); break;
     case P_NEWCHAT: if (lists) refresh_newchat(); break;
     case P_CONTACT: refresh_contact(); break;
+    case P_CMD: if (lists) refresh_cmdline(); break;
     case P_TOOLS: refresh_tools(); break;
     case P_RFMON: refresh_rfmon(); break;
     case P_RADIO: refresh_radio(); break;
@@ -2017,7 +2071,7 @@ static void build_ui() {
   for (int i = 0; i < P_COUNT; i++) pages[i] = nullptr;
   build_chrome();
   build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_info(); build_wifi(); build_sonar();
-  build_newchat(); build_contact(); build_tools(); build_rfmon(); build_radio(); build_discover();
+  build_newchat(); build_contact(); build_cmdline(); build_tools(); build_rfmon(); build_radio(); build_discover();
   build_settings(); build_gps(); build_sensors();
   build_notify(); build_update(); build_link();
   build_rftools();   // Phase 6 tools: noise floor, channel scan, Hear me, link budget (MSUIRfTools.cpp)
@@ -2173,12 +2227,14 @@ bool keyInput(uint8_t c) {
   bool open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!open) {
     if (c == 0x1B) { nav_back(); return true; }
+    if (cur_page == P_CMD && c >= 0x20 && c < 0x7F) { cmdline_type(); open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
     if (cur_page == P_THREAD && c >= 0x20 && c < 0x7F) { thread_compose_open(); open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN); }
     if (!open) return false;
   }
   switch (c) {
     case 0x0D: compose_send(); break;
     case 0x1B: compose_cancel_cb(nullptr); break;
+    case 0x09: if (k_mode != 3) return false; offer_take(0); break;   // Tab completes a command
     case 0x08: lv_textarea_delete_char(k_ta); break;
     case 0x7F: lv_textarea_delete_char_forward(k_ta); break;
     case 0xB4: lv_textarea_cursor_left(k_ta); break;
@@ -2257,6 +2313,7 @@ void loop() {
   }
   MS_PROF("webui", MSWeb::serviceUI());                              // phone app API calls that need UI/mesh data run here
   MS_PROF("home", home_loop());
+  cmdline_loop();
   MS_PROF("chat", chat_loop());
   MS_PROF("nodes", nodes_loop(now));                                 // contact page answers and countdowns, discovery history
   MS_PROF("rftools", rftools_loop(now));                               // noise floor samples, channel scan steps (MSUIRfTools.cpp)

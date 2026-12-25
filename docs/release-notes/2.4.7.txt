@@ -1,0 +1,6 @@
+The idle screen shows the clock, battery, phone link and your newest unread messages, and always says how to wake the radio.
+Repeater commands have their own place. They no longer show up in Chats.
+Every MeshCore command you can send to a repeater, room or sensor is on the radio, in a list with Get, Set and Send.
+Typing a command suggests what fits and shows which values it takes.
+Commands that could cut a repeater off ask first.
+The keyboard uses the full width of the screen.

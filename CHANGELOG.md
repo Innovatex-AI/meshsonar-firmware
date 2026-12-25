@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.4.7: a clearer idle screen, and repeater commands in their own place
+- The idle screen always says how to wake the radio: "Touch to wake", or "Press the button to wake" when touch is off.
+  With Button only, a touch on it lights that line, so the screen never looks frozen.
+- The idle screen shows the date, phone link, battery, clock, a running drive and your newest unread messages. With a
+  screen PIN it shows only how many there are. Frequency, noise, node count and region are gone from it.
+- Commands sent to repeaters, rooms and sensors no longer show up as chats. Each node has Commands on its own page, with
+  a log of what you sent and what it answered. Earlier commands are there too.
+- Commands lists every command MeshCore 1.19 takes over the air, in groups, each with Get, Set or Send.
+- Typing a command offers what fits, by its name or its meaning ("power" finds tx). The line above the field says what
+  goes after it, and the usual values are one tap. Tab completes on a hardware keyboard.
+- Capital letters no longer break a command: "VEr" is sent as "ver". "?" and "help" open the list, and a command MeshCore
+  does not know is named as such while you type.
+- Drive pings on #wardriving that carry a position are left out of the chats like the others.
+- Commands that can cut a node off or change its password (reboot, set radio, password and others) ask first.
+- The keyboard fills the whole screen when the radio lies sideways. A strip of the page behind it used to show.
+
 ## 2.4.6: the radio's settings over Bluetooth
 - The app can read and change the radio's own settings, sharing, updates and packet log over Bluetooth. Before, that
   needed the radio and the phone on the same Wi-Fi. No extra pairing. (docs/APP-INTEGRATION.md, 4b)
@@ -281,8 +297,8 @@ Touch and layout
 - Chats: the "Not replied" filter is hidden (it never had anything in it on the radio).
 
 ## 2.0.0 (2026-12-06): version 2, like the phone app
-Built on MeshCore companion v1.19.0 (unmodified, MIT); MeshSonar firmware GPL-3.0. Tested on the Heltec V4; the
-V4-R8 build is the same code and is not yet tested on hardware.
+Built on MeshCore companion v1.19.0 (unmodified, MIT); MeshSonar firmware GPL-3.0. For the Heltec
+V4 and V4-R8.
 
 Install: one USB update from 0.3.1 or 0.4 (new flash layout). Identity, contacts, channels and settings are kept;
 the map pack is written again. Radios on older versions are told to use the web flasher instead of updating over Wi-Fi.

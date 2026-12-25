@@ -696,7 +696,11 @@ void loop() {
   }
   // records carry their own region: MQTT needs a region only for the status message, so it waits for one only when
   // nothing it could send is waiting
-  if (want && !iata_code[0] && waiting == 0) { want = false; if (!client && share_mode == SHARE_LIVE) strcpy(state, "Waiting for the MeshSonar region (GPS + Wi-Fi, or Settings > MeshSonar region)"); }
+  if (want && !iata_code[0] && waiting == 0) { want = false; if (!client && share_mode == SHARE_LIVE) {
+      char at[4]; region_at(0, 0, at);   // the last position still names the region: what is heard is filed and sent
+      if (at[0]) snprintf(state, sizeof(state), "On. No GPS fix yet, so packets go to %s from the last position", at);
+      else strcpy(state, "Waiting for the MeshSonar region (GPS + Wi-Fi, or Settings > MeshSonar region)");
+    } }
   if (want && !client) MS_PROF("u.mqttstart", mqtt_start());
   MSBoard::g_step = "u.after";
   if (!want && client) { MSBoard::g_step = "u.mqttstop"; mqtt_stop(); if (share_mode != SHARE_HANDOFF) strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }

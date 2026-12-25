@@ -79,7 +79,7 @@ bool Core::load(int s) {
 
 void Core::scan_sector(int s) {
   SecIdx& x = ix[s];
-  x.used = SEC_HDR; x.waiting = 0; x.nopos = 0; x.last_seq = x.first_seq ? x.first_seq - 1 : 0; x.first_ts = 0;
+  x.used = SEC_HDR; x.waiting = 0; x.nopos = 0; x.out = 0; x.last_seq = x.first_seq ? x.first_seq - 1 : 0; x.first_ts = 0;
   Rec r;
   uint32_t o = SEC_HDR;
   bool clean = true;
@@ -88,7 +88,7 @@ void Core::scan_sector(int s) {
     if (n == 0) break;
     if (n < 0) { clean = false; break; }
     if (!x.first_ts) x.first_ts = r.ts ? r.ts : 1;
-    x.last_seq = r.seq;
+    x.last_seq = r.seq; x.out += OUT_HDR + r.len;
     if (r.seq >= next_seq) next_seq = r.seq + 1;
     if (r.waiting()) { x.waiting++; if (r.regionPending()) x.nopos++; reg_add(r.region, 1); }
     o += n;
@@ -178,7 +178,7 @@ uint32_t Core::append(Rec& r) {
   b[28] = 0xFF;
   SecIdx& x = ix[head];
   if (!fl->write((uint32_t)head * SECTOR + x.used, b, need)) { x.used = SECTOR; return 0; }   // that sector is done
-  x.used += need; x.ver++;
+  x.used += need; x.out += OUT_HDR + r.len; x.ver++;
   x.last_seq = r.seq;
   if (!x.first_ts) x.first_ts = r.ts ? r.ts : 1;
   if (r.waiting()) { x.waiting++; if (r.regionPending()) x.nopos++; reg_add(r.region, 1); }
@@ -318,6 +318,17 @@ int Core::prev(uint32_t from, bool waiting_only, Want want, void* ud, Rec& out, 
     if (resume) *resume = from;
   }
   return -1;
+}
+
+uint32_t Core::outSize() const { uint32_t n = 0; for (uint32_t s = 0; s < nsec; s++) n += ix[s].out; return n; }
+bool Core::outSeek(uint32_t off, uint32_t& start, uint32_t& seq) const {
+  uint32_t at = 0;
+  if (head >= 0) for (uint32_t k = 0; k < nsec; k++) {
+    const SecIdx& x = ix[ring_at(head, nsec, k)];
+    if (off < at + x.out) { start = at; seq = x.first_seq; return true; }
+    at += x.out;
+  }
+  return false;
 }
 
 uint32_t Core::waiting() const { uint32_t n = 0; for (uint32_t s = 0; s < nsec; s++) n += ix[s].waiting; return n; }

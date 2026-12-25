@@ -227,6 +227,10 @@ bool radio_console(const char* cmd, const char* arg);   // "radio ..." serial co
 extern uint32_t screen_timeout_ms;   // 0 = never
 void set_screen_timeout(uint32_t ms);   // sets and saves (phone app API)
 extern bool channel_banners;
+uint8_t brightness();                  // the chosen brightness, 0-255 (MSUI.cpp), also while the dim clock shows
+int brightness_pct();
+void set_brightness(uint8_t b);        // sets and saves
+void brightness_load(uint8_t b);
 void settings_load();
 void apply_time_zone();
 bool chat_muted(int kind, const uint8_t* key);

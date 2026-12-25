@@ -247,7 +247,27 @@ and MeshSonar shows the person who proved that radio an offer under My observers
 radio's own key (400). `POST /owner/clear` removes it. Both reconnect the uplink at once. Server side this is behind the
 `OWNER_HINTS` flag (off on production as of Nov 27 2026).
 
+## 4b. The same calls over Bluetooth (2.4.6)
+A radio on firmware 2.4.6 or newer answers these calls on its Bluetooth companion link. No Wi-Fi and no token: the link
+is already paired with the radio's PIN. Older radios, and any other MeshCore radio, answer `0xF4` with the normal
+"unsupported command" error (`01 01`), so an app can ask once and hide what is not there. `src/net/MSApiFrames.h`.
+
+- Request: `[F4][id][part from 0][parts][bytes]`. The parts joined are the method and path without `/api/app/v1`, then, for a
+  POST, a newline and the form fields: `GET /status`, or `POST /settings` newline `name=Andy&brightness=70`. A GET takes its
+  fields after a `?`: `GET /log/records?off=0&limit=10`. Percent encoding as in a web form; no JSON bodies.
+- Answer: `[FC][id][part from 0][parts][bytes]`. Joined: the HTTP status (2 bytes, little-endian), then the same JSON as over Wi-Fi.
+- A frame is up to 172 bytes, so 168 bytes a part. A request is up to 1,200 bytes.
+- One request at a time: a new `id` ends the one before it. Parts come in order; anything else answers 400. After a lost
+  link start again from part 0. 503 means the radio was busy for 3 seconds: ask again.
+- Paths: `/info`, `/status`, `/settings`, `/lock`, `/uplink`, `/owner`, `/owner/clear`, `/ota`, `/ota/check`, `/ota/install`,
+  `/ota/channel`, `/ota/auto`, `/ota/restart`, `/maps`, `/log`, `/log/records`. Anything else answers 404. Pairing and tokens
+  belong to Wi-Fi. Files (map packs, firmware, the packet log) use the file transfer frames.
+- Checking for and downloading an update still needs the radio on Wi-Fi.
+- MeshCore's own companion commands and answers are unchanged, and a radio never sends `0xFC` unasked. The Wi-Fi
+  companion link (port 5000) does not take `0xF4`.
+
 ## 5. Serial console
+- `appapi bt GET /status` or `appapi bt POST /settings|brightness=70`: the call as Bluetooth would carry it, frames and all.
 - `appapi` status (host, mDNS, tokens), `appapi tokens`, `appapi token` (makes a test token, prints it),
   `appapi revoke N|all`, `appapi mdns on|off`, `appapi signpair <nonce> <app_nonce>` (prints the text and the radio's
   signature, to test `/pair/finish` without Bluetooth).

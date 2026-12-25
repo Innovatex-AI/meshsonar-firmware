@@ -416,13 +416,29 @@ uint32_t tab_color(int i) {
 }
 static void show_page(Page p, bool push);
 void nav_back();
+// The chosen brightness (0-255). While the dim clock shows, the screen itself is darker: that is not the setting.
+static uint8_t bright_saved = 0; static uint32_t bright_save_at = 0;
+uint8_t brightness() { return ss_on && ss_bright ? ss_bright : D ? D->getBrightness() : 0; }
+int brightness_pct() { return (brightness() * 100 + 127) / 255; }
+void set_brightness(uint8_t b) {
+  if (ss_on) ss_bright = b; else if (D) D->setBrightness(b);
+  bright_save_at = (millis() + 1500) | 1;   // saved once the slider rests
+}
+void brightness_load(uint8_t b) { if (b >= 10 && D) D->setBrightness(b); bright_saved = brightness(); }
+static void brightness_loop() {
+  if (!bright_save_at || (int32_t)(millis() - bright_save_at) < 0) return;
+  bright_save_at = 0;
+  uint8_t b = brightness();
+  if (b == bright_saved) return;
+  Preferences p; if (p.begin("msui", false)) { p.putUChar("bri", b); p.end(); bright_saved = b; }
+}
 static void saver_show() {
   if (ss_on) return;
   ss_on = true;
   if (cur_page != P_HOME) show_page(P_HOME, true);
   lv_obj_move_foreground(pages[P_HOME]);
   ss_bright = D->getBrightness();
-  D->setBrightness(24);
+  D->setBrightness(ss_bright && ss_bright < 24 ? ss_bright : 24);
 }
 static void saver_hide() {
   if (!ss_on) return;
@@ -2224,6 +2240,7 @@ void loop() {
   // the screen stays on while a drive runs (2.1.0: it went dark on the road and hid the drive)
   bool driving = MSDrive::state() == MSDrive::RUNNING;
   if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open && !driving) sleep_screen();
+  brightness_loop();
   MS_PROF("imu", imu_poll());
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }
   MS_PROF("wifi", MSWifi::loop());

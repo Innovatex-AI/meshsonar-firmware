@@ -4,6 +4,8 @@
 // Anything owned by the UI loop (MSUplink, MSOta, MSCmd, the UI settings, the radio's key) is reached through
 // ONE handed-over call that the UI loop runs in serviceUI() (lock-then-check timeout rule, see run_ui below).
 // Tokens, challenges and the approval request are guarded by this file's own mutex.
+// Over Bluetooth (2.4.6) the same handlers run on the UI loop itself, one request at a time (btFrame, bt_service): the
+// Bluetooth link is paired with the radio's PIN, so it needs no token. api_mtx keeps the two tasks out of each other's way.
 #include "MSAppApi.h"
 #include "MSMdns.h"
 #include "MSWifi.h"
@@ -17,6 +19,7 @@
 #include "MSAppHooks.h"
 #include "MSUIPriv.h"
 #include "MSJson.h"
+#include "MSApiFrames.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <SPIFFS.h>
@@ -28,6 +31,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <time.h>
+#include <new>
 
 using MSWeb::JOut;
 using MSWeb::hexOf;
@@ -74,9 +78,31 @@ static void save_tokens() {
   p.end();
 }
 
+struct Ctx {                // one call: filled by a handler, run on the UI loop
+  char a[6][96];            // request values
+  long n[4];
+  int status;
+  JOut o;
+};
+static Ctx* cx = nullptr;
+static SemaphoreHandle_t call_mtx = nullptr, call_done = nullptr;
+static SemaphoreHandle_t api_mtx = nullptr;                              // held while a handler runs (web task or UI loop)
+static const SemaphoreHandle_t once = xSemaphoreCreateMutex();           // the web task and the UI loop can both come first
+static volatile bool ready = false;
+
+static void set_up();
 static void ensure() {
-  if (mtx) return;
+  if (ready) return;
+  xSemaphoreTake(once, portMAX_DELAY);
+  if (!ready) { set_up(); ready = true; }
+  xSemaphoreGive(once);
+}
+static void set_up() {
   mtx = xSemaphoreCreateRecursiveMutex();
+  cx = (Ctx*)ps_alloc(sizeof(Ctx)); memset(cx, 0, sizeof(Ctx));
+  call_mtx = xSemaphoreCreateMutex();
+  call_done = xSemaphoreCreateBinary();
+  api_mtx = xSemaphoreCreateMutex();
   toks = (Tok*)ps_alloc(sizeof(Tok) * MAX_TOK); memset(toks, 0, sizeof(Tok) * MAX_TOK);
   tok_seen = (uint32_t*)ps_alloc(sizeof(uint32_t) * MAX_TOK); memset(tok_seen, 0, sizeof(uint32_t) * MAX_TOK);
   chs = (Ch*)ps_alloc(sizeof(Ch) * MAX_CH); memset(chs, 0, sizeof(Ch) * MAX_CH);
@@ -137,19 +163,26 @@ bool authorized(WebServer& s) { return tok_idx_of(s) >= 0; }
 int tokenCount() { ensure(); return ntok; }
 
 // ================================================================== UI loop handoff
-struct Ctx {
-  char a[6][96];            // request values copied by the web task
-  long n[4];
-  int status;
-  JOut o;
-};
-static Ctx* cx = nullptr;
 static void (*call_fn)(Ctx&) = nullptr;
-static SemaphoreHandle_t call_mtx = nullptr, call_done = nullptr;
 static volatile bool call_pending = false;
 
+// The Bluetooth request. Only the UI loop touches it (the companion link is read there too).
+struct Bt {
+  MSApiFrames::Request rq;
+  MSApiFrames::Answer an;
+  char* body;               // the answer being sent (PSRAM)
+  const char* form;         // the running request's form fields
+  uint32_t since;
+  bool waiting;             // a whole request waits for its turn
+};
+static Bt* bt = nullptr;
+static volatile TaskHandle_t bt_task = nullptr;   // set while a Bluetooth request runs
+static bool on_bt() { return bt_task && xTaskGetCurrentTaskHandle() == bt_task; }
+static void bt_service();
+
 void serviceUI() {
-  if (!call_mtx || !call_pending) return;
+  if (bt && bt->waiting) bt_service();
+  if (!ready || !call_pending) return;
   if (xSemaphoreTake(call_mtx, 0) != pdTRUE) return;
   if (call_pending) { call_fn(*cx); call_pending = false; xSemaphoreGive(call_done); }
   xSemaphoreGive(call_mtx);
@@ -157,6 +190,7 @@ void serviceUI() {
 
 // web task: runs fn on the UI loop; false when the UI loop did not run it in time (then it never runs)
 static bool run_ui(void (*fn)(Ctx&), uint32_t timeout_ms) {
+  if (on_bt()) { fn(*cx); return true; }   // already there
   xSemaphoreTake(call_done, 0);
   xSemaphoreTake(call_mtx, portMAX_DELAY); call_fn = fn; call_pending = true; xSemaphoreGive(call_mtx);
   bool ok = xSemaphoreTake(call_done, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
@@ -173,7 +207,15 @@ static void fail(Ctx& c, int status, const char* msg) { c.o.init(c.o.p, c.o.cap)
 static void done(Ctx& c) { c.status = c.o.full ? 500 : 200; }
 
 // ================================================================== HTTP helpers (web task)
+static void bt_answer(uint8_t id, int status, const char* body, size_t len) {
+  free(bt->body);
+  bt->body = (char*)ps_alloc(len + 1);
+  if (!bt->body) { bt->an.start(id, 503, "", 0); return; }
+  memcpy(bt->body, body, len); bt->body[len] = 0;
+  bt->an.start(id, status, bt->body, len);
+}
 static void send_json(int status, const char* body, size_t len) {
+  if (on_bt()) { bt_answer(bt->rq.id, status, body, len); return; }
   srv->sendHeader("Cache-Control", "no-store");
   srv->setContentLength(len);
   srv->send(status, "application/json", "");
@@ -183,9 +225,10 @@ static void send_err(int status, const char* msg) {
   char b[200]; JOut o; o.init(b, sizeof(b)); o.raw("{"); o.kstr("error", msg); o.knum("status", status); o.raw("}");
   send_json(status, b, strlen(b));
 }
-static bool need_post() { if (srv->hasHeader("X-MS")) return true; send_err(403, "Missing X-MS header."); return false; }
+static bool need_post() { if (on_bt() || srv->hasHeader("X-MS")) return true; send_err(403, "Missing X-MS header."); return false; }
 static int me = -1;
 static bool need_auth() {
+  if (on_bt()) return true;   // paired with the radio's PIN
   me = tok_idx_of(*srv);
   if (me >= 0) return true;
   send_err(401, "This app is not paired with the radio. Pair it again.");
@@ -196,6 +239,7 @@ static bool need_post_auth() { return need_post() && need_auth(); }
 // request value: query / form field, else a key of a JSON object body. Numbers and true/false come back as their text.
 static bool arg(const char* k, char* out, size_t cap) {
   out[0] = 0;
+  if (on_bt()) return MSApiFrames::form(bt->form, k, out, cap);
   if (srv->hasArg(k)) { strlcpy(out, srv->arg(k).c_str(), cap); return true; }
   if (!srv->hasArg("plain")) return false;
   const String& body = srv->arg("plain");
@@ -259,7 +303,7 @@ static void h_info() {
   char host[40]; snprintf(host, sizeof(host), "%s.local", host_label);
   o.kstr("host", host); o.kstr("ip", ip.c_str());
   o.key("pair"); o.raw("[\"sign\",\"approve\"]");
-  o.kbool("paired", tok_idx_of(*srv) >= 0);
+  o.kbool("paired", on_bt() || tok_idx_of(*srv) >= 0);
   o.raw("}");
   send_json(200, b, strlen(b));
   free(b);
@@ -636,7 +680,7 @@ static void h_log_records() {
   arg("limit", v, sizeof(v)); int limit = v[0] ? atoi(v) : 50; if (limit < 1) limit = 1; if (limit > 100) limit = 100;
   arg("kind", v, sizeof(v)); int want = !v[0] ? -1 : !strcmp(v, "packet") ? 0 : !strcmp(v, "gps") ? 1 : -2;
   if (want == -2) { send_err(400, "kind is packet or gps."); return; }
-  const size_t cap = 40960;
+  const size_t cap = on_bt() ? 8192 : 40960;   // Bluetooth: fewer records a time, "next" goes on from there
   char* b = (char*)ps_alloc(cap); uint8_t* raw = (uint8_t*)ps_alloc(256);
   if (!b || !raw) { free(b); free(raw); send_err(503, "Out of memory."); return; }
   JOut o; o.init(b, cap);
@@ -759,7 +803,7 @@ static const uint32_t TIMEOUTS[6] = { 30000, 60000, 120000, 300000, 600000, 0 };
 static void put_settings(JOut& o) {
   o.raw("{");
   o.kstr("name", the_mesh.getNodePrefs()->node_name);
-  o.knum("brightness", MSUI::D ? (MSUI::D->getBrightness() * 100 + 127) / 255 : 0);
+  o.knum("brightness", MSUI::brightness_pct());
   o.kuint("screen_timeout_ms", MSUI::screen_timeout_ms);
   o.key("screen_timeouts"); o.raw("[30000,60000,120000,300000,600000,0]");
   MSUI::NotifySettings s; MSUI::notify_get(s);
@@ -791,7 +835,7 @@ static void u_settings_set(Ctx& c) {
   if (c.a[5][0]) { int qs = -1, qe = -1; sscanf(c.a[5], "%d,%d", &qs, &qe); if (qs < 0 || qe < 0) { fail(c, 400, "quiet hours are minutes after midnight."); return; } s.quiet_start = qs; s.quiet_end = qe; snd = true; }
   if (snd && !MSUI::notify_set(s)) { fail(c, 400, "volume is 1 to 3; quiet_start and quiet_end are 0 to 1439."); return; }
   if (c.a[0][0]) MSCmd::setName(c.a[0]);
-  if (bright >= 0 && MSUI::D) MSUI::D->setBrightness((uint8_t)(bright * 255 / 100));
+  if (bright >= 0) MSUI::set_brightness((uint8_t)((bright * 255 + 50) / 100));
   if (c.a[2][0]) MSUI::set_screen_timeout(to);
   MSUI::list_dirty = true;
   put_settings(c.o); done(c);
@@ -879,52 +923,96 @@ static void h_gone_action() {
   send_json(410, b, sizeof(b) - 1);
 }
 
+// a web route: one handler at a time, with the Bluetooth link's (h_log_file streams for long and shares nothing)
+template <void (*H)()> static void web() { xSemaphoreTake(api_mtx, portMAX_DELAY); H(); xSemaphoreGive(api_mtx); }
+
+// ================================================================== over Bluetooth (MSApiFrames.h)
+struct BtRoute { const char* line; void (*h)(); };
+static const BtRoute BT_ROUTES[] = {
+  { "GET /info", h_info }, { "GET /status", h_status },
+  { "GET /settings", h_settings_get }, { "POST /settings", h_settings_set }, { "POST /lock", h_lock },
+  { "GET /uplink", h_uplink_get }, { "POST /uplink", h_uplink_set },
+  { "GET /owner", h_owner_get }, { "POST /owner", h_owner_set }, { "POST /owner/clear", h_owner_clear },
+  { "GET /ota", h_ota }, { "POST /ota/check", h_ota_check }, { "POST /ota/install", h_ota_install },
+  { "POST /ota/channel", h_ota_channel }, { "POST /ota/auto", h_ota_auto }, { "POST /ota/restart", h_ota_restart },
+  { "GET /maps", h_maps }, { "GET /log", h_log }, { "GET /log/records", h_log_records },
+};
+
+// UI loop: answers the waiting request, or waits for the web task to finish its own (3 s at most)
+static void bt_service() {
+  char* line = bt->rq.text;
+  if (xSemaphoreTake(api_mtx, 0) != pdTRUE) {
+    if (millis() - bt->since > 3000) { bt->waiting = false; static const char m[] = "{\"error\":\"The radio is busy. Try again.\",\"status\":503}"; bt_answer(bt->rq.id, 503, m, sizeof(m) - 1); }
+    return;
+  }
+  bt->waiting = false;
+  char* nl = strchr(line, '\n'); if (nl) *nl = 0;
+  char* q = strchr(line, '?'); if (q) *q = 0;
+  bt->form = nl ? nl + 1 : q ? q + 1 : "";
+  void (*h)() = nullptr;
+  for (const BtRoute& r : BT_ROUTES) if (!strcmp(r.line, line)) h = r.h;
+  bt_task = xTaskGetCurrentTaskHandle();
+  if (h) h(); else send_err(404, "Not found");
+  bt_task = nullptr;
+  xSemaphoreGive(api_mtx);
+}
+
+bool btFrame(const uint8_t* f, size_t len) {
+  if (!len || f[0] != MSApiFrames::CMD_REQ) return false;
+  ensure();
+  if (!bt) { void* m = ps_alloc(sizeof(Bt)); if (!m) return true; memset(m, 0, sizeof(Bt)); bt = new (m) Bt(); }
+  bt->waiting = false; bt->an.part = -1;   // one request at a time: a new one ends the last
+  int r = bt->rq.add(f, len);
+  if (r > 0) { bt->waiting = true; bt->since = millis(); }
+  else if (r < 0) { static const char m[] = "{\"error\":\"Bad request.\",\"status\":400}"; bt_answer(bt->rq.id, 400, m, sizeof(m) - 1); }
+  return true;
+}
+size_t btNext(uint8_t* out) { return bt ? bt->an.frame(out) : 0; }
+void btLost() { if (bt) { bt->rq.clear(); bt->waiting = false; bt->an.part = -1; } }
+
 void registerRoutes(WebServer& s) {
   srv = &s;
   ensure();
-  cx = (Ctx*)ps_alloc(sizeof(Ctx)); memset(cx, 0, sizeof(Ctx));
-  call_mtx = xSemaphoreCreateMutex();
-  call_done = xSemaphoreCreateBinary();
   const char* txt_src[6]; char t0[16], t1[24], t2[24], t3[24], t4[40], t5[24];
   snprintf(t0, sizeof(t0), "v=%d", MS_APP_API_VERSION); snprintf(t1, sizeof(t1), "api=/api/app/v1"); snprintf(t2, sizeof(t2), "fw=%s", MS_FW_VERSION);
   snprintf(t3, sizeof(t3), "core=%s", MS_CORE_VERSION); snprintf(t4, sizeof(t4), "board=%s", MS_FW_BOARD); snprintf(t5, sizeof(t5), "pk=%.8s", key_lc);
   txt_src[0] = t0; txt_src[1] = t1; txt_src[2] = t2; txt_src[3] = t3; txt_src[4] = t4; txt_src[5] = t5;
   MSMdns::configure(host_label, 80, txt_src, 6);
 
-  s.on("/api/app/v1", HTTP_GET, h_index);
-  s.on("/api/app/v1/info", HTTP_GET, h_info);
-  s.on("/api/app/v1/pair/start", HTTP_POST, h_pair_start);
-  s.on("/api/app/v1/pair/finish", HTTP_POST, h_pair_finish);
-  s.on("/api/app/v1/pair/ask", HTTP_POST, h_ask_post);
-  s.on("/api/app/v1/pair/ask", HTTP_GET, h_ask_get);
-  s.on("/api/app/v1/unpair", HTTP_POST, h_unpair);
-  s.on("/api/app/v1/tokens", HTTP_GET, h_tokens);
-  s.on("/api/app/v1/tokens/revoke", HTTP_POST, h_tokens_revoke);
-  s.on("/api/app/v1/status", HTTP_GET, h_status);
-  s.on("/api/app/v1/uplink", HTTP_GET, h_uplink_get);
-  s.on("/api/app/v1/uplink", HTTP_POST, h_uplink_set);
-  s.on("/api/app/v1/log", HTTP_GET, h_log);
+  s.on("/api/app/v1", HTTP_GET, web<h_index>);
+  s.on("/api/app/v1/info", HTTP_GET, web<h_info>);
+  s.on("/api/app/v1/pair/start", HTTP_POST, web<h_pair_start>);
+  s.on("/api/app/v1/pair/finish", HTTP_POST, web<h_pair_finish>);
+  s.on("/api/app/v1/pair/ask", HTTP_POST, web<h_ask_post>);
+  s.on("/api/app/v1/pair/ask", HTTP_GET, web<h_ask_get>);
+  s.on("/api/app/v1/unpair", HTTP_POST, web<h_unpair>);
+  s.on("/api/app/v1/tokens", HTTP_GET, web<h_tokens>);
+  s.on("/api/app/v1/tokens/revoke", HTTP_POST, web<h_tokens_revoke>);
+  s.on("/api/app/v1/status", HTTP_GET, web<h_status>);
+  s.on("/api/app/v1/uplink", HTTP_GET, web<h_uplink_get>);
+  s.on("/api/app/v1/uplink", HTTP_POST, web<h_uplink_set>);
+  s.on("/api/app/v1/log", HTTP_GET, web<h_log>);
   s.on("/api/app/v1/log/file", HTTP_GET, h_log_file);
-  s.on("/api/app/v1/log/records", HTTP_GET, h_log_records);
-  s.on("/api/app/v1/maps", HTTP_GET, h_maps);
-  s.on("/api/app/v1/probes", HTTP_GET, h_gone_list_probes);
-  s.on("/api/app/v1/probe/now", HTTP_POST, h_gone_action);
-  s.on("/api/app/v1/apps", HTTP_GET, h_gone_list_apps);
-  s.on("/api/app/v1/apps/catalog", HTTP_POST, h_gone_action);
-  s.on("/api/app/v1/apps/install", HTTP_POST, h_gone_action);
-  s.on("/api/app/v1/spectrum", HTTP_GET, h_gone_action);
-  s.on("/api/app/v1/ota", HTTP_GET, h_ota);
-  s.on("/api/app/v1/ota/check", HTTP_POST, h_ota_check);
-  s.on("/api/app/v1/ota/install", HTTP_POST, h_ota_install);
-  s.on("/api/app/v1/ota/channel", HTTP_POST, h_ota_channel);
-  s.on("/api/app/v1/ota/auto", HTTP_POST, h_ota_auto);
-  s.on("/api/app/v1/ota/restart", HTTP_POST, h_ota_restart);
-  s.on("/api/app/v1/settings", HTTP_GET, h_settings_get);
-  s.on("/api/app/v1/settings", HTTP_POST, h_settings_set);
-  s.on("/api/app/v1/lock", HTTP_POST, h_lock);
-  s.on("/api/app/v1/owner", HTTP_GET, h_owner_get);
-  s.on("/api/app/v1/owner", HTTP_POST, h_owner_set);
-  s.on("/api/app/v1/owner/clear", HTTP_POST, h_owner_clear);
+  s.on("/api/app/v1/log/records", HTTP_GET, web<h_log_records>);
+  s.on("/api/app/v1/maps", HTTP_GET, web<h_maps>);
+  s.on("/api/app/v1/probes", HTTP_GET, web<h_gone_list_probes>);
+  s.on("/api/app/v1/probe/now", HTTP_POST, web<h_gone_action>);
+  s.on("/api/app/v1/apps", HTTP_GET, web<h_gone_list_apps>);
+  s.on("/api/app/v1/apps/catalog", HTTP_POST, web<h_gone_action>);
+  s.on("/api/app/v1/apps/install", HTTP_POST, web<h_gone_action>);
+  s.on("/api/app/v1/spectrum", HTTP_GET, web<h_gone_action>);
+  s.on("/api/app/v1/ota", HTTP_GET, web<h_ota>);
+  s.on("/api/app/v1/ota/check", HTTP_POST, web<h_ota_check>);
+  s.on("/api/app/v1/ota/install", HTTP_POST, web<h_ota_install>);
+  s.on("/api/app/v1/ota/channel", HTTP_POST, web<h_ota_channel>);
+  s.on("/api/app/v1/ota/auto", HTTP_POST, web<h_ota_auto>);
+  s.on("/api/app/v1/ota/restart", HTTP_POST, web<h_ota_restart>);
+  s.on("/api/app/v1/settings", HTTP_GET, web<h_settings_get>);
+  s.on("/api/app/v1/settings", HTTP_POST, web<h_settings_set>);
+  s.on("/api/app/v1/lock", HTTP_POST, web<h_lock>);
+  s.on("/api/app/v1/owner", HTTP_GET, web<h_owner_get>);
+  s.on("/api/app/v1/owner", HTTP_POST, web<h_owner_set>);
+  s.on("/api/app/v1/owner/clear", HTTP_POST, web<h_owner_clear>);
   Serial.printf("APPAPI /api/app/v1 ready, host %s.local, %d app token(s)\n", host_label, ntok);
 }
 
@@ -955,6 +1043,24 @@ void console(const char* arg) {
     else Serial.println(revoke(atoi(arg + 7)) ? "OK revoked" : "ERR no such token");
     return;
   }
+  if (!strncmp(arg, "bt ", 3)) {   // test: a settings call cut into Bluetooth frames and joined again, "|" for the newline
+    char t[MSApiFrames::REQ_MAX + 1]; strlcpy(t, arg + 3, sizeof(t));
+    for (char* p = t; *p; p++) if (*p == '|') *p = '\n';
+    size_t n = strlen(t); uint8_t f[MSApiFrames::FRAME]; uint8_t parts = (n + MSApiFrames::CHUNK - 1) / MSApiFrames::CHUNK;
+    for (uint8_t i = 0; i < parts; i++) {
+      size_t from = i * MSApiFrames::CHUNK, k = n - from > MSApiFrames::CHUNK ? MSApiFrames::CHUNK : n - from;
+      f[0] = MSApiFrames::CMD_REQ; f[1] = 1; f[2] = i; f[3] = parts; memcpy(f + 4, t + from, k);
+      btFrame(f, 4 + k);
+    }
+    uint32_t t0 = millis(); while (bt && bt->waiting && millis() - t0 < 4000) { serviceUI(); delay(5); }
+    int frames = 0; size_t k;
+    while ((k = btNext(f)) != 0) {
+      if (!frames++) { Serial.printf("APPAPI bt %u %u part(s) ", f[4] | f[5] << 8, f[3]); Serial.write(f + 6, k - 6); }
+      else Serial.write(f + 4, k - 4);
+    }
+    Serial.printf("\nAPPAPI bt end, %d frame(s)\n", frames);
+    return;
+  }
   if (!strcmp(arg, "mdns on") || !strcmp(arg, "mdns off")) { MSMdns::setEnabled(!strcmp(arg, "mdns on")); Serial.printf("OK %s\n", arg); return; }
   if (!strncmp(arg, "signpair ", 9)) {   // test only: the signature the app would get over Bluetooth for this pairing
     char nonce[40] = "", an[40] = "";
@@ -966,7 +1072,7 @@ void console(const char* arg) {
     Serial.printf("SIGNPAIR text=%s\nSIGNPAIR sig=%s\n", text, h);
     return;
   }
-  Serial.println("ERR appapi [status|tokens|token|revoke N|revoke all|mdns on|off|signpair NONCE APPNONCE]");
+  Serial.println("ERR appapi [status|tokens|token|revoke N|revoke all|mdns on|off|signpair NONCE APPNONCE|bt GET /status]");
 }
 
 }  // namespace MSAppApi

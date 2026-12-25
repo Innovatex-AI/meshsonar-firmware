@@ -3,6 +3,8 @@
 #include "MSInbox.h"
 #include "MSInboxCore.h"
 #include "MSMsgSync.h"
+#include "MSAppApi.h"
+#include "MSApiFrames.h"
 #include "MSMsgSyncCore.h"
 #include "MSHandoff.h"
 #include "MSMapDl.h"    // Wi-Fi map download (same partition)
@@ -346,6 +348,7 @@ public:
     for (int i = 0; i < rounds; i++) {
       size_t n = in->checkRecvFrame(dest);   // (the stock BLE link also sends its queued frames from here)
       if (n > 0 && dest[0] >= CMD_BK_INFO && dest[0] <= CMD_FX_ABORT) { ms_session = true; handle(dest, n); n = 0; }
+      else if (n > 0 && MSAppApi::btFrame(dest, n)) n = 0;            // the radio's own settings (docs/APP-INTEGRATION.md)
       else if (n > 0 && MSMsgSync::onCommand(this, dest, n)) n = 0;   // chat history (docs/message-history.md)
       else if (n > 0) {
         size_t r = MSInbox::onCommand(this, dest, n, inbox_reply);   // SYNC_NEXT_MESSAGE: answered from the saved inbox
@@ -386,7 +389,7 @@ private:
   // MeshCore app (or any other companion) never asked for WEB_INFO and must never get one unasked.
   bool ms_session = false;
 
-  void reset() { MSMsgSync::linkLost(this); ms_session = false; st = IDLE; out_len = 0; have_rec = false; done_due = false; info_due = false; web_due = false; v2 = false; v3 = false; MSUplink::setHandoffAllRegions(false); have_live = false; }
+  void reset() { MSMsgSync::linkLost(this); MSAppApi::btLost(); ms_session = false; st = IDLE; out_len = 0; have_rec = false; done_due = false; info_due = false; web_due = false; v2 = false; v3 = false; MSUplink::setHandoffAllRegions(false); have_live = false; }
 
   bool fx_turn = false;          // FX and the backlog take turns when both have frames
 
@@ -426,7 +429,7 @@ private:
 
   bool try_push() {   // true when nothing waits
     if (!out_len) return true;
-    uint32_t gap = (out[0] == PUSH_FX_DATA || out[0] == PUSH_FX_STATUS || out[0] == MSMsgSyncCore::PUSH_REC) ? FX_GAP_MS : PUSH_GAP_MS;
+    uint32_t gap = (out[0] == PUSH_FX_DATA || out[0] == PUSH_FX_STATUS || out[0] == MSMsgSyncCore::PUSH_REC || out[0] == MSApiFrames::PUSH_RESP) ? FX_GAP_MS : PUSH_GAP_MS;
     if (millis() - last_push < gap || in->isWriteBusy()) return false;
     if (in->writeFrame(out, out_len) != out_len) { last_push = millis(); return false; }   // queue full: retry later
     last_push = millis(); out_len = 0;
@@ -548,6 +551,7 @@ private:
     // file transfer frames go between whole backlog records, taking turns with the backlog when both have work
     if (!have_rec && (fx_turn || st == IDLE) && fx_frame()) { fx_turn = false; try_push(); return; }
     fx_turn = true;
+    if ((out_len = MSAppApi::btNext(out)) != 0) { try_push(); return; }
     if ((out_len = MSMsgSync::next(this, out)) != 0) { try_push(); return; }   // chats before the packet backlog
     if (!have_rec) {   // between records: web server state (asked for, or it came up / went down)
       bool on = MSWeb::running() && MSWifi::connected();

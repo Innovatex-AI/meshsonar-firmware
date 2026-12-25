@@ -34,7 +34,7 @@ enum : uint8_t { K_PACKET = 0, K_GPS = 1, K_DRIVE = 2 };
 enum : uint8_t { F_UPLOAD = 0x01 };
 enum : uint8_t { A_DELIVERED = 0x01, A_DROPPED = 0x04 };   // bits cleared in the ack byte
 
-static const uint32_t SECTOR = 4096, SEC_HDR = 16, REC_HDR = 29, RAW_MAX = 184;
+static const uint32_t SECTOR = 4096, SEC_HDR = 16, REC_HDR = 29, RAW_MAX = 184, OUT_HDR = 24;
 static const uint32_t MAGIC = 0x314A534D;   // "MSJ1"
 
 struct Rec {
@@ -56,6 +56,7 @@ struct SecIdx {                     // RAM index, one per sector (rebuilt by the
   uint16_t waiting;                 // records with F_UPLOAD not yet acked
   uint16_t nopos;                   // waiting records whose region is pending
   uint16_t ver;                     // bumped on every write into the sector (read cache)
+  uint16_t out;                     // bytes its records take in the log download ("mslog-v1", OUT_HDR + raw each)
 };
 
 struct RegionCount { char code[4]; uint32_t n; };
@@ -101,6 +102,11 @@ public:
   int regionCounts(RegionCount* out, int max) const;
   uint32_t waitingIn(const char* code) const;   // "" = pending
   bool regionPendingAny() const;
+
+  // The log download without reading flash: its size, and the sector that holds byte `off` (start = the offset of that
+  // sector's first record, seq = that record or an earlier number). false past the end.
+  uint32_t outSize() const;
+  bool outSeek(uint32_t off, uint32_t& start, uint32_t& seq) const;
 
   // Raw byte stream of the journal in ring order (oldest sector first), for the log download. Each sector is SECTOR
   // bytes; free sectors are skipped. Returns the sector index of the k-th used sector, -1 past the end.

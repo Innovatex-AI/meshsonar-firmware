@@ -9,6 +9,8 @@
 - Radio and node: each value stands right under its name.
 - Sensors, GPS and Device info use the unit you chose for distances (°F, ft and mph, or °C, m and km/h), not both.
 - Shorter explanations on Radio, GPS, Sensors, Sounds, Noise floor, Updates and MeshSonar account.
+- Turning Bluetooth off in Settings asks first while the phone is connected.
+- Repeat packets says at once when MeshCore does not allow it on your frequency. Before, the switch jumped back by itself.
 - Radio stats no longer has a second button to the Noise floor page. It is the tile above.
 
 ## 2.4.4: fewer things on a screen

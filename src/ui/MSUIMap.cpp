@@ -984,7 +984,7 @@ static void card_show(int kind, int idx) {
     if (!my_position(la, lo)) return;
     LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
     snprintf(title, sizeof(title), "%s (you)", T->prefs()->node_name);
-    snprintf(sub, sizeof(sub), "%s · %.5f, %.5f", (const char*[]){ "Position", "GPS fix", "Last GPS fix", "Position set in Settings", "Map pack area (no GPS fix yet)" }[my_position_source()], la, lo);
+    snprintf(sub, sizeof(sub), "%s · %.5f, %.5f", (const char*[]){ "Position", "GPS fix", "Last GPS fix", "Saved position", "Map pack area (no GPS fix yet)" }[my_position_source()], la, lo);
     dot = C_ACCENT;
   } else if (kind == 3) {   // the pin
     if (!pin_on) return;
@@ -1101,7 +1101,7 @@ static void center_me(bool follow) {
     if (follow != opt.follow) { opt.follow = follow; opts_save(); }
   } else {
     if (PACK.isOpen()) map_center_on(PACK.centerLat(), PACK.centerLon());
-    if (follow) toast("Map", "No position yet: turn on GPS, or set your position in Settings", -1);
+    if (follow) toast("Map", "No position yet: turn the GPS on under Tools, GPS", -1);
     opt.follow = false;
   }
   style_follow_btn();

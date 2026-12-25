@@ -803,7 +803,7 @@ static const uint32_t TIMEOUTS[6] = { 30000, 60000, 120000, 300000, 600000, 0 };
 static void put_settings(JOut& o) {
   o.raw("{");
   o.kstr("name", the_mesh.getNodePrefs()->node_name);
-  o.knum("brightness", MSUI::D ? (MSUI::D->getBrightness() * 100 + 127) / 255 : 0);
+  o.knum("brightness", MSUI::brightness_pct());
   o.kuint("screen_timeout_ms", MSUI::screen_timeout_ms);
   o.key("screen_timeouts"); o.raw("[30000,60000,120000,300000,600000,0]");
   MSUI::NotifySettings s; MSUI::notify_get(s);
@@ -835,7 +835,7 @@ static void u_settings_set(Ctx& c) {
   if (c.a[5][0]) { int qs = -1, qe = -1; sscanf(c.a[5], "%d,%d", &qs, &qe); if (qs < 0 || qe < 0) { fail(c, 400, "quiet hours are minutes after midnight."); return; } s.quiet_start = qs; s.quiet_end = qe; snd = true; }
   if (snd && !MSUI::notify_set(s)) { fail(c, 400, "volume is 1 to 3; quiet_start and quiet_end are 0 to 1439."); return; }
   if (c.a[0][0]) MSCmd::setName(c.a[0]);
-  if (bright >= 0 && MSUI::D) MSUI::D->setBrightness((uint8_t)(bright * 255 / 100));
+  if (bright >= 0) MSUI::set_brightness((uint8_t)((bright * 255 + 50) / 100));
   if (c.a[2][0]) MSUI::set_screen_timeout(to);
   MSUI::list_dirty = true;
   put_settings(c.o); done(c);

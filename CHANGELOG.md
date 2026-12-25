@@ -1,5 +1,8 @@
 # Changelog
 
+## Next
+- Device info: the amplifier has its own line, and "Drive upload" fits. Both were cut off with large text sideways.
+
 ## 2.4.7: a clearer idle screen, and repeater commands in their own place
 - The idle screen always says how to wake the radio: "Touch to wake", or "Press the button to wake" when touch is off.
   With Button only, a touch on it lights that line, so the screen never looks frozen.

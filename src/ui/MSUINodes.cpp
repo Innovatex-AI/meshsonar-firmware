@@ -1360,6 +1360,7 @@ void nodes_loop(uint32_t now) {
   if (ack_wait_cmd) {
     if (MSCmd::ackSeq() != ack_wait_seq && MSCmd::ackCmd() == ack_wait_cmd) {
       if (MSCmd::ackOk()) toast(ack_wait_title, ack_wait_ok, -1);
+      else if (ack_wait_cmd == MSCmd::C_SHARE_CONTACT && MSCmd::ackErr() == 3) toast("Not shared", "This radio has not heard an advert from it yet", -1);   // MeshCore sends the last advert it kept
       else { char t[64]; snprintf(t, sizeof(t), "Not done: %s", MSCmd::errText(MSCmd::ackErr())); toast(ack_wait_title, t, -1); }
       ack_wait_cmd = 0; list_dirty = true; cd_sig = 0;
     } else if (now - ack_wait_t0 > 3000) { toast(ack_wait_title, "No answer from the radio", -1); ack_wait_cmd = 0; }

@@ -103,7 +103,7 @@ static void nz_refresh() {
     snprintf(b, sizeof(b), "%d dBm", lo); lbl_set(nz_lo, b);
     snprintf(b, sizeof(b), "%d dBm", avg); lbl_set(nz_avg, b);
     snprintf(b, sizeof(b), "%d dBm", hi); lbl_set(nz_hi, b);
-  } else { lbl_set(nz_lo, "First sample in a minute"); lbl_set(nz_avg, "-"); lbl_set(nz_hi, "-"); }
+  } else { lbl_set(nz_lo, "-"); lbl_set(nz_avg, "-"); lbl_set(nz_hi, "-"); }
   // scale: -125 dBm (or lower) at the bottom, -85 (or higher) at the top
   int s_lo = -125, s_hi = -85;
   if (lo && lo < s_lo) s_lo = lo;

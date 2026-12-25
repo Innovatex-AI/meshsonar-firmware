@@ -267,6 +267,7 @@ is already paired with the radio's PIN. Older radios, and any other MeshCore rad
   companion link (port 5000) does not take `0xF4`.
 
 ## 5. Serial console
+- `appapi bt GET /status` or `appapi bt POST /settings|brightness=70`: the call as Bluetooth would carry it, frames and all.
 - `appapi` status (host, mDNS, tokens), `appapi tokens`, `appapi token` (makes a test token, prints it),
   `appapi revoke N|all`, `appapi mdns on|off`, `appapi signpair <nonce> <app_nonce>` (prints the text and the radio's
   signature, to test `/pair/finish` without Bluetooth).

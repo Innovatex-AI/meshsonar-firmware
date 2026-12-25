@@ -181,6 +181,7 @@ void settings_load() {
   Preferences p;
   if (p.begin("msui", true)) {
     screen_timeout_ms = p.getUInt("scrto", 120000);
+    brightness_load(p.getUChar("bri", 0));
     channel_banners = p.getBool("chbn", true);
     tz_idx = p.getUChar("tz", 0) % TZ_N;
     lock_set = p.getBool("lset", false);
@@ -393,7 +394,7 @@ static void st_cb(lv_event_t* e) {
   NodePrefs* p = T->prefs();
   NodePrefs n = *p;   // changed copy; MeshCore applies and saves it when the command runs
   switch (id) {
-    case 0: { uint8_t b = D->getBrightness(); b = b >= 250 ? 64 : (b < 100 ? 128 : (b < 170 ? 192 : 255)); D->setBrightness(b); break; }
+    case 0: { uint8_t b = brightness(); b = b >= 250 ? 64 : (b < 100 ? 128 : (b < 170 ? 192 : 255)); set_brightness(b); break; }
     case 1: { int i = 0; for (int k = 0; k < 6; k++) if (TIMEOUTS[k] == screen_timeout_ms) i = k; screen_timeout_ms = TIMEOUTS[(i + 1) % 6]; save_settings(); break; }
     case 2:   // no motion sensor (the V4-R8's Expansion Kit V2 has none): each tap turns the screen a quarter
       if (!imu()->isOk()) setRotation((rotation() + 1) % 4, true);
@@ -878,7 +879,7 @@ static void st_tile_values() {
     lbl_set(st_tv[2], b);
   }
   // Screen: theme and brightness
-  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), D->getBrightness() * 100 / 255, MSUnits::metric() ? "km" : "mi"); lbl_set(st_tv[3], b);
+  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), brightness_pct(), MSUnits::metric() ? "km" : "mi"); lbl_set(st_tv[3], b);
   // MeshSonar: region code and whether packets are shared
   if (MSUplink::shareOn()) {
     const MSNetStats::Data& d = MSNetStats::data();
@@ -898,7 +899,7 @@ void refresh_settings() {
   static const char* WHO[3] = { "No one", "Allowed contacts", "Everyone" };
   NodePrefs* p = T->prefs();
   int ti = 0; for (int k = 0; k < 6; k++) if (TIMEOUTS[k] == screen_timeout_ms) ti = k;
-  svf(0, "%d %%", D->getBrightness() * 100 / 255);
+  svf(0, "%d %%", brightness_pct());
   sv(1, TIMEOUT_NAMES[ti]);
   { static const char* const RN[4] = { "Landscape", "Portrait", "Landscape, flipped", "Portrait, flipped" };
     if (!imu()->isOk()) svf(2, "%s · tap to turn", RN[rotation() & 3]);

@@ -34,7 +34,7 @@ static void q_refresh() {
     lv_obj_set_style_text_color(lv_obj_get_child(q_tile[i], 1), C(on[i] ? C_ON_ACCENT_CT : C_TEXT), 0);
     lv_obj_set_style_text_color(q_state[i], C(on[i] ? C_ON_ACCENT_CT : C_MUTED), 0);
   }
-  snprintf(b, sizeof(b), "%d %%", D->getBrightness() * 100 / 255);
+  snprintf(b, sizeof(b), "%d %%", brightness_pct());
   lbl_set(q_bright_lbl, b);
 }
 
@@ -73,7 +73,7 @@ static void q_tile_cb(lv_event_t* e) {
 
 static void q_bright_cb(lv_event_t* e) {
   lv_obj_t* s = (lv_obj_t*) lv_event_get_target(e);
-  D->setBrightness((uint8_t) lv_slider_get_value(s));
+  set_brightness((uint8_t) lv_slider_get_value(s));
   q_refresh();
 }
 
@@ -120,7 +120,7 @@ void quick_open() {
   lv_obj_align(sl, LV_ALIGN_LEFT_MID, 38, 0);
   lv_obj_set_ext_click_area(sl, 15);
   lv_slider_set_range(sl, 10, 255);
-  lv_slider_set_value(sl, D->getBrightness(), LV_ANIM_OFF);
+  lv_slider_set_value(sl, brightness(), LV_ANIM_OFF);
   lv_obj_set_style_bg_color(sl, C(C_SURF_HST), LV_PART_MAIN);
   lv_obj_set_style_bg_color(sl, C(C_ACCENT), LV_PART_INDICATOR);
   lv_obj_set_style_bg_color(sl, C(C_ACCENT), LV_PART_KNOB);

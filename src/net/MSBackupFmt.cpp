@@ -24,7 +24,7 @@ int groupByName(const char* n, size_t len) {
 // msdrive/key+drvid+keybad (drive upload key), msup/seq (record numbering), msota, msnet/d (downloaded figures).
 const Key KEYS[] = {
   // Screen, sounds and map [MSUISettings, MSUI, MSTouch, MSTheme, MSUINotify, MSUIHome, MSUINodes, MSUIMap]
-  { G_DISPLAY, "msui", "scrto", T_U32, 0 }, { G_DISPLAY, "msui", "chbn", T_BOOL, 0 }, { G_DISPLAY, "msui", "tz", T_U8, 0 },
+  { G_DISPLAY, "msui", "scrto", T_U32, 0 }, { G_DISPLAY, "msui", "bri", T_U8, 0 }, { G_DISPLAY, "msui", "chbn", T_BOOL, 0 }, { G_DISPLAY, "msui", "tz", T_U8, 0 },
   { G_DISPLAY, "msui", "bempty", T_U16, 0 }, { G_DISPLAY, "msui", "bfull", T_U16, 0 }, { G_DISPLAY, "msui", "saver", T_BOOL, 0 },
   { G_DISPLAY, "msui", "btn2", T_U8, 0 }, { G_DISPLAY, "msui", "fontl", T_BOOL, 0 }, { G_DISPLAY, "msui", "theme", T_U8, 0 },
   { G_DISPLAY, "msui", "rot", T_U8, 0 }, { G_DISPLAY, "msui", "rlock", T_BOOL, 0 }, { G_DISPLAY, "msui", "rmap", T_BLOB, 4 },

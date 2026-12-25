@@ -58,6 +58,7 @@ enum Verdict : uint8_t { V_GOOD = 0, V_USABLE, V_THEY_POOR, V_YOU_POOR, V_WEAK_B
 static const float GOOD_MARGIN_DB = 10.0f, POOR_MARGIN_DB = 5.0f;
 Verdict hearVerdict(float snr_out_db, float snr_in_db, int sf);
 const char* verdictText(Verdict v);
+const char* verdictShort(Verdict v);
 // one row of the Hear me list: SNR x4 both ways as MeshCore reports them, and where it came from
 struct Link { int8_t out4; int8_t in4; uint8_t idx; };
 inline int weaker4(const Link& l) { return l.out4 < l.in4 ? l.out4 : l.in4; }

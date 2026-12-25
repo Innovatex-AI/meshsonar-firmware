@@ -703,6 +703,17 @@ lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t ta
   return r;
 }
 
+// the two characters on a contact's tile: its first letters or digits, so a name that starts with an emoji still shows some
+void name_tag(char out[4], const char* name) {
+  int n = 0;
+  for (const char* p = name; *p && n < 2; p++) {
+    if (isalnum((unsigned char)*p) && (unsigned char)*p < 0x80) out[n++] = *p;
+    else if (n) break;
+  }
+  if (!n) out[n++] = '?';
+  out[n] = 0;
+}
+
 const char* type_name(uint8_t t) {
   switch (t) { case ADV_TYPE_CHAT: return "Companion"; case ADV_TYPE_REPEATER: return "Repeater"; case ADV_TYPE_ROOM: return "Room"; case ADV_TYPE_SENSOR: return "Sensor"; default: return "Node"; }
 }

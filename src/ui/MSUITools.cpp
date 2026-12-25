@@ -302,8 +302,8 @@ static void pa_row(lv_obj_t* c, const char* k, const char* v) {
   lv_obj_t* l = label(r, &ms_font_13, C_TEXT, v);
   lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
 }
-static const char* PA_TYPE[16] = { "Request", "Response", "Direct message", "Acknowledgement", "Advert", "Group text",
-  "Group data", "Anonymous request", "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw custom" };
+static const char* PA_TYPE[16] = { "Request", "Response", "Direct message", "Acknowledgement", "Advert", "Channel message",
+  "Channel data", "Anonymous request", "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw custom" };
 static const char* PA_ROUTE[4] = { "Flood with transport codes", "Flood", "Direct", "Direct with transport codes" };
 static void pa_show() {
   pa_close();
@@ -332,9 +332,9 @@ static void pa_show() {
   pa_row(c, "Route", PA_ROUTE[route]);
   if (!ok) { snprintf(v, sizeof(v), "Could not decode this packet (%d bytes kept)", len); pa_row(c, "Packet", v); return; }
   int hops = pk.getPathHashCount(), hsz = pk.getPathHashSize();
-  if (!hops) pa_row(c, "Hops", pk.isRouteDirect() ? "0: direct, no repeaters left in the path" : "0: heard straight from the sender");
+  if (!hops) pa_row(c, "Hops", pk.isRouteDirect() ? "0: no repeaters left in the path" : "0: heard straight from the sender");
   else {
-    int k = snprintf(v, sizeof(v), "%d repeater%s (first first):", hops, hops == 1 ? "" : "s");
+    int k = snprintf(v, sizeof(v), "%d repeater%s, in order:", hops, hops == 1 ? "" : "s");
     for (int i = 0; i < hops && k < (int)sizeof(v) - 50; i++) { char nm[48]; pa_hop(&pk.path[i * hsz], hsz, nm, sizeof(nm)); k += snprintf(v + k, sizeof(v) - k, "\n> %s", nm); }
     if (pk.isRouteFlood()) snprintf(v + k, sizeof(v) - k, "\n> this radio");
     pa_row(c, pk.isRouteDirect() ? "Path still to go (direct)" : "Path so far", v);
@@ -360,18 +360,18 @@ static void pa_show() {
       if (n <= 5) continue;   // MAC failed: not this channel (hashes are only 1 byte)
       plain[n] = 0;
       snprintf(v, sizeof(v), "%s\n%s", d.name, (const char*)&plain[5]);
-      pa_row(c, "Group message (your channel)", v); shown = true;
+      pa_row(c, "Message", v); shown = true;
     }
-    if (!shown) pa_row(c, "Group message", "Encrypted for a channel this radio does not have");
+    if (!shown) pa_row(c, "Message", "Encrypted for a channel this radio does not have");
   } else if (type == PAYLOAD_TYPE_TXT_MSG || type == PAYLOAD_TYPE_REQ || type == PAYLOAD_TYPE_RESPONSE || type == PAYLOAD_TYPE_PATH) {
     if (pk.payload_len >= 2) {
       char to[48], fr[48]; pa_hop(&pk.payload[0], 1, to, sizeof(to)); pa_hop(&pk.payload[1], 1, fr, sizeof(fr));
       bool mine = pk.payload[0] == the_mesh.self_id.pub_key[0];
-      snprintf(v, sizeof(v), "To %s%s\nFrom %s\nEncrypted: only the two ends can read it%s", to, mine ? " (maybe this radio)" : "", fr, mine ? ". Messages to you are in Chats." : "");
+      snprintf(v, sizeof(v), "To %s%s\nFrom %s\nEncrypted: only these two can read it%s", to, mine ? " (maybe this radio)" : "", fr, mine ? ". Messages to you are in Chats." : "");
       pa_row(c, "Addressed", v);
     }
   } else if (type == PAYLOAD_TYPE_ACK && pk.payload_len >= 4) {
-    uint32_t a; memcpy(&a, pk.payload, 4); snprintf(v, sizeof(v), "Checksum %08lX (confirms a direct message arrived)", (unsigned long)a);
+    uint32_t a; memcpy(&a, pk.payload, 4); snprintf(v, sizeof(v), "%08lX: a direct message arrived", (unsigned long)a);
     pa_row(c, "Acknowledgement", v);
   }
   int k = 0; for (int i = 0; i < len && k < (int)sizeof(v) - 4; i++) k += snprintf(v + k, sizeof(v) - k, "%02X%s", p.raw[i], (i % 16 == 15) ? "\n" : " ");

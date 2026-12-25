@@ -671,8 +671,8 @@ static void thread_subline(char* sub, size_t n, bool& room) {
       room = c->type == ADV_TYPE_ROOM;
       if (c->type == ADV_TYPE_REPEATER) {
         bool admin = false;
-        k += snprintf(sub + k, n - k, "repeater · %s", MSCmd::loggedIn(t_key, &admin) && admin ? "admin" : "not logged in");
-      } else if (room) k += snprintf(sub + k, n - k, "room · %s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
+        k += snprintf(sub + k, n - k, "%s", !MSCmd::loggedIn(t_key, &admin) ? "not logged in" : admin ? "admin" : "guest: no commands");
+      } else if (room) k += snprintf(sub + k, n - k, "%s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
       if (c->out_path_len != OUT_PATH_UNKNOWN) {
         int hp = c->out_path_len & 63;
         if (hp == 0) k += snprintf(sub + k, n - k, "%sdirect", k ? " · " : "");
@@ -953,7 +953,7 @@ void refresh_newchat() {
   for (int i = 0; i < shown && !ui_mem_low(); i++) {
     NcItem& ci = nc_cache[i];
     char tg[4], sub[48], age[12];
-    if (ci.type == ADV_TYPE_ROOM) snprintf(tg, sizeof(tg), "RM"); else snprintf(tg, sizeof(tg), "%c%c", ci.name[0] ? ci.name[0] : '?', ci.name[1] && ci.name[1] != ' ' ? ci.name[1] : ' ');
+    if (ci.type == ADV_TYPE_ROOM) snprintf(tg, sizeof(tg), "RM"); else name_tag(tg, ci.name);
     fmt_age(age, sizeof(age), ci.lastmod);
     snprintf(sub, sizeof(sub), "%s%s · %s", ci.fav ? LV_SYMBOL_OK " " : "", type_name(ci.type), ci.path ? "has path" : "no path");
     lv_obj_t* r = list_row(nc_list, tg, C_SURF_HST, ci.type == ADV_TYPE_ROOM ? C_ACCENT : C_TEXT, ci.name, sub, age);

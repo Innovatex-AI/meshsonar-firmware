@@ -11,6 +11,9 @@
 - Shorter explanations on Radio, GPS, Sensors, Sounds, Noise floor, Updates and MeshSonar account.
 - Turning Bluetooth off in Settings asks first while the phone is connected.
 - Repeat packets says at once when MeshCore does not allow it on your frequency. Before, the switch jumped back by itself.
+- Drive settings no longer repeats the list of repeaters: it is the Repeaters tab. Stats captions fit on the screen.
+- Rx log names packets in plain words: Channel message, Message, Channel data.
+- A contact whose name starts with an emoji shows letters on its tile, not an empty square.
 - Radio stats no longer has a second button to the Noise floor page. It is the tile above.
 
 ## 2.4.4: fewer things on a screen

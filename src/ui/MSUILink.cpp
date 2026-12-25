@@ -213,7 +213,7 @@ static void rebuild() {
     for (int i = 0; i < npicks; i++) {
       char hex[65], code[10], age[16]; hex_of(picks[i].key, hex); short_code(hex, code);
       fmt_age(age, sizeof(age), picks[i].lastmod);
-      char tg[4]; snprintf(tg, sizeof(tg), "%c%c", picks[i].name[0] ? picks[i].name[0] : '?', picks[i].name[1] && picks[i].name[1] != ' ' ? picks[i].name[1] : ' ');
+      char tg[4]; name_tag(tg, picks[i].name);
       lv_obj_t* r = list_row(lk_body, tg, C_SURF_HI, C_TEXT, picks[i].name, code, age);
       lv_obj_add_event_cb(r, pick_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }

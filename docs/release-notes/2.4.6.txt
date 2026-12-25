@@ -1,0 +1,7 @@
+Pairs with up to 8 phones, tablets or computers. Pairing another one no longer removes the first.
+With the next MeshSonar app, the radio's settings, sharing and updates can be changed over Bluetooth, without Wi-Fi.
+A message that arrives in an open chat stays unread until you touch the radio, so a locked phone still alerts you.
+"Wake the screen with" can be set to "Button only". The setting you pressed stays in place when the screen turns.
+Keeps the screen brightness you chose after a restart.
+Fixes a restart when a full packet log was opened.
+The same words as MeshCore for adverts, paths and acks. Text fits on every screen, also with large text.

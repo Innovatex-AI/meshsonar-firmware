@@ -1043,6 +1043,24 @@ void console(const char* arg) {
     else Serial.println(revoke(atoi(arg + 7)) ? "OK revoked" : "ERR no such token");
     return;
   }
+  if (!strncmp(arg, "bt ", 3)) {   // test: a settings call cut into Bluetooth frames and joined again, "|" for the newline
+    char t[MSApiFrames::REQ_MAX + 1]; strlcpy(t, arg + 3, sizeof(t));
+    for (char* p = t; *p; p++) if (*p == '|') *p = '\n';
+    size_t n = strlen(t); uint8_t f[MSApiFrames::FRAME]; uint8_t parts = (n + MSApiFrames::CHUNK - 1) / MSApiFrames::CHUNK;
+    for (uint8_t i = 0; i < parts; i++) {
+      size_t from = i * MSApiFrames::CHUNK, k = n - from > MSApiFrames::CHUNK ? MSApiFrames::CHUNK : n - from;
+      f[0] = MSApiFrames::CMD_REQ; f[1] = 1; f[2] = i; f[3] = parts; memcpy(f + 4, t + from, k);
+      btFrame(f, 4 + k);
+    }
+    uint32_t t0 = millis(); while (bt && bt->waiting && millis() - t0 < 4000) { serviceUI(); delay(5); }
+    int frames = 0; size_t k;
+    while ((k = btNext(f)) != 0) {
+      if (!frames++) { Serial.printf("APPAPI bt %u %u part(s) ", f[4] | f[5] << 8, f[3]); Serial.write(f + 6, k - 6); }
+      else Serial.write(f + 4, k - 4);
+    }
+    Serial.printf("\nAPPAPI bt end, %d frame(s)\n", frames);
+    return;
+  }
   if (!strcmp(arg, "mdns on") || !strcmp(arg, "mdns off")) { MSMdns::setEnabled(!strcmp(arg, "mdns on")); Serial.printf("OK %s\n", arg); return; }
   if (!strncmp(arg, "signpair ", 9)) {   // test only: the signature the app would get over Bluetooth for this pairing
     char nonce[40] = "", an[40] = "";
@@ -1054,7 +1072,7 @@ void console(const char* arg) {
     Serial.printf("SIGNPAIR text=%s\nSIGNPAIR sig=%s\n", text, h);
     return;
   }
-  Serial.println("ERR appapi [status|tokens|token|revoke N|revoke all|mdns on|off|signpair NONCE APPNONCE]");
+  Serial.println("ERR appapi [status|tokens|token|revoke N|revoke all|mdns on|off|signpair NONCE APPNONCE|bt GET /status]");
 }
 
 }  // namespace MSAppApi

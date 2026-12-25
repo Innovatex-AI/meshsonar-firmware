@@ -1703,7 +1703,7 @@ bool kb_console(const char* arg) {
 // SD card, touch, motion sensor, rotation), Contacts and messages. Cells are made once; refresh changes their text.
 enum { I_NAME, I_KEY, I_FREQ, I_MOD, I_TX, I_AIR, I_NOISE, I_LAST,
        I_BLE, I_APP, I_WIFI, I_IP, I_WEB, I_UPLINK, I_OWNER, I_DRIVEKEY,
-       I_BOARD, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP, I_RESTART, I_LOOP,
+       I_BOARD, I_FEM, I_FW, I_CORE, I_BATT, I_UP, I_RAM, I_PSRAM, I_FLASH, I_SD, I_TOUCH, I_IMU, I_ROT, I_TEMP, I_RESTART, I_LOOP,
        I_CONTACTS, I_MSGS, I_UNREAD, I_HEARD1H, I_COUNT };
 static lv_obj_t* i_v[I_COUNT];
 
@@ -1758,7 +1758,7 @@ static void build_info() {
   i_v[I_DRIVEKEY] = fact(g, F_FULL, "Drive upload (driver key)");
   fact_caption(body, "DEVICE");
   g = fact_grid(body, iw);
-  i_v[I_BOARD] = fact(g, F_FULL, "Board");
+  i_v[I_BOARD] = fact(g, F_FULL, "Board");             i_v[I_FEM] = fact(g, F_FULL, "Amplifier");
   i_v[I_RAM] = fact(g, F_WIDE, "RAM free · largest"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
   i_v[I_FLASH] = fact(g, F_WIDE, "Storage"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
@@ -1820,13 +1820,13 @@ static void refresh_info() {
   lbl_color(i_v[I_UPLINK], MSUplink::shareOn() && MSUplink::mqttConnected() ? C_GOOD : C_TEXT);
   fact_set(i_v[I_OWNER], MSUplink::linked() ? (MSUplink::ownerName()[0] ? MSUplink::ownerName() : "Linked") : "Not linked");
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
-  const char* ks = us.key == MSDrive::KEY_OK ? "key OK" : us.key == MSDrive::KEY_REQUESTING ? "asking for a key" : us.key == MSDrive::KEY_BAD ? "key refused" : "no key yet (needs Wi-Fi)";
+  const char* ks = us.key == MSDrive::KEY_OK ? "key OK" : us.key == MSDrive::KEY_REQUESTING ? "asking for a key" : us.key == MSDrive::KEY_BAD ? "key refused" : "no key yet";
   if (us.key == MSDrive::KEY_OK && us.key_prefix && us.key_prefix[0]) snprintf(b, sizeof(b), "Key %s... · %lu waiting · %s", us.key_prefix, (unsigned long)us.pending, us.last ? us.last : "");
   else snprintf(b, sizeof(b), "%c%s · %lu waiting", toupper(ks[0]), ks + 1, (unsigned long)us.pending);
   fact_set(i_v[I_DRIVEKEY], b);
   lbl_color(i_v[I_DRIVEKEY], us.key == MSDrive::KEY_BAD ? C_DANGER : C_TEXT);
   // device
-  snprintf(b, sizeof(b), "%s · %s", MSBoard::caps().model, MSBoard::femName()); fact_set(i_v[I_BOARD], b);
+  fact_set(i_v[I_BOARD], MSBoard::caps().model); fact_set(i_v[I_FEM], MSBoard::femName());
   if (MSBoard::lastWasCrash() && MSBoard::lastCrashNote()[0]) snprintf(b, sizeof(b), "%s · was on %s", MSBoard::resetReason(), MSBoard::lastCrashNote());
   else snprintf(b, sizeof(b), "%s", MSBoard::resetReason());
   fact_set(i_v[I_RESTART], b); lbl_color(i_v[I_RESTART], MSBoard::lastWasCrash() ? C_DANGER : C_TEXT);

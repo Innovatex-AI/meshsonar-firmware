@@ -556,6 +556,9 @@ bool UITask::deleteMessage(uint32_t msg_id) {
 
 // ------------------------------------------------------------------ incoming
 void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) {
+  // "12|..." answers a command an app sent (MeshCore gives the app's tag back). The app shows it; here one settings pull
+  // would push dozens of real messages out of the chats.
+  if (txt_type == TXT_TYPE_CLI_DATA && text[0] && text[1] && text[2] == '|') { _last_rx_ms = millis(); return; }
   // the sender retries until it hears our ACK, and MeshCore delivers each retry again: drop repeats
   for (int i = _msg_count - 1, k = 0; i >= 0 && k < 80; i--, k++) {
     const MSMessage* o = message(i);

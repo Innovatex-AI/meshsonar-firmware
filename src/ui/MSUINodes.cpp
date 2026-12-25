@@ -693,6 +693,8 @@ void build_contact() {
   lv_obj_set_style_border_width(cd_check, 3, 0);
   flex(cd_check, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   cd_check_word = label(cd_check, &ms_font_11, C_MUTED, "");
+  lv_obj_set_width(cd_check_word, SW - 31);
+  lv_label_set_long_mode(cd_check_word, LV_LABEL_LONG_WRAP);
   cd_check_lbl = label(cd_check, &ms_font_11, C_TEXT, "");
   lv_obj_set_width(cd_check_lbl, SW - 31);
   lv_label_set_long_mode(cd_check_lbl, LV_LABEL_LONG_WRAP);

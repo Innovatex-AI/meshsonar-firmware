@@ -14,6 +14,8 @@
 - In Settings, the setting you pressed stays in the middle of the screen when the screen turns or is redrawn. On a radio
   without a motion sensor you can turn it all the way round without moving your finger. The quick panel stays open too.
 - Close and back buttons at the top left have a larger touch area, also held upright.
+- V4-R8: the touch screen is read at the rate that was good on the R8 itself, and two broken reports in a row no longer
+  end a press.
 - After a restart, a repeater that answers a request counts as logged in again.
 - Held upright, Device info shows long lines whole.
 - The app can show how many repeaters passed on a channel message typed on the radio. This needs a MeshSonar app that reads it.

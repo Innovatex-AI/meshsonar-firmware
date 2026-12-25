@@ -10,6 +10,7 @@
 - The check-up of a repeater comes below its buttons, so nothing moves under your finger. What to do about it is under More.
 - MeshSonar sharing says so when it already sends without a GPS fix, instead of "waiting for the region".
 - Held upright, Device info shows long lines whole.
+- The app can show how many repeaters passed on a channel message typed on the radio. This needs a MeshSonar app that reads it.
 - Chats and contact pages say "via 2 repeaters" or "Direct" instead of hops, as the app does.
 
 ## 2.4.3 (2026-12-24): the radio gets the messages only the phone has

@@ -880,7 +880,8 @@ bool UITask::historyRec(const MSMessage* m, MSMsgSyncCore::Rec& r) const {
   bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT;
   const MSMsgX* x = msgX(m->id);
   r.id = m->id; r.kind = m->kind; r.status = m->status; r.snr4 = m->snr4;
-  r.hops = out || (x && x->route == 2) ? 0xFF : m->hops;
+  if (out) r.hops = m->kind == MK_CH_OUT && m->status == MS_HEARD ? (m->hops < 0xFE ? m->hops : 0xFE) : 0xFF;   // how many repeats were heard (2.4.4)
+  else r.hops = x && x->route == 2 ? 0xFF : m->hops;
   memcpy(r.key, m->key, 6);
   r.ts = m->ts;
   r.sender_ts = out ? msWireTs(m) : m->sender_ts;

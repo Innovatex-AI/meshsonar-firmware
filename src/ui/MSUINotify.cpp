@@ -147,6 +147,11 @@ static bool parse_hhmm(const char* t, uint16_t& out) {
 static void qs_done(const char* t) { if (!parse_hhmm(t, quiet_start)) { toast("Quiet hours", "Type a time like 22:00", -1); return; } save(); refresh_page(P_NOTIFY, false); }
 static void qe_done(const char* t) { if (!parse_hhmm(t, quiet_end)) { toast("Quiet hours", "Type a time like 07:00", -1); return; } save(); refresh_page(P_NOTIFY, false); }
 
+static void day_time(lv_obj_t* l, uint16_t m) {   // minutes after midnight, on the clock chosen in Settings
+  unsigned h = m / 60;
+  if (clock_24) lv_label_set_text_fmt(l, "%02u:%02u", h, m % 60);
+  else lv_label_set_text_fmt(l, "%u:%02u %s", h % 12 ? h % 12 : 12, m % 60, h < 12 ? "AM" : "PM");
+}
 static void nt_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   char b[8];
@@ -158,8 +163,8 @@ static void nt_cb(lv_event_t* e) {
     case 2: flash_on = !flash_on; break;
     case 3: case 4: case 5: case 6: case 7: case 8: ev_mask ^= 1 << (id - 3); break;
     case 9: quiet_on = !quiet_on; break;
-    case 10: snprintf(b, sizeof(b), "%02u:%02u", quiet_start / 60, quiet_start % 60); promptText("Quiet hours start (HH:MM)", b, qs_done, true); return;
-    case 11: snprintf(b, sizeof(b), "%02u:%02u", quiet_end / 60, quiet_end % 60); promptText("Quiet hours end (HH:MM)", b, qe_done, true); return;
+    case 10: snprintf(b, sizeof(b), "%02u:%02u", quiet_start / 60, quiet_start % 60); promptText("Quiet hours start (24-hour HH:MM)", b, qs_done, true); return;
+    case 11: snprintf(b, sizeof(b), "%02u:%02u", quiet_end / 60, quiet_end % 60); promptText("Quiet hours end (24-hour HH:MM)", b, qe_done, true); return;
   }
   save();
   refresh_page(P_NOTIFY, false);
@@ -213,8 +218,8 @@ void refresh_notify(bool lists) {
   lv_label_set_text(nv[2], buzzer_usable() ? (flash_on ? "On" : "Off") : "On");   // no buzzer: always on
   for (int i = 0; i < NE_COUNT; i++) lv_label_set_text(nv[3 + i], (ev_mask & (1 << i)) ? "On" : "Off");
   lv_label_set_text(nv[9], quiet_on ? "On" : "Off");
-  lv_label_set_text_fmt(nv[10], "%02u:%02u", quiet_start / 60, quiet_start % 60);
-  lv_label_set_text_fmt(nv[11], "%02u:%02u", quiet_end / 60, quiet_end % 60);
+  day_time(nv[10], quiet_start);
+  day_time(nv[11], quiet_end);
   const char* st = !quiet_on ? "" : (!clock_set() ? "\nThe clock is not set, so quiet hours cannot start yet." :
                                      (notify_quiet_now() ? "\nQuiet now." : "\nNot quiet now."));
   lv_label_set_text_fmt(nt_note, "Quiet hours: no sounds, flashes or screen for new messages.%s\n%s plays the sound.%s", st, LV_SYMBOL_PLAY,

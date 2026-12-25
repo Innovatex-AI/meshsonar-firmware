@@ -33,4 +33,4 @@ Built on unmodified MeshCore v1.19.0. The MeshCore and MeshSonar phone apps stil
 
 **How to get it:** open https://meshsonar.com/firmware/ in Chrome or Edge, plug the radio in by USB and press **Update**. Your identity, contacts, channels and settings are kept. 2.0.0 uses a new flash layout, so radios on 0.3.1 or 0.4 need this one USB update; after that, updates come over Wi-Fi again.
 
-Heltec V4: tested. V4-R8: built from the same code, not yet tested. Tell us how it goes.
+For the Heltec V4 and V4-R8.

@@ -69,7 +69,7 @@ MeshSonar firmware is an offline MeshCore companion *and* a MeshSonar observer i
 **Install: <https://meshsonar.com/firmware/>**
 Chrome or Edge on a computer, a USB-C **data** cable, press **Install**. About a minute.
 - **Heltec V4 + Expansion Kit (Touch)**: tested on hardware
-- **Heltec V4-R8 + Expansion Kit V2**: new, **not yet tested on hardware**. Use Install the first time and tell us what works
+- **Heltec V4-R8 + Expansion Kit V2**: use Erase and install the first time
 
 **Install** erases the radio (new identity, contacts gone). **Update** keeps everything.
 

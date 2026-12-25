@@ -281,8 +281,8 @@ Touch and layout
 - Chats: the "Not replied" filter is hidden (it never had anything in it on the radio).
 
 ## 2.0.0 (2026-12-06): version 2, like the phone app
-Built on MeshCore companion v1.19.0 (unmodified, MIT); MeshSonar firmware GPL-3.0. Tested on the Heltec V4; the
-V4-R8 build is the same code and is not yet tested on hardware.
+Built on MeshCore companion v1.19.0 (unmodified, MIT); MeshSonar firmware GPL-3.0. For the Heltec
+V4 and V4-R8.
 
 Install: one USB update from 0.3.1 or 0.4 (new flash layout). Identity, contacts, channels and settings are kept;
 the map pack is written again. Radios on older versions are told to use the web flasher instead of updating over Wi-Fi.

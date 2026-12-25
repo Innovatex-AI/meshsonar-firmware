@@ -18,4 +18,4 @@ Channel: `#announcements` on the MeshSonar Discord. One message with screenshots
 
 **How to get it:** radios on 2.0.0 update over Wi-Fi (Settings > Update), or open https://meshsonar.com/firmware/ in Chrome or Edge and press **Update** over USB. Identity, contacts, channels and settings are kept.
 
-Heltec V4: tested. V4-R8: built from the same code, not yet tested. Tell us how it goes.
+For the Heltec V4 and V4-R8.

@@ -35,6 +35,7 @@ bool channel_banners = true;
 uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
 bool screensaver_on = false;
 uint8_t btn_double_action = 0;
+bool wake_button_only = false;
 bool font_large = false;
 bool clock_24 = false;   // Settings > Clock > 24-hour clock; 12-hour (1:05 PM) by default, as the app (2.1.0)
 static int tz_idx = 0;
@@ -56,7 +57,7 @@ static void save_settings() {
   p.putUInt("scrto", screen_timeout_ms); p.putBool("chbn", channel_banners); p.putUChar("tz", tz_idx);
   p.putBool("lset", lock_set); p.putBytes("lhash", lock_hash, 8);
   p.putUShort("bempty", batt_empty_mv); p.putUShort("bfull", batt_full_mv);
-  p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("fontl", font_large); p.putBool("c24", clock_24);
+  p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("wakebtn", wake_button_only); p.putBool("fontl", font_large); p.putBool("c24", clock_24);
   p.putBool("dmretry", T->autoRetry());
   p.end();
 }
@@ -187,6 +188,7 @@ void settings_load() {
     batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", 4150);
     screensaver_on = p.getBool("saver", false);
     btn_double_action = p.getUChar("btn2", 0) % 3;
+    wake_button_only = p.getBool("wakebtn", false);
     font_large = p.getBool("fontl", false);
     clock_24 = p.getBool("c24", false);
     T->setAutoRetry(p.getBool("dmretry", true));   // Auto-retry DMs (MSRetry), default On
@@ -303,7 +305,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[43];
+static lv_obj_t* st_val[44];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
 static lv_obj_t *st_body = nullptr, *st_title = nullptr;
@@ -491,6 +493,7 @@ static void st_cb(lv_event_t* e) {
       break;
     }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
+    case 43: wake_button_only = !wake_button_only; save_settings(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
@@ -501,7 +504,7 @@ static void st_cb(lv_event_t* e) {
 // LVGL switch in the accent colour (the whole row is the touch target, the switch only shows the state). When title
 // and value do not fit on one line (long values, Large text, portrait) the row grows to two lines, title above and
 // value under it, so nothing ever overlaps.
-static lv_obj_t *st_ttl[43], *st_row[43], *st_sw[43];
+static lv_obj_t *st_ttl[44], *st_row[44], *st_sw[44];
 static int8_t st_two[43];
 static int st_rh1 = 44, st_rh2 = 46;
 static lv_obj_t* st_grp = nullptr;   // the group card rows are added to (nullptr: the next row starts one)
@@ -762,6 +765,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 3:   // Screen
       row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
       row(body, 1, "Screen turns off after"); row(body, 19, "Idle screen");
+      row(body, 43, "Wake the screen with"); row(body, 26, "Press the button twice");
       row(body, 2, "Rotation"); row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
       break;
     case 4:   // MeshSonar
@@ -786,7 +790,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       section(body, "BATTERY SCALE");
       row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
       section(body, "TOUCH AND KEYS");
-      row(body, 28, "Touch sensitivity"); row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
+      row(body, 28, "Touch sensitivity"); row(body, 27, "CardKB keyboard");
       break;
   }
 }
@@ -868,7 +872,7 @@ static void st_tile_values() {
     const MSNetStats::Data& d = MSNetStats::data();
     const char* code = d.code[0] ? d.code : MSUplink::iata();
     uint32_t w = MSUplink::pendingCount();   // what is waiting, and why when it is held (2.1.0)
-    if (code && code[0] && !MSUplink::regionKnown()) snprintf(b, sizeof(b), "%s · needs GPS", code);
+    if (code && code[0] && !MSUplink::regionKnown() && !MSUplink::mqttConnected()) snprintf(b, sizeof(b), "%s · needs GPS", code);
     else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · %lu waiting", code, (unsigned long)w);
     else if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
   } else snprintf(b, sizeof(b), "Sharing off");
@@ -945,6 +949,7 @@ void refresh_settings() {
   { static const char* const HS[3] = { "1 byte", "2 bytes", "3 bytes" }; sv(29, HS[p->path_hash_mode % 3]); }
   static const char* DBL[3] = { "Nothing", "Screen off", "Announce" };
   sv(26, DBL[btn_double_action % 3]);
+  sv(43, wake_button_only ? "Button only" : "Touch or button");
   sv(27, MSKbd::present() ? "Connected" : "Not found");
   sv(28, MSTouch::sensitivityName(touch()->sensitivity()));
   svf(36, "%.3f · SF%d · %d dBm", p->freq, p->sf, p->tx_power_dbm);

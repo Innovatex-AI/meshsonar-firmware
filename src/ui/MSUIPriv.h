@@ -237,6 +237,7 @@ extern uint16_t batt_empty_mv, batt_full_mv;   // battery % scale (calibration)
 int  batt_percent(int mv);
 extern bool screensaver_on;                    // dim clock screen instead of turning the screen off
 extern uint8_t btn_double_action;              // IO button double tap: 0 none, 1 screen off, 2 send advert
+extern bool wake_button_only;                  // Wake the screen with: Button only (touches on a dark screen do nothing)
 extern bool font_large;
 extern bool clock_24;                          // 24-hour (true) or 12-hour clock
 void settings_save_now();                      // writes the display settings (console "font save")

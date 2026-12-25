@@ -66,8 +66,11 @@
   changeable when the board's front end has no controllable LNA (`loRaFEMControl.isLnaCanControl()`).
 
 ### IO button
-- Tap = back, hold 1 s = Home (unchanged). Double tap (Settings): Nothing / Screen off / Send advert. With an action
+- Tap = back, hold 1 s = Home (unchanged). Settings > Screen > Press the button twice: Nothing / Screen off / Announce. With an action
   set, a single tap waits 350 ms for a second one.
+- Settings > Screen > Wake the screen with: Touch or button (default) / Button only (NVS `msui/wakebtn`). With Button only a
+  touch on a dark screen or on the dim clock does nothing, and one press of the button wakes it. A new message still
+  lights the screen (except in quiet hours).
 
 ### Serial console (testing)
 - `beep dm|channel|mention|ack|fail|lowbatt` plays that notification (ignores quiet hours); `beep 2000 300` raw tone;
@@ -702,7 +705,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 
 ## Fewer things on a screen (2.4.4)
 - Settings: Phone and Wi-Fi, Radio, "Messages, sounds", Screen, MeshSonar, Device, and Advanced (path hash size, repeat
-  packets, direct message acks, receive gain, front-end amplifier, who gets telemetry, battery scale, touch, IO button,
+  packets, direct message acks, receive gain, front-end amplifier, who gets telemetry, battery scale, touch,
   CardKB). Row ids and handlers are unchanged; which sections are open is kept in NVS `msui/stopen2`.
 - Drive settings: Upload now, Smart pinging, Home zone; timing, live upload, two-way check, exports and map layers are
   under Advanced. Map layers: Coverage, Repeaters, Contacts, Drive trail, Follow me; Look has the map, icon and name

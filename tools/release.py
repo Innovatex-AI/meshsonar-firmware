@@ -58,14 +58,13 @@ BOARDS = [
         "key": "v4", "slug": "heltec-v4-touch", "env": "meshsonar_heltec_v4_touch", "marker": "heltec_v4_touch",
         "name": "Heltec V4 + Expansion Kit (Touch)",
         "hw": "Heltec WiFi LoRa 32 V4 (ESP32-S3, 16 MB flash, 2 MB PSRAM) in the Heltec Expansion Kit with the touch screen.",
-        "untested": False, "note": "",
+        "note": "",
     },
     {
         "key": "r8", "slug": "heltec-v4-r8-touch", "env": "meshsonar_heltec_v4_r8_touch", "marker": "heltec_v4_r8_touch",
         "name": "Heltec V4-R8 + Expansion Kit V2",
         "hw": "Heltec WiFi LoRa 32 V4-R8 (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM) in the Expansion Kit V2 (2.8\" touch, microSD, GNSS, buzzer).",
-        "untested": True,   # there is no R8 here to test on
-        "note": "The same code as the V4 release, with the R8's own pins, GPS and touch settings. This version has not run on an R8 yet. Coming from 0.3.1? Update once over USB from this page (new flash layout).",
+        "note": "Built for the R8's display, GPS and sound. From version 0.3.1, update once over USB.",
     },
 ]
 
@@ -194,7 +193,7 @@ def write_json(p: Path, obj: dict) -> None:
 
 def page(template: str, base: str, only: bool, boards: list[dict], shots: list[str]) -> str:
     cfg = {"base": base, "only": only,
-           "boards": [{k: b[k] for k in ("slug", "name", "hw", "untested", "note")} for b in boards],
+           "boards": [{k: b[k] for k in ("slug", "name", "hw", "note")} for b in boards],
            "shots": shots}
     out = template.replace('/*MS_CONFIG*/{"base":"./","only":false,"boards":[]}', json.dumps(cfg))
     out = out.replace("/*MS_EWT*/", base)
@@ -243,7 +242,6 @@ def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Pat
         "min_version": a.min_version,
         "released": released,
         "flasher": f"{base}{b['slug']}/",
-        "untested": b["untested"],
     }
     write_json(vdir / "release.json", {**feed, "env": b["env"],
                                        "partitions": {k: {"offset": hex(v[0]), "size": hex(v[1])} for k, v in table.items()},

@@ -47,8 +47,7 @@ with sync_playwright() as p:
           defined: !!customElements.get('esp-web-install-button'),
           installs: [...document.querySelectorAll('esp-web-install-button')].map(e => e.getAttribute('manifest')),
           buttons: [...document.querySelectorAll('button.btn')].map(b => b.textContent.trim().split('\\n')[0]),
-          versions: [...document.querySelectorAll('.card p.muted')].map(p => p.textContent).filter(t => t.includes('version')),
-          untested: [...document.querySelectorAll('.pill.new')].map(e => e.textContent) })""")
+          versions: [...document.querySelectorAll('.card p.muted')].map(p => p.textContent).filter(t => t.includes('MeshSonar ')) })""")
         n_install = sum(1 for m in info["installs"] if m.endswith("-install.json"))
         print(("OK  " if not errs and info["defined"] and n_install >= 1 else "BAD ") + url, json.dumps(info), "console errors:", errs)
         bad += 0 if (not errs and info["defined"] and n_install >= 1) else 1

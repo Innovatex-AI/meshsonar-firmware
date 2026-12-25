@@ -305,7 +305,8 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[44];
+static const int ST_N = 44;   // setting ids are 0 to ST_N - 1
+static lv_obj_t* st_val[ST_N];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
 static lv_obj_t *st_body = nullptr, *st_title = nullptr;
@@ -504,8 +505,8 @@ static void st_cb(lv_event_t* e) {
 // LVGL switch in the accent colour (the whole row is the touch target, the switch only shows the state). When title
 // and value do not fit on one line (long values, Large text, portrait) the row grows to two lines, title above and
 // value under it, so nothing ever overlaps.
-static lv_obj_t *st_ttl[44], *st_row[44], *st_sw[44];
-static int8_t st_two[43];
+static lv_obj_t *st_ttl[ST_N], *st_row[ST_N], *st_sw[ST_N];
+static int8_t st_two[ST_N];
 static int st_rh1 = 44, st_rh2 = 46;
 static lv_obj_t* st_grp = nullptr;   // the group card rows are added to (nullptr: the next row starts one)
 static int rw() { return SW - 12 - 2 * BORDER_W; }   // row width inside a group card
@@ -736,7 +737,7 @@ static void st_fill() {
   if (st_back_btn) { if (st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
   // the title moves left when there is no back arrow (it stayed indented where the hidden arrow was)
   if (st_title) lv_obj_align(lv_obj_get_parent(st_title), LV_ALIGN_LEFT_MID, st_cat < 0 ? 10 : 46, 0);
-  for (int i = 0; i < 43; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
+  for (int i = 0; i < ST_N; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
   for (int i = 0; i < NCATS; i++) st_tv[i] = nullptr;
   st_about = nullptr; st_grp = nullptr;
   lv_obj_clean(st_body);
@@ -963,7 +964,7 @@ void refresh_settings() {
   sw_set(4, lock_set); sw_set(5, T->bleOn()); sw_set(7, p->advert_loc_policy != 0); sw_set(12, p->multi_acks != 0);
   sw_set(13, channel_banners); sw_set(14, clock_24); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
   sw_set(25, fem_on(), fem_adjustable());
-  for (int i = 0; i < 43; i++) fit_row(i);
+  for (int i = 0; i < ST_N; i++) fit_row(i);
   st_tile_values();
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   char ab[220];

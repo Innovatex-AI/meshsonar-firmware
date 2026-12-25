@@ -7,6 +7,7 @@
 // are disabled while one is queued or on the air, and the answer card shows a countdown until MSCmd's deadline.
 #include "MSRfMath.h"
 #include "MSUIPriv.h"
+#include "MSUnits.h"
 #include "MSCmd.h"
 #include "MSUplink.h"
 #include "MSNetStats.h"
@@ -634,10 +635,10 @@ static void action_cb(lv_event_t* e) {
     }
     case AD_POS: {
       double la, lo;
-      if (!my_position(la, lo)) { toast("Position", "No GPS fix and no position in Settings", -1); return; }
+      if (!my_position(la, lo)) { toast("Position", "No GPS fix and no saved position", -1); return; }
       static char t[120];
       snprintf(t, sizeof(t), "Set the position in %s's adverts to %.5f, %.5f (this radio's %s)?", c->name, la, lo,
-               T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid() ? "GPS fix" : "Settings position");
+               T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid() ? "GPS fix" : "saved position");
       askYesNo("Set position", t, "Set", "Cancel", pos_yes, nullptr);
       return;
     }
@@ -783,8 +784,8 @@ static int fmt_status(char* buf, size_t n, const MSCmd::RepeaterStatus& s) {
                    (unsigned long)s.sent, (unsigned long)s.sent_flood, (unsigned long)s.sent_direct,
                    s.dup_direct, s.dup_flood, (unsigned long)s.air_tx_s);
   // err_events is a set of error flags (MeshCore _err_flags), not a count
-  if (s.room) o += snprintf(buf + o, n - o, "\nPosts %u, pushes %u · flags 0x%04X", s.n_posted, s.n_post_push, s.errors);
-  else o += snprintf(buf + o, n - o, ", RX %lus\nReceive errors %lu · flags 0x%04X", (unsigned long)s.air_rx_s, (unsigned long)s.recv_errors, s.errors);
+  if (s.room) o += snprintf(buf + o, n - o, "\nPosts %u, pushes %u", s.n_posted, s.n_post_push);
+  else o += snprintf(buf + o, n - o, ", RX %lus\nReceive errors %lu", (unsigned long)s.air_rx_s, (unsigned long)s.recv_errors);
   return o;
 }
 
@@ -815,7 +816,7 @@ static int fmt_lpp(char* buf, size_t n, const uint8_t* d, int len) {
     if (type == LPP_GPS) {
       if (pos + 9 > len) break;
       float la = LPPData::getFloat(d + pos, 3, 10000, true), lo = LPPData::getFloat(d + pos + 3, 3, 10000, true), al = LPPData::getFloat(d + pos + 6, 3, 100, true);
-      o += snprintf(buf + o, n - o, "\n%sposition %.4f, %.4f · %.0f m", chs, la, lo, al); pos += 9; items++; continue;
+      o += snprintf(buf + o, n - o, "\n%sposition %.4f, %.4f · %.0f %s", chs, la, lo, MSUnits::metric() ? al : al * 3.28084f, MSUnits::metric() ? "m" : "ft"); pos += 9; items++; continue;
     }
     if (type == LPP_COLOUR) {
       if (pos + 3 > len) break;
@@ -828,14 +829,15 @@ static int fmt_lpp(char* buf, size_t n, const uint8_t* d, int len) {
     o += snprintf(buf + o, n - o, "\n%s%s", chs, ch == 1 && type == LPP_VOLTAGE ? "battery" : def->name);
     for (int a = 0; a < def->axes; a++) {
       float v = LPPData::getFloat(d + pos, def->size, def->mult, def->sgn); pos += def->size;
+      if (type == LPP_TEMPERATURE && !MSUnits::metric()) v = v * 9 / 5 + 32;   // the unit chosen under Distances
       if (type == LPP_UNIXTIME) { char t[8]; fmt_clock(t, sizeof(t), (uint32_t)v); o += snprintf(buf + o, n - o, " %s", t); }
       else if (type == LPP_SWITCH || type == LPP_PRESENCE || type == LPP_DIGITAL_INPUT || type == LPP_DIGITAL_OUTPUT) o += snprintf(buf + o, n - o, " %s", v != 0 ? "on" : "off");
       else o += snprintf(buf + o, n - o, "%s%.*f", a ? ", " : " ", def->dec, v);
     }
-    if (def->unit[0]) o += snprintf(buf + o, n - o, " %s", def->unit);
+    if (def->unit[0]) o += snprintf(buf + o, n - o, " %s", type != LPP_TEMPERATURE ? def->unit : MSUnits::metric() ? "°C" : "°F");
     items++;
   }
-  if (!items) o += snprintf(buf + o, n - o, ": nothing shared (it may allow telemetry to some contacts only)");
+  if (!items) o += snprintf(buf + o, n - o, ": nothing shared with you");
   return o;
 }
 

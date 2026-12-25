@@ -401,7 +401,13 @@ static void st_cb(lv_event_t* e) {
       break;
     case 3: tz_idx = (tz_idx + 1) % TZ_N; apply_time_zone(); save_settings(); break;
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done, true); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done, true); return;
-    case 5: T->setBle(!T->bleOn()); break;
+    case 5:
+      if (T->bleOn() && T->appConnected()) {   // turning it off drops the phone: ask first, as the quick panel does
+        askYesNo("Bluetooth off?", "The phone app is connected and will lose the radio.", "Turn off", "Keep on",
+                 [](bool yes, void*) { if (yes) T->setBle(false); refresh_page(P_SETTINGS, false); }, nullptr);
+        return;
+      }
+      T->setBle(!T->bleOn()); break;
     case 6: promptText("Bluetooth PIN: 6 digits, or 0 for the default 000000", "", ble_pin_done, true); return;
     case 7: n.advert_loc_policy = p->advert_loc_policy ? 0 : 1; send_other(&n); break;
     case 8: {   // Automatically (all) -> Companions -> Repeaters -> Companions and rooms -> Ask me (none)
@@ -419,8 +425,13 @@ static void st_cb(lv_event_t* e) {
     }
     case 30: {
       bool on = !p->isRepeatEn();
+      uint32_t khz = (uint32_t) lroundf(p->freq * 1000);
+      if (on && khz != 433000 && khz != 869495 && khz != 918000) {   // MyMesh::repeat_freq_ranges: the radio would refuse it without a word
+        char t[110]; snprintf(t, sizeof(t), "Not on %.3f MHz. MeshCore lets a companion repeat only on 433, 869.495 or 918 MHz.", p->freq);
+        toast("Repeat packets", t, -1); return;
+      }
       MSCmd::setRadio(p->freq, p->bw, p->sf, p->cr, on);
-      toast("Repeat packets", on ? "Asked the radio to repeat. It refuses outside the bands where companion repeating is allowed." : "Off: this radio no longer repeats", -1);
+      toast("Repeat packets", on ? "On: this radio repeats what it hears" : "Off: this radio no longer repeats", -1);
       break;
     }
     case 31: scope_pick_default(); return;   // MSUIScope.cpp: None, known regions, type one, find regions nearby

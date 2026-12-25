@@ -226,7 +226,7 @@ static void refresh_maps() {
   set_btn_text(m_get, g);
   lv_obj_set_style_bg_color(m_get, C(wifi && !work && !writing && !bt ? C_ACCENT : C_SURF_HST), 0);
   if (r && why[0]) { char w[80]; snprintf(w, sizeof(w), "Suggested: %s.", why); lbl_set(m_why, w); }
-  else if (ready && !r) lbl_set(m_why, "Set your position (Settings) or MeshSonar region (map) to get a suggestion, or pick below.");
+  else if (ready && !r) lbl_set(m_why, "Turn the GPS on for a suggestion, or pick below.");
   else lbl_set(m_why, "");
   show(m_why, lv_label_get_text(m_why)[0] != 0);
 

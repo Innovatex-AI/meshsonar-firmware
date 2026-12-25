@@ -1048,7 +1048,7 @@ static void drive_loop(uint32_t now) {
     if (!nofix_since) nofix_since = now;
     uint32_t s = (now - nofix_since) / 1000;
     if (!have_last_ping_pos) set_status("Waiting for GPS (%lu s)", (unsigned long)s);
-    else set_status(s >= 20 ? "No GPS fix: check the GPS is on (Settings)" : "No GPS fix: waiting to ping");
+    else set_status(s >= 20 ? "No GPS fix: check Tools, GPS" : "No GPS fix: waiting to ping");
     return;
   }
   nofix_since = 0;
@@ -1381,7 +1381,7 @@ static void job_result() {
     }
   } else if (st_code == 401 || st_code == 403) {
     key_state = KEY_BAD; save_key();
-    set_up(st_code == 401 ? "Driver key not recognised by MeshSonar (drive key new)" : "Driver key not approved");
+    set_up(st_code == 401 ? "Driver key refused: get a new one in Drive settings" : "Driver key not approved");
   } else if (st_code == 429) {
     set_up("MeshSonar asked us to slow down");
     backoff(job.retry_after > 0 ? job.retry_after * 1000UL : 60000);

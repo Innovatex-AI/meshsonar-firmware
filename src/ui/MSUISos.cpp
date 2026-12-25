@@ -63,7 +63,7 @@ void update_bar() {
     lv_obj_center(cl);
     lv_obj_add_event_cb(c, [](lv_event_t*) {
       s_active = false; update_bar();
-      toast("SOS", "Cancelled. No more SOS messages will be sent.", -1);
+      toast("SOS", "Canceled. No more SOS messages will be sent.", -1);
     }, LV_EVENT_CLICKED, nullptr);
   }
   char t[64];

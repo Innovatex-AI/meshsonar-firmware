@@ -34,7 +34,7 @@ static const int ROW_H = 44;
 // ------------------------------------------------------------------ small parts
 static int bars_of(int rssi) { return rssi == 0 ? 0 : rssi > -55 ? 4 : rssi > -67 ? 3 : rssi > -75 ? 2 : 1; }
 static const char* signal_word(int rssi) {
-  return rssi == 0 ? "" : rssi > -55 ? "Strong signal" : rssi > -67 ? "Good signal" : rssi > -75 ? "Fair signal" : "Weak signal";
+  return rssi == 0 ? "" : rssi > -55 ? "Excellent signal" : rssi > -67 ? "Good signal" : rssi > -75 ? "Fair signal" : "Weak signal";
 }
 
 // four bars, the lit ones in color (level 0 = all dim: out of range)

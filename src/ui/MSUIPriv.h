@@ -101,6 +101,7 @@ void nodes_segment(int seg);
 // dense fact grids (GPS, Device info, Radio stats): a wrapping grid of cells, each a small muted key over a one-line
 // value (LONG_DOT, fixed height from the font line heights, so Large text never overlaps). Two cells per row; F_FULL
 // spans the row, F_WIDE is half in landscape and full width in portrait (values that need the room).
+const char* share_word();   // Off / On / Live: how packets are shared (MSUI.cpp)
 enum FactSpan { F_HALF = 1, F_FULL = 2, F_WIDE = 3 };
 lv_obj_t* fact_grid(lv_obj_t* parent, int w);
 lv_obj_t* fact(lv_obj_t* grid, int span, const char* key);   // returns the value label

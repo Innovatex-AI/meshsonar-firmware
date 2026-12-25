@@ -60,13 +60,13 @@
   reading now as 100 %, 3.80-4.45 V accepted). Defaults 3.30 V / 4.15 V.
 
 ### Radio receive
-- Receive gain: SX1262 boosted RX gain on/off through MeshCore's own CLI (`set radio.rxgain on|off`, sent with
+- RX boosted gain: SX1262 boosted RX gain on/off through MeshCore's own CLI (`set radio.rxgain on|off`, sent with
   CMD_RUN_CLI_COMMAND; MeshCore saves it).
 - Front-end amplifier: the V4 FEM LNA (`set radio.fem.rxgain on|off`, HeltecV4Board). Shown "Fixed" and not
   changeable when the board's front end has no controllable LNA (`loRaFEMControl.isLnaCanControl()`).
 
 ### IO button
-- Tap = back, hold 1 s = Home (unchanged). Settings > Screen > Press the button twice: Nothing / Screen off / Announce. With an action
+- Tap = back, hold 1 s = Home (unchanged). Settings > Screen > Press the button twice: Nothing / Screen off / Zero-hop advert. With an action
   set, a single tap waits 350 ms for a second one.
 - Settings > Screen > Wake the screen with: Touch or button (default) / Button only (NVS `msui/wakebtn`). With Button only a
   touch on a dark screen or on the dim clock does nothing, and one press of the button wakes it. A new message still
@@ -180,7 +180,7 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
   messages stored, unread). Radio statistics are asked for every 15 s while the page is open.
 - **Settings**: every setting kept, ordered by how often people change them, with section headers: Screen and text
   (brightness, screen off after, text size, rotation, idle screen, touch sensitivity, lock PIN), Notifications (channel
-  banners, sounds and quiet hours), Bluetooth (on / off, pairing PIN), Radio (receive gain, front-end amplifier; a note
+  banners, sounds and quiet hours), Bluetooth (on / off, pairing PIN), Radio (RX boosted gain, front-end amplifier; a note
   points to Tools > Radio for frequency and power), Position and privacy (position in adverts, who can read position /
   battery / sensors, add new contacts), Clock (clock, time zone), Battery (empty, full, calibrate), Device and advanced
   (direct message acks, IO button double tap, CardKB, Bluetooth keyboard note, MeshSonar account, restart, about). A row whose
@@ -705,7 +705,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 
 ## Fewer things on a screen (2.4.4)
 - Settings: Phone and Wi-Fi, Radio, "Messages, sounds", Screen, MeshSonar, Device, and Advanced (path hash size, repeat
-  packets, direct message acks, receive gain, front-end amplifier, who gets telemetry, battery scale, touch,
+  packets, direct message acks, RX boosted gain, front-end amplifier, who gets telemetry, battery scale, touch,
   CardKB). Row ids and handlers are unchanged; which sections are open is kept in NVS `msui/stopen2`.
 - Drive settings: Upload now, Smart pinging, Home zone; timing, live upload, two-way check, exports and map layers are
   under Advanced. Map layers: Coverage, Repeaters, Contacts, Drive trail, Follow me; Look has the map, icon and name

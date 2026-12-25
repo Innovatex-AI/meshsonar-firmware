@@ -1201,9 +1201,9 @@ static void opts_fill() {
     };
     pick(20, LV_SYMBOL_IMAGE, "Icons", setHint(look.set), setName(look.set));
     pick(21, "Sz", "Icon size", "S, M, L or XL", sizeName(look.icon));
-    pick(22, "#", "Names show", "What stands by an icon", showName(look.show));
+    pick(22, "#", "Names", "Name, hash or both", showName(look.show));
     pick(23, "Aa", "Name style", look.style == STYLE_PILL ? "On a dark tag" : look.style == STYLE_OUTLINE ? "With a dark outline" : "Capitals with an outline", styleName(look.style));
-    pick(24, "Ff", "Name font", "The font of the names", fontName(look.font));
+    pick(24, "Ff", "Name font", "On the map", fontName(look.font));
     pick(25, "Cc", "Name color", "Status: the icon's color", inkName(look.ink));
     pick(26, "Tt", "Name size", "S, M or L", sizeName(look.name));
     pick(27, LV_SYMBOL_REFRESH, "Reset icon style", "Back to the first look", nullptr);

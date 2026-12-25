@@ -89,9 +89,8 @@ static void nz_build() {
   nz_cap2 = label(rt_body, &ms_font_11, C_MUTED, "Last 24 hours, average per hour");
   lv_obj_set_width(nz_cap2, SW - 12); lv_label_set_long_mode(nz_cap2, LV_LABEL_LONG_WRAP);
   bar_chart(rt_body, 24, NZ_H, nz_hr, C_BAR);
-  note(rt_body, "The background noise the radio hears between packets, measured by MeshCore (the Radio stats figure), "
-                "sampled once a minute since the radio started. Lower is quieter: about -120 dBm is a quiet site. A rise of 10 dB "
-                "or more cuts your range: look for a nearby transmitter, a noisy power supply, LED lights or a USB hub.");
+  note(rt_body, "Background noise between packets. Lower is better: about -120 dBm is quiet. If it rises 10 dB or more, look for "
+                "a power supply, LED light, USB hub or transmitter close by.");
 }
 
 static void nz_refresh() {
@@ -533,7 +532,7 @@ void rftools_tiles_refresh() {
 
 // ------------------------------------------------------------------ visual trace (contact page)
 // The hop chain as bars: one row per hop (You -> first repeater -> ... -> You), the bar length and colour from the SNR
-// the receiving end measured (green good, amber fair, red poor for this radio's spreading factor).
+// the receiving end measured (green good, amber fair, red weak for this radio's spreading factor).
 static uint32_t tv_sig = 0;
 lv_obj_t* trace_vis_create(lv_obj_t* parent, int w) {
   lv_obj_t* o = box(parent, w, LV_SIZE_CONTENT, NONE);
@@ -553,7 +552,7 @@ void trace_vis_update(lv_obj_t* host, const uint8_t* key6) {
   lv_obj_clean(host);
   int w = SW - 28;   // inside the contact page's answer card (8 px padding)
   int sf = T->prefs()->sf;
-  label(host, &ms_font_11, C_MUTED, "Signal at each hop (green good, amber fair, red poor)");
+  label(host, &ms_font_11, C_MUTED, "Signal at each hop (green good, amber fair, red weak)");
   int lw = w * 45 / 100, vw = lv_text_get_width("+00.0", 5, &ms_font_11, 0) + 4, bmax = w - lw - vw - 6;
   int lh = lv_font_get_line_height(&ms_font_11) + 4;
   for (int i = 0; i <= tr.len; i++) {

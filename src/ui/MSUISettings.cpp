@@ -483,7 +483,7 @@ static void st_cb(lv_event_t* e) {
       askYesNo("Battery is full", q, "Calibrate", "Cancel", batt_cal_full, nullptr);
       return;
     }
-    case 24: MSCmd::localCli(p->rx_boosted_gain ? "set radio.rxgain off" : "set radio.rxgain on"); toast("Receive gain", "Sent to the radio", -1); break;
+    case 24: MSCmd::localCli(p->rx_boosted_gain ? "set radio.rxgain off" : "set radio.rxgain on"); toast("RX boosted gain", "Sent to the radio", -1); break;
     case 25:
       if (!fem_adjustable()) { toast("Front-end amplifier", "This radio's front end has no adjustable receive amplifier", -1); return; }
       MSCmd::localCli(fem_on() ? "set radio.fem.rxgain off" : "set radio.fem.rxgain on"); toast("Front-end amplifier", "Sent to the radio", -1); break;
@@ -757,7 +757,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 1:   // Radio
       row(body, 36, "Radio settings"); row(body, 31, "Flood scope (region)");
-      row(body, 7, "Share position in announces", true); row(body, 8, "Add new contacts");
+      row(body, 7, "Share position in adverts", true); row(body, 8, "Add new contacts");
       break;
     case 2:   // Messages, sounds
       row(body, 35, "Auto-retry DMs", true); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
@@ -785,7 +785,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 6:   // Advanced: right as they are for almost everyone
       section(body, "RADIO");
       row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)", true);
-      row(body, 12, "Direct message acks"); row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier", true);
+      row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain"); row(body, 25, "Front-end amplifier", true);
       section(body, "WHO GETS MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "BATTERY SCALE");
@@ -863,7 +863,7 @@ static void st_tile_values() {
       }
       read_at = millis() ? millis() : 1;
     }
-    snprintf(b, sizeof(b), "Auto-retry %s · %s", T->autoRetry() ? "on" : "off", !alerts ? "muted" : (notify_quiet_now() ? "quiet hours now" : "alerts on"));
+    snprintf(b, sizeof(b), "Retry %s · %s", T->autoRetry() ? "on" : "off", !alerts ? "muted" : (notify_quiet_now() ? "quiet hours now" : "alerts on"));
     lbl_set(st_tv[2], b);
   }
   // Screen: theme and brightness
@@ -880,7 +880,7 @@ static void st_tile_values() {
   lbl_set(st_tv[4], b);
   // Device: firmware version and battery
   snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv[5], b);
-  lbl_set(st_tv[6], "Telemetry, battery, touch");
+  lbl_set(st_tv[6], "Telemetry, touch");
 }
 
 void refresh_settings() {
@@ -906,7 +906,7 @@ void refresh_settings() {
   {
     const MSNetStats::Data& d = MSNetStats::data();
     const char* how = MSNetStats::manualRegion()[0] ? "set by you" : "auto";
-    if (d.slug[0]) svf(32, "%s (%s) · %s", d.name, d.code, how);
+    if (d.slug[0]) svf(32, MSNetStats::manualRegion()[0] ? "%s (%s) · %s" : "%s (%s)", d.name, d.code, how);
     else if (MSNetStats::manualRegion()[0]) svf(32, "%s · %s", MSNetStats::manualRegion(), how);
     else sv(32, "Automatic");
     if (region_refreshing()) sv(33, "Updating...");
@@ -926,7 +926,7 @@ void refresh_settings() {
   sv(9, WHO[p->telemetry_mode_base % 3]);
   sv(10, WHO[p->telemetry_mode_loc % 3]);
   sv(11, WHO[p->telemetry_mode_env % 3]);
-  sv(12, p->multi_acks ? "2" : "1");
+  sv(12, p->multi_acks ? "2 acks" : "1 ack");
   sv(13, channel_banners ? "On" : "Off");
   sv(15, LV_SYMBOL_RIGHT);
   sv(16, LV_SYMBOL_RIGHT);
@@ -945,17 +945,17 @@ void refresh_settings() {
   svf(21, "%.2f V", batt_empty_mv / 1000.0f);
   svf(22, "%.2f V", batt_full_mv / 1000.0f);
   { int mv = T->battMv(); svf(23, "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv)); }
-  sv(24, p->rx_boosted_gain ? "Boosted" : "Power saving");
+  sv(24, p->rx_boosted_gain ? "On" : "Off");
   sv(25, fem_adjustable() ? (fem_on() ? "On" : "Off") : "Fixed");
   { static const char* const HS[3] = { "1 byte", "2 bytes", "3 bytes" }; sv(29, HS[p->path_hash_mode % 3]); }
-  static const char* DBL[3] = { "Nothing", "Screen off", "Announce" };
+  static const char* DBL[3] = { "Nothing", "Screen off", "Zero-hop advert" };
   sv(26, DBL[btn_double_action % 3]);
   sv(43, wake_button_only ? "Button only" : "Touch or button");
   sv(27, MSKbd::present() ? "Connected" : "Not found");
   sv(28, MSTouch::sensitivityName(touch()->sensitivity()));
   svf(36, "%.3f · SF%d · %d dBm", p->freq, p->sf, p->tx_power_dbm);
   sv(37, !MSWifi::enabled() ? "Off" : MSWifi::connected() ? MSWifi::ssid() : "On, not connected");
-  sv(38, MSUplink::shareModeName(MSUplink::shareMode()));
+  sv(38, share_word());
   sv(39, "v" MS_FW_VERSION);
   sv(41, "Radio, battery, memory");
   { const char* un = MSUnits::pref() == MSUnits::AUTO ? (MSUnits::metric() ? "Automatic · km" : "Automatic · miles") : MSUnits::prefName(MSUnits::pref());
@@ -991,7 +991,7 @@ static void gp_share_cb(lv_event_t* e) {
   NodePrefs* p = T->prefs(); NodePrefs n = *p;
   n.advert_loc_policy = p->advert_loc_policy ? 0 : 1;
   send_other(&n);
-  toast("Position when announcing", n.advert_loc_policy ? "Shared: your next announcement carries it" : "Left out of your announcements", -1);
+  toast("Position in adverts", n.advert_loc_policy ? "Shared from your next advert on" : "Left out of your adverts", -1);
 }
 
 void build_gps() {
@@ -1009,8 +1009,8 @@ void build_gps() {
   gp_btn_on = button(br, bw, bh, C_SURF_HI, C_TEXT, "", gp_toggle, nullptr);
   gp_btn_share = button(br, bw, bh, C_SURF_HI, C_TEXT, "", gp_share_cb, nullptr);
   lv_obj_t* bl[2] = { lv_obj_get_child(gp_btn_on, 0), lv_obj_get_child(gp_btn_share, 0) };
-  for (int i = 0; i < 2; i++) { lv_obj_set_width(bl[i], bw - 10); lv_label_set_long_mode(bl[i], LV_LABEL_LONG_DOT); lv_obj_set_style_text_align(bl[i], LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(bl[i]); }
-  gp_hint = label(body, &ms_font_11, C_BEACON, "Searching: the GPS needs open sky. Indoors it may never get a fix; try near a window or outside.");
+  for (int i = 0; i < 2; i++) { if (portrait()) lv_obj_set_style_text_font(bl[i], &ms_font_11, 0); lv_obj_set_width(bl[i], bw - 10); lv_label_set_long_mode(bl[i], LV_LABEL_LONG_DOT); lv_obj_set_style_text_align(bl[i], LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(bl[i]); }
+  gp_hint = label(body, &ms_font_11, C_BEACON, "Searching. The GPS needs open sky: go outside or near a window.");
   lv_obj_set_width(gp_hint, iw); lv_label_set_long_mode(gp_hint, LV_LABEL_LONG_WRAP);
   lv_obj_add_flag(gp_hint, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t* g = fact_grid(body, iw);
@@ -1019,8 +1019,8 @@ void build_gps() {
   gp_lat = fact(g, F_HALF, "Latitude");            gp_lon = fact(g, F_HALF, "Longitude");
   gp_alt = fact(g, F_HALF, "Altitude");            gp_speed = fact(g, F_HALF, "Speed");
   gp_head = fact(g, F_HALF, "Heading");            gp_time = fact(g, F_HALF, "GPS time (UTC)");
-  gp_clock = fact(g, F_HALF, "Radio clock");       gp_share = fact(g, F_HALF, "Position when announcing");
-  gp_adv = fact(g, F_FULL, "Announced position (what announcements carry when shared)");
+  gp_clock = fact(g, F_WIDE, "Radio clock");       gp_share = fact(g, F_WIDE, "In adverts");
+  gp_adv = fact(g, F_FULL, "Position to share");
   sp_ms = 0;
 }
 
@@ -1046,9 +1046,8 @@ void refresh_gps() {
   LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
   bool on = np->gps_enabled && lp, fix = on && lp->isValid();
   char b[96], f[16];
-  bool pt = portrait();   // portrait buttons are narrow: words only
-  lbl_set(lv_obj_get_child(gp_btn_on, 0), !lp ? "No GPS" : np->gps_enabled ? (pt ? "GPS off" : LV_SYMBOL_GPS " GPS off") : (pt ? "GPS on" : LV_SYMBOL_GPS " GPS on"));
-  lbl_set(lv_obj_get_child(gp_btn_share, 0), np->advert_loc_policy ? (pt ? "Hide position" : LV_SYMBOL_EYE_CLOSE " Hide position") : (pt ? "Share it" : LV_SYMBOL_EYE_OPEN " Share it"));
+  lbl_set(lv_obj_get_child(gp_btn_on, 0), !lp ? "No GPS" : np->gps_enabled ? "Turn GPS off" : "Turn GPS on");
+  lbl_set(lv_obj_get_child(gp_btn_share, 0), np->advert_loc_policy ? (portrait() && font_large ? "Hide" : "Hide position") : (portrait() && font_large ? "Share" : "Share position"));
   // fix, age, receiver
   long sats = on ? lp->satellitesCount() : 0;
   if (!lp) { lbl_set(gp_fix, "No receiver"); lbl_color(gp_fix, C_MUTED); }
@@ -1073,7 +1072,7 @@ void refresh_gps() {
     snprintf(b, sizeof(b), "%.6f", la); lbl_set(gp_lat, b);
     snprintf(b, sizeof(b), "%.6f", lo); lbl_set(gp_lon, b);
     long am = lp->getAltitude() / 1000;
-    snprintf(b, sizeof(b), "%ld ft · %ld m", (long)lroundf(am * 3.28084f), am); lbl_set(gp_alt, b);
+    if (MSUnits::metric()) snprintf(b, sizeof(b), "%ld m", am); else snprintf(b, sizeof(b), "%ld ft", (long)lroundf(am * 3.28084f)); lbl_set(gp_alt, b);
     uint32_t now = millis();
     if (!sp_ms || now - sp_ms > 30000) { sp_lat = la; sp_lon = lo; sp_ms = now; sp_kmh = -1; sp_deg = -1; }
     else if (now - sp_ms >= 4000) {
@@ -1086,7 +1085,7 @@ void refresh_gps() {
     }
     if (sp_kmh < 0) lbl_set(gp_speed, "Measuring...");
     else if (sp_kmh == 0) lbl_set(gp_speed, "Not moving");
-    else { snprintf(b, sizeof(b), "%.0f mph · %.0f km/h", sp_kmh / 1.609344f, sp_kmh); lbl_set(gp_speed, b); }
+    else { if (MSUnits::metric()) snprintf(b, sizeof(b), "%.0f km/h", sp_kmh); else snprintf(b, sizeof(b), "%.0f mph", sp_kmh / 1.609344f); lbl_set(gp_speed, b); }
     if (sp_deg < 0) lbl_set(gp_head, "-");
     else {
       static const char* DIR[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
@@ -1107,7 +1106,7 @@ void refresh_gps() {
   lbl_set(gp_adv, b);
   // header line and the indoor hint
   if (!lp) snprintf(b, sizeof(b), "No GPS receiver on this board");
-  else if (!np->gps_enabled) snprintf(b, sizeof(b), "Off: announcements carry the announced position");
+  else if (!np->gps_enabled) snprintf(b, sizeof(b), "Off");
   else if (fix) snprintf(b, sizeof(b), "Fix · %ld satellites", sats);
   else snprintf(b, sizeof(b), "Searching · %ld satellites", sats);
   lbl_set(gp_sub, b);
@@ -1166,6 +1165,9 @@ static void sn_put(const char* name, const char* val) {
   lv_obj_remove_flag(sn_row[sn_n], LV_OBJ_FLAG_HIDDEN);
   sn_n++;
 }
+// one unit, the one chosen under Distances (the row cut both)
+static void sn_temp(char* v, size_t n, float c) { bool m = MSUnits::metric(); snprintf(v, n, "%.1f %s", m ? c : c * 9 / 5 + 32, m ? "°C" : "°F"); }
+static void sn_alt(char* v, size_t n, float a) { bool m = MSUnits::metric(); snprintf(v, n, "%.0f %s", m ? a : a * 3.28084f, m ? "m" : "ft"); }
 static void sn_name_ch(char* out, size_t n, const char* what, uint8_t ch) {
   if (ch <= 1) snprintf(out, n, "%s", what); else snprintf(out, n, "%s (ch %u)", what, ch);
 }
@@ -1194,15 +1196,15 @@ void refresh_sensors() {
           case LPP_CURRENT: rd.readCurrent(x); sn_name_ch(nm, sizeof(nm), "Current", ch); snprintf(v, sizeof(v), "%.0f mA", x * 1000); sn_put(nm, v); break;
           case LPP_POWER: rd.readPower(x); sn_name_ch(nm, sizeof(nm), "Power", ch); snprintf(v, sizeof(v), "%.2f W", x); sn_put(nm, v); break;
           case LPP_TEMPERATURE: rd.readTemperature(x); have_temp = true; sn_name_ch(nm, sizeof(nm), "Temperature", ch);
-            snprintf(v, sizeof(v), "%.1f °C · %.1f °F", x, x * 9 / 5 + 32); sn_put(nm, v); break;
+            sn_temp(v, sizeof(v), x); sn_put(nm, v); break;
           case LPP_RELATIVE_HUMIDITY: rd.readRelativeHumidity(x); sn_name_ch(nm, sizeof(nm), "Humidity", ch); snprintf(v, sizeof(v), "%.0f %%", x); sn_put(nm, v); break;
           case LPP_BAROMETRIC_PRESSURE: rd.readPressure(x); sn_name_ch(nm, sizeof(nm), "Pressure", ch); snprintf(v, sizeof(v), "%.1f hPa", x); sn_put(nm, v); break;
-          case LPP_ALTITUDE: rd.readAltitude(x); sn_name_ch(nm, sizeof(nm), "Altitude", ch); snprintf(v, sizeof(v), "%.0f m", x); sn_put(nm, v); break;
+          case LPP_ALTITUDE: rd.readAltitude(x); sn_name_ch(nm, sizeof(nm), "Altitude", ch); sn_alt(v, sizeof(v), x); sn_put(nm, v); break;
           case LPP_GPS: { float la, lo, al; rd.readGPS(la, lo, al);
             if (la == 0 && lo == 0) { sn_name_ch(nm, sizeof(nm), "Position", ch); sn_put(nm, "No GPS fix yet"); break; }
             sn_name_ch(nm, sizeof(nm), "Latitude", ch); snprintf(v, sizeof(v), "%.5f", la); sn_put(nm, v);
             sn_name_ch(nm, sizeof(nm), "Longitude", ch); snprintf(v, sizeof(v), "%.5f", lo); sn_put(nm, v);
-            sn_name_ch(nm, sizeof(nm), "GPS altitude", ch); snprintf(v, sizeof(v), "%.0f m · %.0f ft", al, al * 3.28084f); sn_put(nm, v);
+            sn_name_ch(nm, sizeof(nm), "GPS altitude", ch); sn_alt(v, sizeof(v), al); sn_put(nm, v);
             break; }
           default: rd.skipData(type); sn_name_ch(nm, sizeof(nm), "Reading", ch); snprintf(v, sizeof(v), "type %u", type); sn_put(nm, v); break;
         }
@@ -1210,7 +1212,7 @@ void refresh_sensors() {
     }
     if (!have_temp) {
       float t = temperatureRead();
-      if (!isnan(t) && t > -40 && t < 125) { snprintf(v, sizeof(v), "%.1f °C · %.1f °F", t, t * 9 / 5 + 32); sn_put("Chip temperature (not air)", v); }
+      if (!isnan(t) && t > -40 && t < 125) { sn_temp(v, sizeof(v), t); sn_put("Chip temperature", v); }
     }
     for (int i = sn_n; i < SN_ROWS; i++) lv_obj_add_flag(sn_row[i], LV_OBJ_FLAG_HIDDEN);
     snprintf(nm, sizeof(nm), "%d reading%s", sn_n, sn_n == 1 ? "" : "s");
@@ -1219,7 +1221,7 @@ void refresh_sensors() {
   char f[200], ag[16];
   uint32_t a = (now - sn_read_ms) / 1000;
   if (a < 1) snprintf(ag, sizeof(ag), "just now"); else snprintf(ag, sizeof(ag), "%u s ago", (unsigned)a);
-  snprintf(f, sizeof(f), "Read %s, every 10 s. 24-hour chart: Home. Others can request these as telemetry; Settings > Advanced sets who may.", ag);
+  snprintf(f, sizeof(f), "Read %s, every 10 s. Who may request these: Settings, Advanced.", ag);
   lbl_set(sn_foot, f);
 }
 

@@ -333,7 +333,7 @@ static void heard_tap(lv_event_t* e) {
   const uint8_t* p = (const uint8_t*) lv_event_get_user_data(e);
   ContactInfo* c = the_mesh.lookupContactByPubKey(p, 6);
   if (c) open_contact(c->id.pub_key);
-  else toast("Not a contact yet", "It announced itself but it is not in your contacts", -1);
+  else toast("Not a contact yet", "Its advert was heard, but it is not in your contacts", -1);
 }
 
 // "1 hop · 3.4 mi NE" (distance and bearing only when both positions are known)
@@ -359,7 +359,7 @@ static void refresh_heard() {
   if (n_sort == 1) std::sort(ord, ord + k, [](int a, int b) { return strcasecmp(ap[a].name, ap[b].name) < 0; });
   else if (n_sort == 3) std::sort(ord, ord + k, [](int a, int b) { return (ap[a].path_len & 63) < (ap[b].path_len & 63); });
   else std::sort(ord, ord + k, [](int a, int b) { return ap[a].recv_timestamp > ap[b].recv_timestamp; });
-  char ct[64]; snprintf(ct, sizeof(ct), "Announced recently: %d%s", k, n_sort == 2 ? " (no distance: newest first)" : "");
+  char ct[64]; snprintf(ct, sizeof(ct), "Adverts heard lately: %d%s", k, n_sort == 2 ? " (no distance: newest first)" : "");
   caption(ct, C_MUTED);
   double mylat, mylon; bool me = my_position(mylat, mylon);
   char info[64];
@@ -559,7 +559,7 @@ static void do_trace() {
   ContactInfo* c = cd_contact();
   if (!c) return;
   int hops = path_hops(*c), sz = path_sz(*c);
-  if (hops < 0) { toast("Trace", "No path to this node yet: message it or wait until it announces", -1); return; }
+  if (hops < 0) { toast("Trace", "No path to this node yet: message it or wait for its advert", -1); return; }
   uint8_t path[UITask::TRACE_MAX]; int n = 0;
   bool rpt = c->type == ADV_TYPE_REPEATER;
   // a trace hop is a 1-byte hash: the first byte of each (1 to 3 byte) path hash, which is the first key byte
@@ -615,7 +615,7 @@ static void action_cb(lv_event_t* e) {
     case A_RESET: MSCmd::resetPath(cd_pub); wait_ack(MSCmd::C_RESET_PATH, "Path", "Path reset: the next message goes by flood"); break;
     case A_SHARE: MSCmd::shareContact(cd_pub); wait_ack(MSCmd::C_SHARE_CONTACT, "Shared", "Contact sent to nodes in direct range"); break;
     case A_FAV: MSCmd::setFavourite(*c, !c->isFav()); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Favorite", c->isFav() ? "Removed from favorites" : "Added to favorites"); break;
-    case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its route and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
+    case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its path and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
     case A_PING: ping_repeater(c->id.pub_key); open_thread(0, c->id.pub_key, c->name); return;   // result is a line in its thread
     case AD_CLOCK: cli_send("clock"); return;
     case AD_SYNC: cli_send("clock sync"); return;
@@ -636,7 +636,7 @@ static void action_cb(lv_event_t* e) {
       double la, lo;
       if (!my_position(la, lo)) { toast("Position", "No GPS fix and no position in Settings", -1); return; }
       static char t[120];
-      snprintf(t, sizeof(t), "Set %s's announced position to %.5f, %.5f (this radio's %s)?", c->name, la, lo,
+      snprintf(t, sizeof(t), "Set the position in %s's adverts to %.5f, %.5f (this radio's %s)?", c->name, la, lo,
                T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid() ? "GPS fix" : "Settings position");
       askYesNo("Set position", t, "Set", "Cancel", pos_yes, nullptr);
       return;
@@ -983,7 +983,7 @@ void refresh_contact() {
   char facts[420], age[12], path[140];
   fmt_age(age, sizeof(age), c->lastmod);
   int hops = path_hops(*c), sz = path_sz(*c);
-  if (hops < 0) snprintf(path, sizeof(path), "no route yet: messages go by flood");
+  if (hops < 0) snprintf(path, sizeof(path), "no path yet: messages go by flood");
   else if (hops == 0) snprintf(path, sizeof(path), "direct");
   else {
     int o = snprintf(path, sizeof(path), "via %d repeater%s:", hops, hops == 1 ? "" : "s");
@@ -1004,7 +1004,7 @@ void refresh_contact() {
   char heard[24];
   if (strcmp(age, "now") == 0) snprintf(heard, sizeof(heard), "just now"); else snprintf(heard, sizeof(heard), "%s ago", age);
   char snr[48] = "";
-  { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "poor", "fair", "fair", "good" }; snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
+  { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "weak", "fair", "fair", "good" }; snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
   int fo = snprintf(facts, sizeof(facts), "Heard %s · %s\n%s%s", heard, path, snr, pos);
   if (cd_more_open) snprintf(facts + fo, sizeof(facts) - fo, "\nKey %02X%02X%02X%02X%02X%02X",
                              c->id.pub_key[0], c->id.pub_key[1], c->id.pub_key[2], c->id.pub_key[3], c->id.pub_key[4], c->id.pub_key[5]);
@@ -1049,13 +1049,13 @@ void refresh_contact() {
       if (cd_admin_open) {
       add_btn(cd_admin_grid, AD_CLOCK, "Clock", false, true);
       if (clock_ok()) add_btn(cd_admin_grid, AD_SYNC, "Sync clock", false, true);
-      add_btn(cd_admin_grid, AD_ADVERT, "Announce", false, true);
-      add_btn(cd_admin_grid, AD_ZEROHOP, "Nearby only", false, true);
+      add_btn(cd_admin_grid, AD_ADVERT, "Flood advert", false, true);
+      add_btn(cd_admin_grid, AD_ZEROHOP, "Zero-hop", false, true);
       add_btn(cd_admin_grid, AD_VER, "Version", false, true);
       add_btn(cd_admin_grid, AD_RADIO, "Radio", false, true);
       add_btn(cd_admin_grid, AD_TX, "TX power", false, true);
-      if (rpt) { int st = repeat_state(); add_btn(cd_admin_grid, AD_REPEAT, st < 0 ? "Repeat?" : st ? "Repeat: on" : "Repeat: off", st == 0, true); }
-      add_btn(cd_admin_grid, AD_POS, "My position", false, true);
+      if (rpt) { int st = repeat_state(); add_btn(cd_admin_grid, AD_REPEAT, st < 0 ? "Repeat" : st ? "Repeat: on" : "Repeat: off", st == 0, true); }
+      add_btn(cd_admin_grid, AD_POS, "Set position", false, true);
       add_btn(cd_admin_grid, AD_OWNER, "Owner info", false, !rpt || fw < 2 || req_ok);
       add_btn(cd_admin_grid, AD_CLEAR, "Clear stats", false, true);
       lv_obj_t* rb = add_btn(cd_admin_grid, AD_REBOOT, "Reboot", false, true);
@@ -1212,7 +1212,7 @@ static void dv_status_update() {
     lv_obj_remove_flag(dv_bar, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_add_flag(dv_bar, LV_OBJ_FLAG_HIDDEN);
-    if (!s) lv_label_set_text(dv_status, "Direct range only");
+    if (!s) lv_label_set_text(dv_status, "Direct range");
     else {
       int nn = 0; for (int i = 0; i < n; i++) if (dv_is_new(d[i].prefix)) nn++;
       if (nn) lv_label_set_text_fmt(dv_status, "%d answered · %d new", n, nn);
@@ -1223,7 +1223,7 @@ static void dv_status_update() {
 
 // link quality from SNR (dB); bars 0-4
 static int snr_bars(int snr4) { float s = snr4 / 4.0f; return s >= 5 ? 4 : s >= 0 ? 3 : s >= -7 ? 2 : s >= -12 ? 1 : 0; }
-static const char* snr_word(int snr4) { static const char* w[5] = { "Marginal", "Weak", "Fair", "Good", "Excellent" }; return w[snr_bars(snr4)]; }
+static const char* snr_word(int snr4) { static const char* w[5] = { "Edge", "Weak", "Fair", "Good", "Excellent" }; return w[snr_bars(snr4)]; }
 static lv_obj_t* bars(lv_obj_t* parent, int snr4) {
   lv_obj_t* g = box(parent, 4 * 4, 12, NONE);
   int k = snr_bars(snr4);
@@ -1330,7 +1330,7 @@ void refresh_discover() {
   }
   if (n == 0) {
     lv_obj_t* l = label(dv_list, &ms_font_13, C_MUTED, dv_running() ? "Asking nodes in direct range to answer (no hops). Answers arrive within a few seconds."
-                                                                   : T->discoveryStartedMs() ? "No node answered. Move to open ground or higher up, then tap Again." : "Tap Again to ask nodes in direct range to answer.");
+                                                                   : T->discoveryStartedMs() ? "No node answered. Move to open ground or higher up, then tap Again." : "Asks nodes in direct range to answer.");
     lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
   }
   // earlier runs, newest first

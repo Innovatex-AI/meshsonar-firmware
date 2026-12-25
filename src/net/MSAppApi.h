@@ -9,6 +9,7 @@
 // an app with no Bluetooth link, is approval on the radio's screen. Up to 4 app tokens are kept (NVS "msapp", hashed).
 // Requests: GET, or POST with form fields or a JSON object body, and the header "X-MS: 1" on every POST. Authorised calls carry
 // "Authorization: Bearer <token>". Every reply is JSON. Work that belongs to the UI loop is handed to it (one call at a time).
+// The same calls work over Bluetooth without a token (2.4.6): MSApiFrames.h, called by MSHandoff.
 #pragma once
 #include <Arduino.h>
 
@@ -18,6 +19,9 @@ namespace MSAppApi {
   void registerRoutes(WebServer& server);   // MSWeb::begin()
   void webTick(bool server_up);             // web task loop: mDNS responder (only while the web server runs)
   void serviceUI();                         // UI loop (from MSWeb::serviceUI): runs the web task's handed-over call
+  bool btFrame(const uint8_t* f, size_t len);   // a frame from the Bluetooth link; true: it was a settings call (0xF4)
+  size_t btNext(uint8_t* out);              // our next answer frame for it (up to 172 bytes), or 0
+  void btLost();                            // the link dropped: forget the request and its answer
   bool authorized(WebServer& server);       // the current request carries a valid app token (map, app and firmware uploads)
   int  tokenCount();
   void console(const char* arg);            // "appapi [status|tokens|token|revoke N|all|mdns on|off|signpair NONCE APPNONCE]"

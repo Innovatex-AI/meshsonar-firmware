@@ -182,12 +182,14 @@ lv_obj_t* fact(lv_obj_t* grid, int span, const char* key) {
   bool full = span == F_FULL || (span == F_WIDE && portrait());
   int w = full ? gw : (gw - FACT_GAP) / 2;
   int lk = lv_font_get_line_height(&ms_font_11), lv = lv_font_get_line_height(&ms_font_13);
-  lv_obj_t* c = box(grid, w, 3 + lk + lv + 3, C_SURF, 6);
+  bool wide = full && portrait();   // a long value on an upright screen takes a second line instead of dots
+  lv_obj_t* c = box(grid, w, wide ? LV_SIZE_CONTENT : 3 + lk + lv + 3, C_SURF, 6);
+  if (wide) lv_obj_set_style_pad_bottom(c, 4, 0);
   lv_obj_t* k = label(c, &ms_font_11, C_MUTED, key);
   lv_obj_set_size(k, w - 12, lk); lv_label_set_long_mode(k, LV_LABEL_LONG_DOT);
   lv_obj_set_pos(k, 7, 2);
   lv_obj_t* v = label(c, &ms_font_13, C_TEXT, "-");
-  lv_obj_set_size(v, w - 12, lv); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(v, w - 12, wide ? LV_SIZE_CONTENT : lv); lv_label_set_long_mode(v, wide ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
   lv_obj_set_pos(v, 7, 2 + lk);
   return v;
 }
@@ -1638,10 +1640,10 @@ static void build_info() {
   i_v[I_NOISE] = fact(g, F_HALF, "Noise floor");       i_v[I_LAST] = fact(g, F_HALF, "Last packet");
   fact_caption(body, "CONNECTIONS");
   g = fact_grid(body, iw);
-  i_v[I_BLE] = fact(g, F_HALF, "Bluetooth");           i_v[I_APP] = fact(g, F_HALF, "Phone app");
-  i_v[I_WIFI] = fact(g, F_HALF, "Wi-Fi");              i_v[I_IP] = fact(g, F_HALF, "IP address");
+  i_v[I_BLE] = fact(g, F_WIDE, "Bluetooth");           i_v[I_APP] = fact(g, F_HALF, "Phone app");
+  i_v[I_WIFI] = fact(g, F_WIDE, "Wi-Fi");              i_v[I_IP] = fact(g, F_HALF, "IP address");
   i_v[I_WEB] = fact(g, F_FULL, "Web page (upload code)");
-  i_v[I_UPLINK] = fact(g, F_HALF, "MeshSonar uplink"); i_v[I_OWNER] = fact(g, F_HALF, "Account");
+  i_v[I_UPLINK] = fact(g, F_WIDE, "MeshSonar upload"); i_v[I_OWNER] = fact(g, F_WIDE, "Account");
   i_v[I_DRIVEKEY] = fact(g, F_FULL, "Drive upload (driver key)");
   fact_caption(body, "DEVICE");
   g = fact_grid(body, iw);
@@ -1720,7 +1722,7 @@ static void refresh_info() {
   snprintf(b, sizeof(b), "%lu ms · %lu over 100 ms", (unsigned long)MSBoard::loopMaxMs(), (unsigned long)MSBoard::loopSlowCount());
   fact_set(i_v[I_LOOP], b);
   fact_set(i_v[I_FW], MS_FW_VERSION);
-  fact_set(i_v[I_CORE], MS_CORE_VERSION ", unchanged");
+  fact_set(i_v[I_CORE], MS_CORE_VERSION);
   { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); fact_set(i_v[I_BATT], b); }
   { uint32_t m = now / 60000;
     if (m < 60) snprintf(b, sizeof(b), "%lu min", (unsigned long)m);
@@ -1866,7 +1868,7 @@ static void refresh_sonar() {
     lv_obj_set_style_text_color(s_brk_sub[i], C(MSBrokers::slotConnected(i) ? C_GOOD : C_MUTED), 0);
   }
   bool on[3] = { MSUplink::captureOn(), MSUplink::shareOn(), MSUplink::wardriveOn() };
-  const char* subs[3] = { "Kept on the radio", MSUplink::mqttConnected() ? "Connected" : MSUplink::stateText(), "A point every 15 s" };
+  const char* subs[3] = { "Kept on the radio", MSUplink::mqttConnected() ? "Connected" : MSUplink::shareOn() ? MSUplink::shareMode() == MSUplink::SHARE_HANDOFF ? "Through the app" : "Not connected now" : "Off", "A point every 15 s" };
   for (int i = 0; i < 3; i++) {
     lv_label_set_text(s_sw_sub[i], subs[i]);
     lv_obj_t* pill = lv_obj_get_child(lv_obj_get_parent(s_sw_lbl[i]), 2);

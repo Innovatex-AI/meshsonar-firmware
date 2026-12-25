@@ -248,6 +248,22 @@ static void cap(const char* t) {
   lv_obj_set_style_pad_hor(c, 8, 0); lv_obj_set_style_pad_top(c, 6, 0);
 }
 
+// repeaters that repeated you, most pings first: last on the sheet, the settings stay in reach above it
+static void drive_sheet_repeaters() {
+  char a[64], b[96];
+  int nr = MSDrive::repeaterCount();
+  if (nr > 0) {
+    cap("Repeaters that heard you");
+    for (int i = 0; i < nr && i < 20; i++) {
+      MSDrive::Repeater rp; if (!MSDrive::repeaterAt(i, rp)) break;
+      const char* nm = rpt_name(rp.hex);
+      snprintf(a, sizeof(a), "%s", nm ? nm : rp.hex);
+      snprintf(b, sizeof(b), "%u ping%s · best %.1f dB%s%s", rp.count, rp.count == 1 ? "" : "s", rp.best_snr4 / 4.0f, nm && !portrait() ? " · " : "", nm && !portrait() ? rp.hex : "");   // the key too where there is room
+      list_row(d_list, "RPT", C_SURF_HI, C_BEACON, a, b, nullptr);
+    }
+  }
+}
+
 static void drive_sheet_fill() {
   if (!d_list) return;
   d_sheet_at = millis();
@@ -305,19 +321,6 @@ static void drive_sheet_fill() {
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)6);
   }
 
-  // repeaters that repeated you, most pings first
-  int nr = MSDrive::repeaterCount();
-  if (nr > 0) {
-    cap("Repeaters that heard you");
-    for (int i = 0; i < nr && i < 20; i++) {
-      MSDrive::Repeater rp; if (!MSDrive::repeaterAt(i, rp)) break;
-      const char* nm = rpt_name(rp.hex);
-      snprintf(a, sizeof(a), "%s", nm ? nm : rp.hex);
-      snprintf(b, sizeof(b), "%u ping%s · best %.1f dB%s%s", rp.count, rp.count == 1 ? "" : "s", rp.best_snr4 / 4.0f, nm && !portrait() ? " · " : "", nm && !portrait() ? rp.hex : "");   // the key too where there is room
-      list_row(d_list, "RPT", C_SURF_HI, C_BEACON, a, b, nullptr);
-    }
-  }
-
   // upload and the radio's own MeshSonar driver key
   MSDrive::Settings s = MSDrive::settings();
   auto row = [](int id, const char* tag, const char* t, const char* sub, const char* val) {
@@ -341,7 +344,7 @@ static void drive_sheet_fill() {
   // what almost nobody changes, and the exports
   lv_obj_t* ad = list_row(d_list, d_adv ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, C_SURF_HI, C_TEXT, "Advanced", d_adv ? "Tap to close" : "Timing, uploads, exports, layers", nullptr);
   lv_obj_add_event_cb(ad, set_cb, LV_EVENT_CLICKED, (void*)11);
-  if (!d_adv) { lv_obj_update_layout(d_list); lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF); return; }
+  if (!d_adv) { drive_sheet_repeaters(); lv_obj_update_layout(d_list); lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF); return; }
   snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
   fmt_dist_m(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
   snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping", a);
@@ -366,6 +369,7 @@ static void drive_sheet_fill() {
     lv_obj_set_style_pad_hor(el, 8, 0); lv_obj_set_width(el, SW - 16); lv_label_set_long_mode(el, LV_LABEL_LONG_WRAP);
   }
 
+  drive_sheet_repeaters();
   lv_obj_update_layout(d_list);
   lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF);
 }

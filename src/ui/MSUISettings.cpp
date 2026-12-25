@@ -616,7 +616,7 @@ struct StCat { const char* title; const char* short_title; const char* icon; uin
 static const StCat CATS[] = {
   { "Phone and Wi-Fi",      "Phone",     MSI_BLUETOOTH, &C_ACCENT },
   { "Radio",                "Radio",     MSI_ANTENNA,   &C_ACCENT },
-  { "Messages and sounds",  "Messages",  MSI_CHATS,     &C_ACCENT },
+  { "Messages, sounds",     "Messages",  MSI_CHATS,     &C_ACCENT },
   { "Screen",               "Screen",    MSI_BRIGHT,    &C_ACCENT },
   { "MeshSonar",            "MeshSonar", MSI_WORLD_UP,  &C_AREA_DRIVE },
   { "Device",               "Device",    MSI_CPU,       &C_ACCENT },
@@ -753,7 +753,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       row(body, 36, "Radio settings"); row(body, 31, "Flood scope (region)");
       row(body, 7, "Share position in announces", true); row(body, 8, "Add new contacts");
       break;
-    case 2:   // Messages and sounds
+    case 2:   // Messages, sounds
       row(body, 35, "Auto-retry DMs", true); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
       note(body, "To silence one chat, open it and tap the bell.");
       break;
@@ -820,7 +820,7 @@ static void st_tile_values() {
   snprintf(b, sizeof(b), "%s · %s", !T->bleOn() ? "BT off" : (T->appConnected() ? "BT linked" : "BT on"),
            !MSWifi::enabled() ? "Wi-Fi off" : (MSWifi::connected() ? "Wi-Fi on" : "Wi-Fi joining"));
   lbl_set(st_tv[0], b);
-  // Messages and sounds: auto-retry, then the notification settings (MSUINotify saves them in NVS "msntf"; read at most every 5 s)
+  // Messages, sounds: auto-retry, then the notification settings (MSUINotify saves them in NVS "msntf"; read at most every 5 s)
   {
     static uint32_t read_at = 0; static bool alerts = true;
     if (!read_at || millis() - read_at > 5000) {

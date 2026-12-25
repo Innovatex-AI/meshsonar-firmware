@@ -672,17 +672,6 @@ void build_contact() {
   cd_facts = label(body, &ms_font_11, C_TEXT, "");
   lv_obj_set_width(cd_facts, SW - 12);
   lv_label_set_long_mode(cd_facts, LV_LABEL_LONG_WRAP);
-  // the website's and app's Check-up card: verdict, headline, what to do (left edge in the verdict colour)
-  cd_check = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
-  lv_obj_set_style_pad_all(cd_check, 8, 0);
-  lv_obj_set_style_border_side(cd_check, LV_BORDER_SIDE_LEFT, 0);
-  lv_obj_set_style_border_width(cd_check, 3, 0);
-  flex(cd_check, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  cd_check_word = label(cd_check, &ms_font_11, C_MUTED, "");
-  cd_check_lbl = label(cd_check, &ms_font_11, C_TEXT, "");
-  lv_obj_set_width(cd_check_lbl, SW - 31);
-  lv_label_set_long_mode(cd_check_lbl, LV_LABEL_LONG_WRAP);
-  lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
   cd_actions = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_actions, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_row(cd_actions, 5, 0);
@@ -696,6 +685,18 @@ void build_contact() {
   cd_trace_vis = trace_vis_create(cd_res, SW - 28);   // the trace as coloured bars per hop (MSUIRfTools.cpp)
   cd_res_btns = box(cd_res, SW - 28, LV_SIZE_CONTENT, NONE);
   flex(cd_res_btns, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  // the website's and app's Check-up card: verdict, headline, what to do (left edge in the verdict colour).
+  // Below the buttons: it arrives seconds after the page opens and must not move them under a finger
+  cd_check = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
+  lv_obj_set_style_pad_all(cd_check, 8, 0);
+  lv_obj_set_style_border_side(cd_check, LV_BORDER_SIDE_LEFT, 0);
+  lv_obj_set_style_border_width(cd_check, 3, 0);
+  flex(cd_check, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  cd_check_word = label(cd_check, &ms_font_11, C_MUTED, "");
+  cd_check_lbl = label(cd_check, &ms_font_11, C_TEXT, "");
+  lv_obj_set_width(cd_check_lbl, SW - 31);
+  lv_label_set_long_mode(cd_check_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
   // admin commands (logged in as admin): sent as CLI, the answers land in the command log and the thread
   cd_admin = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_admin, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -934,7 +935,7 @@ static void refresh_check(const ContactInfo* c) {
   if (!strcmp(k.verdict, "healthy")) { col = C_GOOD; word = "Healthy"; }
   else if (!strcmp(k.verdict, "attention")) { col = C_BEACON; word = "Needs a look"; }
   else if (!strcmp(k.verdict, "down")) { col = C_DANGER; word = "Down"; }
-  char w[48], t[340];
+  char w[48], t[560];
   t[0] = 0;
   switch (k.state) {
     case 1: snprintf(w, sizeof(w), "Check-up: waiting for Wi-Fi"); col = C_MUTED; break;
@@ -942,8 +943,9 @@ static void refresh_check(const ContactInfo* c) {
     case 4: snprintf(w, sizeof(w), "Check-up: not on MeshSonar"); snprintf(t, sizeof(t), "No MeshSonar listener has heard it yet."); col = C_MUTED; break;
     case 5: snprintf(w, sizeof(w), "Check-up: could not reach MeshSonar"); col = C_MUTED; break;
     default:
-      snprintf(w, sizeof(w), "Check-up: %s", word);
-      snprintf(t, sizeof(t), "%s%s%s", k.headline, k.fix[0] ? "\nWhat to do: " : "", k.fix);
+      if (col == C_MUTED && k.headline[0]) snprintf(w, sizeof(w), "Check-up");   // no verdict, but a finding: "Not heard yet" above a signal value is wrong
+      else snprintf(w, sizeof(w), "Check-up: %s", word);
+      snprintf(t, sizeof(t), "%s%s%s", k.headline, cd_more_open && k.fix[0] ? "\nWhat to do: " : "", cd_more_open ? k.fix : "");   // the advice only when More is open
   }
   set_text(cd_check_word, w);
   lv_obj_set_style_text_color(cd_check_word, C(col), 0);
@@ -969,8 +971,8 @@ void refresh_contact() {
   else if (!known) snprintf(sub, sizeof(sub), "%s · not logged in", type_name(c->type));
   else {
     fmt_duration(ag, sizeof(ag), age_s);
-    if (stale) snprintf(sub, sizeof(sub), "%s · login unknown: %s did not answer (logged in %s ago)", type_name(c->type), c->name, ag);
-    else snprintf(sub, sizeof(sub), "%s · %s · logged in %s ago", type_name(c->type), MSCmd::roleName(role), ag);
+    if (stale) snprintf(sub, sizeof(sub), "%s · log in again", type_name(c->type));
+    else snprintf(sub, sizeof(sub), "%s · %s · %s ago", type_name(c->type), MSCmd::roleName(role), ag);
   }
   set_text(cd_sub, sub);
   lv_obj_set_style_text_color(cd_sub, C(admin ? C_ACCENT : stale ? C_BEACON : type_area(c->type)), 0);

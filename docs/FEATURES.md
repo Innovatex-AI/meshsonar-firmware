@@ -15,7 +15,7 @@
   volume = duty (Quiet / Medium / Loud), patterns stepped by an esp_timer (non-blocking). Built only with
   `-D MS_PIN_BUZZER=6` (platformio.ini). The macro is not `PIN_BUZZER` because MeshCore's `AbstractUITask.h` then pulls
   in its own RTTTL buzzer helper and library.
-- A plug-in buzzer cannot be detected electrically, so Settings > Messages and sounds > Sounds and quiet hours has "Buzzer: Fitted / Not
+- A plug-in buzzer cannot be detected electrically, so Settings > Messages, sounds > Sounds and quiet hours has "Buzzer: Fitted / Not
   fitted". Not fitted (or a build without the pin): every event flashes the screen instead (wakes it, coloured
   flashes). "Flash the screen" can also be on together with the buzzer.
 - Events, each On/Off with a play button: Direct messages, Channel messages (off by default), Mentions of me
@@ -638,7 +638,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 ## 0.4 Phase 5 (2026-12-03): messaging and radio
 
 ### DM auto-retry (src/ui/MSRetry.h, UITask::sendAttempt / checkTimeouts)
-- Settings > Messages and sounds > **Auto-retry DMs** (Direct message acks 1 or 2 is under Advanced) (default On, NVS `msui/dmretry`).
+- Settings > Messages, sounds > **Auto-retry DMs** (Direct message acks 1 or 2 is under Advanced) (default On, NVS `msui/dmretry`).
 - On (2.3, 2026-12-12): exactly the official MeshCore app's policy (v1.51) and the phone app's (`lib/chat/outbox.dart`):
   up to 8 tries. Tries 1-4 go the way MeshCore chooses (direct on the stored route, flood when there is none); before
   try 5 the route is forgotten once (`resetPathTo`, only when one is stored); tries 5-8 follow (floods unless a reply
@@ -701,7 +701,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 - Unit tests: `test/test_places` (distance, interval, home zone, millis wrap).
 
 ## Fewer things on a screen (2.4.4)
-- Settings: Phone and Wi-Fi, Radio, Messages and sounds, Screen, MeshSonar, Device, and Advanced (path hash size, repeat
+- Settings: Phone and Wi-Fi, Radio, "Messages, sounds", Screen, MeshSonar, Device, and Advanced (path hash size, repeat
   packets, direct message acks, receive gain, front-end amplifier, who gets telemetry, battery scale, touch, IO button,
   CardKB). Row ids and handlers are unchanged; which sections are open is kept in NVS `msui/stopen2`.
 - Drive settings: Upload now, Smart pinging, Home zone; timing, live upload, two-way check, exports and map layers are

@@ -38,7 +38,7 @@ namespace MSNetStats {
     uint8_t state;            // 0 none, 1 waiting for Wi-Fi, 2 checking, 3 done, 4 not on MeshSonar, 5 failed
     char verdict[12];         // healthy | attention | down | unknown
     char headline[112];
-    char fix[200];            // what to do about the worst finding ("" when nothing needs doing)
+    char fix[420];            // what to do about the worst finding ("" when nothing needs doing)
     uint32_t at;              // RTC (UTC) of the answer
     uint32_t seq;             // bumps on every change (the contact page redraws)
   };

@@ -31,7 +31,7 @@ newer, and a radio never sends `MSG_PUT_ACK` to a link that sent no `MSG_PUT_CTL
 | 6 | u8 | status (out): 0 sending, 1 sent by flood, 2 sent direct, 3 delivered, 4 failed, 5 heard repeated (channel) |
 | 7 | u8 | flags: bit 0 deleted on the radio, bit 1 sent by an app through this radio, bit 2 read on the radio, bit 3 the radio's clock was not trusted at `ts` |
 | 8 | i8 | snr4 |
-| 9 | u8 | hops; `0xFF` = direct or unknown |
+| 9 | u8 | in: hops; `0xFF` = direct or unknown. Channel out with status 5: how many repeats the radio heard (2.4.4; `0xFF` before that). Other out: `0xFF` |
 | 10 | 6 bytes | key: contact key prefix; channel: slot, then the first 5 bytes of SHA-256 over the 32-byte channel secret as MeshCore holds it (a 16-byte key is followed by 16 zero bytes); zeros = unknown |
 | 16 | u32 | ts: the radio's clock when it received the message or it was sent |
 | 20 | u32 | sender_ts: the timestamp in the packet (out: the timestamp it was sent with); 0 = unknown |

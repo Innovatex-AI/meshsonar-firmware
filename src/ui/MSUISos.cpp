@@ -118,7 +118,7 @@ void pick_target(bool then_send) {
     s_rows[n] = s_names[n]; s_row_ch[n] = i; n++;
   }
   if (!n) { toast("SOS", "No channels yet. Add a channel in Chats first.", -1); return; }
-  pickList("SOS goes to which channel?", s_rows, n, cur, then_send ? pick_done : [](int i) {
+  pickList("SOS channel", s_rows, n, cur, then_send ? pick_done : [](int i) {
     if (i < 0) return; s_ch = s_row_ch[i]; save(); update_tile();
   });
 }

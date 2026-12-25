@@ -92,7 +92,7 @@ void drive_coverage_loop(uint32_t now, bool drive_tab) {
 
 static uint32_t cv_grade_color(int snr4) { return snr4 >= 20 ? C_GOOD : snr4 >= -20 ? C_ACCENT : snr4 >= -48 ? C_BEACON : C_DANGER; }
 static const char* cv_grade(int snr4) {
-  return snr4 >= 20 ? "Good: strong and clear" : snr4 >= -20 ? "Fair: messages get through" : snr4 >= -48 ? "Weak: at the edge of coverage" : "Very weak";
+  return snr4 >= 20 ? "Good" : snr4 >= -20 ? "Fair" : snr4 >= -48 ? "Weak" : "Edge";
 }
 
 static void cv_build(lv_obj_t* parent) {
@@ -124,7 +124,7 @@ static void cv_build(lv_obj_t* parent) {
     lv_obj_add_flag(cv_bars[i], LV_OBJ_FLAG_HIDDEN);
   }
   y += CV_CHART_H + 2;
-  char cap[80]; snprintf(cap, sizeof(cap), "Last 10 minutes (%d to +%d dB)", CV_LO_DB, CV_HI_DB);
+  char cap[80]; snprintf(cap, sizeof(cap), "Last 10 min, %d to +%d dB", CV_LO_DB, CV_HI_DB);
   lv_obj_t* c = label(cv_panel, &ms_font_11, C_MUTED, cap);
   lv_obj_set_size(c, w - 16, l11); lv_label_set_long_mode(c, LV_LABEL_LONG_DOT);
   lv_obj_set_pos(c, 8, y);
@@ -152,7 +152,7 @@ static void cv_show(bool force) {
     snprintf(b, sizeof(b), "%s · %d a minute", cv_grade(best), n); lbl_set(cv_line, b);
   } else {
     lbl_set(cv_snr, "--"); lbl_color(cv_snr, C_MUTED); lbl_set(cv_rssi, "");
-    if (!MSUplink::tapOn()) lbl_set(cv_line, "Not listening (open the Drive tab)");
+    if (!MSUplink::tapOn()) lbl_set(cv_line, "Listens on the Map tab");
     else if (listened < CV_WIN) { snprintf(b, sizeof(b), "Listening... nothing heard yet (%d s)", listened * 5); lbl_set(cv_line, b); }
     else lbl_set(cv_line, "Nothing heard in the last minute");
   }
@@ -303,7 +303,7 @@ static void drive_sheet_fill() {
   lv_obj_set_style_pad_hor(sl, 8, 0);
   lv_obj_set_width(sl, SW - 16); lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
   if (st.skipped) {
-    snprintf(b, sizeof(b), "Smart pinging: %u flood%s saved in mapped spots", (unsigned)st.skipped, st.skipped == 1 ? "" : "s");
+    snprintf(b, sizeof(b), "Smart pinging: %u flood%s saved", (unsigned)st.skipped, st.skipped == 1 ? "" : "s");
     lv_obj_t* kl2 = label(d_list, &ms_font_11, C_MUTED, b);
     lv_obj_set_style_pad_hor(kl2, 8, 0); lv_obj_set_width(kl2, SW - 16); lv_label_set_long_mode(kl2, LV_LABEL_LONG_WRAP);
   }
@@ -1028,16 +1028,16 @@ static void stats_tick() {
   int k = 0; char t[128], tw[40], mi[16];
   if (an.best_run.ok && an.best_run.m >= 100) {
     fmt_mi(mi, sizeof(mi), (uint32_t)an.best_run.m); near_town(tw, sizeof(tw), an.best_run.lat, an.best_run.lon);
-    snprintf(t, sizeof(t), "Best stretch: %s, every ping heard (%d)%s", mi, an.best_run.pings, tw); lbl_set(in_l[k++], t);
+    snprintf(t, sizeof(t), "Longest stretch heard: %s, %d pings%s", mi, an.best_run.pings, tw); lbl_set(in_l[k++], t);
   }
   if (an.dead_run.ok && an.dead_run.m >= 100) {
     fmt_mi(mi, sizeof(mi), (uint32_t)an.dead_run.m); near_town(tw, sizeof(tw), an.dead_run.lat, an.dead_run.lon);
-    snprintf(t, sizeof(t), "Dead zone: %s, %d pings unheard%s", mi, an.dead_run.pings, tw); lbl_set(in_l[k++], t);
+    snprintf(t, sizeof(t), "Longest stretch not heard: %s, %d pings%s", mi, an.dead_run.pings, tw); lbl_set(in_l[k++], t);
   }
   MSDrive::Repeater top;
   if (st.pings >= 3 && MSDrive::repeaterAt(0, top)) {
     const char* nm = rpt_name(top.hex);
-    snprintf(t, sizeof(t), "Workhorse: %s carried %u%% of your pings", nm ? nm : top.hex, (unsigned)((top.count * 100 + st.pings / 2) / st.pings)); lbl_set(in_l[k++], t);
+    snprintf(t, sizeof(t), "Most used: %s, %u%% of your pings", nm ? nm : top.hex, (unsigned)((top.count * 100 + st.pings / 2) / st.pings)); lbl_set(in_l[k++], t);
   }
   if (st.tw_answered || (st.tw_asked_known && st.tw_asked)) {
     int o = st.tw_asked_known ? snprintf(t, sizeof(t), "Two-way: %u of %u answered", (unsigned)st.tw_answered, (unsigned)st.tw_asked)

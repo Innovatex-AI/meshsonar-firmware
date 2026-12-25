@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.5: every screen read again
+- Same words as MeshCore: "Zero-hop advert" and "Flood advert" instead of Announce, "path" instead of route, "RX boosted
+  gain", "1 ack" or "2 acks". Signal is Excellent, Good, Fair, Weak or Edge everywhere.
+- Sharing is On, Live or Off. On was called "Hand off": the app uploads, or the radio does every 15 minutes on Wi-Fi.
+- Text that was cut off now fits: radio stats, GPS, Sensors, Device info, chat titles, Updates. With large text, every
+  figure in those lists has its own line.
+- Radio and node: each value stands right under its name.
+- Sensors, GPS and Device info use the unit you chose for distances (°F, ft and mph, or °C, m and km/h), not both.
+- Shorter explanations on Radio, GPS, Sensors, Sounds, Noise floor, Updates and MeshSonar account.
+- Radio stats no longer has a second button to the Noise floor page. It is the tile above.
+
 ## 2.4.4: fewer things on a screen
 - On Home, the line under Nodes no longer ends in dots: when the name of the newest node does not fit, only its age shows.
 - Settings has six sections instead of nine: Phone and Wi-Fi, Radio, "Messages, sounds", Screen, MeshSonar, Device.

@@ -15,11 +15,12 @@
 #include <helpers/AdvertDataHelpers.h>
 #include "MSMapNet.h"
 #include "MSBand.h"
+#include "MSUnits.h"
 #include <Preferences.h>
 
 namespace MSUI {
 
-static const char* PTYPE[16] = { "Request", "Response", "Text", "ACK", "Announce", "Channel", "Chan data", "Anon req",
+static const char* PTYPE[16] = { "Request", "Response", "Text", "ACK", "Advert", "Channel", "Chan data", "Anon req",
                                  "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw" };
 static const char* ROUTE[4] = { "flood*", "flood", "direct", "direct*" };
 
@@ -29,7 +30,7 @@ static const char* L_ICON[L_COUNT] = {   // each tile's icon says what the tool 
   MSI_GPS, MSI_SENSORS, MSI_SONAR, MSI_WIFI, MSI_UPDATES, MSI_SETTINGS, MSI_ADVERT, MSI_FLOOD, MSI_POWER };
 static const char* L_NAME[L_COUNT] = {
   "Chats", "Contacts", "Map", "Discover", "Rx log", "Radio", "Radio stats", "GPS",
-  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Announce", "Announce (flood)", "Screen off" };   // app words (2.1.0)
+  "Sensors", "MeshSonar", "Wi-Fi", "Updates", "Settings", "Advert", "Flood advert", "Screen off" };   // app words (2.1.0)
 const char* launch_icon(int id) { return (id >= 0 && id < L_COUNT) ? L_ICON[id] : "?"; }
 const char* launch_name(int id) { return (id >= 0 && id < L_COUNT) ? L_NAME[id] : "?"; }
 
@@ -49,8 +50,8 @@ static void adv_close() { if (adv_pop) { lv_obj_delete(adv_pop); adv_pop = nullp
 static void adv_pick(lv_event_t* e) {
   int k = (int)(intptr_t) lv_event_get_user_data(e);
   adv_close();
-  if (k == 1) { MSCmd::advert(false); toast("Announce", "Sent to nodes in direct range (zero hop)", -1); }
-  else if (k == 2) { MSCmd::advert(true); toast("Announce", "Sent by flood across the mesh", -1); }
+  if (k == 1) { MSCmd::advert(false); toast("Zero-hop advert", "Sent to nodes in direct range", -1); }
+  else if (k == 2) { MSCmd::advert(true); toast("Flood advert", "Sent across the mesh", -1); }
 }
 static void adv_open() {
   adv_close();
@@ -61,10 +62,10 @@ static void adv_open() {
   lv_obj_t* c = box(adv_pop, SW - 40, LV_SIZE_CONTENT, C_SURF_HI, 12);
   lv_obj_center(c); lv_obj_set_style_pad_all(c, 8, 0);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  label(c, &ms_font_13, C_TEXT, "Announce your radio");
+  label(c, &ms_font_13, C_TEXT, "Send an advert");
   int bw = SW - 56;
-  button(c, bw, 38, C_ACCENT, C_ON_ACCENT, "Nearby (zero hop)", adv_pick, (void*)1);
-  button(c, bw, 38, C_SURF_HST, C_TEXT, "Whole mesh (flood)", adv_pick, (void*)2);
+  button(c, bw, 38, C_ACCENT, C_ON_ACCENT, "Zero-hop (direct range)", adv_pick, (void*)1);
+  button(c, bw, 38, C_SURF_HST, C_TEXT, "Flood (whole mesh)", adv_pick, (void*)2);
   button(c, bw, 34, C_SURF_HST, C_MUTED, "Cancel", adv_pick, (void*)0);
 }
 
@@ -90,7 +91,7 @@ void launch_go(int id) {
     case L_UPDATE: showPage(P_UPDATE); break;
     case L_SETTINGS: showPage(P_SETTINGS); break;
     case L_ADVERT: adv_open(); break;
-    case L_FLOOD: MSCmd::advert(true); toast("Announce", "Sent by flood across the mesh", -1); break;
+    case L_FLOOD: MSCmd::advert(true); toast("Flood advert", "Sent across the mesh", -1); break;
     case L_SCREEN_OFF: ui_sleep(); break;
   }
 }
@@ -124,7 +125,7 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       break;
     }
     case L_RADIO: snprintf(out, n, "%.3f MHz", pr->freq); break;
-    case L_STATS: { const MSCmd::Reply* r = MSCmd::lastRadio(); if (r) snprintf(out, n, "Noise %d", r->noise_floor); else snprintf(out, n, "Tap to read"); break; }
+    case L_STATS: snprintf(out, n, "Airtime, packets"); break;
     case L_GPS: {
       LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
       if (!pr->gps_enabled || !lp) snprintf(out, n, "Off");
@@ -134,13 +135,13 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
     }
     case L_SENSORS: {
       const MSSensorLog::Sample* sm = MSSensorLog::count() ? MSSensorLog::at(MSSensorLog::count() - 1) : nullptr;
-      if (sm && (sm->flags & MSSensorLog::F_TEMP)) snprintf(out, n, "%.1f C", sm->temp10 / 10.0f);
+      if (sm && (sm->flags & MSSensorLog::F_TEMP)) { float t = sm->temp10 / 10.0f; snprintf(out, n, "%.0f %s", MSUnits::metric() ? t : t * 9 / 5 + 32, MSUnits::metric() ? "°C" : "°F"); }
       else snprintf(out, n, "Readings");
       break;
     }
     case L_SONAR:
       if (MSUplink::shareMode() == MSUplink::SHARE_LIVE) { snprintf(out, n, "%s", MSUplink::mqttConnected() ? "Live" : "Live waiting"); *hot = MSUplink::mqttConnected(); }
-      else if (MSUplink::shareMode() == MSUplink::SHARE_HANDOFF) { snprintf(out, n, "Hand off"); *hot = true; }
+      else if (MSUplink::shareMode() == MSUplink::SHARE_HANDOFF) { snprintf(out, n, "On"); *hot = true; }
       else snprintf(out, n, "%s", MSUplink::captureOn() ? "Logging" : "Off");
       break;
     case L_WIFI:
@@ -153,7 +154,7 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
       else snprintf(out, n, "v" MS_FW_VERSION);
       break;
     case L_SETTINGS: snprintf(out, n, "All settings"); break;
-    case L_ADVERT: snprintf(out, n, "Nearby or mesh"); break;
+    case L_ADVERT: snprintf(out, n, "Zero-hop or flood"); break;
     case L_FLOOD: snprintf(out, n, "Whole mesh"); break;
     case L_SCREEN_OFF: snprintf(out, n, "Saves power"); break;
   }
@@ -207,11 +208,11 @@ static void tools_fill() {
   flex(tl_stats, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   fact_caption(tl_stats, "RADIO STATS");
   lv_obj_t* g = fact_grid(tl_stats, SW - 12);
-  ts_v[TS_NOISE] = fact(g, F_HALF, "Noise floor");   ts_v[TS_LAST] = fact(g, F_HALF, "Last packet");
+  ts_v[TS_NOISE] = fact(g, F_HALF, "Noise floor");   ts_v[TS_ERR] = fact(g, F_HALF, "Receive errors");
   ts_v[TS_TX] = fact(g, F_HALF, "TX airtime");       ts_v[TS_RX] = fact(g, F_HALF, "RX airtime");
-  ts_v[TS_RECV] = fact(g, F_WIDE, "Received (flood · direct)"); ts_v[TS_ERR] = fact(g, F_WIDE, "Receive errors");
-  ts_v[TS_SENT] = fact(g, F_WIDE, "Sent (flood · direct)");     ts_v[TS_BUDGET] = fact(g, F_WIDE, "TX budget");
-  button(tl_stats, SW - 12, 40, C_SURF_HST, C_TEXT, "Noise floor: last hour and 24 h", [](lv_event_t*) { rftools_open(0); }, nullptr);
+  ts_v[TS_LAST] = fact(g, F_FULL, "Last packet");
+  ts_v[TS_RECV] = fact(g, F_FULL, "Packets received"); ts_v[TS_SENT] = fact(g, F_FULL, "Packets sent");
+  ts_v[TS_BUDGET] = fact(g, F_FULL, "Transmit limit");
 }
 
 void refresh_tools() {
@@ -239,7 +240,7 @@ void refresh_tools() {
   } else for (int i = TS_NOISE; i <= TS_RX; i++) lbl_set(ts_v[i], "Asking...");
   float af = T->prefs()->airtime_factor;
   if (af > 0) snprintf(b, sizeof(b), "At most %.0f %% of the time", 100.0f / (1.0f + af));
-  else snprintf(b, sizeof(b), "No limit (airtime factor 0)");
+  else snprintf(b, sizeof(b), "None (airtime factor 0)");
   lbl_set(ts_v[TS_BUDGET], b);
   if (have_pk) {
     snprintf(b, sizeof(b), "%lu · %lu flood · %lu direct", (unsigned long)pk_rep.pk_recv, (unsigned long)pk_rep.pk_recv_flood, (unsigned long)pk_rep.pk_recv_direct); lbl_set(ts_v[TS_RECV], b);
@@ -250,13 +251,13 @@ void refresh_tools() {
 }
 
 // ------------------------------------------------------------------ Packets (RF monitor)
-// Header with the pause button; a row of filter chips with how many of each type were heard since start (All, Advert,
+// Header with the pause button; a row of filter chips with how many of each type were heard (All, Advert,
 // Text = direct and channel text, ACK, Path, Trace, Other), counted by a raw-packet listener; then the newest packets
 // (MSUplink's ring of 48, newest first), one dense two-line row each: type, route (flood / direct), hops and age on the
 // first line, SNR, RSSI, size and the last hop on the second. The rows are made once and only their text changes; the
 // page refreshes with the 2 s label refresh (and at once when a chip is tapped).
 enum { G_ALL, G_ADVERT, G_TEXT, G_ACK, G_PATH, G_TRACE, G_OTHER, G_COUNT };
-static const char* G_NAME[G_COUNT] = { "All", "Announce", "Text", "ACK", "Path", "Trace", "Other" };
+static const char* G_NAME[G_COUNT] = { "All", "Advert", "Text", "ACK", "Path", "Trace", "Other" };
 static volatile uint32_t rf_count[G_COUNT];
 static int rf_filter = G_ALL;
 static int pkt_group(int type) {
@@ -301,7 +302,7 @@ static void pa_row(lv_obj_t* c, const char* k, const char* v) {
   lv_obj_t* l = label(r, &ms_font_13, C_TEXT, v);
   lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
 }
-static const char* PA_TYPE[16] = { "Request", "Response", "Direct message", "Acknowledgement", "Announce", "Group text",
+static const char* PA_TYPE[16] = { "Request", "Response", "Direct message", "Acknowledgement", "Advert", "Group text",
   "Group data", "Anonymous request", "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw custom" };
 static const char* PA_ROUTE[4] = { "Flood with transport codes", "Flood", "Direct", "Direct with transport codes" };
 static void pa_show() {
@@ -348,7 +349,7 @@ static void pa_show() {
     char key[16]; snprintf(key, sizeof(key), "%02X%02X%02X%02X%02X%02X", pk.payload[0], pk.payload[1], pk.payload[2], pk.payload[3], pk.payload[4], pk.payload[5]);
     int k = snprintf(v, sizeof(v), "%s · %s · key %s", ap.hasName() ? ap.getName() : "(no name)", KIND[kd], key);
     if (ap.hasLatLon()) snprintf(v + k, sizeof(v) - k, "\nPosition %.5f, %.5f", ap.getLat(), ap.getLon());
-    pa_row(c, "Announce", v);
+    pa_row(c, "Advert", v);
   } else if (type == PAYLOAD_TYPE_GRP_TXT && pk.payload_len > PATH_HASH_SIZE + CIPHER_MAC_SIZE) {
     bool shown = false;
     for (int i = 0; i < MAX_GROUP_CHANNELS && !shown; i++) {
@@ -462,7 +463,7 @@ void refresh_rfmon() {
     lv_obj_set_style_bg_color(rf_chip[g], C(on ? C_ACCENT : C_SURF_HI), 0);
     lbl_color(l, on ? C_ON_ACCENT : (g == G_ALL ? C_TEXT : group_color(g)));
   }
-  snprintf(b, sizeof(b), "%s%lu heard since start%s", rf_paused ? "Paused · " : "", (unsigned long)MSUplink::packetsSeen(),
+  snprintf(b, sizeof(b), "%s%lu heard%s", rf_paused ? "Paused · " : "", (unsigned long)MSUplink::packetsSeen(),
            MSUplink::captureOn() ? "" : " · logging off");
   lbl_set(rf_sub, b);
   if (rf_paused) return;   // the list stays as it is (counts keep going)
@@ -511,7 +512,7 @@ static void rd_load() {
   rd_loaded = true;
 }
 static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; settings_return = -1; nav_back(); }
-static void name_done(const char* n) { if (*n) { MSCmd::setName(n); toast("Name", "Saved. Announce your radio so others see it.", -1); } }
+static void name_done(const char* n) { if (*n) { MSCmd::setName(n); toast("Name", "Saved. Send an advert so others see it.", -1); } }
 static void freq_done(const char* t) { float f = atof(t); if (f >= 150 && f <= 2500) { e_freq = f; refresh_radio(); } else toast("Frequency", "Enter MHz, e.g. 910.525", -1); }
 
 static void step_cb(lv_event_t* e) {
@@ -686,14 +687,14 @@ static lv_obj_t* stepper(lv_obj_t* parent, const char* cap, int minus_id, int pl
   bool narrow = SW < 300;
   lv_obj_t* r = box(parent, SW - 12, narrow ? 48 : 36, NONE);
   lv_obj_t* l = label(r, narrow ? &ms_font_11 : &ms_font_13, C_MUTED, cap);
-  if (narrow) { lv_obj_align(l, LV_ALIGN_TOP_LEFT, 4, 0); }
+  if (narrow) { lv_obj_align(l, LV_ALIGN_TOP_LEFT, 4, 5); }
   else lv_obj_align(l, LV_ALIGN_LEFT_MID, 4, 0);
   lv_obj_t* m = button(r, 40, 32, C_SURF_HI, C_TEXT, LV_SYMBOL_MINUS, step_cb, (void*)(intptr_t)minus_id);
   lv_obj_align(m, LV_ALIGN_RIGHT_MID, -50, 0);
   lv_obj_t* p = button(r, 40, 32, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, step_cb, (void*)(intptr_t)plus_id);
   lv_obj_align(p, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_t* v = label(r, &ms_font_15b, C_TEXT, "");
-  if (narrow) lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 4, -2);
+  if (narrow) lv_obj_align(v, LV_ALIGN_TOP_LEFT, 4, 4 + lv_font_get_line_height(&ms_font_11));   // right under its name
   else lv_obj_align(v, LV_ALIGN_RIGHT_MID, -98, 0);
   return v;
 }
@@ -731,7 +732,7 @@ void build_radio() {
   lv_obj_set_width(rd_tx_note, SW - 12); lv_label_set_long_mode(rd_tx_note, LV_LABEL_LONG_WRAP);
   lv_obj_t* ap = button(body, SW - 12, 38, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_SAVE "  Save radio settings", apply_cb, nullptr);
   (void)ap;
-  rd_note = label(body, &ms_font_11, C_MUTED, "Tap the frequency to type it. Save checks the settings fit the US band (902-928 MHz), applies them and asks you to keep them: no answer in 60 s puts the old ones back. Every node you talk to needs the same frequency, bandwidth, SF and CR.");
+  rd_note = label(body, &ms_font_11, C_MUTED, "Tap the frequency to type it. After Save, confirm within 60 s or the old settings come back. Everyone you talk to needs the same frequency, bandwidth, SF and CR.");
   lv_obj_set_width(rd_note, SW - 12);
   lv_label_set_long_mode(rd_note, LV_LABEL_LONG_WRAP);
   rd_vals = nullptr;

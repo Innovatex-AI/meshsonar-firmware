@@ -217,8 +217,7 @@ void refresh_notify(bool lists) {
   lv_label_set_text_fmt(nv[11], "%02u:%02u", quiet_end / 60, quiet_end % 60);
   const char* st = !quiet_on ? "" : (!clock_set() ? "\nThe clock is not set, so quiet hours cannot start yet." :
                                      (notify_quiet_now() ? "\nQuiet now." : "\nNot quiet now."));
-  lv_label_set_text_fmt(nt_note, "Quiet hours: no sounds or flashes, and new messages do not turn the screen on (local time).%s\n"
-                        "A muted chat never makes a sound. The %s button plays an event.%s", st, LV_SYMBOL_PLAY,
+  lv_label_set_text_fmt(nt_note, "Quiet hours: no sounds, flashes or screen for new messages.%s\n%s plays the sound.%s", st, LV_SYMBOL_PLAY,
                         buzzer_usable() ? "" : "\nNo buzzer: events flash the screen instead.");
 }
 

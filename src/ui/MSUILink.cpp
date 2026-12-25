@@ -194,7 +194,7 @@ static void build_qr(lv_obj_t* body) {
   flex(col, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   label(col, &ms_font_11, C_MUTED, "This radio's code");
   label(col, &ms_font_22c, C_TEXT, code);
-  wrap_label(col, &ms_font_11, C_MUTED, "Scan to open meshsonar.com/me/observers. Accept the offer from the radio whose key starts with this code.", tw);
+  wrap_label(col, &ms_font_11, C_MUTED, "Scan this, sign in, then accept the radio with this code.", tw);
 }
 
 static int state_sig() { return (MSUplink::linked() ? 1 : 0) | (lk_mode << 1) | (MSUplink::shareOn() ? 4 : 0) | (portrait() ? 8 : 0); }
@@ -207,7 +207,7 @@ static void rebuild() {
     load_picks();
     wrap_label(lk_body, &ms_font_13, C_TEXT, "Which radio is yours? The one your phone uses with the MeshSonar app.", SW - 20);
     if (npicks == 0) {
-      wrap_label(lk_body, &ms_font_13, C_MUTED, "No companion radios heard yet. Announce your radio, or go back and type its key.", SW - 20);
+      wrap_label(lk_body, &ms_font_13, C_MUTED, "No companion radios heard yet. Send an advert from it, or go back and type its key.", SW - 20);
       return;
     }
     for (int i = 0; i < npicks; i++) {

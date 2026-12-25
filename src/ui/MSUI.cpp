@@ -201,7 +201,7 @@ lv_obj_t* fact_grid(lv_obj_t* parent, int w) {
 }
 lv_obj_t* fact(lv_obj_t* grid, int span, const char* key) {
   int gw = (int)(intptr_t) lv_obj_get_user_data(grid);
-  bool full = span == F_FULL || (span == F_WIDE && portrait());
+  bool full = font_large || span == F_FULL || (span == F_WIDE && portrait());
   int w = full ? gw : (gw - FACT_GAP) / 2;
   int lk = lv_font_get_line_height(&ms_font_11), lv = lv_font_get_line_height(&ms_font_13);
   bool wide = full && portrait();   // a long value on an upright screen takes a second line instead of dots
@@ -1669,7 +1669,7 @@ static void build_info() {
   fact_caption(body, "CONNECTIONS");
   g = fact_grid(body, iw);
   i_v[I_BLE] = fact(g, F_WIDE, "Bluetooth");           i_v[I_APP] = fact(g, F_HALF, "Phone app");
-  i_v[I_WIFI] = fact(g, F_WIDE, "Wi-Fi");              i_v[I_IP] = fact(g, F_HALF, "IP address");
+  i_v[I_WIFI] = fact(g, F_FULL, "Wi-Fi");              i_v[I_IP] = fact(g, F_FULL, "IP address");
   i_v[I_WEB] = fact(g, F_FULL, "Web page (upload code)");
   i_v[I_UPLINK] = fact(g, F_WIDE, "MeshSonar upload"); i_v[I_OWNER] = fact(g, F_WIDE, "Account");
   i_v[I_DRIVEKEY] = fact(g, F_FULL, "Drive upload (driver key)");
@@ -1679,11 +1679,11 @@ static void build_info() {
   i_v[I_RAM] = fact(g, F_WIDE, "RAM free · largest"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
   i_v[I_FLASH] = fact(g, F_WIDE, "Storage"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
-  i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temperature");
-  i_v[I_RESTART] = fact(g, F_WIDE, "Last restart");    i_v[I_LOOP] = fact(g, F_WIDE, "Slowest update");
+  i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temp");
+  i_v[I_RESTART] = fact(g, F_FULL, "Last restart");    i_v[I_LOOP] = fact(g, F_FULL, "Slowest screen update");
   fact_caption(body, "CONTACTS AND MESSAGES");
   g = fact_grid(body, iw);
-  i_v[I_CONTACTS] = fact(g, F_HALF, "Contacts");       i_v[I_HEARD1H] = fact(g, F_HALF, "Heard recently");
+  i_v[I_CONTACTS] = fact(g, F_HALF, "Contacts");       i_v[I_HEARD1H] = fact(g, F_HALF, "Heard in 1 h");
   i_v[I_MSGS] = fact(g, F_HALF, "Messages stored");    i_v[I_UNREAD] = fact(g, F_HALF, "Unread");
 }
 
@@ -1743,7 +1743,7 @@ static void refresh_info() {
   fact_set(i_v[I_DRIVEKEY], b);
   lbl_color(i_v[I_DRIVEKEY], us.key == MSDrive::KEY_BAD ? C_DANGER : C_TEXT);
   // device
-  snprintf(b, sizeof(b), "%s · front end %s", MSBoard::caps().model, MSBoard::femName()); fact_set(i_v[I_BOARD], b);
+  snprintf(b, sizeof(b), "%s · %s", MSBoard::caps().model, MSBoard::femName()); fact_set(i_v[I_BOARD], b);
   if (MSBoard::lastWasCrash() && MSBoard::lastCrashNote()[0]) snprintf(b, sizeof(b), "%s · was on %s", MSBoard::resetReason(), MSBoard::lastCrashNote());
   else snprintf(b, sizeof(b), "%s", MSBoard::resetReason());
   fact_set(i_v[I_RESTART], b); lbl_color(i_v[I_RESTART], MSBoard::lastWasCrash() ? C_DANGER : C_TEXT);
@@ -1767,7 +1767,7 @@ static void refresh_info() {
   if (!fs_at || now - fs_at > 10000) {   // filesystem info: every 10 s, not every refresh
     fs_at = now ? now : 1;
     size_t tot = SPIFFS.totalBytes(), used = SPIFFS.usedBytes();
-    if (tot) { fmt_kb(x, sizeof(x), used); fmt_kb(y, sizeof(y), tot); snprintf(fs_txt, sizeof(fs_txt), "%s of %s used", x, y); }
+    if (tot) { fmt_kb(x, sizeof(x), used); fmt_kb(y, sizeof(y), tot); snprintf(fs_txt, sizeof(fs_txt), "%s of %s", x, y); }
     else snprintf(fs_txt, sizeof(fs_txt), "Not mounted");
   }
   fact_set(i_v[I_FLASH], fs_txt);
@@ -1777,7 +1777,7 @@ static void refresh_info() {
   if (TOUCH.isOk()) snprintf(b, sizeof(b), "OK · sensitivity %s", SENS[TOUCH.sensitivity() % 3]);
   fact_set(i_v[I_TOUCH], b);
   fact_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
-  snprintf(b, sizeof(b), "%.1f C (not air)", temperatureRead()); fact_set(i_v[I_TEMP], b);
+  snprintf(b, sizeof(b), "%.0f %s", MSUnits::metric() ? temperatureRead() : temperatureRead() * 9 / 5 + 32, MSUnits::metric() ? "°C" : "°F"); fact_set(i_v[I_TEMP], b);
   snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); fact_set(i_v[I_ROT], b);
   // contacts and messages
   snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); fact_set(i_v[I_CONTACTS], b);
@@ -1789,7 +1789,7 @@ static void refresh_info() {
     int n = hb ? T->getRecentlyHeard(hb, 16) : 0, h1 = 0;
     uint32_t t = rtc_clock.getCurrentTime();
     for (int i = 0; i < n; i++) if (hb[i].recv_timestamp && t - hb[i].recv_timestamp < 3600) h1++;
-    snprintf(b, sizeof(b), "%d in the last hour", h1); fact_set(i_v[I_HEARD1H], b); }
+    snprintf(b, sizeof(b), "%d", h1); fact_set(i_v[I_HEARD1H], b); }
 }
 
 // Wi-Fi page: MSUIWifi.cpp (build_wifi, refresh_wifi)
@@ -1798,11 +1798,14 @@ static void refresh_info() {
 static lv_obj_t *s_sw_lbl[3], *s_sw_sub[3], *s_state, *s_stat[8], *s_bars[24], *s_chart_cap;
 static lv_obj_t *s_brk_lbl[2], *s_brk_sub[2];   // "Also share with" (MSBrokers slots)
 
+// The sharing choice in plain words: On = through the phone app, or every 15 min on Wi-Fi (MSUplink calls it hand off)
+const char* share_word() { uint8_t m = MSUplink::shareMode(); return m == MSUplink::SHARE_LIVE ? "Live" : m == MSUplink::SHARE_HANDOFF ? "On" : "Off"; }
+
 static void sonar_back(lv_event_t* e) { (void)e; if (settings_return == P_SONAR) settings_return = -1; nav_back(); }
 static void sonar_toggle(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i == 0) MSUplink::setCapture(!MSUplink::captureOn());
-  if (i == 1) {   // Hand off -> Live -> Off -> Hand off
+  if (i == 1) {   // On (hand off) -> Live -> Off -> On
     uint8_t m = MSUplink::shareMode();
     MSUplink::setShareMode(m == MSUplink::SHARE_HANDOFF ? MSUplink::SHARE_LIVE : m == MSUplink::SHARE_LIVE ? MSUplink::SHARE_OFF : MSUplink::SHARE_HANDOFF);
   }
@@ -1817,7 +1820,7 @@ static void build_sonar() {
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 6, 0);
-  static const char* titles[3] = { "Log packets heard", "Share packets", "GPS track" };
+  static const char* titles[3] = { "Log packets", "Share packets", "GPS track" };
   // Share packets and the numbers people look at; the rest is under Advanced (2.4.4)
   lv_obj_t* top = box(body, SW - 12, LV_SIZE_CONTENT, NONE), *adv;
   flex(top, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -1896,13 +1899,13 @@ static void refresh_sonar() {
     lv_obj_set_style_text_color(s_brk_sub[i], C(MSBrokers::slotConnected(i) ? C_GOOD : C_MUTED), 0);
   }
   bool on[3] = { MSUplink::captureOn(), MSUplink::shareOn(), MSUplink::wardriveOn() };
-  const char* subs[3] = { "Kept on the radio", MSUplink::mqttConnected() ? "Connected" : MSUplink::shareOn() ? MSUplink::shareMode() == MSUplink::SHARE_HANDOFF ? "Through the app" : "Not connected now" : "Off", "A point every 15 s" };
+  const char* subs[3] = { "Kept on the radio", MSUplink::mqttConnected() ? "Connected" : MSUplink::shareOn() ? MSUplink::shareMode() == MSUplink::SHARE_HANDOFF ? "By app or Wi-Fi" : "Not connected now" : "Off", "A point every 15 s" };
   for (int i = 0; i < 3; i++) {
     lv_label_set_text(s_sw_sub[i], subs[i]);
     lv_obj_t* pill = lv_obj_get_child(lv_obj_get_parent(s_sw_lbl[i]), 2);
     lv_obj_set_style_bg_color(pill, C(on[i] ? C_ACCENT : C_SURF_HI), 0);
     lv_obj_t* pl = lv_obj_get_child(pill, 0);
-    lv_label_set_text(pl, i == 1 ? MSUplink::shareModeName(MSUplink::shareMode()) : on[i] ? "On" : "Off");
+    lv_label_set_text(pl, i == 1 ? share_word() : on[i] ? "On" : "Off");
     lv_obj_set_style_text_color(pl, C(on[i] ? C_ON_ACCENT : C_MUTED), 0);
   }
   MSUplink::Stats st; MSUplink::getStats(st);
@@ -2109,7 +2112,7 @@ static void button_back() { nav_back(); }
 static uint32_t btn_tap_pending = 0;
 static void button_double() {
   if (btn_double_action == 1) sleep_screen(true);
-  else if (btn_double_action == 2) { T->sendAdvert(); toast("Announce", "Sent", -1); }
+  else if (btn_double_action == 2) { T->sendAdvert(); toast("Zero-hop advert", "Sent to nodes in direct range", -1); }
 }
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;

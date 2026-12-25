@@ -644,6 +644,13 @@ void chats_release() {
     lv_obj_clean(t_list);
   }
 }
+// a message that came while nobody was at the radio is read at the next touch on its chat
+void thread_read_loop() {
+  static uint32_t at = 0;
+  if (cur_page != P_THREAD || millis() - at < 500) return;
+  at = millis();
+  if (person_here() && T->unreadFor(t_kind, t_key) > 0) T->markRead(t_kind, t_key);
+}
 static void window_move(bool older) {   // drawn after the event, which belongs to a button in the list
   int step = t_win - (T_WINDOW - T_STEP);
   t_newer += older ? step : -step;
@@ -711,7 +718,7 @@ void refresh_thread() {
   bool need_login = room && !MSCmd::loggedIn(t_key);
   if (need_login) lv_obj_remove_flag(t_login, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
 
-  T->markRead(t_kind, t_key);
+  if (person_here()) T->markRead(t_kind, t_key);   // nobody there: it stays unread here and on the phone (thread_read_loop)
   // where the reader is: at the newest message (follow new ones) or scrolled back (stay there)
   bool freed = lv_obj_get_child_count(t_list) == 0;   // the page was left: the place was kept in t_left_*
   bool at_bottom = !t_to_top && (t_to_bottom || (freed ? t_left_bottom : lv_obj_get_scroll_bottom(t_list) <= 8));

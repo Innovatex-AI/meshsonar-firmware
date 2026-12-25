@@ -1,6 +1,7 @@
 // MeshSonar touch UI (LVGL 9). Screens follow the MeshSonar Firmware mockups. Works in all four orientations:
 // LVGL rotates the frame in software and maps touches through the same rotation, so touch always follows the UI.
 #include "MSUIPriv.h"
+#include "MSPresence.h"
 #include "MSUnits.h"
 #include "MSIcons.h"
 #include "MSCmd.h"
@@ -61,6 +62,7 @@ static int inj_x2 = -1, inj_y2 = -1; static uint32_t inj_start = 0, inj_len = 1;
 static bool touch_log = false;
 static bool finger_down = false;
 static uint32_t last_touch_ms = 0;
+static uint32_t last_person_ms = 0;   // last touch, key or button press that did something (MSPresence.h)
 
 // touch calibration was removed in 0.3 (the mapping is fixed, MSTouch::map); kept false so the guards below stay simple
 static const bool calibrating = false;
@@ -68,6 +70,7 @@ static const bool calibrating = false;
 // screen power
 uint32_t last_activity = 0;
 static bool screen_off = false;
+bool person_here() { return MSPresence::here(!screen_off, millis(), last_person_ms); }
 
 // ---- UI objects (rebuilt on rotation) ----
 lv_obj_t* scr;
@@ -495,7 +498,7 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     data->point.x = bx; data->point.y = by;
     if (screen_off && wake_button_only) { data->state = LV_INDEV_STATE_RELEASED; return; }
     data->state = LV_INDEV_STATE_PRESSED;
-    wake();
+    wake(); last_person_ms = millis() | 1;
     return;
   }
   if (inj_x >= 0) { inj_x = -1; data->state = LV_INDEV_STATE_RELEASED; return; }
@@ -521,7 +524,7 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   if (down) {
     last_touch_ms = millis();
     bool was_off = screen_off;
-    if (!was_off || !wake_button_only) wake();   // Button only: a brush over a dark screen or the dim clock does nothing
+    if (!was_off || !wake_button_only) { wake(); last_person_ms = millis() | 1; }   // Button only: a brush over a dark screen or the dim clock does nothing
     // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
     // held past one read pressed whatever was under it once the screen lit)
     if (was_off) wake_swallow = true;
@@ -2128,7 +2131,7 @@ static void button_double() {
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
-  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); }
+  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); last_person_ms = now | 1; }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
     if (!lock_active()) { compose_close(); showPage(P_CHATS); }
@@ -2146,7 +2149,7 @@ static void button_poll(uint32_t now) {
 // hardware keyboard (CardKB codes: Enter 0x0D, Esc 0x1B, Backspace 0x08, Delete 0x7F, arrows 0xB4 left 0xB5 up
 // 0xB6 down 0xB7 right). Typing into the compose / prompt field; Enter = send or OK, Esc = cancel (or back).
 bool keyInput(uint8_t c) {
-  last_activity = millis();
+  last_activity = millis(); last_person_ms = last_activity | 1;
   if (screen_off) { wake(); return true; }
   if (calibrating) return false;
   if (yn_ov) { if (c == 0x0D) yn_close(true); else if (c == 0x1B) yn_close(false); return true; }

@@ -2080,7 +2080,11 @@ void begin(UITask* task, MSDisplay* display) {
   lv_indev_set_scroll_limit(indev, 20);
   lv_indev_set_long_press_time(indev, 500);
   lv_timer_set_period(lv_indev_get_read_timer(indev), 15);
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  TOUCH.startTask(20);   // Kit V2 (V4-R8): the rate found good on Greg's R8 (2026-11-28) and used by Meshtastic. The 10 ms came later, from the V4's panel
+#else
   TOUCH.startTask(10);
+#endif
 
   int start_rot = rot; rot = -1;
   static const lv_display_rotation_t R[4] = { LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270 };

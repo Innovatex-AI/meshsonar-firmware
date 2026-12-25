@@ -64,8 +64,8 @@ BOARDS = [
         "key": "r8", "slug": "heltec-v4-r8-touch", "env": "meshsonar_heltec_v4_r8_touch", "marker": "heltec_v4_r8_touch",
         "name": "Heltec V4-R8 + Expansion Kit V2",
         "hw": "Heltec WiFi LoRa 32 V4-R8 (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM) in the Expansion Kit V2 (2.8\" touch, microSD, GNSS, buzzer).",
-        "untested": True,   # same code as the V4, but it has not run on an R8 yet
-        "note": "Built from the same code as the V4 release, but not yet tested on an R8. Coming from 0.3.1? Update once over USB from this page (new flash layout).",
+        "untested": True,   # there is no R8 here to test on
+        "note": "The same code as the V4 release, with the R8's own pins, GPS and touch settings. This version has not run on an R8 yet. Coming from 0.3.1? Update once over USB from this page (new flash layout).",
     },
 ]
 

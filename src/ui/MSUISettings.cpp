@@ -946,7 +946,7 @@ void refresh_settings() {
   sv(34, theme_name(theme_id));
   sv(19, screensaver_on ? "Dim clock" : "Turns off");
   if (clock_set()) {
-    char c[8]; fmt_clock(c, sizeof(c), rtc_clock.getCurrentTime());
+    char c[12]; fmt_clock_ampm(c, sizeof(c), rtc_clock.getCurrentTime());
     svf(20, "%s · %s", c, clock_source());
     lbl_color(st_val[20], C_ACCENT);
   } else {
@@ -1108,7 +1108,7 @@ void refresh_gps() {
     sp_ms = 0;
     lbl_set(gp_lat, "-"); lbl_set(gp_lon, "-"); lbl_set(gp_alt, "-"); lbl_set(gp_speed, "-"); lbl_set(gp_head, "-"); lbl_set(gp_time, "-");
   }
-  if (clock_set()) { char c[8]; fmt_clock(c, sizeof(c), rtc_clock.getCurrentTime()); snprintf(b, sizeof(b), "%s · %s", c, clock_source()); lbl_set(gp_clock, b); lbl_color(gp_clock, C_TEXT); }
+  if (clock_set()) { char c[12]; fmt_clock_ampm(c, sizeof(c), rtc_clock.getCurrentTime()); snprintf(b, sizeof(b), "%s · %s", c, clock_source()); lbl_set(gp_clock, b); lbl_color(gp_clock, C_TEXT); }
   else { lbl_set(gp_clock, "Not set"); lbl_color(gp_clock, C_DANGER); }
   lbl_set(gp_share, np->advert_loc_policy ? "Shared" : "Hidden");
   lbl_color(gp_share, np->advert_loc_policy ? C_ACCENT : C_TEXT);
@@ -1215,6 +1215,7 @@ void refresh_sensors() {
             if (la == 0 && lo == 0) { sn_name_ch(nm, sizeof(nm), "Position", ch); sn_put(nm, "No GPS fix yet"); break; }
             sn_name_ch(nm, sizeof(nm), "Latitude", ch); snprintf(v, sizeof(v), "%.5f", la); sn_put(nm, v);
             sn_name_ch(nm, sizeof(nm), "Longitude", ch); snprintf(v, sizeof(v), "%.5f", lo); sn_put(nm, v);
+            if (al == 0) break;   // no fix since the start: the saved position has no altitude
             sn_name_ch(nm, sizeof(nm), "GPS altitude", ch); sn_alt(v, sizeof(v), al); sn_put(nm, v);
             break; }
           default: rd.skipData(type); sn_name_ch(nm, sizeof(nm), "Reading", ch); snprintf(v, sizeof(v), "type %u", type); sn_put(nm, v); break;

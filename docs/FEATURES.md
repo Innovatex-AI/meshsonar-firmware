@@ -15,7 +15,7 @@
   volume = duty (Quiet / Medium / Loud), patterns stepped by an esp_timer (non-blocking). Built only with
   `-D MS_PIN_BUZZER=6` (platformio.ini). The macro is not `PIN_BUZZER` because MeshCore's `AbstractUITask.h` then pulls
   in its own RTTTL buzzer helper and library.
-- A plug-in buzzer cannot be detected electrically, so Settings > Sounds and quiet hours has "Buzzer: Fitted / Not
+- A plug-in buzzer cannot be detected electrically, so Settings > Messages, sounds > Sounds and quiet hours has "Buzzer: Fitted / Not
   fitted". Not fitted (or a build without the pin): every event flashes the screen instead (wakes it, coloured
   flashes). "Flash the screen" can also be on together with the buzzer.
 - Events, each On/Off with a play button: Direct messages, Channel messages (off by default), Mentions of me
@@ -56,7 +56,7 @@
   When the clock is not set, the compose screen warns "Clock not set: wrong send time".
 
 ### Battery
-- Battery % uses a calibrated scale: Settings > Battery > Empty at / Full at (mV), and "Calibrate full" (uses the
+- Battery % uses a calibrated scale: Settings > Advanced > Battery empty at / Full at (mV), and "Calibrate full" (uses the
   reading now as 100 %, 3.80-4.45 V accepted). Defaults 3.30 V / 4.15 V.
 
 ### Radio receive
@@ -66,8 +66,11 @@
   changeable when the board's front end has no controllable LNA (`loRaFEMControl.isLnaCanControl()`).
 
 ### IO button
-- Tap = back, hold 1 s = Home (unchanged). Double tap (Settings): Nothing / Screen off / Send advert. With an action
+- Tap = back, hold 1 s = Home (unchanged). Settings > Screen > Press the button twice: Nothing / Screen off / Announce. With an action
   set, a single tap waits 350 ms for a second one.
+- Settings > Screen > Wake the screen with: Touch or button (default) / Button only (NVS `msui/wakebtn`). With Button only a
+  touch on a dark screen or on the dim clock does nothing, and one press of the button wakes it. A new message still
+  lights the screen (except in quiet hours).
 
 ### Serial console (testing)
 - `beep dm|channel|mention|ack|fail|lowbatt` plays that notification (ignores quiet hours); `beep 2000 300` raw tone;
@@ -159,7 +162,7 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
   formatDiagnostics`: `fa:` ms since the last valid GGA/RMC, `na:` since the last good NMEA sentence, `ub:` bytes);
   another provider shows "-".
 - **Sensors**: one row per reading, name and value with unit (portrait: name above the value): Battery (V and % on the
-  Settings > Battery scale), every reading MeshCore's sensor manager gives (the ones others can request as telemetry;
+  Settings > Advanced > Battery scale), every reading MeshCore's sensor manager gives (the ones others can request as telemetry;
   position as latitude / longitude / altitude rows; channel shown when not 1), and, when there is no temperature sensor,
   "Chip temperature (not air)" from the ESP32-S3. Read when the page opens and every 10 s; the footer says how long ago.
 - **Packets**: filter chips under the header with how many of each type were heard since start: All, Advert, Text
@@ -592,7 +595,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
   "Export drives" row that opens it for 10 minutes when Wi-Fi is up.
 ## 0.4 Phase 7 (2026-12-03): themes, keyboard accuracy, safety, backup
 
-### Themes (Settings > Screen and text > Theme; src/ui/MSThemePal.h, MSTheme.cpp)
+### Themes (Settings > Screen > Theme; src/ui/MSThemePal.h, MSTheme.cpp)
 - **Dark** (default, the app's palette, unchanged), **Amber night** (amber and red on black, no blue at all, the map
   recoloured to amber of the same brightness: keeps night vision while driving), **High contrast** (white on black, cyan
   accent, 2 px white outlines on cards, buttons and keys: bright sun). Saved in NVS `msui/theme`; switching rebuilds every
@@ -638,7 +641,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 ## 0.4 Phase 5 (2026-12-03): messaging and radio
 
 ### DM auto-retry (src/ui/MSRetry.h, UITask::sendAttempt / checkTimeouts)
-- Settings > Direct messages > **Auto-retry DMs** (with Direct message acks 1 or 2, the name the app uses) (default On, NVS `msui/dmretry`).
+- Settings > Messages, sounds > **Auto-retry DMs** (Direct message acks 1 or 2 is under Advanced) (default On, NVS `msui/dmretry`).
 - On (2.3, 2026-12-12): exactly the official MeshCore app's policy (v1.51) and the phone app's (`lib/chat/outbox.dart`):
   up to 8 tries. Tries 1-4 go the way MeshCore chooses (direct on the stored route, flood when there is none); before
   try 5 the route is forgotten once (`resetPathTo`, only when one is stored); tries 5-8 follow (floods unless a reply
@@ -699,3 +702,14 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 - Every 5 s the UI loop checks `MSBeacon::should_send`: a GPS fix, outside the Drive home zone (Drive settings), at least 5 minutes since the last one, and moved the chosen distance from where the last one was sent (the first fix only sets the start point). Then the normal self advert is sent zero-hop (`MSCmd::advert(false)`, the same call as the Advert tile's "Nearby"): nearby radios only, no mesh-wide flood every few minutes.
 - Nothing is sent while Privacy > "Position in my adverts" is Hidden; turning the row on while it is Hidden shows a toast saying so.
 - Unit tests: `test/test_places` (distance, interval, home zone, millis wrap).
+
+## Fewer things on a screen (2.4.4)
+- Settings: Phone and Wi-Fi, Radio, "Messages, sounds", Screen, MeshSonar, Device, and Advanced (path hash size, repeat
+  packets, direct message acks, receive gain, front-end amplifier, who gets telemetry, battery scale, touch,
+  CardKB). Row ids and handlers are unchanged; which sections are open is kept in NVS `msui/stopen2`.
+- Drive settings: Upload now, Smart pinging, Home zone; timing, live upload, two-way check, exports and map layers are
+  under Advanced. Map layers: Coverage, Repeaters, Contacts, Drive trail, Follow me; Look has the map, icon and name
+  choices. The region and its data are only in Settings > MeshSonar.
+- Device info opens with name, key, firmware, battery and uptime; the rest is under Technical. MeshSonar sharing: Share
+  packets, four figures and the chart; logging, GPS track and other analyzers are under Advanced.
+- Contact and repeater page: at most five actions, then Admin commands (admins only) and More.

@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.4.4: fewer things on a screen
+- On Home, the line under Nodes no longer ends in dots: when the name of the newest node does not fit, only its age shows.
+- Settings has six sections instead of nine: Phone and Wi-Fi, Radio, "Messages, sounds", Screen, MeshSonar, Device.
+  Fourteen settings most people never touch are under Advanced at the end. No setting is gone.
+- Drive settings, map layers, Device info, MeshSonar sharing and the page of a contact or repeater open with the few
+  things you use. The rest is one tap away, under Advanced, Look, Technical, Admin commands or More.
+- The buttons on a contact or repeater page no longer lose the ends of their names when the screen is held sideways.
+- The check-up of a repeater comes below its buttons, so nothing moves under your finger. What to do about it is under More.
+- Without a GPS fix, sharing stays connected and sends the radio's battery and uptime from its last position. Before, it
+  dropped the connection after every packet indoors, and the website kept an old battery value.
+- Answers to commands sent from the phone no longer fill the chats on the radio. They go to the app, as before.
+- In Settings, the setting you pressed stays in the middle of the screen when the screen turns or is redrawn. On a radio
+  without a motion sensor you can turn it all the way round without moving your finger. The quick panel stays open too.
+- Close and back buttons at the top left have a larger touch area, also held upright.
+- New under Settings, Screen: "Wake the screen with". Choose "Button only" and a brush over the dark screen does nothing;
+  one press of the button turns it on. What pressing the button twice does is now set right below it.
+- V4-R8: the touch screen is read at the rate that was good on the R8 itself, and two broken reports in a row no longer
+  end a press.
+- After a restart, a repeater that answers a request counts as logged in again.
+- Held upright, Device info shows long lines whole.
+- The app can show how many repeaters passed on a channel message typed on the radio. This needs a MeshSonar app that reads it.
+- Chats and contact pages say "via 2 repeaters" or "Direct" instead of hops, as the app does.
+
 ## 2.4.3 (2026-12-24): the radio gets the messages only the phone has
 - Messages that are on the phone and not on the radio are now copied to the radio, with their time, their place in the
   chat and whether they were read. This needs a MeshSonar app that supports it. The radio keeps 300 messages: when it is

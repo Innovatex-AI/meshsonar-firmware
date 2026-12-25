@@ -35,6 +35,7 @@ bool channel_banners = true;
 uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
 bool screensaver_on = false;
 uint8_t btn_double_action = 0;
+bool wake_button_only = false;
 bool font_large = false;
 bool clock_24 = false;   // Settings > Clock > 24-hour clock; 12-hour (1:05 PM) by default, as the app (2.1.0)
 static int tz_idx = 0;
@@ -56,7 +57,7 @@ static void save_settings() {
   p.putUInt("scrto", screen_timeout_ms); p.putBool("chbn", channel_banners); p.putUChar("tz", tz_idx);
   p.putBool("lset", lock_set); p.putBytes("lhash", lock_hash, 8);
   p.putUShort("bempty", batt_empty_mv); p.putUShort("bfull", batt_full_mv);
-  p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("fontl", font_large); p.putBool("c24", clock_24);
+  p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("wakebtn", wake_button_only); p.putBool("fontl", font_large); p.putBool("c24", clock_24);
   p.putBool("dmretry", T->autoRetry());
   p.end();
 }
@@ -187,6 +188,7 @@ void settings_load() {
     batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", 4150);
     screensaver_on = p.getBool("saver", false);
     btn_double_action = p.getUChar("btn2", 0) % 3;
+    wake_button_only = p.getBool("wakebtn", false);
     font_large = p.getBool("fontl", false);
     clock_24 = p.getBool("c24", false);
     T->setAutoRetry(p.getBool("dmretry", true));   // Auto-retry DMs (MSRetry), default On
@@ -303,7 +305,8 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static lv_obj_t* st_val[43];
+static const int ST_N = 44;   // setting ids are 0 to ST_N - 1
+static lv_obj_t* st_val[ST_N];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
 static lv_obj_t *st_body = nullptr, *st_title = nullptr;
@@ -383,8 +386,10 @@ static void send_other(NodePrefs* p) {
   MSCmd::setOther(p->manual_add_contacts, p->telemetry_mode_base, p->telemetry_mode_loc, p->telemetry_mode_env, p->advert_loc_policy, p->multi_acks);
 }
 
+static int st_pressed = -1; static uint32_t st_pressed_at = 0;   // the setting tapped last
 static void st_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
+  st_pressed = id; st_pressed_at = millis();
   NodePrefs* p = T->prefs();
   NodePrefs n = *p;   // changed copy; MeshCore applies and saves it when the command runs
   switch (id) {
@@ -489,6 +494,7 @@ static void st_cb(lv_event_t* e) {
       break;
     }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
+    case 43: wake_button_only = !wake_button_only; save_settings(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
@@ -499,8 +505,8 @@ static void st_cb(lv_event_t* e) {
 // LVGL switch in the accent colour (the whole row is the touch target, the switch only shows the state). When title
 // and value do not fit on one line (long values, Large text, portrait) the row grows to two lines, title above and
 // value under it, so nothing ever overlaps.
-static lv_obj_t *st_ttl[43], *st_row[43], *st_sw[43];
-static int8_t st_two[43];
+static lv_obj_t *st_ttl[ST_N], *st_row[ST_N], *st_sw[ST_N];
+static int8_t st_two[ST_N];
 static int st_rh1 = 44, st_rh2 = 46;
 static lv_obj_t* st_grp = nullptr;   // the group card rows are added to (nullptr: the next row starts one)
 static int rw() { return SW - 12 - 2 * BORDER_W; }   // row width inside a group card
@@ -609,20 +615,18 @@ static lv_obj_t* note(lv_obj_t* body, const char* t) {
 }
 
 static lv_obj_t* st_about;
-// Settings is a grid of nine group tiles (0.4); each opens a page with only its rows. Every setting from earlier builds
+// Settings has seven sections; what almost nobody changes is in Advanced (2.4.4); each opens a page with only its rows. Every setting from earlier builds
 // is still here, grouped by what it is about. Row ids are stable (st_cb / refresh_settings use them). Each tile shows the
 // group's current values (refresh_settings, st_tile_values), worked out from the same prefs the rows show.
 struct StCat { const char* title; const char* short_title; const char* icon; uint32_t* color; };
 static const StCat CATS[] = {
-  { "Radio",              "Radio", MSI_ANTENNA,   &C_ACCENT },
-  { "Phone and Wi-Fi",    "Phone", MSI_BLUETOOTH, &C_ACCENT },
-  { "Messages",           "Messages", MSI_CHATS,     &C_ACCENT },
-  { "MeshSonar",          "MeshSonar", MSI_WORLD_UP,  &C_AREA_DRIVE },
-  { "Display",            "Display", MSI_BRIGHT,    &C_ACCENT },
-  { "Sounds and alerts",  "Alerts", MSI_BELL,      &C_ACCENT },
-  { "Privacy",            "Privacy", MSI_LOCK,      &C_ACCENT },
-  { "Clock and battery",  "Clock", MSI_CLOCK,     &C_ACCENT },
-  { "Device",             "Device", MSI_CPU,       &C_ACCENT },
+  { "Phone and Wi-Fi",      "Phone",     MSI_BLUETOOTH, &C_ACCENT },
+  { "Radio",                "Radio",     MSI_ANTENNA,   &C_ACCENT },
+  { "Messages, sounds",     "Messages",  MSI_CHATS,     &C_ACCENT },
+  { "Screen",               "Screen",    MSI_BRIGHT,    &C_ACCENT },
+  { "MeshSonar",            "MeshSonar", MSI_WORLD_UP,  &C_AREA_DRIVE },
+  { "Device",               "Device",    MSI_CPU,       &C_ACCENT },
+  { "Advanced",             "Advanced",  MSI_TOOLS,     &C_MUTED },
 };
 static const int NCATS = sizeof(CATS) / sizeof(CATS[0]);
 static lv_obj_t* st_tv[NCATS];   // each tile's value line
@@ -689,16 +693,16 @@ static void st_fill();
 // Which sections are open is kept while the radio runs.
 static bool st_open[16];
 static bool st_open_loaded = false;
-static void st_open_load() {   // which sections were open, kept across restarts (2.1.0)
+static void st_open_load() {   // which sections were open, kept across restarts (2.1.0; key "stopen2" since the seven sections of 2.4.4)
   if (st_open_loaded) return; st_open_loaded = true;
   Preferences p; if (!p.begin("msui", true)) return;
-  uint16_t m = p.getUShort("stopen", 0); p.end();
+  uint16_t m = p.getUShort("stopen2", 0); p.end();
   for (int i = 0; i < 16; i++) st_open[i] = (m >> i) & 1;
 }
 static void st_hdr_cb(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   st_open[i] = !st_open[i];
-  { uint16_t m = 0; for (int k = 0; k < 16; k++) if (st_open[k]) m |= 1 << k; Preferences p; if (p.begin("msui", false)) { p.putUShort("stopen", m); p.end(); } }
+  { uint16_t m = 0; for (int k = 0; k < 16; k++) if (st_open[k]) m |= 1 << k; Preferences p; if (p.begin("msui", false)) { p.putUShort("stopen2", m); p.end(); } }
   int32_t y = lv_obj_get_scroll_y(st_body);
   st_fill(); refresh_page(P_SETTINGS, false);
   lv_obj_scroll_to_y(st_body, y, LV_ANIM_OFF);
@@ -733,7 +737,7 @@ static void st_fill() {
   if (st_back_btn) { if (st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
   // the title moves left when there is no back arrow (it stayed indented where the hidden arrow was)
   if (st_title) lv_obj_align(lv_obj_get_parent(st_title), LV_ALIGN_LEFT_MID, st_cat < 0 ? 10 : 46, 0);
-  for (int i = 0; i < 43; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
+  for (int i = 0; i < ST_N; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
   for (int i = 0; i < NCATS; i++) st_tv[i] = nullptr;
   st_about = nullptr; st_grp = nullptr;
   lv_obj_clean(st_body);
@@ -747,66 +751,73 @@ static void st_fill() {
 // one category's rows (its own page, or opened under its header in the list)
 static void st_build_cat(lv_obj_t* body, int cat) {
   switch (cat) {
-    case 0:   // Radio
-      section(body, "RADIO"); row(body, 36, "Radio settings");   // was "Name, frequency and power": cut in portrait
-      section(body, "MESH");
-      row(body, 31, "Flood scope (region)"); row(body, 29, "Path hash size (outgoing)");
-      row(body, 30, "Repeat packets (act as a repeater)", true);
-      section(body, "RECEIVER");
-      row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier", true);
+    case 0:   // Phone and Wi-Fi
+      row(body, 5, "Bluetooth", true); row(body, 6, "Pairing PIN"); row(body, 37, "Wi-Fi");
+      note(body, "Backup: Wi-Fi > Phone or computer.");
       break;
-    case 1:   // Phone and Wi-Fi
-      section(body, "BLUETOOTH"); row(body, 5, "Bluetooth", true); row(body, 6, "Pairing PIN");
-      section(body, "WI-FI"); row(body, 37, "Wi-Fi");
-      note(body, "Apps on Wi-Fi connect to this radio's address, port 5000, and are allowed on this screen the first time.");
+    case 1:   // Radio
+      row(body, 36, "Radio settings"); row(body, 31, "Flood scope (region)");
+      row(body, 7, "Share position in announces", true); row(body, 8, "Add new contacts");
       break;
-    case 2:   // Messages
-      section(body, "DIRECT MESSAGES");
-      row(body, 35, "Auto-retry DMs", true); row(body, 12, "Direct message acks");
-      note(body, "Acks 2: the radio sends each delivery confirmation twice. Helps on weak links.");
-      note(body, "A channel's own flood scope: open the channel and use its menu.");
-      break;
-    case 3:   // MeshSonar
-      section(body, "SHARING"); row(body, 38, "Sharing and other analyzers"); row(body, 17, "MeshSonar account");
-      section(body, "REGION"); row(body, 32, "Region"); row(body, 33, "Refresh region data");
-      note(body, "Region: repeater names and positions, coverage and the Home figures. Updates by itself every 6 hours on Wi-Fi.");
-      break;
-    case 4:   // Display
-      section(body, "SCREEN"); row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
-      section(body, "SLEEP"); row(body, 1, "Screen turns off after"); row(body, 19, "Idle screen");
-      section(body, "UNITS"); row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
-      section(body, "TOUCH AND ROTATION"); row(body, 2, "Rotation"); row(body, 28, "Touch sensitivity");
-      section(body, "SECURITY"); row(body, 4, "Lock screen PIN", true);
-      break;
-    case 5:   // Sounds and alerts
-      section(body, "ALERTS"); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
+    case 2:   // Messages, sounds
+      row(body, 35, "Auto-retry DMs", true); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
       note(body, "To silence one chat, open it and tap the bell.");
       break;
-    case 6:   // Privacy
-      section(body, "POSITION");
-      row(body, 7, "Share position in announces", true);
-      section(body, "WHO GETS MY TELEMETRY");
-      row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
-      section(body, "CONTACTS"); row(body, 8, "Add new contacts");
+    case 3:   // Screen
+      row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
+      row(body, 1, "Screen turns off after"); row(body, 19, "Idle screen");
+      row(body, 43, "Wake the screen with"); row(body, 26, "Press the button twice");
+      row(body, 2, "Rotation"); row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
       break;
-    case 7:   // Clock and battery
-      section(body, "CLOCK"); row(body, 20, "Clock"); row(body, 14, "24-hour clock", true); row(body, 3, "Time zone");
-      section(body, "BATTERY SCALE");
-      row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
+    case 4:   // MeshSonar
+      row(body, 38, "Sharing"); row(body, 17, "MeshSonar account");
+      row(body, 32, "Region"); row(body, 33, "Refresh region data");
       break;
-    case 8:   // Device
-      section(body, "ABOUT"); row(body, 41, "Device info");
-      section(body, "SOFTWARE"); row(body, 39, "Updates");
-      section(body, "INPUT"); row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
-      note(body, LV_SYMBOL_KEYBOARD "  Bluetooth keyboard: not supported with the phone link");
-      note(body, "Back up or restore settings, channels and contacts from a computer: Phone and Wi-Fi > Wi-Fi > Phone or computer, then open the page it shows.");
-      section(body, "POWER"); row(body, 15, "Restart the radio");
+    case 5:   // Device
+      row(body, 39, "Updates"); row(body, 41, "Device info");
+      row(body, 20, "Clock"); row(body, 14, "24-hour clock", true); row(body, 3, "Time zone");
+      row(body, 4, "Lock screen PIN", true); row(body, 15, "Restart the radio");
       st_about = label(body, &ms_font_11, C_MUTED, "");
       lv_obj_set_width(st_about, SW - 20); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP);
       lv_obj_set_style_pad_top(st_about, 8, 0);
       lv_obj_set_style_pad_left(st_about, 4, 0);
       break;
+    case 6:   // Advanced: right as they are for almost everyone
+      section(body, "RADIO");
+      row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)", true);
+      row(body, 12, "Direct message acks"); row(body, 24, "Receive gain"); row(body, 25, "Front-end amplifier", true);
+      section(body, "WHO GETS MY TELEMETRY");
+      row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
+      section(body, "BATTERY SCALE");
+      row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
+      section(body, "TOUCH AND KEYS");
+      row(body, 28, "Touch sensitivity"); row(body, 27, "CardKB keyboard");
+      break;
   }
+}
+
+// A rebuild (rotation, theme, text size, units) made the list new, at its top: whoever turned the screen had to scroll back
+// to Rotation for every quarter. Now the setting just pressed comes back in the middle of the glass, the one place that
+// stays under the finger however the screen turns. With none pressed lately, the list stays about where it was.
+static int st_keep_id = -1; static int32_t st_keep_y = 0;
+void settings_keep() {
+  st_keep_id = -1; st_keep_y = 0;
+  if (cur_page != P_SETTINGS || !pages[P_SETTINGS] || !st_body) return;
+  st_keep_y = lv_obj_get_scroll_y(st_body);
+  if (st_pressed >= 0 && millis() - st_pressed_at < 120000 && st_row[st_pressed]) st_keep_id = st_pressed;
+}
+void settings_restore() {
+  if (cur_page != P_SETTINGS || !st_body) return;
+  lv_obj_update_layout(st_body);
+  int32_t y = st_keep_y;
+  if (st_keep_id >= 0 && st_row[st_keep_id]) {
+    lv_area_t a; lv_obj_get_coords(st_row[st_keep_id], &a);
+    y = lv_obj_get_scroll_y(st_body) + (a.y1 + a.y2) / 2 - SH / 2;
+  }
+  int32_t most = lv_obj_get_scroll_y(st_body) + lv_obj_get_scroll_bottom(st_body);
+  if (y > most) y = most;
+  if (y < 0) y = 0;
+  lv_obj_scroll_to_y(st_body, y, LV_ANIM_OFF);
 }
 
 void build_settings() {
@@ -835,27 +846,12 @@ static void st_tile_values() {
   NodePrefs* p = T->prefs();
   char b[64];
   // Radio: frequency and transmit power
-  snprintf(b, sizeof(b), "%.3f · %d dBm", p->freq, p->tx_power_dbm); lbl_set(st_tv[0], b);
+  snprintf(b, sizeof(b), "%.3f · %d dBm", p->freq, p->tx_power_dbm); lbl_set(st_tv[1], b);
   // Phone and Wi-Fi: Bluetooth link, Wi-Fi state
   snprintf(b, sizeof(b), "%s · %s", !T->bleOn() ? "BT off" : (T->appConnected() ? "BT linked" : "BT on"),
            !MSWifi::enabled() ? "Wi-Fi off" : (MSWifi::connected() ? "Wi-Fi on" : "Wi-Fi joining"));
-  lbl_set(st_tv[1], b);
-  // Messages: auto-retry, direct message acks
-  snprintf(b, sizeof(b), "Auto-retry %s%s", T->autoRetry() ? "on" : "off", p->multi_acks ? " · 2 acks" : "");
-  lbl_set(st_tv[2], b);
-  // MeshSonar: region code and whether packets are shared
-  if (MSUplink::shareOn()) {
-    const MSNetStats::Data& d = MSNetStats::data();
-    const char* code = d.code[0] ? d.code : MSUplink::iata();
-    uint32_t w = MSUplink::pendingCount();   // what is waiting, and why when it is held (2.1.0)
-    if (code && code[0] && !MSUplink::regionKnown()) snprintf(b, sizeof(b), "%s · needs GPS", code);
-    else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · %lu waiting", code, (unsigned long)w);
-    else if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
-  } else snprintf(b, sizeof(b), "Sharing off");
-  lbl_set(st_tv[3], b);
-  // Display: theme and brightness
-  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), D->getBrightness() * 100 / 255, MSUnits::metric() ? "km" : "mi"); lbl_set(st_tv[4], b);
-  // Sounds and alerts: the notification settings (MSUINotify saves them in NVS "msntf"; read at most every 5 s)
+  lbl_set(st_tv[0], b);
+  // Messages, sounds: auto-retry, then the notification settings (MSUINotify saves them in NVS "msntf"; read at most every 5 s)
   {
     static uint32_t read_at = 0; static bool alerts = true;
     if (!read_at || millis() - read_at > 5000) {
@@ -867,20 +863,24 @@ static void st_tile_values() {
       }
       read_at = millis() ? millis() : 1;
     }
-    lbl_set(st_tv[5], !alerts ? "Muted" : (notify_quiet_now() ? "Quiet hours now" : "Alerts on"));
+    snprintf(b, sizeof(b), "Auto-retry %s · %s", T->autoRetry() ? "on" : "off", !alerts ? "muted" : (notify_quiet_now() ? "quiet hours now" : "alerts on"));
+    lbl_set(st_tv[2], b);
   }
-  // Privacy: position in adverts
-  lbl_set(st_tv[6], p->advert_loc_policy ? "Position shared" : "Position hidden");
-  // Clock and battery: the zone's abbreviation now (CST / CDT) and the clock format (it said "24 h" whatever was set)
-  {
-    char z[8] = ""; time_t tt = clock_set() ? (time_t)rtc_clock.getCurrentTime() : time(nullptr);
-    struct tm lt; localtime_r(&tt, &lt); strftime(z, sizeof(z), "%Z", &lt);
-    if (!clock_set()) snprintf(b, sizeof(b), "%s · not set", z[0] ? z : TZ_NAMES[tz_idx]);
-    else snprintf(b, sizeof(b), "%s · %s", z[0] ? z : TZ_NAMES[tz_idx], clock_24 ? "24 h" : "12 h");
-    lbl_set(st_tv[7], b);
-  }
+  // Screen: theme and brightness
+  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), D->getBrightness() * 100 / 255, MSUnits::metric() ? "km" : "mi"); lbl_set(st_tv[3], b);
+  // MeshSonar: region code and whether packets are shared
+  if (MSUplink::shareOn()) {
+    const MSNetStats::Data& d = MSNetStats::data();
+    const char* code = d.code[0] ? d.code : MSUplink::iata();
+    uint32_t w = MSUplink::pendingCount();   // what is waiting, and why when it is held (2.1.0)
+    if (code && code[0] && !MSUplink::regionKnown() && !MSUplink::mqttConnected()) snprintf(b, sizeof(b), "%s · needs GPS", code);
+    else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · %lu waiting", code, (unsigned long)w);
+    else if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
+  } else snprintf(b, sizeof(b), "Sharing off");
+  lbl_set(st_tv[4], b);
   // Device: firmware version and battery
-  snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv[8], b);
+  snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv[5], b);
+  lbl_set(st_tv[6], "Telemetry, battery, touch");
 }
 
 void refresh_settings() {
@@ -950,6 +950,7 @@ void refresh_settings() {
   { static const char* const HS[3] = { "1 byte", "2 bytes", "3 bytes" }; sv(29, HS[p->path_hash_mode % 3]); }
   static const char* DBL[3] = { "Nothing", "Screen off", "Announce" };
   sv(26, DBL[btn_double_action % 3]);
+  sv(43, wake_button_only ? "Button only" : "Touch or button");
   sv(27, MSKbd::present() ? "Connected" : "Not found");
   sv(28, MSTouch::sensitivityName(touch()->sensitivity()));
   svf(36, "%.3f · SF%d · %d dBm", p->freq, p->sf, p->tx_power_dbm);
@@ -963,11 +964,11 @@ void refresh_settings() {
   sw_set(4, lock_set); sw_set(5, T->bleOn()); sw_set(7, p->advert_loc_policy != 0); sw_set(12, p->multi_acks != 0);
   sw_set(13, channel_banners); sw_set(14, clock_24); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
   sw_set(25, fem_on(), fem_adjustable());
-  for (int i = 0; i < 43; i++) fit_row(i);
+  for (int i = 0; i < ST_N; i++) fit_row(i);
   st_tile_values();
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
   char ab[220];
-  snprintf(ab, sizeof(ab), "MeshSonar firmware %s · built on MeshCore %s (MIT), MeshSonar GPL-3.0\nNode key %s...\n%s",
+  snprintf(ab, sizeof(ab), "MeshSonar %s · GPL-3.0\nBuilt on MeshCore %s, MIT\nNode key %s...\n%s",
            MS_FW_VERSION, MS_CORE_VERSION, key, MS_MODEL_NAME);
   lbl_set(st_about, ab);
 }
@@ -1218,7 +1219,7 @@ void refresh_sensors() {
   char f[200], ag[16];
   uint32_t a = (now - sn_read_ms) / 1000;
   if (a < 1) snprintf(ag, sizeof(ag), "just now"); else snprintf(ag, sizeof(ag), "%u s ago", (unsigned)a);
-  snprintf(f, sizeof(f), "Read %s, every 10 s. 24-hour chart: Home. Others can request these as telemetry; Settings > Position and privacy sets who may.", ag);
+  snprintf(f, sizeof(f), "Read %s, every 10 s. 24-hour chart: Home. Others can request these as telemetry; Settings > Advanced sets who may.", ag);
   lbl_set(sn_foot, f);
 }
 

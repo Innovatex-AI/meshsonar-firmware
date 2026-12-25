@@ -501,16 +501,17 @@ static int cd_seen_secs = -1;
 static uint8_t ack_wait_cmd = 0; static uint32_t ack_wait_seq = 0, ack_wait_t0 = 0; static char ack_wait_ok[64], ack_wait_title[16];
 
 enum Act { A_MSG, A_LOGIN, A_PING, A_STATUS, A_TELEM, A_NEIGH, A_TRACE, A_MAP, A_CMD, A_LOG, A_RESET, A_SHARE, A_FAV, A_REMOVE,
-           A_NB_MORE,
+           A_NB_MORE, A_MORE, A_ADMIN,
            AD_CLOCK, AD_SYNC, AD_ADVERT, AD_ZEROHOP, AD_VER, AD_RADIO, AD_TX, AD_REPEAT, AD_POS, AD_OWNER, AD_CLEAR, AD_REBOOT };
 
+static bool cd_more_open = false, cd_admin_open = false;   // the folded buttons
 static ContactInfo* cd_contact() { return cd_valid ? the_mesh.lookupContactByPubKey(cd_pub, 32) : nullptr; }
 static bool cd_admin_now() { bool a = false; return MSCmd::loggedIn(cd_pub, &a) && a; }
 
 void open_contact(const uint8_t* prefix) {
   ContactInfo* c = the_mesh.lookupContactByPubKey(prefix, 6);
   if (!c) return;
-  if (!cd_valid || memcmp(cd_pub, c->id.pub_key, 32) != 0) cd_view = V_NONE;
+  if (!cd_valid || memcmp(cd_pub, c->id.pub_key, 32) != 0) { cd_view = V_NONE; cd_more_open = cd_admin_open = false; }
   memcpy(cd_pub, c->id.pub_key, 32); cd_valid = true;
   cd_sig = 0;   // rebuild the buttons for this contact
   if (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_ROOM) MSNetStats::requestCheckup(c->id.pub_key);
@@ -592,6 +593,8 @@ static void action_cb(lv_event_t* e) {
   if (!c) return;
   bool rpt = c->type == ADV_TYPE_REPEATER;
   switch (id) {
+    case A_MORE: cd_more_open = !cd_more_open; cd_sig = 0; break;
+    case A_ADMIN: cd_admin_open = !cd_admin_open; cd_sig = 0; break;
     case A_MSG: open_thread(0, c->id.pub_key, c->name); return;
     case A_LOGIN:
       promptText(c->type == ADV_TYPE_ROOM ? "Room password (blank for guest)" : c->type == ADV_TYPE_SENSOR ? "Sensor password (blank for guest)" : "Repeater admin password (blank for guest)", "", cd_login_done);
@@ -669,17 +672,6 @@ void build_contact() {
   cd_facts = label(body, &ms_font_11, C_TEXT, "");
   lv_obj_set_width(cd_facts, SW - 12);
   lv_label_set_long_mode(cd_facts, LV_LABEL_LONG_WRAP);
-  // the website's and app's Check-up card: verdict, headline, what to do (left edge in the verdict colour)
-  cd_check = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
-  lv_obj_set_style_pad_all(cd_check, 8, 0);
-  lv_obj_set_style_border_side(cd_check, LV_BORDER_SIDE_LEFT, 0);
-  lv_obj_set_style_border_width(cd_check, 3, 0);
-  flex(cd_check, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  cd_check_word = label(cd_check, &ms_font_11, C_MUTED, "");
-  cd_check_lbl = label(cd_check, &ms_font_11, C_TEXT, "");
-  lv_obj_set_width(cd_check_lbl, SW - 31);
-  lv_label_set_long_mode(cd_check_lbl, LV_LABEL_LONG_WRAP);
-  lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
   cd_actions = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_actions, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_row(cd_actions, 5, 0);
@@ -693,11 +685,23 @@ void build_contact() {
   cd_trace_vis = trace_vis_create(cd_res, SW - 28);   // the trace as coloured bars per hop (MSUIRfTools.cpp)
   cd_res_btns = box(cd_res, SW - 28, LV_SIZE_CONTENT, NONE);
   flex(cd_res_btns, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  // the website's and app's Check-up card: verdict, headline, what to do (left edge in the verdict colour).
+  // Below the buttons: it arrives seconds after the page opens and must not move them under a finger
+  cd_check = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
+  lv_obj_set_style_pad_all(cd_check, 8, 0);
+  lv_obj_set_style_border_side(cd_check, LV_BORDER_SIDE_LEFT, 0);
+  lv_obj_set_style_border_width(cd_check, 3, 0);
+  flex(cd_check, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  cd_check_word = label(cd_check, &ms_font_11, C_MUTED, "");
+  lv_obj_set_width(cd_check_word, SW - 31);
+  lv_label_set_long_mode(cd_check_word, LV_LABEL_LONG_WRAP);
+  cd_check_lbl = label(cd_check, &ms_font_11, C_TEXT, "");
+  lv_obj_set_width(cd_check_lbl, SW - 31);
+  lv_label_set_long_mode(cd_check_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
   // admin commands (logged in as admin): sent as CLI, the answers land in the command log and the thread
   cd_admin = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_admin, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  { lv_obj_t* al = label(cd_admin, &ms_font_11, C_MUTED, "Admin (answers appear in the command log)");
-    lv_obj_set_width(al, SW - 12); lv_label_set_long_mode(al, LV_LABEL_LONG_WRAP); }
   cd_admin_grid = box(cd_admin, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_admin_grid, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_row(cd_admin_grid, 5, 0);
@@ -708,9 +712,16 @@ void build_contact() {
 }
 
 static lv_obj_t* add_btn(lv_obj_t* parent, int id, const char* txt, bool primary, bool enabled, int cols = 0) {
-  if (!cols) cols = portrait() ? 2 : 3;
+  if (!cols) cols = portrait() || font_large ? 2 : 3;
   int w = (SW - 12 - (cols - 1) * 5) / cols;
   lv_obj_t* b = button(parent, w, 32, primary ? C_ACCENT : C_SURF_HI, primary ? C_ON_ACCENT : C_TEXT, txt, action_cb, (void*)(intptr_t)id);
+  // three across beside the nav rail is 83 px: a text that does not fit loses its icon, then gets the small font
+  lv_obj_t* l = lv_obj_get_child(b, 0);
+  if (lv_text_get_width(txt, strlen(txt), &ms_font_13, 0) > w - 8 && (uint8_t)txt[0] >= 0x80) {
+    const char* sp = strchr(txt, ' ');
+    if (sp) { txt = sp + 1; lv_label_set_text(l, txt); }
+  }
+  if (lv_text_get_width(txt, strlen(txt), &ms_font_13, 0) > w - 8) lv_obj_set_style_text_font(l, &ms_font_11, 0);
   set_enabled(b, enabled);
   return b;
 }
@@ -839,7 +850,7 @@ static bool render_result(char* buf, size_t n, bool* more) {
   const MSCmd::Reply* s = nullptr;
   switch (cd_view) {
     case V_LOGIN:
-      if (req_line(MSCmd::RQ_LOGIN, "Log in", buf, n, &s)) snprintf(buf, n, "Logged in to %s as %s%s", who(), MSCmd::roleName(s->role), s->role == 3 ? ": admin commands below" : "");
+      if (req_line(MSCmd::RQ_LOGIN, "Log in", buf, n, &s)) snprintf(buf, n, "Logged in to %s as %s%s", who(), MSCmd::roleName(s->role), s->role == 3 ? ": Admin commands is open to you" : "");
       break;
     case V_STATUS: if (req_line(MSCmd::RQ_STATUS, "Status", buf, n, &s)) fmt_status(buf, n, s->status); break;
     case V_TELEMETRY: if (req_line(MSCmd::RQ_TELEMETRY, "Telemetry", buf, n, &s)) fmt_lpp(buf, n, s->lpp, s->lpp_len); break;
@@ -926,7 +937,7 @@ static void refresh_check(const ContactInfo* c) {
   if (!strcmp(k.verdict, "healthy")) { col = C_GOOD; word = "Healthy"; }
   else if (!strcmp(k.verdict, "attention")) { col = C_BEACON; word = "Needs a look"; }
   else if (!strcmp(k.verdict, "down")) { col = C_DANGER; word = "Down"; }
-  char w[48], t[340];
+  char w[48], t[560];
   t[0] = 0;
   switch (k.state) {
     case 1: snprintf(w, sizeof(w), "Check-up: waiting for Wi-Fi"); col = C_MUTED; break;
@@ -934,8 +945,9 @@ static void refresh_check(const ContactInfo* c) {
     case 4: snprintf(w, sizeof(w), "Check-up: not on MeshSonar"); snprintf(t, sizeof(t), "No MeshSonar listener has heard it yet."); col = C_MUTED; break;
     case 5: snprintf(w, sizeof(w), "Check-up: could not reach MeshSonar"); col = C_MUTED; break;
     default:
-      snprintf(w, sizeof(w), "Check-up: %s", word);
-      snprintf(t, sizeof(t), "%s%s%s", k.headline, k.fix[0] ? "\nWhat to do: " : "", k.fix);
+      if (col == C_MUTED && k.headline[0]) snprintf(w, sizeof(w), "Check-up");   // no verdict, but a finding: "Not heard yet" above a signal value is wrong
+      else snprintf(w, sizeof(w), "Check-up: %s", word);
+      snprintf(t, sizeof(t), "%s%s%s", k.headline, cd_more_open && k.fix[0] ? "\nWhat to do: " : "", cd_more_open ? k.fix : "");   // the advice only when More is open
   }
   set_text(cd_check_word, w);
   lv_obj_set_style_text_color(cd_check_word, C(col), 0);
@@ -961,8 +973,8 @@ void refresh_contact() {
   else if (!known) snprintf(sub, sizeof(sub), "%s · not logged in", type_name(c->type));
   else {
     fmt_duration(ag, sizeof(ag), age_s);
-    if (stale) snprintf(sub, sizeof(sub), "%s · login unknown: %s did not answer (logged in %s ago)", type_name(c->type), c->name, ag);
-    else snprintf(sub, sizeof(sub), "%s · %s · logged in %s ago", type_name(c->type), MSCmd::roleName(role), ag);
+    if (stale) snprintf(sub, sizeof(sub), "%s · log in again", type_name(c->type));
+    else snprintf(sub, sizeof(sub), "%s · %s · %s ago", type_name(c->type), MSCmd::roleName(role), ag);
   }
   set_text(cd_sub, sub);
   lv_obj_set_style_text_color(cd_sub, C(admin ? C_ACCENT : stale ? C_BEACON : type_area(c->type)), 0);
@@ -971,10 +983,10 @@ void refresh_contact() {
   char facts[420], age[12], path[140];
   fmt_age(age, sizeof(age), c->lastmod);
   int hops = path_hops(*c), sz = path_sz(*c);
-  if (hops < 0) snprintf(path, sizeof(path), "no path yet: messages go by flood");
-  else if (hops == 0) snprintf(path, sizeof(path), "direct, no repeaters");
+  if (hops < 0) snprintf(path, sizeof(path), "no route yet: messages go by flood");
+  else if (hops == 0) snprintf(path, sizeof(path), "direct");
   else {
-    int o = snprintf(path, sizeof(path), "%d hop%s via", hops, hops == 1 ? "" : "s");
+    int o = snprintf(path, sizeof(path), "via %d repeater%s:", hops, hops == 1 ? "" : "s");
     for (int i = 0; i < hops && o < (int)sizeof(path) - 10; i++) {
       o += snprintf(path + o, sizeof(path) - o, " ");
       for (int b = 0; b < sz; b++) o += snprintf(path + o, sizeof(path) - o, "%02X", c->out_path[i * sz + b]);
@@ -986,16 +998,16 @@ void refresh_contact() {
     if (my_position(mylat, mylon)) {
       char d[16]; fmt_dist_mi(d, sizeof(d), km_between(mylat, mylon, la, lo));
       double b = bearing_deg(mylat, mylon, la, lo);
-      snprintf(pos, sizeof(pos), "%s %s (%d deg) · %.5f, %.5f", d, compass(b), (int)(b + 0.5), la, lo);
+      snprintf(pos, sizeof(pos), "%s %s · %.5f, %.5f", d, compass(b), la, lo);
     } else snprintf(pos, sizeof(pos), "%.5f, %.5f (no own position for distance)", la, lo);
   }
   char heard[24];
   if (strcmp(age, "now") == 0) snprintf(heard, sizeof(heard), "just now"); else snprintf(heard, sizeof(heard), "%s ago", age);
   char snr[48] = "";
   { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "poor", "fair", "fair", "good" }; snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
-  snprintf(facts, sizeof(facts), "Heard %s · %s\n%s%s\nKey %02X%02X%02X%02X%02X%02X%s",
-           heard, path, snr, pos, c->id.pub_key[0], c->id.pub_key[1], c->id.pub_key[2], c->id.pub_key[3], c->id.pub_key[4], c->id.pub_key[5],
-           c->isFav() ? " · favorite" : "");
+  int fo = snprintf(facts, sizeof(facts), "Heard %s · %s\n%s%s", heard, path, snr, pos);
+  if (cd_more_open) snprintf(facts + fo, sizeof(facts) - fo, "\nKey %02X%02X%02X%02X%02X%02X",
+                             c->id.pub_key[0], c->id.pub_key[1], c->id.pub_key[2], c->id.pub_key[3], c->id.pub_key[4], c->id.pub_key[5]);
   set_text(cd_facts, facts);
   refresh_check(c);
 
@@ -1033,10 +1045,12 @@ void refresh_contact() {
     if ((rpt || room) && admin) {
       lv_obj_remove_flag(cd_admin, LV_OBJ_FLAG_HIDDEN);
       lv_obj_clean(cd_admin_grid);
+      add_btn(cd_admin_grid, A_ADMIN, cd_admin_open ? LV_SYMBOL_DOWN " Admin commands" : LV_SYMBOL_RIGHT " Admin commands", false, true, 1);
+      if (cd_admin_open) {
       add_btn(cd_admin_grid, AD_CLOCK, "Clock", false, true);
       if (clock_ok()) add_btn(cd_admin_grid, AD_SYNC, "Sync clock", false, true);
       add_btn(cd_admin_grid, AD_ADVERT, "Announce", false, true);
-      add_btn(cd_admin_grid, AD_ZEROHOP, "Announce nearby", false, true);
+      add_btn(cd_admin_grid, AD_ZEROHOP, "Nearby only", false, true);
       add_btn(cd_admin_grid, AD_VER, "Version", false, true);
       add_btn(cd_admin_grid, AD_RADIO, "Radio", false, true);
       add_btn(cd_admin_grid, AD_TX, "TX power", false, true);
@@ -1046,10 +1060,13 @@ void refresh_contact() {
       add_btn(cd_admin_grid, AD_CLEAR, "Clear stats", false, true);
       lv_obj_t* rb = add_btn(cd_admin_grid, AD_REBOOT, "Reboot", false, true);
       lv_obj_set_style_text_color(lv_obj_get_child(rb, 0), C(C_DANGER), 0);
+      }
     } else lv_obj_add_flag(cd_admin, LV_OBJ_FLAG_HIDDEN);
 
     // secondary actions
     lv_obj_clean(cd_more);
+    add_btn(cd_more, A_MORE, cd_more_open ? LV_SYMBOL_DOWN " Less" : LV_SYMBOL_RIGHT " More", false, true, 1);
+    if (cd_more_open) {
     if (rpt) add_btn(cd_more, A_MSG, LV_SYMBOL_ENVELOPE " Thread", false, true);
     if (can_login) add_btn(cd_more, A_CMD, LV_SYMBOL_KEYBOARD " Send cmd", false, true);
     if (can_login) add_btn(cd_more, A_LOG, LV_SYMBOL_LIST " Cmd log", false, true);
@@ -1059,6 +1076,7 @@ void refresh_contact() {
     add_btn(cd_more, A_FAV, c->isFav() ? LV_SYMBOL_CLOSE " Unfavorite" : LV_SYMBOL_OK " Favorite", false, true);
     lv_obj_t* rm = add_btn(cd_more, A_REMOVE, LV_SYMBOL_TRASH " Remove", false, true);
     lv_obj_set_style_text_color(lv_obj_get_child(rm, 0), C(C_DANGER), 0);
+    }
   }
 
   // answer card

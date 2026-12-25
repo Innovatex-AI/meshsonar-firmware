@@ -1130,14 +1130,7 @@ void map_release() {
   if (cur_page != P_MAP) lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
   if (lv_obj_has_flag(m_opts, LV_OBJ_FLAG_HIDDEN)) lv_obj_clean(m_opts_list);
 }
-static void region_done(const char* text) {
-  if (!*text) return;
-  MSNetStats::setManualRegion(text);   // one region for Home, map and repeater names (Settings > MeshSonar region)
-  MSMapNet::setRegion(text);
-  double la, lo; world_to_ll(mcx, mcy, mz, la, lo);
-  MSMapNet::fetchOverlays(la, lo);
-  opts_fill();
-}
+static bool opt_look = false;   // the second page: icons, names and the rest
 static void opt_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   switch (id) {
@@ -1147,8 +1140,7 @@ static void opt_cb(lv_event_t* e) {
     case 3: opt.coverage = !opt.coverage; break;
     case 4: opt.rpts = !opt.rpts; break;
     case 5: if (!opt.follow) { center_me(true); } else opt.follow = false; style_follow_btn(); break;
-    case 6: promptText("MeshSonar region code (3 letters)", MSMapNet::region(), region_done); return;
-    case 7: { double la, lo; world_to_ll(mcx, mcy, mz, la, lo); MSMapNet::fetchOverlays(la, lo); break; }
+    case 10: opt_look = !opt_look; opts_fill(); lv_obj_scroll_to_y(m_opts_list, 0, LV_ANIM_OFF); return;
     case 8: opt.trail = !opt.trail; break;
     case 9: opt.places = !opt.places; reset_tiles(); break;
     // Icons and names (Map look): each row steps to the next choice
@@ -1173,20 +1165,33 @@ static void opt_cb(lv_event_t* e) {
 static void opts_fill() {
   if (!m_opts_list) return;
   lv_obj_clean(m_opts_list);
-  char sub[120], age[12];
+  char sub[120];
   auto row = [](int id, const char* tag, bool on, const char* title, const char* sub) {
     lv_obj_t* r = list_row(m_opts_list, tag, on ? C_ACCENT_CT : C_SURF_HI, on ? C_ON_ACCENT_CT : C_MUTED, title, sub, on ? "On" : "Off");
     lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   };
+  // region and data: Settings > MeshSonar
+  lv_obj_t* lk = list_row(m_opts_list, opt_look ? LV_SYMBOL_LEFT : LV_SYMBOL_EDIT, C_SURF_HI, C_TEXT, opt_look ? "Layers" : "Look", opt_look ? "Back to what the map shows" : "Map, icons and names", nullptr);
+  lv_obj_add_event_cb(lk, opt_cb, LV_EVENT_CLICKED, (void*)10);
+  if (!opt_look) {
+    row(3, "Cov", opt.coverage, "Coverage", "Green strong, red weak");
+    row(4, "Rpt", opt.rpts, "Repeaters", "In your region");
+    row(1, LV_SYMBOL_GPS, opt.markers, "Contacts", "Those with a position");
+    int np = MSDrive::pointCount();
+    MSDrive::State st = MSDrive::state();
+    if (st == MSDrive::RUNNING) snprintf(sub, sizeof(sub), "%d points, this drive", np);
+    else if (np > 0) snprintf(sub, sizeof(sub), "%d points, last drive", np);
+    else snprintf(sub, sizeof(sub), "Route and pings");
+    row(8, LV_SYMBOL_SHUFFLE, opt.trail, "Drive trail", sub);
+    row(5, LV_SYMBOL_LOOP, opt.follow, "Follow me", "Until you drag the map");
+    lv_obj_move_to_index(lk, -1);   // last on this page, first on the other
+    return;
+  }
   if (PACK.isOpen()) snprintf(sub, sizeof(sub), "%s%s", PACK.name(), opt.online ? " + Wi-Fi" : " only");
   else snprintf(sub, sizeof(sub), "%s", !opt.online ? "Off, and no map pack loaded" : MSWifi::connected() ? "Over Wi-Fi" : "Needs Wi-Fi");
   row(0, LV_SYMBOL_IMAGE, opt.online, "Online map", sub);
-  row(1, LV_SYMBOL_GPS, opt.markers, "Contacts", "Those with a position");
-  row(2, LV_SYMBOL_WIFI, opt.pulses, "Traffic pulses", "Rings as packets move");
-  row(3, "Cov", opt.coverage, "Coverage", "Green strong, red weak");
-  row(4, "Rpt", opt.rpts, "Repeaters", "In your region");
   row(9, "Aa", opt.places, "Town names", "If the map has none");
-  row(5, LV_SYMBOL_LOOP, opt.follow, "Follow me", "Until you drag the map");
+  row(2, LV_SYMBOL_WIFI, opt.pulses, "Traffic pulses", "Rings as packets move");
   // Icons and names: the same choices as the Style tab on meshsonar.com and Layers > Appearance in the apps (tap to change)
   {
     using namespace MSMapLook;
@@ -1203,29 +1208,13 @@ static void opts_fill() {
     pick(26, "Tt", "Name size", "S, M or L", sizeName(look.name));
     pick(27, LV_SYMBOL_REFRESH, "Reset icon style", "Back to the first look", nullptr);
   }
-  {
-    int np = MSDrive::pointCount();
-    MSDrive::State st = MSDrive::state();
-    if (st == MSDrive::RUNNING) snprintf(sub, sizeof(sub), "%d points, this drive", np);
-    else if (np > 0) snprintf(sub, sizeof(sub), "%d points, last drive", np);
-    else snprintf(sub, sizeof(sub), "Route and pings");
-    row(8, LV_SYMBOL_SHUFFLE, opt.trail, "Drive trail", sub);
-  }
-  snprintf(sub, sizeof(sub), "%s", MSMapNet::region()[0] ? MSMapNet::region() : "not set");
-  lv_obj_t* r = list_row(m_opts_list, LV_SYMBOL_EDIT, C_SURF_HI, C_TEXT, "MeshSonar region", sub, nullptr);
-  lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)6);
-  if (MSMapNet::overlayFetchedAt()) { fmt_age(age, sizeof(age), MSMapNet::overlayFetchedAt()); snprintf(sub, sizeof(sub), "%s · data from %s ago", MSMapNet::overlayState(), age); }
-  else snprintf(sub, sizeof(sub), "%s", MSMapNet::overlayState());
-  r = list_row(m_opts_list, LV_SYMBOL_DOWNLOAD, C_SURF_HI, C_TEXT, MSMapNet::overlayBusy() ? "Updating..." : "Update map data", sub, nullptr);
-  lv_obj_add_event_cb(r, opt_cb, LV_EVENT_CLICKED, (void*)7);
-  snprintf(sub, sizeof(sub), "%u tiles, %u KB since restart", (unsigned)MSMapNet::tilesFetched(), (unsigned)(MSMapNet::tileBytes() / 1024));
-  list_row(m_opts_list, LV_SYMBOL_LIST, C_SURF_HI, C_MUTED, "Map data", sub, nullptr);
 }
 
 static void opts_show() {
   if (!m_opts) return;
   card_close();
   legend_close();
+  opt_look = false;
   opts_fill();
   lv_obj_remove_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(m_opts);
@@ -1392,6 +1381,7 @@ void build_map() {
   lv_obj_t* hdr = box(m_opts, SW, 34, C_SURF);
   lv_obj_t* hb = button(hdr, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, opts_close, nullptr);
   lv_obj_align(hb, LV_ALIGN_LEFT_MID, 0, 0);
+  reach_later(m_opts, hb);
   lv_obj_t* ht = label(hdr, &ms_font_15b, C_TEXT, "Map layers"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);
   m_opts_list = scroll_list(m_opts, SW, CH() - 34);
   lv_obj_set_pos(m_opts_list, 0, 34);

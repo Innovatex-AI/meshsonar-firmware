@@ -208,6 +208,7 @@ static void two_way_text(char* o, size_t n, const MSDrive::Live& lv, bool strip)
 }
 
 static void drive_sheet_fill();
+static bool d_adv = false;   // the "Advanced" rows are open
 // ------------------------------------------------------------------ sheet
 static void set_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
@@ -235,6 +236,7 @@ static void set_cb(lv_event_t* e) {
       if (!MSDrive::setHomeHere(r)) toast("Home zone", "Needs a GPS fix to set where home is", -1);
       drive_sheet_fill(); return;
     }
+    case 11: d_adv = !d_adv; drive_sheet_fill(); return;
     default: return;
   }
   MSDrive::setSettings(s);
@@ -244,6 +246,22 @@ static void set_cb(lv_event_t* e) {
 static void cap(const char* t) {
   lv_obj_t* c = label(d_list, &ms_font_11, C_MUTED, t);
   lv_obj_set_style_pad_hor(c, 8, 0); lv_obj_set_style_pad_top(c, 6, 0);
+}
+
+// repeaters that repeated you, most pings first: last on the sheet, the settings stay in reach above it
+static void drive_sheet_repeaters() {
+  char a[64], b[96];
+  int nr = MSDrive::repeaterCount();
+  if (nr > 0) {
+    cap("Repeaters that heard you");
+    for (int i = 0; i < nr && i < 20; i++) {
+      MSDrive::Repeater rp; if (!MSDrive::repeaterAt(i, rp)) break;
+      const char* nm = rpt_name(rp.hex);
+      snprintf(a, sizeof(a), "%s", nm ? nm : rp.hex);
+      snprintf(b, sizeof(b), "%u ping%s · best %.1f dB%s%s", rp.count, rp.count == 1 ? "" : "s", rp.best_snr4 / 4.0f, nm && !portrait() ? " · " : "", nm && !portrait() ? rp.hex : "");   // the key too where there is room
+      list_row(d_list, "RPT", C_SURF_HI, C_BEACON, a, b, nullptr);
+    }
+  }
 }
 
 static void drive_sheet_fill() {
@@ -263,7 +281,7 @@ static void drive_sheet_fill() {
   flex(grid, LV_FLEX_FLOW_ROW_WRAP, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_hor(grid, 6, 0);
   fmt_km(c2, sizeof(c2), st.distance_m); fmt_dur(d2, sizeof(d2), st.duration_s);
-  char v[4][24]; const char* k[4] = { "pings", "heard", "distance", "time" };
+  char v[4][24]; const char* k[4] = { "pings", "heard", "driven", "time" };
   snprintf(v[0], 24, "%u", (unsigned)st.pings); snprintf(v[1], 24, "%u%%", st.heard_pct);
   snprintf(v[2], 24, "%s", c2); snprintf(v[3], 24, "%s", d2);
   // the grid is SW - 12 wide with 6 px padding each side and 6 px gaps: four across in landscape, two in portrait
@@ -303,51 +321,42 @@ static void drive_sheet_fill() {
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)6);
   }
 
-  // repeaters that repeated you, most pings first
-  int nr = MSDrive::repeaterCount();
-  if (nr > 0) {
-    cap("Repeaters that heard you");
-    for (int i = 0; i < nr && i < 20; i++) {
-      MSDrive::Repeater rp; if (!MSDrive::repeaterAt(i, rp)) break;
-      const char* nm = rpt_name(rp.hex);
-      snprintf(a, sizeof(a), "%s", nm ? nm : rp.hex);
-      snprintf(b, sizeof(b), "%u ping%s · best %.1f dB%s%s", rp.count, rp.count == 1 ? "" : "s", rp.best_snr4 / 4.0f, nm && !portrait() ? " · " : "", nm && !portrait() ? rp.hex : "");   // the key too where there is room
-      list_row(d_list, "RPT", C_SURF_HI, C_BEACON, a, b, nullptr);
-    }
-  }
-
-  // settings: tap to step through the values
+  // upload and the radio's own MeshSonar driver key
   MSDrive::Settings s = MSDrive::settings();
-  {
-    lv_obj_t* r = list_row(d_list, LV_SYMBOL_IMAGE, C_SURF_HI, C_TEXT, "Map layers", "What the map shows", nullptr);
-    lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; if (d_sheet) lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); map_opts_open(); }, LV_EVENT_CLICKED, nullptr);
-  }
-  cap("Settings (tap to change)");
   auto row = [](int id, const char* tag, const char* t, const char* sub, const char* val) {
     lv_obj_t* r = list_row(d_list, tag, C_SURF_HI, C_TEXT, t, sub, val);
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   };
-  snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
-  fmt_dist_m(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
-  snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping", a);
-  row(3, LV_SYMBOL_WIFI, "Live upload", "While driving, on Wi-Fi", s.upload_live ? "On" : "Off");
-  snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving", a);
-  row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "How well a repeater hears you", s.two_way ? "On" : "Off");
-  if (s.home_radius_m) fmt_dist_m(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
-  row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads around where you are now", a);
-  row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Full pings only where the map has gaps", s.smart ? "On" : "Off");
-
-  // upload and the radio's own MeshSonar driver key
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
-  cap("MeshSonar");
   static const char* KS[] = { "No key yet: made on the first upload", "Getting a driver key...", "Driver key ", "Key refused: tap to get a new one" };
   snprintf(b, sizeof(b), "%s%s · %s", KS[us.key], us.key == MSDrive::KEY_OK ? us.key_prefix : "", MSWifi::connected() ? "Wi-Fi on" : "no Wi-Fi");
   snprintf(a, sizeof(a), "%u waiting · %u uploaded", (unsigned)us.pending, (unsigned)us.synced);
   lv_obj_t* ur = list_row(d_list, LV_SYMBOL_UPLOAD, C_ACCENT_CT, C_ON_ACCENT_CT, us.busy ? "Uploading..." : "Upload now", a, nullptr);
   lv_obj_add_event_cb(ur, set_cb, LV_EVENT_CLICKED, (void*)5);
-  lv_obj_t* kl = label(d_list, &ms_font_11, C_MUTED, b);
-  lv_obj_set_style_pad_hor(kl, 8, 0);
   if (us.last && *us.last) { lv_obj_t* ll = label(d_list, &ms_font_11, C_MUTED, us.last); lv_obj_set_style_pad_hor(ll, 8, 0); }
+  row(9, LV_SYMBOL_EYE_CLOSE, "Smart pinging", "Full pings only where the map has gaps", s.smart ? "On" : "Off");
+  if (s.home_radius_m) fmt_dist_m(a, sizeof(a), s.home_radius_m); else snprintf(a, sizeof(a), "Off");
+  row(8, LV_SYMBOL_HOME, "Home zone", "No pings or uploads around where you are now", a);
+  if (us.key == MSDrive::KEY_BAD) {
+    lv_obj_t* r = list_row(d_list, LV_SYMBOL_REFRESH, C_SURF_HI, C_BEACON, "Get a new driver key", "The old one was refused", nullptr);
+    lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; MSDrive::newKey(); drive_sheet_fill(); }, LV_EVENT_CLICKED, nullptr);
+  }
+  // what almost nobody changes, and the exports
+  lv_obj_t* ad = list_row(d_list, d_adv ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, C_SURF_HI, C_TEXT, "Advanced", d_adv ? "Tap to close" : "Timing, uploads, exports, layers", nullptr);
+  lv_obj_add_event_cb(ad, set_cb, LV_EVENT_CLICKED, (void*)11);
+  if (!d_adv) { drive_sheet_repeaters(); lv_obj_update_layout(d_list); lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF); return; }
+  snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
+  fmt_dist_m(a, sizeof(a), s.min_distance_m); row(1, LV_SYMBOL_GPS, "Move at least", "Between two pings", a);
+  snprintf(a, sizeof(a), "%u s", s.listen_s); row(2, LV_SYMBOL_AUDIO, "Listen for repeats", "After each ping", a);
+  row(7, LV_SYMBOL_SHUFFLE, "Two-way check", "How well a repeater hears you", s.two_way ? "On" : "Off");
+  row(3, LV_SYMBOL_WIFI, "Live upload", "While driving, on Wi-Fi", s.upload_live ? "On" : "Off");
+  snprintf(a, sizeof(a), "%u min", s.upload_every_min); row(4, LV_SYMBOL_UPLOAD, "Upload every", "While driving", a);
+  {
+    lv_obj_t* r = list_row(d_list, LV_SYMBOL_IMAGE, C_SURF_HI, C_TEXT, "Map layers", "What the map shows", nullptr);
+    lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; if (d_sheet) lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); map_opts_open(); }, LV_EVENT_CLICKED, nullptr);
+  }
+  lv_obj_t* kl = label(d_list, &ms_font_11, C_MUTED, b);
+  lv_obj_set_style_pad_hor(kl, 8, 0); lv_obj_set_width(kl, SW - 16); lv_label_set_long_mode(kl, LV_LABEL_LONG_WRAP);
   // drive exports (CSV, GPX, KML) on the radio's web page: MSWebDrives.cpp
   if (MSWeb::isOpen() && MSWeb::running() && MSWifi::connected()) {
     snprintf(b, sizeof(b), "Open http://%s/drives on this Wi-Fi. Code %s", MSWifi::ip().c_str(), MSWeb::code());
@@ -359,11 +368,8 @@ static void drive_sheet_fill() {
     lv_obj_t* el = label(d_list, &ms_font_11, C_MUTED, "Exports (CSV, GPX, KML): join Wi-Fi, then tap Export drives here");
     lv_obj_set_style_pad_hor(el, 8, 0); lv_obj_set_width(el, SW - 16); lv_label_set_long_mode(el, LV_LABEL_LONG_WRAP);
   }
-  if (us.key == MSDrive::KEY_BAD) {
-    lv_obj_t* r = list_row(d_list, LV_SYMBOL_REFRESH, C_SURF_HI, C_BEACON, "Get a new driver key", "The old one was refused", nullptr);
-    lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; MSDrive::newKey(); drive_sheet_fill(); }, LV_EVENT_CLICKED, nullptr);
-  }
 
+  drive_sheet_repeaters();
   lv_obj_update_layout(d_list);
   lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF);
 }
@@ -1354,6 +1360,7 @@ void drive_ui_build(lv_obj_t* page) {
   lv_obj_t* sh = box(d_sheet, SW, 34, C_SURF);
   lv_obj_t* hb = button(sh, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, sheet_close, nullptr);
   lv_obj_align(hb, LV_ALIGN_LEFT_MID, 0, 0);
+  reach_later(d_sheet, hb);
   lv_obj_t* ht = label(sh, &ms_font_15b, C_TEXT, "Drive settings"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);
   d_list = scroll_list(d_sheet, SW, CH() - 34);
   lv_obj_set_pos(d_list, 0, 34);

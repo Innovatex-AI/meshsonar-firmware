@@ -1287,7 +1287,7 @@ void refresh_discover() {
     ContactInfo* c = the_mesh.lookupContactByPubKey(d[i].prefix, 8);
     bool rpt = d[i].type == ADV_TYPE_REPEATER, nw = dv_is_new(d[i].prefix);
     int weak = d[i].snr_out4 < d[i].snr_in4 ? d[i].snr_out4 : d[i].snr_in4;
-    bool tall = rpt && portrait();   // upright: the name has the whole first line, Ping and Trace stand under it
+    bool tall = rpt;   // the name has the whole first line, Ping and Trace stand under it
     lv_obj_t* r = box(dv_list, SW, tall ? 68 : 54, NONE);
     pressable(r);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
@@ -1297,7 +1297,7 @@ void refresh_discover() {
     lv_obj_t* tg = box(r, 32, 32, c ? C_SURF_HI : C_SURF, 7);
     lv_obj_align(tg, LV_ALIGN_LEFT_MID, 6, 0);
     lv_obj_t* tl = label(tg, &ms_font_11, type_color(d[i].type), type_tag(d[i].type)); lv_obj_center(tl);
-    int tw = SW - 46 - (rpt ? 104 : 8);   // repeaters: Ping and Trace side by side top right
+    int tw = SW - 46 - (rpt ? 104 : 8);   // repeaters: Ping and Trace side by side on the right
     char title[48], line2[64];
     if (c) snprintf(title, sizeof(title), "%s%s", nw ? "NEW " : "", c->name);
     else snprintf(title, sizeof(title), "%s%02X%02X%02X%02X · not a contact", nw ? "NEW " : "", d[i].prefix[0], d[i].prefix[1], d[i].prefix[2], d[i].prefix[3]);
@@ -1316,10 +1316,10 @@ void refresh_discover() {
     lv_obj_t* row = box(r, SW - 50, 14, NONE);
     lv_obj_set_pos(row, 46, tall ? 50 : 36);
     flex(row, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END);
-    label(row, &ms_font_11, C_MUTED, portrait() ? "us" : "heard us");
+    label(row, &ms_font_11, C_MUTED, "us");
     bars(row, d[i].snr_out4);
     lv_obj_t* v1 = label(row, &ms_font_11, C_TEXT, ""); lv_label_set_text_fmt(v1, "%+.1f", d[i].snr_out4 / 4.0f);
-    label(row, &ms_font_11, C_MUTED, portrait() ? " we" : " we heard");
+    label(row, &ms_font_11, C_MUTED, " we");
     bars(row, d[i].snr_in4);
     lv_obj_t* v2 = label(row, &ms_font_11, C_TEXT, ""); lv_label_set_text_fmt(v2, "%+.1f dB", d[i].snr_in4 / 4.0f);
     if (rpt) {   // shortcuts: Ping needs it as a contact (login + status); Trace works for any direct neighbour

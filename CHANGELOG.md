@@ -16,7 +16,8 @@
   next touch on that chat reads it.
 - An open channel no longer reads the radio's flash every second.
 - Share contact says so when this radio has no advert of that contact to send, instead of "radio busy".
-- Without a GPS fix, Sensors no longer shows an altitude of 0. The Clock row shows AM and PM like the rest.
+- Without a GPS fix, Sensors no longer shows an altitude of 0. The Clock row and quiet hours show AM and PM like the
+  rest.
 - Rx log names packets in plain words: Channel message, Message, Channel data.
 - The High contrast theme uses the same orange as the rest, no cyan or purple.
 - A contact whose name starts with an emoji shows letters on its tile, not an empty square.

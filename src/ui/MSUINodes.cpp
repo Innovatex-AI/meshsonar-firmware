@@ -1287,7 +1287,8 @@ void refresh_discover() {
     ContactInfo* c = the_mesh.lookupContactByPubKey(d[i].prefix, 8);
     bool rpt = d[i].type == ADV_TYPE_REPEATER, nw = dv_is_new(d[i].prefix);
     int weak = d[i].snr_out4 < d[i].snr_in4 ? d[i].snr_out4 : d[i].snr_in4;
-    lv_obj_t* r = box(dv_list, SW, 54, NONE);
+    bool tall = rpt && portrait();   // upright: the name has the whole first line, Ping and Trace stand under it
+    lv_obj_t* r = box(dv_list, SW, tall ? 68 : 54, NONE);
     pressable(r);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(r, C(C_SURF_HI), 0);
@@ -1301,18 +1302,19 @@ void refresh_discover() {
     if (c) snprintf(title, sizeof(title), "%s%s", nw ? "NEW " : "", c->name);
     else snprintf(title, sizeof(title), "%s%02X%02X%02X%02X · not a contact", nw ? "NEW " : "", d[i].prefix[0], d[i].prefix[1], d[i].prefix[2], d[i].prefix[3]);
     lv_obj_t* t = label(r, &ms_font_13, nw ? C_GOOD : C_TEXT, title);
-    lv_obj_set_size(t, tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(t, tall ? SW - 54 : tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_pos(t, 46, 2);
     // the verdict weighs both directions against what this SF can still decode (MSRfMath, the old "Hear me" test)
-    snprintf(line2, sizeof(line2), "%s · %s", type_name(d[i].type),
-             MSRf::verdictText(MSRf::hearVerdict(d[i].snr_out4 / 4.0f, d[i].snr_in4 / 4.0f, T->prefs()->sf)));
+    MSRf::Verdict vd = MSRf::hearVerdict(d[i].snr_out4 / 4.0f, d[i].snr_in4 / 4.0f, T->prefs()->sf);
+    if (tall) snprintf(line2, sizeof(line2), "%s", MSRf::verdictShort(vd));   // the RPT tag already says what it is
+    else snprintf(line2, sizeof(line2), "%s · %s", type_name(d[i].type), MSRf::verdictText(vd));
     (void)weak;
     lv_obj_t* s2 = label(r, &ms_font_11, C_MUTED, line2);
     lv_obj_set_size(s2, tw, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s2, LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(s2, 46, 20);
+    lv_obj_set_pos(s2, 46, tall ? 26 : 20);
     // both directions: how well it heard us, how well we heard it
     lv_obj_t* row = box(r, SW - 50, 14, NONE);
-    lv_obj_set_pos(row, 46, 36);
+    lv_obj_set_pos(row, 46, tall ? 50 : 36);
     flex(row, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END);
     label(row, &ms_font_11, C_MUTED, portrait() ? "us" : "heard us");
     bars(row, d[i].snr_out4);
@@ -1323,10 +1325,10 @@ void refresh_discover() {
     if (rpt) {   // shortcuts: Ping needs it as a contact (login + status); Trace works for any direct neighbour
       bool can = !MSCmd::busy();
       lv_obj_t* pb = button(r, 48, 26, C_SURF_HI, C_TEXT, "Ping", dv_ping, d[i].prefix);
-      lv_obj_align(pb, LV_ALIGN_TOP_RIGHT, -54, 3);
+      lv_obj_align(pb, LV_ALIGN_TOP_RIGHT, -54, tall ? 21 : 3);
       set_enabled(pb, c != nullptr && can && !ping_active(c->id.pub_key));
       lv_obj_t* tb = button(r, 48, 26, C_SURF_HI, C_TEXT, "Trace", dv_trace, d[i].prefix);
-      lv_obj_align(tb, LV_ALIGN_TOP_RIGHT, -4, 3);
+      lv_obj_align(tb, LV_ALIGN_TOP_RIGHT, -4, tall ? 21 : 3);
       set_enabled(tb, !T->traceWaiting());
     }
   }

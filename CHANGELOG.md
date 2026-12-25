@@ -19,6 +19,7 @@
 - Without a GPS fix, Sensors no longer shows an altitude of 0. The Clock row and quiet hours show AM and PM like the
   rest.
 - Rx log names packets in plain words: Channel message, Message, Channel data.
+- Discover shows each repeater's full name when the radio is upright.
 - The High contrast theme uses the same orange as the rest, no cyan or purple.
 - A contact whose name starts with an emoji shows letters on its tile, not an empty square.
 - Radio stats no longer has a second button to the Noise floor page. It is the tile above.

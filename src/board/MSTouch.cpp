@@ -199,7 +199,12 @@ void MSTouch::map(float rx, float ry, int& x, int& y) const {
 //   reports to make a press     2      1      1
 //   broken reports bridged      1      1      0
 //   no new press after a lift  80 ms   0      0
-static const uint8_t SENS_IN[3] = { 2, 1, 1 }, SENS_BRIDGE[3] = { 1, 1, 0 };
+static const uint8_t SENS_IN[3] = { 2, 1, 1 };
+#ifdef MS_TOUCH_ON_BOARD_I2C
+static const uint8_t SENS_BRIDGE[3] = { 2, 2, 1 };   // Kit V2: only its controller sends a checksum, so only here are torn reports found and dropped
+#else
+static const uint8_t SENS_BRIDGE[3] = { 1, 1, 0 };
+#endif
 static const uint16_t SENS_REPRESS[3] = { 80, 0, 0 };
 
 bool MSTouch::read(int& x, int& y) {

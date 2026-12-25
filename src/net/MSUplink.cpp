@@ -455,9 +455,9 @@ static int build_status(char* body, size_t body_n) {
 
 int statusJson(char* out, size_t n) { return build_status(out, n); }
 
-static void publish_status() {
+static void publish_status(const char* region) {
   char topic[96];
-  MSPayload::topic(topic, sizeof(topic), iata_code, key_hex, "status");
+  MSPayload::topic(topic, sizeof(topic), region, key_hex, "status");
   static char* body = nullptr;
   const size_t BODY_N = 800;
   if (!body) body = (char*) heap_caps_malloc(BODY_N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -694,9 +694,15 @@ void loop() {
   } else {
     want = share_mode == SHARE_LIVE && wifi_ok && !paused_for_job();
   }
-  // records carry their own region: MQTT needs a region only for the status message, so it waits for one only when
-  // nothing it could send is waiting
-  if (want && !iata_code[0] && waiting == 0) { want = false; if (!client && share_mode == SHARE_LIVE) strcpy(state, "Waiting for the MeshSonar region (GPS + Wi-Fi, or Settings > MeshSonar region)"); }
+  // Records carry their own region; the status message (battery, uptime) needs one too. With no GPS fix the last position
+  // names it, as it does for what is heard: until 2.4.4 a radio indoors dropped MQTT after every packet and never sent a
+  // status, so the site kept an old battery value.
+  char here[4] = "";
+  if (iata_code[0]) snprintf(here, sizeof(here), "%.3s", iata_code); else region_at(0, 0, here);
+  if (want && !here[0] && waiting == 0) {
+    want = false;
+    if (!client && share_mode == SHARE_LIVE) strcpy(state, "Waiting for the MeshSonar region (GPS + Wi-Fi, or Settings > MeshSonar region)");
+  }
   if (want && !client) MS_PROF("u.mqttstart", mqtt_start());
   MSBoard::g_step = "u.after";
   if (!want && client) { MSBoard::g_step = "u.mqttstop"; mqtt_stop(); if (share_mode != SHARE_HANDOFF) strcpy(state, share_on ? "Waiting for Wi-Fi" : "Sharing off"); }
@@ -706,7 +712,7 @@ void loop() {
     bk_acks();
     if (share_mode == SHARE_LIVE) MS_PROF("u.drain", drain_live());
     MS_PROF("u.bkstep", bk_step());
-    if (iata_code[0] && (last_status == 0 || now - last_status > 300000)) { last_status = now ? now : 1; MS_PROF("u.status", publish_status()); }
+    if (here[0] && (last_status == 0 || now - last_status > 300000)) { last_status = now ? now : 1; MS_PROF("u.status", publish_status(here)); }
   }
 }
 

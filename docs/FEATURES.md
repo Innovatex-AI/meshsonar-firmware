@@ -597,7 +597,7 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 
 ### Themes (Settings > Screen > Theme; src/ui/MSThemePal.h, MSTheme.cpp)
 - **Dark** (default, the app's palette, unchanged), **Amber night** (amber and red on black, no blue at all, the map
-  recoloured to amber of the same brightness: keeps night vision while driving), **High contrast** (white on black, cyan
+  recoloured to amber of the same brightness: keeps night vision while driving), **High contrast** (white on black, orange
   accent, 2 px white outlines on cards, buttons and keys: bright sun). Saved in NVS `msui/theme`; switching rebuilds every
   screen (the text-size path) and re-initialises LVGL's theme. Console `theme [dark|amber|contrast]`.
 - Every theme is checked by test/test_theme with the WCAG 2.x formula: text, muted text and accent on every surface, the

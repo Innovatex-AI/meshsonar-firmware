@@ -189,7 +189,7 @@ static void build_maps_card(lv_obj_t* l, int W) {
   lv_obj_align(m_next, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_t* sd = label(c, &ms_font_11, C_MUTED, MSBoard::caps().has_sd
     ? "Also: install a map from meshsonar.com/firmware over USB, or copy a pack to the microSD card as /maps/map.msmp."
-    : "Also: pick your area on meshsonar.com/firmware when you Install or Update over USB.");
+    : "Or pick your area when you install over USB at\nmeshsonar.com/firmware");
   lv_obj_set_width(sd, W - 18);
   lv_label_set_long_mode(sd, LV_LABEL_LONG_WRAP);
   m_last_state = -1; m_last_prog = -1;
@@ -220,13 +220,13 @@ static void refresh_maps() {
   }
   const MSMapDl::Region* r = MSMapDl::at(m_pick);
   char g[80];
-  if (!ready) snprintf(g, sizeof(g), work ? "Loading areas..." : LV_SYMBOL_DOWNLOAD "  Find the map for my area");
+  if (!ready) snprintf(g, sizeof(g), work ? "Loading areas..." : LV_SYMBOL_DOWNLOAD "  Find my area");
   else if (r) snprintf(g, sizeof(g), LV_SYMBOL_DOWNLOAD "  %s · %.1f MB", r->name, r->size / 1048576.0);
   else snprintf(g, sizeof(g), "Choose your area");
   set_btn_text(m_get, g);
   lv_obj_set_style_bg_color(m_get, C(wifi && !work && !writing && !bt ? C_ACCENT : C_SURF_HST), 0);
   if (r && why[0]) { char w[80]; snprintf(w, sizeof(w), "Suggested: %s.", why); lbl_set(m_why, w); }
-  else if (ready && !r) lbl_set(m_why, "Set your position (Settings) or MeshSonar region (map) to get a suggestion, or pick below.");
+  else if (ready && !r) lbl_set(m_why, "Turn the GPS on for a suggestion, or pick below.");
   else lbl_set(m_why, "");
   show(m_why, lv_label_get_text(m_why)[0] != 0);
 
@@ -346,7 +346,7 @@ void build_update() {
   lv_obj_set_style_radius(u_local, 8, 0);
   lv_obj_set_style_pad_all(u_local, 8, 0);
   lv_obj_t* usb = label(l, &ms_font_11, C_MUTED,
-    "No Wi-Fi? Plug the radio into a computer and open meshsonar.com/firmware in Chrome or Edge.");
+    "No Wi-Fi? Plug the radio into a computer and use Chrome or Edge at\nmeshsonar.com/firmware");
   lv_obj_set_width(usb, W);
   lv_label_set_long_mode(usb, LV_LABEL_LONG_WRAP);
 
@@ -368,10 +368,10 @@ void refresh_update(bool lists) {
   char t[220];
   uint32_t vin = MSOta::validInSeconds();
   if (MSOta::pendingVerify())
-    snprintf(t, sizeof(t), "MeshSonar firmware %s\nMeshCore core %s (unchanged)\nSlot %s · new: kept in %u s if it keeps running",
-             MS_FW_VERSION, MS_CORE_VERSION, MSOta::runningSlot(), (unsigned)vin);
+    snprintf(t, sizeof(t), "MeshSonar %s\nMeshCore %s\nNew version: kept in %u s if it keeps running",
+             MS_FW_VERSION, MS_CORE_VERSION, (unsigned)vin);
   else
-    snprintf(t, sizeof(t), "MeshSonar firmware %s\nMeshCore core %s (unchanged)\nSlot %s", MS_FW_VERSION, MS_CORE_VERSION, MSOta::runningSlot());
+    snprintf(t, sizeof(t), "MeshSonar %s\nMeshCore %s", MS_FW_VERSION, MS_CORE_VERSION);
   lv_label_set_text(u_this, t);
 
   set_btn_colors(u_stable, !MSOta::beta());
@@ -395,7 +395,7 @@ void refresh_update(bool lists) {
     bool stale = strncmp(r, "Updated to MeshSonar ", 21) == 0 && strncmp(r + 21, MS_FW_VERSION, strlen(MS_FW_VERSION)) != 0;
     if (!stale) line = r;
   }
-  if (!line[0]) line = wifi ? "Tap Check now to see if there is a newer MeshSonar firmware." : "Connect to Wi-Fi (Settings > Phone and Wi-Fi) to check for updates.";
+  if (!line[0]) line = wifi ? "Tap Check now to look for a newer version." : "Connect to Wi-Fi (Settings > Phone and Wi-Fi) to check for updates.";
   lv_label_set_text(u_status, line);
 
   show(u_restart, s == MSOta::READY);

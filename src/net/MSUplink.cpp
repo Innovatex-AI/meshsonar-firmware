@@ -635,7 +635,7 @@ void begin(MultiSerialInterface* mux) {
   MSBrokers::setStatusBuilder(build_status);
   mbedtls_platform_set_calloc_free(tls_calloc, free);
   if (mux) mux->addInterface(InterfaceType::NONE, &tap);
-  strcpy(state, share_mode == SHARE_LIVE ? "Waiting for Wi-Fi" : share_on ? "Hand off: waiting for the phone or Wi-Fi" : "Sharing off");
+  strcpy(state, share_mode == SHARE_LIVE ? "Waiting for Wi-Fi" : share_on ? "Waiting for the phone or Wi-Fi" : "Sharing off");
 }
 
 static void update_region();
@@ -690,7 +690,7 @@ void loop() {
       Serial.printf("UPLINK batch end, %lu left\n", (unsigned long)waiting);
     }
     want = batch && h == 0 && !paused_for_job();
-    if (!client) snprintf(state, sizeof(state), phone_live || app_active ? "Hand off: %lu to the phone app" : "Hand off: %lu to upload (phone app, or Wi-Fi every 15 min)", (unsigned long)waiting);
+    if (!client) snprintf(state, sizeof(state), phone_live || app_active ? "%lu to the phone app" : "%lu to upload", (unsigned long)waiting);
   } else {
     want = share_mode == SHARE_LIVE && wifi_ok && !paused_for_job();
   }

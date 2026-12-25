@@ -37,14 +37,19 @@ static void key_for(const char* canonical, uint8_t key[16]) {   // MeshCore Tran
 
 // ------------------------------------------------------------------ per-channel scope
 // NVS value: "-" = no scope, "#name" = that scope; no entry = the radio's default scope
+// An open chat asks every second for the same channel: the last answer is kept, so flash is not read each time.
+static char last_key[14] = "", last_val[MSScope::MAX_NAME + 3] = "";
 Mode channelScope(const uint8_t* secret, char* name, size_t n) {
   if (name && n) name[0] = 0;
   char k[14]; MSScope::channelKey(secret, k);
-  Preferences p; if (!p.begin(NVS_NS, true)) return CH_DEFAULT;
-  char v[MSScope::MAX_NAME + 3] = "";
-  size_t got = p.isKey(k) ? p.getString(k, v, sizeof(v)) : 0;
-  p.end();
-  if (!got || !v[0]) return CH_DEFAULT;
+  if (strcmp(k, last_key) != 0) {
+    last_val[0] = 0;
+    Preferences p;
+    if (p.begin(NVS_NS, true)) { if (p.isKey(k)) p.getString(k, last_val, sizeof(last_val)); p.end(); }
+    memcpy(last_key, k, sizeof(last_key));
+  }
+  const char* v = last_val;
+  if (!v[0]) return CH_DEFAULT;
   if (strcmp(v, "-") == 0) return CH_NONE;
   char c[MSScope::MAX_NAME + 2];
   if (!MSScope::canonical(v, c, sizeof(c))) return CH_DEFAULT;
@@ -56,6 +61,7 @@ bool setChannelScope(const uint8_t* secret, Mode m, const char* name) {
   char k[14]; MSScope::channelKey(secret, k);
   char c[MSScope::MAX_NAME + 2] = "";
   if (m == CH_NAMED && !MSScope::canonical(name ? name : "", c, sizeof(c))) return false;
+  last_key[0] = 0;   // read again next time
   Preferences p; if (!p.begin(NVS_NS, false)) return false;
   bool ok = true;
   if (m == CH_DEFAULT) { if (p.isKey(k)) ok = p.remove(k); }

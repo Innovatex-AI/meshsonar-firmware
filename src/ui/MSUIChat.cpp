@@ -455,7 +455,7 @@ static void show_details(const MSMessage* m) {
     if (m->sender[0]) { snprintf(v, sizeof(v), "%s in %s", m->sender, m->peer); d_row(c, "From", v); }
     else d_row(c, "From", m->peer);
     d_row(c, "Received", w);
-    const char* rt = x ? (x->route == 2 ? "Direct (a stored route)" : x->route == 1 ? "Flood (passed on by every repeater)" : "Unknown") : "Unknown";
+    const char* rt = x ? (x->route == 2 ? "Direct (a stored path)" : x->route == 1 ? "Flood (passed on by every repeater)" : "Unknown") : "Unknown";
     d_row(c, "Route", rt);
     if (m->hops == 0) d_row(c, "Repeaters", "None: heard straight from the sender");
     else { snprintf(v, sizeof(v), "%d between the sender and you", m->hops); d_row(c, "Repeaters", v); }
@@ -489,7 +489,7 @@ static void show_details(const MSMessage* m) {
         }
         if (x->nrep > MSX_REPS) snprintf(v + k, sizeof(v) - k, "\n+ %d more", x->nrep - MSX_REPS);
         d_row(c, "Repeaters heard passing it on", v);
-      } else if (m->status == MS_HEARD) d_row(c, "Repeaters heard passing it on", "Not kept for this message (sent before this update)");
+      } else if (m->status == MS_HEARD) d_row(c, "Repeaters heard passing it on", "Not kept for this message");
     } else {
       const char* st = m->status == MS_DELIVERED ? "Delivered" : m->status == MS_FAILED ? "Not delivered" :
                        m->status == MS_SENT_DIRECT ? "Sent direct, waiting for the reply" : m->status == MS_SENT_FLOOD ? "Sent by flood, waiting for the reply" : "Sending";
@@ -498,10 +498,7 @@ static void show_details(const MSMessage* m) {
       { MSRetry::Cycle cy = MSRetry::unpack(m->flags);
         if (MSRetry::tries(cy) == 0) snprintf(v, sizeof(v), "%d", m->attempt + 1);   // sent before 0.4
         else if (cy.no_auto) snprintf(v, sizeof(v), "%d · auto-retry off (1 try)", cy.tries);
-        else if (MSRetry::maxTries(cy, strlen(m->text)) > MSRetry::MAX_DIRECT)
-          snprintf(v, sizeof(v), "%d of %d (%d, then a route reset and %d more)", cy.tries, MSRetry::maxTries(cy, strlen(m->text)), MSRetry::MAX_DIRECT,
-                   MSRetry::maxTries(cy, strlen(m->text)) - MSRetry::MAX_DIRECT);
-        else snprintf(v, sizeof(v), "%d of %d (a text over 158 bytes gets 4)", cy.tries, MSRetry::MAX_DIRECT);
+        else snprintf(v, sizeof(v), "%d of %d", cy.tries, MSRetry::maxTries(cy, strlen(m->text)));
         d_row(c, "Tries", v);
         if (m->status == MS_SENT_DIRECT || m->status == MS_SENT_FLOOD) {
           int32_t left = (int32_t)(m->sent_ms + m->timeout_ms - millis());
@@ -509,9 +506,9 @@ static void show_details(const MSMessage* m) {
                                    MSRetry::next(cy, the_mesh.lookupContactByPubKey(m->key, 6) && the_mesh.lookupContactByPubKey(m->key, 6)->out_path_len != OUT_PATH_UNKNOWN, strlen(m->text)) == MSRetry::P_FAIL ? "Not delivered" : "the next try"); d_row(c, "Waiting for the ACK", v); }
         } }
       if (x && x->route == 2) {
-        if (x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, false); d_row(c, "Route: direct, by these repeaters", v); }
+        if (x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, false); d_row(c, "Direct, by these repeaters", v); }
         else d_row(c, "Route", "Direct (no repeaters: the contact is in range)");
-      } else if (x && x->route == 1) d_row(c, "Route", "Flood (no stored route, or the last try)");
+      } else if (x && x->route == 1) d_row(c, "Route", "Flood (no stored path, or the last try)");
       if (m->status == MS_DELIVERED && m->hops) { snprintf(v, sizeof(v), "%d", m->hops); d_row(c, "Repeaters", v); }
     }
   }
@@ -647,6 +644,13 @@ void chats_release() {
     lv_obj_clean(t_list);
   }
 }
+// a message that came while nobody was at the radio is read at the next touch on its chat
+void thread_read_loop() {
+  static uint32_t at = 0;
+  if (cur_page != P_THREAD || millis() - at < 500) return;
+  at = millis();
+  if (person_here() && T->unreadFor(t_kind, t_key) > 0) T->markRead(t_kind, t_key);
+}
 static void window_move(bool older) {   // drawn after the event, which belongs to a button in the list
   int step = t_win - (T_WINDOW - T_STEP);
   t_newer += older ? step : -step;
@@ -674,13 +678,13 @@ static void thread_subline(char* sub, size_t n, bool& room) {
       room = c->type == ADV_TYPE_ROOM;
       if (c->type == ADV_TYPE_REPEATER) {
         bool admin = false;
-        k += snprintf(sub + k, n - k, "repeater · %s", MSCmd::loggedIn(t_key, &admin) && admin ? "admin" : "log in as admin for commands");
-      } else if (room) k += snprintf(sub + k, n - k, "room · %s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
+        k += snprintf(sub + k, n - k, "%s", !MSCmd::loggedIn(t_key, &admin) ? "not logged in" : admin ? "admin" : "guest: no commands");
+      } else if (room) k += snprintf(sub + k, n - k, "%s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
       if (c->out_path_len != OUT_PATH_UNKNOWN) {
         int hp = c->out_path_len & 63;
-        if (hp == 0) k += snprintf(sub + k, n - k, "%sdirect, in range", k ? " · " : "");
+        if (hp == 0) k += snprintf(sub + k, n - k, "%sdirect", k ? " · " : "");
         else k += snprintf(sub + k, n - k, "%svia %d repeater%s", k ? " · " : "", hp, hp == 1 ? "" : "s");
-      } else k += snprintf(sub + k, n - k, "%sno route yet", k ? " · " : "");
+      } else k += snprintf(sub + k, n - k, "%sno path yet", k ? " · " : "");
     }
   } else {
     ChannelDetails d; char nm[34];
@@ -710,11 +714,11 @@ void refresh_thread() {
   bool pinging = rpt && ping_active(t_key);
   lv_label_set_text(lv_obj_get_child(t_extra, 0), rpt ? (pinging ? "..." : LV_SYMBOL_LOOP) : LV_SYMBOL_PLUS);
   lv_obj_set_style_bg_color(t_extra, C(rpt ? C_ACCENT_CT : C_SURF_HI), 0);
-  lv_label_set_text(t_field_lbl, rpt ? "Command, e.g. ver" : "Message");
+  lv_label_set_text(t_field_lbl, rpt ? "Command" : "Message");
   bool need_login = room && !MSCmd::loggedIn(t_key);
   if (need_login) lv_obj_remove_flag(t_login, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
 
-  T->markRead(t_kind, t_key);
+  if (person_here()) T->markRead(t_kind, t_key);   // nobody there: it stays unread here and on the phone (thread_read_loop)
   // where the reader is: at the newest message (follow new ones) or scrolled back (stay there)
   bool freed = lv_obj_get_child_count(t_list) == 0;   // the page was left: the place was kept in t_left_*
   bool at_bottom = !t_to_top && (t_to_bottom || (freed ? t_left_bottom : lv_obj_get_scroll_bottom(t_list) <= 8));
@@ -956,13 +960,13 @@ void refresh_newchat() {
   for (int i = 0; i < shown && !ui_mem_low(); i++) {
     NcItem& ci = nc_cache[i];
     char tg[4], sub[48], age[12];
-    if (ci.type == ADV_TYPE_ROOM) snprintf(tg, sizeof(tg), "RM"); else snprintf(tg, sizeof(tg), "%c%c", ci.name[0] ? ci.name[0] : '?', ci.name[1] && ci.name[1] != ' ' ? ci.name[1] : ' ');
+    if (ci.type == ADV_TYPE_ROOM) snprintf(tg, sizeof(tg), "RM"); else name_tag(tg, ci.name);
     fmt_age(age, sizeof(age), ci.lastmod);
     snprintf(sub, sizeof(sub), "%s%s · %s", ci.fav ? LV_SYMBOL_OK " " : "", type_name(ci.type), ci.path ? "has path" : "no path");
     lv_obj_t* r = list_row(nc_list, tg, C_SURF_HST, ci.type == ADV_TYPE_ROOM ? C_ACCENT : C_TEXT, ci.name, sub, age);
     lv_obj_add_event_cb(r, nc_contact_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
-  if (nc_n == 0) { lv_obj_t* l = label(nc_list, &ms_font_13, C_MUTED, "No contacts yet. They appear when they announce themselves."); lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0); }
+  if (nc_n == 0) { lv_obj_t* l = label(nc_list, &ms_font_13, C_MUTED, "No contacts yet. They appear when their advert is heard."); lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0); }
 }
 
 }  // namespace MSUI

@@ -63,7 +63,7 @@ void update_bar() {
     lv_obj_center(cl);
     lv_obj_add_event_cb(c, [](lv_event_t*) {
       s_active = false; update_bar();
-      toast("SOS", "Cancelled. No more SOS messages will be sent.", -1);
+      toast("SOS", "Canceled. No more SOS messages will be sent.", -1);
     }, LV_EVENT_CLICKED, nullptr);
   }
   char t[64];
@@ -118,7 +118,7 @@ void pick_target(bool then_send) {
     s_rows[n] = s_names[n]; s_row_ch[n] = i; n++;
   }
   if (!n) { toast("SOS", "No channels yet. Add a channel in Chats first.", -1); return; }
-  pickList("SOS goes to which channel?", s_rows, n, cur, then_send ? pick_done : [](int i) {
+  pickList("SOS channel", s_rows, n, cur, then_send ? pick_done : [](int i) {
     if (i < 0) return; s_ch = s_row_ch[i]; save(); update_tile();
   });
 }

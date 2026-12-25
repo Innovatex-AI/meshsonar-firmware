@@ -22,7 +22,7 @@ static void q_refresh() {
   if (!q_ov) return;
   bool on[QT_COUNT] = { false, MSWifi::enabled(), T->bleOn(), rotationLocked() };
   char b[32];
-  lbl_set(q_state[QT_SCREEN], "Off now");
+  lbl_set(q_state[QT_SCREEN], "Screen off");
   if (MSWifi::connected()) snprintf(b, sizeof(b), "%s", MSWifi::ssid()); else snprintf(b, sizeof(b), "%s", MSWifi::enabled() ? "On" : "Off");
   lbl_set(q_state[QT_WIFI], b);
   lbl_set(q_state[QT_BLE], !T->bleOn() ? "Off" : T->appConnected() ? "Connected" : "On");
@@ -42,7 +42,7 @@ static void q_advert(lv_event_t* e) {
   bool flood = lv_event_get_user_data(e) != nullptr;
   quick_close();
   MSCmd::advert(flood);
-  toast(flood ? "Announce to the mesh" : "Announce nearby", flood ? "Sent by flood across the mesh" : "Sent to nodes in direct range", -1);   // the app's words (2.1.0)
+  toast(flood ? "Flood advert" : "Zero-hop advert", flood ? "Sent by flood across the mesh" : "Sent to nodes in direct range", -1);   // the app's words (2.1.0)
 }
 
 static void q_tile_cb(lv_event_t* e) {
@@ -105,8 +105,8 @@ void quick_open() {
   // adverts: two wide buttons
   int hw = (iw - 6) / 2;
   // two lines ("Advert" over "zero hop" / "flood"): one line was cut at 14 px in both orientations (uiaudit)
-  lv_obj_t* a1 = button(pn, hw, 48, C_ACCENT, C_ON_ACCENT, "Announce\nnearby", q_advert, nullptr);
-  lv_obj_t* a2 = button(pn, iw - 6 - hw, 48, C_SURF_HST, C_TEXT, "Announce\nto mesh", q_advert, (void*)1);
+  lv_obj_t* a1 = button(pn, hw, 48, C_ACCENT, C_ON_ACCENT, "Zero-hop\nadvert", q_advert, nullptr);
+  lv_obj_t* a2 = button(pn, iw - 6 - hw, 48, C_SURF_HST, C_TEXT, "Flood\nadvert", q_advert, (void*)1);
   for (lv_obj_t* a : { a1, a2 }) { lv_obj_t* l = lv_obj_get_child(a, 0); lv_obj_set_style_text_font(l, &ms_font_11, 0); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(l); }
   // brightness: icon, slider, percent (the slider's knob row is 40 px tall)
   lv_obj_t* br = box(pn, iw, 40, NONE);
@@ -157,7 +157,7 @@ void quick_open() {
   int bw2 = (iw - 6) / 2;
   lv_obj_t* br2 = box(pn, iw, 40, NONE);
   flex(br2, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  lv_obj_t* wn = button(br2, bw2, 40, C_SURF_HI, C_TEXT, "Wi-Fi networks", [](lv_event_t*) {
+  lv_obj_t* wn = button(br2, bw2, 40, C_SURF_HI, C_TEXT, "Networks", [](lv_event_t*) {
     quick_close(); settings_return = -1; if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); }, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(wn, 0), &ms_font_13, 0);
   bool drv = MSDrive::state() != MSDrive::IDLE;

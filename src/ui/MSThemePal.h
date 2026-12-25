@@ -7,7 +7,7 @@
 //                 and blues only (Andy: "the teal and purple is ugly"): orange accent, blue chats and rooms, green
 //                 map and good signal, amber repeaters
 //   Amber night   amber and red on black with no blue at all, for night driving (keeps night vision, no glare)
-//   High contrast white on black, cyan accent, white 2 px outlines on cards and buttons (bright sun, weak eyes)
+//   High contrast white on black, bright orange accent, white 2 px outlines on cards and buttons (bright sun, weak eyes)
 //
 // Contrast rule (WCAG 2.x relative luminance): body text pairs >= 4.5:1, the deliberately dim "old" colour >= 3:1.
 #pragma once
@@ -43,9 +43,9 @@ static const Pal PALS[COUNT] = {
     0x5A3000, 1 },
   { "High contrast",
     0x000000, 0x000000, 0x141414, 0x2A2A2A, 0xFFFFFF, 0xFFFFFF, 0xE0E0E0,
-    0x00F0FF, 0x000000, 0x004A55, 0xFFFFFF,
+    0xFF9A1F, 0x000000, 0x5A2E00, 0xFFFFFF,
     0xFF6060, 0xFFD000, 0x50FF70, 0x50FF70, 0xB8B8B8,
-    0x60B8FF, 0xC8A0FF, 0x90FF80, 0x90FF80, 0xD090FF,
+    0x60B8FF, 0xA8D8FF, 0xD8F060, 0x90FF80, 0xFFE9A0,
     0x707070, 2 },
 };
 

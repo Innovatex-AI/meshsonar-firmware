@@ -1094,16 +1094,17 @@ static void offer_take(int i) {
 static void command_help() {
   const char* t = lv_textarea_get_text(k_ta);
   const MSCliCore::Cmd* c = MSCliCore::find(t);
-  if (!c) lv_label_set_text_fmt(k_to, "To %s", k_toname);
-  else lv_label_set_text(k_to, c->args && strncasecmp(t, "get ", 4) != 0 ? c->args : c->what);
+  k_offer_n = cmdline_offers(t, k_node, k_offer, 8);
+  const char* say = !c ? (*t && !k_offer_n && !MSCliCore::asksForList(t) ? "Unknown command" : k_toname)
+                 : (c->args && strncasecmp(t, "get ", 4) != 0 ? c->args : c->what);   // measured from here: the label keeps its dots
   // up to two lines beside the buttons, in the middle of the bar
   int w = DW - 50 - 72, lh = lv_font_get_line_height(&ms_font_11);
-  lv_point_t sz; lv_text_get_size(&sz, lv_label_get_text(k_to), &ms_font_11, 0, 0, w, LV_TEXT_FLAG_NONE);
-  int h = sz.y > lh ? 2 * lh : lh;
+  lv_point_t sz; int sp = lv_obj_get_style_text_line_space(k_to, 0); lv_text_get_size(&sz, say, &ms_font_11, 0, sp, w, LV_TEXT_FLAG_NONE);
+  int h = sz.y > lh ? 2 * lh + sp : lh;
   lv_obj_set_size(k_to, w, h);
+  lv_label_set_text(k_to, say);
   lv_obj_set_y(k_to, 17 - h / 2 < 0 ? 0 : 17 - h / 2);
   lv_obj_set_style_text_color(k_to, C(c ? C_TEXT : C_MUTED), 0);
-  k_offer_n = cmdline_offers(t, k_node, k_offer, 8);
   if (!k_qrow) return;
   lv_obj_clean(k_qrow);
   for (int i = 0; i < k_offer_n; i++) {

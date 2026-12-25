@@ -10,6 +10,9 @@
 - Commands lists every command MeshCore 1.19 takes over the air, in groups, each with Get, Set or Send.
 - Typing a command offers what fits, by its name or its meaning ("power" finds tx). The line above the field says what
   goes after it, and the usual values are one tap. Tab completes on a hardware keyboard.
+- Capital letters no longer break a command: "VEr" is sent as "ver". "?" and "help" open the list, and a command MeshCore
+  does not know is named as such while you type.
+- Drive pings on #wardriving that carry a position are left out of the chats like the others.
 - Commands that can cut a node off or change its password (reboot, set radio, password and others) ask first.
 - The keyboard fills the whole screen when the radio lies sideways. A strip of the page behind it used to show.
 

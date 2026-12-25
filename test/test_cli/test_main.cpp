@@ -37,6 +37,12 @@ static void test_find() {
   TEST_ASSERT_EQUAL_STRING("flood.max", find("get flood.max")->name);
   TEST_ASSERT_NULL(find("hello")); TEST_ASSERT_NULL(find("get txx"));
 }
+static void tidied(const char* in, const char* want) { char b[80]; strcpy(b, in); tidy(b); TEST_ASSERT_EQUAL_STRING(want, b); }
+static void test_tidy() {
+  tidied("VEr", "ver"); tidied("  Clock Sync ", "clock sync"); tidied("Get TX", "get tx"); tidied("Set Repeat ON", "set repeat on");
+  tidied("Set name My Repeater", "set name My Repeater"); tidied("Password AbC", "password AbC"); tidied("Test", "Test"); tidied("Powersaving On", "powersaving on");
+  TEST_ASSERT_TRUE(asksForList("?")); TEST_ASSERT_TRUE(asksForList("Help ")); TEST_ASSERT_FALSE(asksForList("helper")); TEST_ASSERT_FALSE(asksForList("ver"));
+}
 static void test_needs() {
   TEST_ASSERT_TRUE(needsValue("set tx")); TEST_ASSERT_TRUE(needsValue("set tx  ")); TEST_ASSERT_FALSE(needsValue("set tx 5"));
   TEST_ASSERT_TRUE(needsValue("time")); TEST_ASSERT_FALSE(needsValue("get tx")); TEST_ASSERT_FALSE(needsValue("gps"));
@@ -55,4 +61,4 @@ static void test_table() {   // names once per form, every setter says what it t
     for (int j = 0; j < i; j++) TEST_ASSERT_TRUE_MESSAGE(strcmp(CMDS[i].name, CMDS[j].name) != 0, CMDS[i].name);
   }
 }
-int main() { UNITY_BEGIN(); RUN_TEST(test_typing); RUN_TEST(test_values); RUN_TEST(test_types); RUN_TEST(test_find); RUN_TEST(test_needs); RUN_TEST(test_warn); RUN_TEST(test_table); return UNITY_END(); }
+int main() { UNITY_BEGIN(); RUN_TEST(test_typing); RUN_TEST(test_values); RUN_TEST(test_types); RUN_TEST(test_find); RUN_TEST(test_tidy); RUN_TEST(test_needs); RUN_TEST(test_warn); RUN_TEST(test_table); return UNITY_END(); }

@@ -39,7 +39,9 @@ static void send_now(const char* line) {
 static void typed(const char* line) {
   while (*line == ' ') line++;
   if (!*line) return;
+  if (MSCliCore::asksForList(line)) { cl_all = true; cl_group = -1; redraw(); return; }
   strlcpy(cl_line, line, sizeof(cl_line));
+  MSCliCore::tidy(cl_line);
   const char* why = MSCliCore::warning(cl_line);
   if (!why) { send_now(cl_line); return; }
   char q[64]; snprintf(q, sizeof(q), "Send \"%.40s\"?", cl_line);
@@ -58,10 +60,11 @@ int cmdline_offers(const char* text, uint8_t type, MSCliCore::Offer* out, int ma
       const MSMessage* m = T->message(i);
       if (m->kind != MK_CLI_OUT || !UITask::convMatch(m, 2, cl_key) || strlen(m->text) >= sizeof(out[0].text)) continue;
       const MSCliCore::Cmd* k = MSCliCore::find(m->text);
-      if (k && k->group == MSCliCore::G_ACCESS) continue;   // no password on a button
-      bool dup = false; for (int j = 0; j < n; j++) dup |= !strcmp(out[j].text, m->text);
+      if (!k || k->group == MSCliCore::G_ACCESS) continue;   // no typing mistakes, no password on a button
+      strcpy(out[n].text, m->text); MSCliCore::tidy(out[n].text);
+      bool dup = false; for (int j = 0; j < n; j++) dup |= !strcmp(out[j].text, out[n].text);
       if (dup) continue;
-      strcpy(out[n].text, m->text); out[n++].complete = true;
+      out[n++].complete = true;
     }
   MSCliCore::Offer more[14];
   int k = MSCliCore::offers(text, type, more, 14);

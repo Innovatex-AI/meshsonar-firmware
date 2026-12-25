@@ -14,6 +14,7 @@
 #include "MSDrive.h"
 #include "MSCmd.h"
 #include "MSRfTools.h"
+#include "../net/MSInboxCore.h"
 #include <Preferences.h>
 #include <time.h>
 #include <math.h>
@@ -128,6 +129,7 @@ static void refresh_messages() {
       const MSMessage* m = T->message(i);
       if ((m->flags & 1) || (m->kind != MK_DM_IN && m->kind != MK_CH_IN && m->kind != MK_ROOM_IN)) continue;
       if (m->kind == MK_CH_IN && !UITask::chanCurrent(m)) continue;
+      if (m->kind == MK_CH_IN && MSInboxCore::pingShape(m->text, strlen(m->text))) continue;   // a drive ping stored by an older version: not a message
       if (m->id <= T->readMark(UITask::convKindOf(m->kind), m->key)) continue;
       MsgRow& r = h_msg[at++];
       if (m->kind != MK_DM_IN && m->sender[0]) snprintf(buf, sizeof(buf), "%s · %s", m->peer, m->sender);

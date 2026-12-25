@@ -39,6 +39,11 @@ namespace MSCliCore {
   int offers(const char* typed, uint8_t type, Offer* out, int max);
   // the command the text belongs to; nullptr when it is not one of ours (it is still sent: a node may know more)
   const Cmd* find(const char* text);
+  // a node only knows its commands in small letters: "VEr" -> "ver", "Set TX 20" -> "set tx 20". Values keep their case,
+  // except the ones the command offers ("ON" -> "on"). Text that is not one of ours stays as it is.
+  void tidy(char* text);
+  // "?" or "help": the person wants the list, and no node answers it
+  bool asksForList(const char* text);
   // the text is a "set" or an ARGS command with nothing after it yet
   bool needsValue(const char* text);
   // why a command asks first; nullptr = send it

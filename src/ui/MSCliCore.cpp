@@ -56,7 +56,7 @@ const Cmd CMDS[] = {
   { "ui.gps_action", "What its GPS key does", "toggle or once", "toggle|once", G_INFO, GETSET, F_COMP },
   { "ui.nd_name", "Names in its node list", "0 or 1", ZERO1, G_INFO, GETSET, F_COMP },
 
-  { "radio", "Frequency, bandwidth, SF, CR", "MHz,kHz,SF,CR like 910.525,62.5,7,5", "910.525,62.5,7,5", G_RADIO, GETSET, F_ALL },
+  { "radio", "Frequency, BW, SF, CR", "MHz,kHz,SF,CR like 910.525,62.5,7,5", "910.525,62.5,7,5", G_RADIO, GETSET, F_ALL },
   { "tempradio", "Try radio settings for a while", "MHz,kHz,SF,CR,minutes", nullptr, G_RADIO, ARGS, F_INFRA },
   { "freq", "Frequency", nullptr, nullptr, G_RADIO, GET, F_ALL },
   { "tx", "Transmit power", "1 to 22 dBm", "22|20|17|14|10", G_RADIO, GETSET, F_ALL },
@@ -164,6 +164,36 @@ static int value_at(const char* text, const Cmd& c) {
   if (!canSet(c)) return -1;
   char l[48]; line(c, false, l, sizeof(l));
   return starts(text, l) ? (int)strlen(l) : -1;
+}
+
+void tidy(char* text) {
+  if (!text) return;
+  size_t n = strlen(text), lead = 0;
+  while (text[lead] == ' ') lead++;
+  while (n > lead && text[n - 1] == ' ') n--;
+  memmove(text, text + lead, n - lead); text[n - lead] = 0;
+  const Cmd* c = find(text);
+  if (!c) return;
+  char l[48];
+  for (int g = 0; g < 2; g++) {
+    if (g ? !canGet(*c) : !canSet(*c)) continue;
+    line(*c, g, l, sizeof(l));
+    size_t k = strlen(l); while (k && l[k - 1] == ' ') k--;
+    if (strncasecmp(text, l, k) == 0 && (!text[k] || text[k] == ' ')) { memcpy(text, l, k); break; }
+  }
+  int v = c->values ? value_at(text, *c) : -1;
+  if (v < 0) return;
+  for (const char* p = c->values; *p; ) {
+    const char* e = strchr(p, '|'); size_t k = e ? (size_t)(e - p) : strlen(p);
+    if (strlen(text + v) == k && strncasecmp(text + v, p, k) == 0) { memcpy(text + v, p, k); return; }
+    p += k + (e ? 1 : 0);
+  }
+}
+
+bool asksForList(const char* text) {
+  while (*text == ' ') text++;
+  size_t n = strlen(text); while (n && text[n - 1] == ' ') n--;
+  return (n == 1 && *text == '?') || (n == 4 && strncasecmp(text, "help", 4) == 0) || (n == 8 && strncasecmp(text, "commands", 8) == 0);
 }
 
 bool needsValue(const char* text) {

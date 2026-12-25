@@ -258,6 +258,7 @@ void notify_loop(uint32_t now);                // low battery watch, flash anima
 const char* notify_event_name(int ev);
 void notify_test(int ev);                      // plays an event regardless of quiet hours (console, test row)
 // MSUI.cpp services for the device modules
+bool person_here();   // screen on and touched in the last 30 s
 void ui_wake();
 void ui_sleep();
 void request_rebuild();                        // rebuild every screen on the next loop (font size change)

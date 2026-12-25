@@ -347,7 +347,9 @@ static void ping_poll(uint32_t now) {
 }
 
 // ------------------------------------------------------------------ loop
+void thread_read_loop();   // MSUIChat.cpp
 void chat_loop() {
+  thread_read_loop();
   uint32_t now = millis();
   chat_console_poll();
   if (sh.active && (MSCmd::exportSeq() != sh.seq0 || now - sh.t0 > 4000)) share_finish();

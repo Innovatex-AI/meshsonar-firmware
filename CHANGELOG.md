@@ -12,6 +12,8 @@
 - Turning Bluetooth off in Settings asks first while the phone is connected.
 - Repeat packets says at once when MeshCore does not allow it on your frequency. Before, the switch jumped back by itself.
 - Drive settings no longer repeats the list of repeaters: it is the Repeaters tab. Stats captions fit on the screen.
+- A message that arrives in a chat left open on the radio stays unread, so a locked phone still shows its alert. The
+  next touch on that chat reads it.
 - An open channel no longer reads the radio's flash every second.
 - Share contact says so when this radio has no advert of that contact to send, instead of "radio busy".
 - Without a GPS fix, Sensors no longer shows an altitude of 0. The Clock row shows AM and PM like the rest.

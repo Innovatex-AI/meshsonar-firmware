@@ -8,6 +8,9 @@
 
 extern "C" void ble_gatts_set_clt_cfg_perm_flags(uint8_t flags);   // NimBLE host, missing from its public headers
 
+static_assert(MYNEWT_VAL(BLE_STORE_MAX_CSFCS) >= MYNEWT_VAL(BLE_STORE_MAX_BONDS) && MYNEWT_VAL(BLE_STORE_MAX_CCCDS) >= 2 * MYNEWT_VAL(BLE_STORE_MAX_BONDS),
+              "fewer records than pairings: pairing a second phone would delete the first (platformio.ini [ms_nimble])");
+
 #define ADVERT_CHECK_INTERVAL    1000   // millis
 #define BLE_RETRY_THROTTLE_MS    10     // back off when the stack is out of TX buffers
 

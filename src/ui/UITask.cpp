@@ -40,6 +40,9 @@
 // V4 (2 MB PSRAM) had no internal RAM left for a second one (update check, driver key, drive upload). Blocks of 256 bytes
 // and up now go to PSRAM (falling back to internal RAM), the way ESP-IDF's CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC does.
 #include <mbedtls/platform.h>
+
+// "12|...": the answer to a command an app sent, with the app's own tag in front (MeshCore copies it back)
+static bool appTagged(const char* t) { return t[0] && t[1] && t[2] == '|'; }
 static void* tls_calloc(size_t n, size_t size) {
   size_t b = n * size;
   void* p = b >= 256 ? heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : nullptr;
@@ -1244,9 +1247,6 @@ static void ble_pin_default_once() {
 // their settings (NVS "msapps", "msrf", "msweb") and the installed app files (SPIFFS "apps/...") are deleted so they
 // do not sit in flash for ever. Runs once (NVS "msui"/"mig3").
 #include <dirent.h>
-
-// "12|...": the answer to a command an app sent, with the app's own tag in front (MeshCore copies it back)
-static bool appTagged(const char* t) { return t[0] && t[1] && t[2] == '|'; }
 static void cleanup_removed_once() {
   static bool done = false;
   if (done) return;

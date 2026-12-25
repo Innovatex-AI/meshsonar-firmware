@@ -139,6 +139,9 @@ public:
   int  conversations(MSConv* out, int max, bool include_empty_channels);
   int  unread() const;                                   // all conversations
   int  unreadFor(uint8_t conv_kind, const uint8_t* key) const;
+  uint32_t readMark(uint8_t kind, const uint8_t* key) const;
+  static uint8_t convKindOf(uint8_t msg_kind);
+  static bool convMatch(const MSMessage* m, uint8_t conv_kind, const uint8_t* key);
   void markRead(uint8_t conv_kind, const uint8_t* key);
   void markReadUpTo(uint8_t conv_kind, const uint8_t* key, uint32_t up_to_id, const void* link);   // read on the phone
   void markAllRead();
@@ -229,9 +232,6 @@ private:
   void loadStore();
   void saveReads();
   void loadReads();
-  uint32_t readMark(uint8_t kind, const uint8_t* key) const;
   void checkTimeouts();
   bool sendAttempt(MSMessage* m);
-  static uint8_t convKindOf(uint8_t msg_kind);
-  static bool convMatch(const MSMessage* m, uint8_t conv_kind, const uint8_t* key);
 };

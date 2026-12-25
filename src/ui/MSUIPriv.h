@@ -18,6 +18,8 @@ LV_FONT_DECLARE(ms_font_15b);
 LV_FONT_DECLARE(ms_font_22c);
 LV_FONT_DECLARE(ms_font_52c);
 
+namespace MSCliCore { struct Offer; }
+namespace MSCliCore { struct Offer; }
 namespace MSUI {
 
 // MeshSonar palette: the colours of the current theme (Settings > Theme, MSTheme.cpp / MSThemePal.h). Dark is the app's
@@ -152,6 +154,8 @@ void hex6(const uint8_t* k, char* out);   // "A1B2C3D4E5F6"
 void promptText(const char* title, const char* initial, void (*done)(const char* text), bool digits = false);
 // password entry on the screen keyboard: masked, an eye to show it, Join; note = a line under the title (red when an error)
 void promptPassword(const char* title, const char* note, bool note_is_error, const char* initial, void (*done)(const char* text));
+// a MeshCore command for a node: what fits is offered while it is typed (type = one MSCliCore::For bit)
+void promptCommand(const char* to_name, uint8_t type, const char* initial, void (*done)(const char* text));
 // a short banner at the top of the screen; tap opens the conversation when kind >= 0
 void toast(const char* title, const char* text, int kind = -1, const uint8_t* key = nullptr, const char* name = nullptr);
 
@@ -172,6 +176,11 @@ void map_show_node(const uint8_t* key6);
 // open the Map tab on a point (a Discover or Drive result) with a pin and a card titled label
 void map_show_point(double lat, double lon, const char* label);
 void build_contact(); void refresh_contact();
+// a node's command line: its commands, answers and ping results, and the list of all commands (MSUICmdLine.cpp)
+void build_cmdline(); void refresh_cmdline(); void cmdline_loop(); void cmdline_release();
+void cmdline_type();   // opens the keyboard with an empty command
+void open_cmdline(const uint8_t* key6);
+int cmdline_offers(const char* text, uint8_t type, MSCliCore::Offer* out, int max);
 void open_contact(const uint8_t* pubkey_prefix);
 void trace_contact(const uint8_t* key6);   // opens the contact page and starts a trace along its stored path
 void cli_state(const MSMessage* m, char* out, size_t n);   // command line: "sent direct, waiting", "answered in 1.2 s", "no reply"
@@ -286,6 +295,7 @@ void drive_coverage_loop(uint32_t now, bool drive_tab);   // "Coverage now" samp
 int drive_bar_height();
 // Home (MSUIHome.cpp)
 void build_home(); void refresh_home();
+void home_wake_hint();            // lights "Press the button to wake" for a moment (a touch that does not wake)
 void home_loop();                 // sensor samples, network stats, nearest place
 bool home_console(const char* cmd, const char* arg);
 int  batt_pct();
@@ -296,7 +306,7 @@ bool chat_console(const char* cmd, const char* arg);
 bool card_render(lv_obj_t* bubble, const MSMessage* m, bool mine, int bubble_w);   // true = the message is a contact card (drawn)
 void share_card_picker(int kind, const uint8_t* key);   // pick a contact; its card is sent into that conversation
 void share_picker_close();
-void ping_repeater(const uint8_t* pub32);               // status request; the answer becomes a line in the repeater's thread
+void ping_repeater(const uint8_t* pub32);               // status request; the answer becomes a line in its command line
 bool ping_active(const uint8_t* prefix6);
 // Drive page (0.4, MSUIDrive.cpp / MSUIMap.cpp): the map view sized into the Live tab, the place nearest its centre,
 // and the "weak" rule for a heard ping (within 5 dB of what LoRa can decode at the radio's spreading factor)

@@ -12,6 +12,8 @@
 - Turning Bluetooth off in Settings asks first while the phone is connected.
 - Repeat packets says at once when MeshCore does not allow it on your frequency. Before, the switch jumped back by itself.
 - Drive settings no longer repeats the list of repeaters: it is the Repeaters tab. Stats captions fit on the screen.
+- The radio remembers 8 paired phones, tablets or computers. Pairing a second one used to delete the first, which then
+  could not connect until it was forgotten and paired again.
 - A message that arrives in a chat left open on the radio stays unread, so a locked phone still shows its alert. The
   next touch on that chat reads it.
 - An open channel no longer reads the radio's flash every second.

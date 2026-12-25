@@ -316,9 +316,9 @@ static void card_nodes(int nheard) {
   big_set(d, buf, C_TEXT);
   int hh = heard_last_hour(heard_buf, nheard), bi = -1;
   for (int i = 0; i < nheard; i++) if (heard_buf[i].name[0] && (bi < 0 || heard_buf[i].recv_timestamp > heard_buf[bi].recv_timestamp)) bi = i;
-  if (bi >= 0) { fmt_age(age, sizeof(age), heard_buf[bi].recv_timestamp); snprintf(buf, sizeof(buf), "%d%s live · %s %s", hh, hh >= HEARD_MAX ? "+" : "", heard_buf[bi].name, age);
-    if (!lbl_fits(d.sub, &ms_font_11, buf)) snprintf(buf, sizeof(buf), "%d%s live · %s", hh, hh >= HEARD_MAX ? "+" : "", age); }   // the name does not fit: the newest one's age alone
-  else { snprintf(buf, sizeof(buf), "%d live · none heard yet", hh); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, lbl_fits(d.sub, &ms_font_11, "None heard yet") ? "None heard yet" : "None yet"); }
+  if (bi >= 0) { fmt_age(age, sizeof(age), heard_buf[bi].recv_timestamp); snprintf(buf, sizeof(buf), "%d%s heard · %s %s", hh, hh >= HEARD_MAX ? "+" : "", heard_buf[bi].name, age);
+    if (!lbl_fits(d.sub, &ms_font_11, buf)) snprintf(buf, sizeof(buf), "%d%s heard · %s", hh, hh >= HEARD_MAX ? "+" : "", age); }   // the name does not fit: the newest one's age alone
+  else { snprintf(buf, sizeof(buf), "None heard in the last hour"); if (!lbl_fits(d.sub, &ms_font_11, buf)) strcpy(buf, lbl_fits(d.sub, &ms_font_11, "None heard yet") ? "None heard yet" : "None yet"); }
   lbl_set(d.sub, buf);
   lbl_color(d.sub, hh ? C_TEXT : C_MUTED);
 }
@@ -362,6 +362,7 @@ static void card_radio() {
   if (d.right) set_first_fit(d.right, &ms_font_11, buf, "");
   int nf = MSRfTools::noiseNow();
   if (nf) snprintf(buf, sizeof(buf), "SF%d · NF %d", pr->sf, nf); else snprintf(buf, sizeof(buf), "SF%d · CR%d", pr->sf, pr->cr);
+  if (nf && !lbl_fits(d.sub, &ms_font_11, buf)) snprintf(buf, sizeof(buf), "NF %d", nf);
   lbl_set(d.sub, buf);
 }
 
@@ -373,7 +374,7 @@ static void card_drive() {
   if (ds == MSDrive::IDLE) {
     big_set(d, "Off", C_MUTED);
     if (st.pings) snprintf(buf, sizeof(buf), "%lu of %lu heard", (unsigned long)st.heard, (unsigned long)st.pings);
-    else snprintf(buf, sizeof(buf), "Tap to start one");
+    else snprintf(buf, sizeof(buf), "Tap to start");
   } else {
     snprintf(buf, sizeof(buf), "%s %u%%", ds == MSDrive::PAUSED ? "Paused" : "Driving", (unsigned)st.heard_pct);
     if (lv_text_get_width(buf, strlen(buf), &ms_font_15b, 0) > d.w - 2 * BORDER_W - 14)   // Large text, held upright
@@ -392,14 +393,14 @@ static void card_sonar() {
   const char* code = nd.code[0] ? nd.code : MSUplink::iata();
   bool share = MSUplink::shareOn(), live = MSUplink::shareMode() == MSUplink::SHARE_LIVE;
   bool region = MSUplink::regionKnown();
-  // green: sharing and able to (live session up, or Hand off with a region); amber: sharing but waiting; grey: off
+  // green: sharing and able to (live session up, or On with a region); amber: sharing but waiting; grey: off
   uint32_t col; const char* state;
   if (!share) { col = C_MUTED; state = "Off"; }
   else if (live) { if (MSUplink::mqttConnected()) { col = C_AREA_DRIVE; state = "Live"; } else { col = C_AREA_RADIO; state = "Waiting"; } }
-  else if (region) { col = C_AREA_DRIVE; state = "Hand off"; }
+  else if (region) { col = C_AREA_DRIVE; state = "On"; }
   else { col = C_AREA_RADIO; state = "No region"; }
   big_set(d, code && code[0] ? code : "No region", code && code[0] ? col : C_MUTED);
-  bool narrow = !d.right || !lbl_fits(d.right, &ms_font_11, "Hand off");   // portrait: the state goes in the bottom line
+  bool narrow = !d.right || !lbl_fits(d.right, &ms_font_11, "Waiting");   // portrait: the state goes in the bottom line
   if (d.right) { lbl_set(d.right, narrow ? "" : state); lbl_color(d.right, col); }
   const char* app = T->appConnected() ? "App linked" : "No app";
   if (narrow && code && code[0]) snprintf(buf, sizeof(buf), "%s%s", state, T->appConnected() ? " · app" : MSWifi::connected() ? " · Wi-Fi" : "");

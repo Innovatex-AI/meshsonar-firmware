@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.4.5: every screen read again
+- Same words as MeshCore: "Zero-hop advert" and "Flood advert" instead of Announce, "path" instead of route, "RX boosted
+  gain", "1 ack" or "2 acks". Signal is Excellent, Good, Fair, Weak or Edge everywhere.
+- Sharing is On, Live or Off. On was called "Hand off": the app uploads, or the radio does every 15 minutes on Wi-Fi.
+- Text that was cut off now fits: radio stats, GPS, Sensors, Device info, chat titles, Updates. With large text, every
+  figure in those lists has its own line.
+- Radio and node: each value stands right under its name.
+- Sensors, GPS and Device info use the unit you chose for distances (°F, ft and mph, or °C, m and km/h), not both.
+- Shorter explanations on Radio, GPS, Sensors, Sounds, Noise floor, Updates and MeshSonar account.
+- Turning Bluetooth off in Settings asks first while the phone is connected.
+- Repeat packets says at once when MeshCore does not allow it on your frequency. Before, the switch jumped back by itself.
+- Drive settings no longer repeats the list of repeaters: it is the Repeaters tab. Stats captions fit on the screen.
+- The radio remembers 8 paired phones, tablets or computers. Pairing a second one used to delete the first, which then
+  could not connect until it was forgotten and paired again.
+- A message that arrives in a chat left open on the radio stays unread, so a locked phone still shows its alert. The
+  next touch on that chat reads it.
+- An open channel no longer reads the radio's flash every second.
+- Share contact says so when this radio has no advert of that contact to send, instead of "radio busy".
+- Without a GPS fix, Sensors no longer shows an altitude of 0. The Clock row and quiet hours show AM and PM like the
+  rest.
+- Rx log names packets in plain words: Channel message, Message, Channel data.
+- Discover shows each repeater's name on its own line, and the signal both ways is no longer cut off.
+- The High contrast theme uses the same orange as the rest, no cyan or purple.
+- A contact whose name starts with an emoji shows letters on its tile, not an empty square.
+- Radio stats no longer has a second button to the Noise floor page. It is the tile above.
+
 ## 2.4.4: fewer things on a screen
 - On Home, the line under Nodes no longer ends in dots: when the name of the newest node does not fit, only its age shows.
 - Settings has six sections instead of nine: Phone and Wi-Fi, Radio, "Messages, sounds", Screen, MeshSonar, Device.

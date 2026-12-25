@@ -29,3 +29,9 @@ computer is not proven.
 - On a Mac, `log show --info --debug --predicate 'process == "bluetoothd"'` shows the interval both sides agreed on.
 - The simulator and the emulator have no Bluetooth. The app repo's `tools/ble_bridge.py` lets the app in either one use the
   computer's Bluetooth. That is a real link to the radio, but not a test of a phone's own Bluetooth.
+
+## Pairings (2.4.5)
+Up to 2.4.4 the radio kept only the last paired device that sends "client supported features" (iPhone, Mac, newer Android):
+NimBLE sizes that table by connections (1), and when it is full deletes the oldest pairing. The first phone then failed
+with "Peer removed pairing information" until the radio was forgotten on that phone. Now 8 of each, checked at build time in
+`MSBleNimble.cpp`. Stored pairings are kept by the update.

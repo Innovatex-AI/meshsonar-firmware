@@ -229,7 +229,7 @@ void share_card_picker(int kind, const uint8_t* key) {
     memcpy(pk_keys[i], tmp[i].id.pub_key, 32);
     char tg[4], sub[48];
     const char* tag = tmp[i].type == ADV_TYPE_REPEATER ? "RPT" : tmp[i].type == ADV_TYPE_ROOM ? "RM" : tmp[i].type == ADV_TYPE_SENSOR ? "SN" : "";
-    if (!*tag) { snprintf(tg, sizeof(tg), "%c%c", tmp[i].name[0] ? tmp[i].name[0] : '?', tmp[i].name[1] && tmp[i].name[1] != ' ' ? tmp[i].name[1] : ' '); tag = tg; }
+    if (!*tag) { name_tag(tg, tmp[i].name); tag = tg; }
     hex6(tmp[i].id.pub_key, k);
     snprintf(sub, sizeof(sub), "%s%s · %s", tmp[i].isFav() ? LV_SYMBOL_OK " " : "", type_name(tmp[i].type), k);
     lv_obj_t* r = list_row(list, tag, C_SURF_HI, C_TEXT, tmp[i].name, sub, nullptr);
@@ -347,7 +347,9 @@ static void ping_poll(uint32_t now) {
 }
 
 // ------------------------------------------------------------------ loop
+void thread_read_loop();   // MSUIChat.cpp
 void chat_loop() {
+  thread_read_loop();
   uint32_t now = millis();
   chat_console_poll();
   if (sh.active && (MSCmd::exportSeq() != sh.seq0 || now - sh.t0 > 4000)) share_finish();

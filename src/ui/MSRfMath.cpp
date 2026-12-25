@@ -73,6 +73,16 @@ Verdict hearVerdict(float snr_out_db, float snr_in_db, int sf) {
   return V_USABLE;
 }
 
+const char* verdictShort(Verdict v) {   // beside the buttons on Discover: 90 px
+  switch (v) {
+    case V_GOOD: return "Good link";
+    case V_USABLE: return "Usable link";
+    case V_THEY_POOR: return "Hears us weak";
+    case V_YOU_POOR: return "Heard weak";
+    case V_WEAK_BOTH: return "Weak both";
+  }
+  return "?";
+}
 const char* verdictText(Verdict v) {
   switch (v) {
     case V_GOOD: return "Good two-way link";

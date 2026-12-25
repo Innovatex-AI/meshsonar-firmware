@@ -25,7 +25,7 @@ static const char* RT_TILE[RT_COUNT] = { "Noise floor", "Channel scan", "Hear me
 static const char* RT_ICON[RT_COUNT] = { MSI_STATS, MSI_RADIO, MSI_FLOOD, MSI_INFO };
 static int rt_mode = RT_NOISE;
 static lv_obj_t *rt_title, *rt_sub, *rt_body;
-static const uint32_t C_BAR = 0x2E5A66, C_WARN_BG = 0x5A1A14;
+static const uint32_t C_BAR = 0x56606C, C_WARN_BG = 0x5A1A14;
 
 static void rt_build_mode();
 static void hm_start();
@@ -83,15 +83,14 @@ static void nz_build() {
   lv_obj_t* g = fact_grid(rt_body, SW - 12);
   nz_now = fact(g, F_HALF, "Now"); nz_avg = fact(g, F_HALF, "24 h average");
   nz_lo = fact(g, F_HALF, "24 h lowest"); nz_hi = fact(g, F_HALF, "24 h highest");
-  nz_cap1 = label(rt_body, &ms_font_11, C_MUTED, "Last hour, one bar a minute");
+  nz_cap1 = label(rt_body, &ms_font_11, C_MUTED, "Last hour");
   lv_obj_set_width(nz_cap1, SW - 12); lv_label_set_long_mode(nz_cap1, LV_LABEL_LONG_WRAP);   // portrait: two lines, not cut
   bar_chart(rt_body, 60, NZ_H, nz_min, C_BAR);
   nz_cap2 = label(rt_body, &ms_font_11, C_MUTED, "Last 24 hours, average per hour");
   lv_obj_set_width(nz_cap2, SW - 12); lv_label_set_long_mode(nz_cap2, LV_LABEL_LONG_WRAP);
   bar_chart(rt_body, 24, NZ_H, nz_hr, C_BAR);
-  note(rt_body, "The background noise the radio hears between packets, measured by MeshCore (the Radio stats figure), "
-                "sampled once a minute since the radio started. Lower is quieter: about -120 dBm is a quiet site. A rise of 10 dB "
-                "or more cuts your range: look for a nearby transmitter, a noisy power supply, LED lights or a USB hub.");
+  note(rt_body, "Background noise between packets. Lower is better: about -120 dBm is quiet. If it rises 10 dB or more, look for "
+                "a power supply, LED light, USB hub or transmitter close by.");
 }
 
 static void nz_refresh() {
@@ -104,7 +103,7 @@ static void nz_refresh() {
     snprintf(b, sizeof(b), "%d dBm", lo); lbl_set(nz_lo, b);
     snprintf(b, sizeof(b), "%d dBm", avg); lbl_set(nz_avg, b);
     snprintf(b, sizeof(b), "%d dBm", hi); lbl_set(nz_hi, b);
-  } else { lbl_set(nz_lo, "First sample in a minute"); lbl_set(nz_avg, "-"); lbl_set(nz_hi, "-"); }
+  } else { lbl_set(nz_lo, "-"); lbl_set(nz_avg, "-"); lbl_set(nz_hi, "-"); }
   // scale: -125 dBm (or lower) at the bottom, -85 (or higher) at the top
   int s_lo = -125, s_hi = -85;
   if (lo && lo < s_lo) s_lo = lo;
@@ -124,9 +123,8 @@ static void nz_refresh() {
     set_bar(nz_hr[i], NZ_H, h[i].n ? scale(h[i].avg, s_lo, s_hi, NZ_H - 12) : 2);
     set_bg(nz_hr[i], !h[i].n ? C_SURF_HI : i == 23 ? C_ACCENT : (avg && h[i].avg >= avg + 10) ? C_BEACON : C_BAR);
   }
-  snprintf(b, sizeof(b), "Last hour, one bar a minute (%d to %d dBm)", s_lo, s_hi); lbl_set(nz_cap1, b);
-  snprintf(b, sizeof(b), "Last 24 hours, average per hour (%lu samples)", (unsigned long)MSRfTools::noiseSamples()); lbl_set(nz_cap2, b);
-  lbl_set(rt_sub, "The mesh keeps running");
+  snprintf(b, sizeof(b), "Last hour, %d to %d dBm", s_lo, s_hi); lbl_set(nz_cap1, b);
+    lbl_set(rt_sub, "The mesh keeps running");
 }
 
 // ------------------------------------------------------------------ channel scan
@@ -533,7 +531,7 @@ void rftools_tiles_refresh() {
 
 // ------------------------------------------------------------------ visual trace (contact page)
 // The hop chain as bars: one row per hop (You -> first repeater -> ... -> You), the bar length and colour from the SNR
-// the receiving end measured (green good, amber fair, red poor for this radio's spreading factor).
+// the receiving end measured (green good, amber fair, red weak for this radio's spreading factor).
 static uint32_t tv_sig = 0;
 lv_obj_t* trace_vis_create(lv_obj_t* parent, int w) {
   lv_obj_t* o = box(parent, w, LV_SIZE_CONTENT, NONE);
@@ -553,7 +551,7 @@ void trace_vis_update(lv_obj_t* host, const uint8_t* key6) {
   lv_obj_clean(host);
   int w = SW - 28;   // inside the contact page's answer card (8 px padding)
   int sf = T->prefs()->sf;
-  label(host, &ms_font_11, C_MUTED, "Signal at each hop (green good, amber fair, red poor)");
+  label(host, &ms_font_11, C_MUTED, "Signal at each hop (green good, amber fair, red weak)");
   int lw = w * 45 / 100, vw = lv_text_get_width("+00.0", 5, &ms_font_11, 0) + 4, bmax = w - lw - vw - 6;
   int lh = lv_font_get_line_height(&ms_font_11) + 4;
   for (int i = 0; i <= tr.len; i++) {

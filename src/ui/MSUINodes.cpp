@@ -7,6 +7,7 @@
 // are disabled while one is queued or on the air, and the answer card shows a countdown until MSCmd's deadline.
 #include "MSRfMath.h"
 #include "MSUIPriv.h"
+#include "MSUnits.h"
 #include "MSCmd.h"
 #include "MSUplink.h"
 #include "MSNetStats.h"
@@ -333,7 +334,7 @@ static void heard_tap(lv_event_t* e) {
   const uint8_t* p = (const uint8_t*) lv_event_get_user_data(e);
   ContactInfo* c = the_mesh.lookupContactByPubKey(p, 6);
   if (c) open_contact(c->id.pub_key);
-  else toast("Not a contact yet", "It announced itself but it is not in your contacts", -1);
+  else toast("Not a contact yet", "Its advert was heard, but it is not in your contacts", -1);
 }
 
 // "1 hop · 3.4 mi NE" (distance and bearing only when both positions are known)
@@ -359,7 +360,7 @@ static void refresh_heard() {
   if (n_sort == 1) std::sort(ord, ord + k, [](int a, int b) { return strcasecmp(ap[a].name, ap[b].name) < 0; });
   else if (n_sort == 3) std::sort(ord, ord + k, [](int a, int b) { return (ap[a].path_len & 63) < (ap[b].path_len & 63); });
   else std::sort(ord, ord + k, [](int a, int b) { return ap[a].recv_timestamp > ap[b].recv_timestamp; });
-  char ct[64]; snprintf(ct, sizeof(ct), "Announced recently: %d%s", k, n_sort == 2 ? " (no distance: newest first)" : "");
+  char ct[64]; snprintf(ct, sizeof(ct), "Adverts heard lately: %d%s", k, n_sort == 2 ? " (no distance: newest first)" : "");
   caption(ct, C_MUTED);
   double mylat, mylon; bool me = my_position(mylat, mylon);
   char info[64];
@@ -559,7 +560,7 @@ static void do_trace() {
   ContactInfo* c = cd_contact();
   if (!c) return;
   int hops = path_hops(*c), sz = path_sz(*c);
-  if (hops < 0) { toast("Trace", "No path to this node yet: message it or wait until it announces", -1); return; }
+  if (hops < 0) { toast("Trace", "No path to this node yet: message it or wait for its advert", -1); return; }
   uint8_t path[UITask::TRACE_MAX]; int n = 0;
   bool rpt = c->type == ADV_TYPE_REPEATER;
   // a trace hop is a 1-byte hash: the first byte of each (1 to 3 byte) path hash, which is the first key byte
@@ -615,7 +616,7 @@ static void action_cb(lv_event_t* e) {
     case A_RESET: MSCmd::resetPath(cd_pub); wait_ack(MSCmd::C_RESET_PATH, "Path", "Path reset: the next message goes by flood"); break;
     case A_SHARE: MSCmd::shareContact(cd_pub); wait_ack(MSCmd::C_SHARE_CONTACT, "Shared", "Contact sent to nodes in direct range"); break;
     case A_FAV: MSCmd::setFavourite(*c, !c->isFav()); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Favorite", c->isFav() ? "Removed from favorites" : "Added to favorites"); break;
-    case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its route and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
+    case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its path and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
     case A_PING: ping_repeater(c->id.pub_key); open_thread(0, c->id.pub_key, c->name); return;   // result is a line in its thread
     case AD_CLOCK: cli_send("clock"); return;
     case AD_SYNC: cli_send("clock sync"); return;
@@ -634,10 +635,10 @@ static void action_cb(lv_event_t* e) {
     }
     case AD_POS: {
       double la, lo;
-      if (!my_position(la, lo)) { toast("Position", "No GPS fix and no position in Settings", -1); return; }
+      if (!my_position(la, lo)) { toast("Position", "No GPS fix and no saved position", -1); return; }
       static char t[120];
-      snprintf(t, sizeof(t), "Set %s's announced position to %.5f, %.5f (this radio's %s)?", c->name, la, lo,
-               T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid() ? "GPS fix" : "Settings position");
+      snprintf(t, sizeof(t), "Set the position in %s's adverts to %.5f, %.5f (this radio's %s)?", c->name, la, lo,
+               T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid() ? "GPS fix" : "saved position");
       askYesNo("Set position", t, "Set", "Cancel", pos_yes, nullptr);
       return;
     }
@@ -783,8 +784,8 @@ static int fmt_status(char* buf, size_t n, const MSCmd::RepeaterStatus& s) {
                    (unsigned long)s.sent, (unsigned long)s.sent_flood, (unsigned long)s.sent_direct,
                    s.dup_direct, s.dup_flood, (unsigned long)s.air_tx_s);
   // err_events is a set of error flags (MeshCore _err_flags), not a count
-  if (s.room) o += snprintf(buf + o, n - o, "\nPosts %u, pushes %u · flags 0x%04X", s.n_posted, s.n_post_push, s.errors);
-  else o += snprintf(buf + o, n - o, ", RX %lus\nReceive errors %lu · flags 0x%04X", (unsigned long)s.air_rx_s, (unsigned long)s.recv_errors, s.errors);
+  if (s.room) o += snprintf(buf + o, n - o, "\nPosts %u, pushes %u", s.n_posted, s.n_post_push);
+  else o += snprintf(buf + o, n - o, ", RX %lus\nReceive errors %lu", (unsigned long)s.air_rx_s, (unsigned long)s.recv_errors);
   return o;
 }
 
@@ -815,7 +816,7 @@ static int fmt_lpp(char* buf, size_t n, const uint8_t* d, int len) {
     if (type == LPP_GPS) {
       if (pos + 9 > len) break;
       float la = LPPData::getFloat(d + pos, 3, 10000, true), lo = LPPData::getFloat(d + pos + 3, 3, 10000, true), al = LPPData::getFloat(d + pos + 6, 3, 100, true);
-      o += snprintf(buf + o, n - o, "\n%sposition %.4f, %.4f · %.0f m", chs, la, lo, al); pos += 9; items++; continue;
+      o += snprintf(buf + o, n - o, "\n%sposition %.4f, %.4f · %.0f %s", chs, la, lo, MSUnits::metric() ? al : al * 3.28084f, MSUnits::metric() ? "m" : "ft"); pos += 9; items++; continue;
     }
     if (type == LPP_COLOUR) {
       if (pos + 3 > len) break;
@@ -828,14 +829,15 @@ static int fmt_lpp(char* buf, size_t n, const uint8_t* d, int len) {
     o += snprintf(buf + o, n - o, "\n%s%s", chs, ch == 1 && type == LPP_VOLTAGE ? "battery" : def->name);
     for (int a = 0; a < def->axes; a++) {
       float v = LPPData::getFloat(d + pos, def->size, def->mult, def->sgn); pos += def->size;
+      if (type == LPP_TEMPERATURE && !MSUnits::metric()) v = v * 9 / 5 + 32;   // the unit chosen under Distances
       if (type == LPP_UNIXTIME) { char t[8]; fmt_clock(t, sizeof(t), (uint32_t)v); o += snprintf(buf + o, n - o, " %s", t); }
       else if (type == LPP_SWITCH || type == LPP_PRESENCE || type == LPP_DIGITAL_INPUT || type == LPP_DIGITAL_OUTPUT) o += snprintf(buf + o, n - o, " %s", v != 0 ? "on" : "off");
       else o += snprintf(buf + o, n - o, "%s%.*f", a ? ", " : " ", def->dec, v);
     }
-    if (def->unit[0]) o += snprintf(buf + o, n - o, " %s", def->unit);
+    if (def->unit[0]) o += snprintf(buf + o, n - o, " %s", type != LPP_TEMPERATURE ? def->unit : MSUnits::metric() ? "°C" : "°F");
     items++;
   }
-  if (!items) o += snprintf(buf + o, n - o, ": nothing shared (it may allow telemetry to some contacts only)");
+  if (!items) o += snprintf(buf + o, n - o, ": nothing shared with you");
   return o;
 }
 
@@ -983,7 +985,7 @@ void refresh_contact() {
   char facts[420], age[12], path[140];
   fmt_age(age, sizeof(age), c->lastmod);
   int hops = path_hops(*c), sz = path_sz(*c);
-  if (hops < 0) snprintf(path, sizeof(path), "no route yet: messages go by flood");
+  if (hops < 0) snprintf(path, sizeof(path), "no path yet: messages go by flood");
   else if (hops == 0) snprintf(path, sizeof(path), "direct");
   else {
     int o = snprintf(path, sizeof(path), "via %d repeater%s:", hops, hops == 1 ? "" : "s");
@@ -1004,7 +1006,7 @@ void refresh_contact() {
   char heard[24];
   if (strcmp(age, "now") == 0) snprintf(heard, sizeof(heard), "just now"); else snprintf(heard, sizeof(heard), "%s ago", age);
   char snr[48] = "";
-  { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "poor", "fair", "fair", "good" }; snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
+  { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "weak", "fair", "fair", "good" }; snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
   int fo = snprintf(facts, sizeof(facts), "Heard %s · %s\n%s%s", heard, path, snr, pos);
   if (cd_more_open) snprintf(facts + fo, sizeof(facts) - fo, "\nKey %02X%02X%02X%02X%02X%02X",
                              c->id.pub_key[0], c->id.pub_key[1], c->id.pub_key[2], c->id.pub_key[3], c->id.pub_key[4], c->id.pub_key[5]);
@@ -1049,13 +1051,13 @@ void refresh_contact() {
       if (cd_admin_open) {
       add_btn(cd_admin_grid, AD_CLOCK, "Clock", false, true);
       if (clock_ok()) add_btn(cd_admin_grid, AD_SYNC, "Sync clock", false, true);
-      add_btn(cd_admin_grid, AD_ADVERT, "Announce", false, true);
-      add_btn(cd_admin_grid, AD_ZEROHOP, "Nearby only", false, true);
+      add_btn(cd_admin_grid, AD_ADVERT, "Flood advert", false, true);
+      add_btn(cd_admin_grid, AD_ZEROHOP, "Zero-hop", false, true);
       add_btn(cd_admin_grid, AD_VER, "Version", false, true);
       add_btn(cd_admin_grid, AD_RADIO, "Radio", false, true);
       add_btn(cd_admin_grid, AD_TX, "TX power", false, true);
-      if (rpt) { int st = repeat_state(); add_btn(cd_admin_grid, AD_REPEAT, st < 0 ? "Repeat?" : st ? "Repeat: on" : "Repeat: off", st == 0, true); }
-      add_btn(cd_admin_grid, AD_POS, "My position", false, true);
+      if (rpt) { int st = repeat_state(); add_btn(cd_admin_grid, AD_REPEAT, st < 0 ? "Repeat" : st ? "Repeat: on" : "Repeat: off", st == 0, true); }
+      add_btn(cd_admin_grid, AD_POS, "Set position", false, true);
       add_btn(cd_admin_grid, AD_OWNER, "Owner info", false, !rpt || fw < 2 || req_ok);
       add_btn(cd_admin_grid, AD_CLEAR, "Clear stats", false, true);
       lv_obj_t* rb = add_btn(cd_admin_grid, AD_REBOOT, "Reboot", false, true);
@@ -1188,7 +1190,7 @@ static void dv_again(lv_event_t* e) { (void)e; discover_ack_new(); dv_begin(); r
 void build_discover() {
   lv_obj_t* p = pages[P_DISCOVER] = make_page(true);
   lv_obj_t* h = header(p, "Discover", dv_back, nullptr, nullptr, &dv_status);
-  lv_obj_t* b = button(h, 76, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_LOOP " Again", dv_again, nullptr);
+  lv_obj_t* b = button(h, 76, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_LOOP " Scan", dv_again, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_width(lv_obj_get_child(h, 1), SW - 130);
   lv_obj_set_width(dv_status, SW - 134); lv_label_set_long_mode(dv_status, LV_LABEL_LONG_DOT);
@@ -1212,7 +1214,7 @@ static void dv_status_update() {
     lv_obj_remove_flag(dv_bar, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_add_flag(dv_bar, LV_OBJ_FLAG_HIDDEN);
-    if (!s) lv_label_set_text(dv_status, "Direct range only");
+    if (!s) lv_label_set_text(dv_status, "Direct range");
     else {
       int nn = 0; for (int i = 0; i < n; i++) if (dv_is_new(d[i].prefix)) nn++;
       if (nn) lv_label_set_text_fmt(dv_status, "%d answered · %d new", n, nn);
@@ -1223,7 +1225,7 @@ static void dv_status_update() {
 
 // link quality from SNR (dB); bars 0-4
 static int snr_bars(int snr4) { float s = snr4 / 4.0f; return s >= 5 ? 4 : s >= 0 ? 3 : s >= -7 ? 2 : s >= -12 ? 1 : 0; }
-static const char* snr_word(int snr4) { static const char* w[5] = { "Marginal", "Weak", "Fair", "Good", "Excellent" }; return w[snr_bars(snr4)]; }
+static const char* snr_word(int snr4) { static const char* w[5] = { "Edge", "Weak", "Fair", "Good", "Excellent" }; return w[snr_bars(snr4)]; }
 static lv_obj_t* bars(lv_obj_t* parent, int snr4) {
   lv_obj_t* g = box(parent, 4 * 4, 12, NONE);
   int k = snr_bars(snr4);
@@ -1285,7 +1287,8 @@ void refresh_discover() {
     ContactInfo* c = the_mesh.lookupContactByPubKey(d[i].prefix, 8);
     bool rpt = d[i].type == ADV_TYPE_REPEATER, nw = dv_is_new(d[i].prefix);
     int weak = d[i].snr_out4 < d[i].snr_in4 ? d[i].snr_out4 : d[i].snr_in4;
-    lv_obj_t* r = box(dv_list, SW, 54, NONE);
+    bool tall = rpt;   // the name has the whole first line, Ping and Trace stand under it
+    lv_obj_t* r = box(dv_list, SW, tall ? 68 : 54, NONE);
     pressable(r);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(r, C(C_SURF_HI), 0);
@@ -1294,43 +1297,44 @@ void refresh_discover() {
     lv_obj_t* tg = box(r, 32, 32, c ? C_SURF_HI : C_SURF, 7);
     lv_obj_align(tg, LV_ALIGN_LEFT_MID, 6, 0);
     lv_obj_t* tl = label(tg, &ms_font_11, type_color(d[i].type), type_tag(d[i].type)); lv_obj_center(tl);
-    int tw = SW - 46 - (rpt ? 104 : 8);   // repeaters: Ping and Trace side by side top right
+    int tw = SW - 46 - (rpt ? 104 : 8);   // repeaters: Ping and Trace side by side on the right
     char title[48], line2[64];
     if (c) snprintf(title, sizeof(title), "%s%s", nw ? "NEW " : "", c->name);
     else snprintf(title, sizeof(title), "%s%02X%02X%02X%02X · not a contact", nw ? "NEW " : "", d[i].prefix[0], d[i].prefix[1], d[i].prefix[2], d[i].prefix[3]);
     lv_obj_t* t = label(r, &ms_font_13, nw ? C_GOOD : C_TEXT, title);
-    lv_obj_set_size(t, tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(t, tall ? SW - 54 : tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_pos(t, 46, 2);
     // the verdict weighs both directions against what this SF can still decode (MSRfMath, the old "Hear me" test)
-    snprintf(line2, sizeof(line2), "%s · %s", type_name(d[i].type),
-             MSRf::verdictText(MSRf::hearVerdict(d[i].snr_out4 / 4.0f, d[i].snr_in4 / 4.0f, T->prefs()->sf)));
+    MSRf::Verdict vd = MSRf::hearVerdict(d[i].snr_out4 / 4.0f, d[i].snr_in4 / 4.0f, T->prefs()->sf);
+    if (tall) snprintf(line2, sizeof(line2), "%s", MSRf::verdictShort(vd));   // the RPT tag already says what it is
+    else snprintf(line2, sizeof(line2), "%s · %s", type_name(d[i].type), MSRf::verdictText(vd));
     (void)weak;
     lv_obj_t* s2 = label(r, &ms_font_11, C_MUTED, line2);
     lv_obj_set_size(s2, tw, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s2, LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(s2, 46, 20);
+    lv_obj_set_pos(s2, 46, tall ? 26 : 20);
     // both directions: how well it heard us, how well we heard it
     lv_obj_t* row = box(r, SW - 50, 14, NONE);
-    lv_obj_set_pos(row, 46, 36);
+    lv_obj_set_pos(row, 46, tall ? 50 : 36);
     flex(row, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END);
-    label(row, &ms_font_11, C_MUTED, portrait() ? "us" : "heard us");
+    label(row, &ms_font_11, C_MUTED, "us");
     bars(row, d[i].snr_out4);
     lv_obj_t* v1 = label(row, &ms_font_11, C_TEXT, ""); lv_label_set_text_fmt(v1, "%+.1f", d[i].snr_out4 / 4.0f);
-    label(row, &ms_font_11, C_MUTED, portrait() ? " we" : " we heard");
+    label(row, &ms_font_11, C_MUTED, " we");
     bars(row, d[i].snr_in4);
     lv_obj_t* v2 = label(row, &ms_font_11, C_TEXT, ""); lv_label_set_text_fmt(v2, "%+.1f dB", d[i].snr_in4 / 4.0f);
     if (rpt) {   // shortcuts: Ping needs it as a contact (login + status); Trace works for any direct neighbour
       bool can = !MSCmd::busy();
       lv_obj_t* pb = button(r, 48, 26, C_SURF_HI, C_TEXT, "Ping", dv_ping, d[i].prefix);
-      lv_obj_align(pb, LV_ALIGN_TOP_RIGHT, -54, 3);
+      lv_obj_align(pb, LV_ALIGN_TOP_RIGHT, -54, tall ? 21 : 3);
       set_enabled(pb, c != nullptr && can && !ping_active(c->id.pub_key));
       lv_obj_t* tb = button(r, 48, 26, C_SURF_HI, C_TEXT, "Trace", dv_trace, d[i].prefix);
-      lv_obj_align(tb, LV_ALIGN_TOP_RIGHT, -4, 3);
+      lv_obj_align(tb, LV_ALIGN_TOP_RIGHT, -4, tall ? 21 : 3);
       set_enabled(tb, !T->traceWaiting());
     }
   }
   if (n == 0) {
     lv_obj_t* l = label(dv_list, &ms_font_13, C_MUTED, dv_running() ? "Asking nodes in direct range to answer (no hops). Answers arrive within a few seconds."
-                                                                   : T->discoveryStartedMs() ? "No node answered. Move to open ground or higher up, then tap Again." : "Tap Again to ask nodes in direct range to answer.");
+                                                                   : T->discoveryStartedMs() ? "No node answered. Move to open ground or higher up, then tap Scan." : "Tap Scan to ask nodes in direct range to answer.");
     lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
   }
   // earlier runs, newest first
@@ -1358,6 +1362,7 @@ void nodes_loop(uint32_t now) {
   if (ack_wait_cmd) {
     if (MSCmd::ackSeq() != ack_wait_seq && MSCmd::ackCmd() == ack_wait_cmd) {
       if (MSCmd::ackOk()) toast(ack_wait_title, ack_wait_ok, -1);
+      else if (ack_wait_cmd == MSCmd::C_SHARE_CONTACT && MSCmd::ackErr() == 3) toast("Not shared", "This radio has not heard an advert from it yet", -1);   // MeshCore sends the last advert it kept
       else { char t[64]; snprintf(t, sizeof(t), "Not done: %s", MSCmd::errText(MSCmd::ackErr())); toast(ack_wait_title, t, -1); }
       ack_wait_cmd = 0; list_dirty = true; cd_sig = 0;
     } else if (now - ack_wait_t0 > 3000) { toast(ack_wait_title, "No answer from the radio", -1); ack_wait_cmd = 0; }

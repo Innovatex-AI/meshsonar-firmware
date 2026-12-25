@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.4.7: a clearer idle screen, and repeater commands in their own place
+- The idle screen always says how to wake the radio: "Touch to wake", or "Press the button to wake" when touch is off.
+  With Button only, a touch on it lights that line, so the screen never looks frozen.
+- The idle screen shows the date, phone link, battery, clock, a running drive and your newest unread messages. With a
+  screen PIN it shows only how many there are. Frequency, noise, node count and region are gone from it.
+- Commands sent to repeaters, rooms and sensors no longer show up as chats. Each node has Commands on its own page, with
+  a log of what you sent and what it answered. Earlier commands are there too.
+- Commands lists every command MeshCore 1.19 takes over the air, in groups, each with Get, Set or Send.
+- Typing a command offers what fits, by its name or its meaning ("power" finds tx). The line above the field says what
+  goes after it, and the usual values are one tap. Tab completes on a hardware keyboard.
+- Commands that can cut a node off or change its password (reboot, set radio, password and others) ask first.
+- The keyboard fills the whole screen when the radio lies sideways. A strip of the page behind it used to show.
+
 ## 2.4.6: the radio's settings over Bluetooth
 - The app can read and change the radio's own settings, sharing, updates and packet log over Bluetooth. Before, that
   needed the radio and the phone on the same Wi-Fi. No extra pairing. (docs/APP-INTEGRATION.md, 4b)

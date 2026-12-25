@@ -17,7 +17,7 @@ static int t_kind = 0;            // 0 = contact (DM or room), 1 = channel
 static uint8_t t_key[6];
 static char t_name[32];
 
-static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login, *t_bell, *t_person, *t_extra, *t_field_lbl;
+static lv_obj_t *t_title, *t_sub, *t_list, *t_bar, *t_login, *t_bell, *t_person, *t_extra;
 static lv_obj_t *c_list, *c_chip[5];
 static int c_filter = 0;          // 0 all, 1 unread, 2 unread and not replied, 3 direct, 4 channels
 // PSRAM, allocated on first use (Arduino adds PSRAM to the heap after static constructors run)
@@ -82,6 +82,10 @@ bool thread_is_open(int kind, const uint8_t* key) {
 }
 
 void open_thread(int kind, const uint8_t* key, const char* name) {
+  if (kind == 0) {   // a repeater or sensor has no chat: its page
+    ContactInfo* c = the_mesh.lookupContactByPubKey(key, 6);
+    if (c && (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_SENSOR)) { open_contact(key); return; }
+  }
   t_kind = kind; memcpy(t_key, key, 6);
   strncpy(t_name, name ? name : "", sizeof(t_name) - 1); t_name[sizeof(t_name) - 1] = 0;
   t_unread_open = T->unreadFor(kind, key);
@@ -90,12 +94,6 @@ void open_thread(int kind, const uint8_t* key, const char* name) {
   t_newer = t_unread_open > T_STEP ? t_unread_open - T_STEP : 0;   // start at the first unread one
   T->markRead(kind, key);
   showPage(P_THREAD);
-}
-
-static bool thread_is_repeater() {
-  if (t_kind != 0) return false;
-  ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);
-  return c && c->type == ADV_TYPE_REPEATER;
 }
 
 bool thread_last_rx(int8_t& snr4, uint8_t& hops) {
@@ -115,7 +113,6 @@ bool thread_last_rx(int8_t& snr4, uint8_t& hops) {
 // compose field then keeps the text.
 bool thread_send_text(const char* text) {
   t_to_bottom = true; t_newer = 0;
-  if (thread_is_repeater()) return T->sendCLI(t_key, text);   // a repeater's thread is its command line
   return t_kind == 0 ? T->sendDM(t_key, text) : T->sendChannel(t_key[0], text);
 }
 
@@ -156,14 +153,6 @@ static lv_obj_t* line_label(lv_obj_t* parent, const lv_font_t* f, uint32_t col, 
 static void out_state(const MSMessage* m, const char*& icon, uint32_t& col, char* txt, size_t n) {
   char clk[8]; fmt_clock(clk, sizeof(clk), msWhen(m));
   icon = MSI_CHECK; col = C_MUTED;
-  if (m->kind == MK_CLI_OUT) {
-    char st[40]; cli_state(m, st, sizeof(st));
-    if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; }
-    else if (m->status == MS_DELIVERED) { icon = MSI_CHECKS; col = C_GOOD; }
-    else { icon = MSI_REFRESH; col = C_AREA_RADIO; }
-    snprintf(txt, n, "Command · %s · %s", st, clk);
-    return;
-  }
   if (m->kind == MK_CH_OUT) {
     if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "Not sent · %s", clk); }
     else if (m->status == MS_HEARD) { icon = MSI_CHECKS; col = C_GOOD; snprintf(txt, n, "Heard by %d · %s", m->hops, clk); }
@@ -300,7 +289,7 @@ void refresh_chats() {
     int x = X0;
     const char* prev = c.last;
     const MSMessage* lm = c.last_mine && c.last_id ? msg_by_id(c.last_id) : nullptr;
-    if (lm && lm->kind != MK_CLI_OUT) {
+    if (lm) {
       const char* ic; uint32_t col; char st[64];
       out_state(lm, ic, col, st, sizeof(st));
       lv_obj_t* il = label(r, &ms_icons_14, col, ic);
@@ -328,11 +317,7 @@ static void compose_cb(lv_event_t* e) { (void)e; compose_open_for_thread(t_name)
 __attribute__((weak)) void thread_compose_open() { compose_open_for_thread(t_name); }
 static void extra_cb(lv_event_t* e) {
   (void)e;
-  if (thread_is_repeater()) {
-    ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);
-    if (c) ping_repeater(c->id.pub_key);
-    refresh_thread();
-  } else share_card_picker(t_kind, t_key);
+  share_card_picker(t_kind, t_key);
 }
 
 static void login_done(const char* pw) {
@@ -427,7 +412,7 @@ static void d_path(char* out, size_t n, uint8_t path_len, const uint8_t* path, b
 static void show_details(const MSMessage* m) {
   d_close();
   const MSMsgX* x = T->msgX(m->id);
-  bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT || m->kind == MK_CLI_OUT;
+  bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT;
   d_sheet = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(d_sheet, lv_color_black(), 0); lv_obj_set_style_bg_opa(d_sheet, LV_OPA_60, 0);
   lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_CLICKABLE);
@@ -554,7 +539,7 @@ static void msg_hold_cb(lv_event_t* e) {
   const MSMessage* m = msg_by_id(menu_id);
   if (!m) return;
   menu_close();
-  bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT || m->kind == MK_CLI_OUT;
+  bool out = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT;
   t_menu = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(t_menu, lv_color_black(), 0); lv_obj_set_style_bg_opa(t_menu, LV_OPA_50, 0);
   lv_obj_add_flag(t_menu, LV_OBJ_FLAG_CLICKABLE);
@@ -602,7 +587,7 @@ void build_thread() {
   lv_obj_set_style_border_color(t_bar, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(t_bar, 1, 0);
   lv_obj_set_pos(t_bar, 0, FH() - 44);
-  // left of the field: share a contact card (chats) or ping (a repeater's thread)
+  // left of the field: share a contact card
   t_extra = button(t_bar, 34, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, extra_cb, nullptr);
   lv_obj_set_style_radius(t_extra, 17, 0);
   lv_obj_align(t_extra, LV_ALIGN_LEFT_MID, 6, 0);
@@ -612,7 +597,7 @@ void build_thread() {
   lv_obj_set_style_border_color(field, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(field, 1, 0);
   lv_obj_align(field, LV_ALIGN_LEFT_MID, 46, 0);
-  lv_obj_t* fl = t_field_lbl = label(field, &ms_font_13, C_MUTED, "Message");
+  lv_obj_t* fl = label(field, &ms_font_13, C_MUTED, "Message");
   lv_obj_set_width(fl, SW - 98 - 24); lv_label_set_long_mode(fl, LV_LABEL_LONG_DOT);
   lv_obj_align(fl, LV_ALIGN_LEFT_MID, 12, 0);
   lv_obj_t* send = button(t_bar, 40, 34, C_ACCENT, C_ON_ACCENT, MSI_SEND, compose_cb, nullptr);
@@ -629,8 +614,8 @@ void build_thread() {
 static bool in_thread(const MSMessage* m, bool& mine) {
   if (m->flags & 1) return false;
   if (t_kind == 0) {
-    bool ok = m->kind == MK_DM_IN || m->kind == MK_DM_OUT || m->kind == MK_ROOM_IN || m->kind == MK_CLI_IN || m->kind == MK_CLI_OUT || m->kind == MK_NOTE;
-    mine = m->kind == MK_DM_OUT || m->kind == MK_CLI_OUT;
+    bool ok = m->kind == MK_DM_IN || m->kind == MK_DM_OUT || m->kind == MK_ROOM_IN;
+    mine = m->kind == MK_DM_OUT;
     return ok && memcmp(m->key, t_key, 6) == 0;
   }
   mine = m->kind == MK_CH_OUT;
@@ -676,10 +661,7 @@ static void thread_subline(char* sub, size_t n, bool& room) {
     if (!c) { k += snprintf(sub + k, n - k, "not in contacts"); }
     else {
       room = c->type == ADV_TYPE_ROOM;
-      if (c->type == ADV_TYPE_REPEATER) {
-        bool admin = false;
-        k += snprintf(sub + k, n - k, "%s", !MSCmd::loggedIn(t_key, &admin) ? "not logged in" : admin ? "admin" : "guest: no commands");
-      } else if (room) k += snprintf(sub + k, n - k, "%s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
+      if (room) k += snprintf(sub + k, n - k, "%s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
       if (c->out_path_len != OUT_PATH_UNKNOWN) {
         int hp = c->out_path_len & 63;
         if (hp == 0) k += snprintf(sub + k, n - k, "%sdirect", k ? " · " : "");
@@ -710,11 +692,6 @@ void refresh_thread() {
   if (t_kind == 0) lv_obj_remove_flag(t_person, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t_person, LV_OBJ_FLAG_HIDDEN);
   lv_obj_align(t_bell, LV_ALIGN_RIGHT_MID, t_kind == 0 ? -70 : -36, 0);
   lv_obj_center(bl);
-  bool rpt = thread_is_repeater();
-  bool pinging = rpt && ping_active(t_key);
-  lv_label_set_text(lv_obj_get_child(t_extra, 0), rpt ? (pinging ? "..." : LV_SYMBOL_LOOP) : LV_SYMBOL_PLUS);
-  lv_obj_set_style_bg_color(t_extra, C(rpt ? C_ACCENT_CT : C_SURF_HI), 0);
-  lv_label_set_text(t_field_lbl, rpt ? "Command" : "Message");
   bool need_login = room && !MSCmd::loggedIn(t_key);
   if (need_login) lv_obj_remove_flag(t_login, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
 
@@ -765,18 +742,6 @@ void refresh_thread() {
         lv_obj_set_width(sep, RW); lv_obj_set_style_text_align(sep, LV_TEXT_ALIGN_CENTER, 0);
       }
     }
-    if (m->kind == MK_NOTE) {   // a line from this radio (ping result), centred
-      lv_obj_t* nb = box(t_list, RW, LV_SIZE_CONTENT, C_SURF, 8);
-      lv_obj_set_style_pad_all(nb, 6, 0);
-      lv_obj_set_style_border_color(nb, C(C_AREA_RADIO), 0); lv_obj_set_style_border_width(nb, 1, 0);
-      lv_obj_set_style_border_opa(nb, LV_OPA_60, 0);
-      char clk[8]; fmt_clock(clk, sizeof(clk), msWhen(m));
-      char line[200]; snprintf(line, sizeof(line), "%s  %s", clk, m->text);
-      lv_obj_t* nl = label(nb, &ms_font_11, C_TEXT, line);
-      lv_obj_set_width(nl, RW - 12); lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
-      shown++;
-      continue;
-    }
     if (first_new) {
       new_line = box(t_list, RW, 18, NONE);
       lv_obj_t* ln = box(new_line, RW, 1, C_ACCENT); lv_obj_center(ln);
@@ -806,21 +771,16 @@ void refresh_thread() {
     }
     bool is_card = (m->kind == MK_DM_IN || m->kind == MK_DM_OUT || m->kind == MK_CH_IN || m->kind == MK_CH_OUT || m->kind == MK_ROOM_IN) && card_render(b, m, mine, bw);
     if (!is_card) {
-      char cli[172];
-      if (m->kind == MK_CLI_OUT) snprintf(cli, sizeof(cli), "> %s", m->text);
-      lv_obj_t* tx = label(b, &ms_font_13, C_TEXT, m->kind == MK_CLI_OUT ? cli : m->text);
+      lv_obj_t* tx = label(b, &ms_font_13, C_TEXT, m->text);
       lv_obj_set_style_max_width(tx, bw - 18, 0);
       lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
     }
     if (!mine) {   // what is known about how it arrived, small and grey
       char meta[64];
-      if (m->kind == MK_CLI_IN) snprintf(meta, sizeof(meta), "reply · %s · SNR %.1f", clk, m->snr4 / 4.0f);
-      else {   // same words as the app: "Direct" or "via 2 repeaters" (MeshCore app v1.51 shows the hop count here)
-        char via[24];
-        if (m->hops == 0) snprintf(via, sizeof(via), "Direct"); else snprintf(via, sizeof(via), "via %d repeater%s", m->hops, m->hops == 1 ? "" : "s");
-        if (named) snprintf(meta, sizeof(meta), "%s · SNR %.1f", via, m->snr4 / 4.0f);
-        else snprintf(meta, sizeof(meta), "%s · %s · SNR %.1f", clk, via, m->snr4 / 4.0f);
-      }
+      char via[24];   // same words as the app: "Direct" or "via 2 repeaters" (MeshCore app v1.51 shows the hop count here)
+      if (m->hops == 0) snprintf(via, sizeof(via), "Direct"); else snprintf(via, sizeof(via), "via %d repeater%s", m->hops, m->hops == 1 ? "" : "s");
+      if (named) snprintf(meta, sizeof(meta), "%s · SNR %.1f", via, m->snr4 / 4.0f);
+      else snprintf(meta, sizeof(meta), "%s · %s · SNR %.1f", clk, via, m->snr4 / 4.0f);
       line_label(b, &ms_font_11, C_MUTED, meta, bw - 18);
     } else {        // yours: the delivery state under the bubble (icon + words, coloured by state)
       const char* ic; uint32_t col; char st[72];
@@ -840,11 +800,9 @@ void refresh_thread() {
     if (!mine && notify_is_mention(m->text)) {   // you were mentioned: make it stand out
       lv_obj_set_style_border_color(b, C(C_ACCENT), 0); lv_obj_set_style_border_width(b, 2, 0);
     }
-    if (m->kind != MK_CLI_IN && m->kind != MK_CLI_OUT) {
-      lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-      lv_obj_add_flag(b, LV_OBJ_FLAG_EVENT_BUBBLE);   // a drag on a bubble still scrolls the list
-      lv_obj_add_event_cb(b, msg_hold_cb, LV_EVENT_LONG_PRESSED, (void*)(uintptr_t)m->id);
-    }
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_EVENT_BUBBLE);   // a drag on a bubble still scrolls the list
+    lv_obj_add_event_cb(b, msg_hold_cb, LV_EVENT_LONG_PRESSED, (void*)(uintptr_t)m->id);
     if (mine && m->status == MS_FAILED && m->kind == MK_DM_OUT) {
       pressable(b);
       lv_obj_set_style_bg_color(b, C(C_ACCENT_CT), 0);   // pressable() set the pressed colour only
@@ -854,7 +812,7 @@ void refresh_thread() {
   }
   if (t_newer > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Newer messages", window_cb, nullptr);
   if (shown == 0) {
-    lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." : rpt ? "Tap the round arrows to ping this repeater, or type a command (log in as admin first)." : "No messages yet. Tap Message to write one. Hold a message later for reply, copy and details.");
+    lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." : "No messages yet. Tap Message to write one. Hold a message later for reply, copy and details.");
     lv_obj_set_width(l, RW); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   }
   lv_obj_update_layout(t_list);

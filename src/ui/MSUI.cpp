@@ -492,7 +492,9 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
       ux = inj_x + (int)((inj_x2 - inj_x) * f); uy = inj_y + (int)((inj_y2 - inj_y) * f);
     }
     int bx, by; ui_to_base(ux, uy, bx, by);
-    data->point.x = bx; data->point.y = by; data->state = LV_INDEV_STATE_PRESSED;
+    data->point.x = bx; data->point.y = by;
+    if (screen_off && wake_button_only) { data->state = LV_INDEV_STATE_RELEASED; return; }
+    data->state = LV_INDEV_STATE_PRESSED;
     wake();
     return;
   }
@@ -519,7 +521,7 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   if (down) {
     last_touch_ms = millis();
     bool was_off = screen_off;
-    wake();
+    if (!was_off || !wake_button_only) wake();   // Button only: a brush over a dark screen or the dim clock does nothing
     // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
     // held past one read pressed whatever was under it once the screen lit)
     if (was_off) wake_swallow = true;
@@ -2103,7 +2105,7 @@ void begin(UITask* task, MSDisplay* display) {
 
 // IO button (GPIO 0): tap = back (the back stack), hold 1 s = Chats. A press on a dark screen only wakes it.
 static void button_back() { nav_back(); }
-// double tap (Settings > IO button double tap): when an action is set, a single tap waits 350 ms for a second one
+// double tap (Settings > Screen > Press the button twice): when an action is set, a single tap waits 350 ms for a second one
 static uint32_t btn_tap_pending = 0;
 static void button_double() {
   if (btn_double_action == 1) sleep_screen(true);

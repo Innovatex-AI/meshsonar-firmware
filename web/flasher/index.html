@@ -35,9 +35,9 @@ select{font:inherit;color:var(--text);background:var(--surf-hi);border:1px solid
 .btn-map{background:var(--surf-hi);color:var(--text);border:1px dashed var(--accent)}
 .btns .wide{grid-column:1/-1}
 .warn{border-left:3px solid var(--warn);padding:2px 0 2px 12px;margin:12px 0}
-pre.notes{white-space:pre-wrap;background:var(--surf-hi);border-radius:8px;padding:10px 12px;margin:10px 0 0;font:13px/1.5 "IBM Plex Mono",ui-monospace,Menlo,monospace}
+ul.notes{margin:14px 0 0;padding-left:20px;font-size:14.5px;line-height:1.5}ul.notes li{margin:4px 0}
 #areainfo.ask{color:var(--warn)}
-.files{font-size:12.5px;color:var(--muted);word-break:break-all;margin-top:10px}
+.files{font-size:12px;color:var(--muted);word-break:break-all;margin-top:10px}
 ol{padding-left:22px}li{margin:6px 0}
 esp-web-install-button{display:block}
 ewt-install-dialog{color-scheme:dark;--text-color:#8d98a6;--danger-color:#f2545b;--md-sys-color-primary:#ff7a00;--md-sys-color-on-primary:#1a0b00;--md-sys-color-surface:#1c242f;--md-sys-color-surface-container:#1c242f;
@@ -128,7 +128,7 @@ Chrome or Edge on a computer.</p>
   <p class="muted">On Wi-Fi, the radio updates itself from <b>Settings &gt; Device &gt; Updates &gt; Check now</b>. From version 0.3.1 or
   0.4, update once over USB from this page and pick your area again.</p>
   <h3>Going back to MeshCore</h3>
-  <p class="muted">Install the Heltec V4 companion firmware from <a href="https://flasher.meshcore.io">flasher.meshcore.io</a> without
+  <p class="muted">Install the companion firmware for your board from <a href="https://flasher.meshcore.io">flasher.meshcore.io</a> without
   erasing. Identity, contacts, channels and radio settings stay. Saved Wi-Fi networks and MeshSonar settings are removed.</p>
 </div>
 
@@ -353,7 +353,7 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
           btns.appendChild(hint);
         }
       card.appendChild(btns);
-      var notes = el('pre', 'notes'); notes.hidden = true; card.appendChild(notes);
+      var notes = el('ul', 'notes'); notes.hidden = true; card.appendChild(notes);
       var files = el('div', 'files'); card.appendChild(files);
       host.appendChild(card);
       fetch(dir + c + '.json', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (f) {
@@ -361,7 +361,7 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
         ver.innerHTML = '<b>MeshSonar ' + esc(f.version) + '</b>' +
           (d ? ', released ' + esc(d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })) : '') +
           ' · ' + Math.round(f.size / 1024) + ' KB';
-        if (f.notes) { notes.textContent = f.notes; notes.hidden = false; }
+        if (f.notes) { f.notes.split('\n').forEach(function (t) { if (t.trim()) { var li = document.createElement('li'); li.textContent = t; notes.appendChild(li); } }); notes.hidden = false; }
         files.innerHTML = '<a href="' + esc(f.url) + '">' + esc(f.url.split('/').pop()) + '</a> · SHA-256 <span class="mono">' + esc(f.sha256) +
           '</span> · <a href="' + esc(dir + f.version + '/SHA256SUMS') + '">all files</a>' + (MS.only ? '' : ' · <a href="' + esc(dir) + '">board page</a>');
       }).catch(function () { ver.textContent = 'No ' + c + ' release for this board yet.'; });

@@ -237,6 +237,7 @@ void share_card_picker(int kind, const uint8_t* key) {
     lv_obj_add_event_cb(r, pk_row_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
   if (tmp) heap_caps_free(tmp);
+  corner_reach(pk_ov, lv_obj_get_child(h, 0));
 }
 
 // builds the card text for the pending share (from the exported advert, or from the contact list if the export failed)

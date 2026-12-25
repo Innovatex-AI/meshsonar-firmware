@@ -383,8 +383,10 @@ static void send_other(NodePrefs* p) {
   MSCmd::setOther(p->manual_add_contacts, p->telemetry_mode_base, p->telemetry_mode_loc, p->telemetry_mode_env, p->advert_loc_policy, p->multi_acks);
 }
 
+static int st_pressed = -1; static uint32_t st_pressed_at = 0;   // the setting tapped last
 static void st_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
+  st_pressed = id; st_pressed_at = millis();
   NodePrefs* p = T->prefs();
   NodePrefs n = *p;   // changed copy; MeshCore applies and saves it when the command runs
   switch (id) {
@@ -787,6 +789,30 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       row(body, 28, "Touch sensitivity"); row(body, 26, "IO button double tap"); row(body, 27, "CardKB keyboard");
       break;
   }
+}
+
+// A rebuild (rotation, theme, text size, units) made the list new, at its top: whoever turned the screen had to scroll back
+// to Rotation for every quarter. Now the setting just pressed comes back in the middle of the glass, the one place that
+// stays under the finger however the screen turns. With none pressed lately, the list stays about where it was.
+static int st_keep_id = -1; static int32_t st_keep_y = 0;
+void settings_keep() {
+  st_keep_id = -1; st_keep_y = 0;
+  if (cur_page != P_SETTINGS || !pages[P_SETTINGS] || !st_body) return;
+  st_keep_y = lv_obj_get_scroll_y(st_body);
+  if (st_pressed >= 0 && millis() - st_pressed_at < 120000 && st_row[st_pressed]) st_keep_id = st_pressed;
+}
+void settings_restore() {
+  if (cur_page != P_SETTINGS || !st_body) return;
+  lv_obj_update_layout(st_body);
+  int32_t y = st_keep_y;
+  if (st_keep_id >= 0 && st_row[st_keep_id]) {
+    lv_area_t a; lv_obj_get_coords(st_row[st_keep_id], &a);
+    y = lv_obj_get_scroll_y(st_body) + (a.y1 + a.y2) / 2 - SH / 2;
+  }
+  int32_t most = lv_obj_get_scroll_y(st_body) + lv_obj_get_scroll_bottom(st_body);
+  if (y > most) y = most;
+  if (y < 0) y = 0;
+  lv_obj_scroll_to_y(st_body, y, LV_ANIM_OFF);
 }
 
 void build_settings() {

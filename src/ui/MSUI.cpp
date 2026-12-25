@@ -156,6 +156,28 @@ void pressable(lv_obj_t* o) {
   fit(o);
 }
 
+// Close and back buttons in the top left corner. The widget below them (a list, the text field) covered their margin, so
+// held upright only 30 to 34 px could be hit, and a finger near the edge of the glass often lands lower than it looks
+// (bug report, 2026-12-25). A clear area over the corner passes its taps on to the button. It has to stay above what is
+// built after it: build_ui lifts all of them at the end.
+static lv_obj_t* reach_all[32]; static int reach_n = 0;
+lv_obj_t* corner_reach(lv_obj_t* parent, lv_obj_t* b, int h) {
+  lv_obj_t* a = box(parent, 58, h, NONE);
+  lv_obj_add_flag(a, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_IGNORE_LAYOUT));
+  lv_obj_set_pos(a, 0, 0);
+  lv_obj_add_event_cb(a, [](lv_event_t* e) {
+    lv_obj_t* t = (lv_obj_t*) lv_event_get_user_data(e);
+    switch (lv_event_get_code(e)) {
+      case LV_EVENT_PRESSED: lv_obj_add_state(t, LV_STATE_PRESSED); break;
+      case LV_EVENT_RELEASED: case LV_EVENT_PRESS_LOST: lv_obj_remove_state(t, LV_STATE_PRESSED); break;
+      case LV_EVENT_CLICKED: lv_obj_send_event(t, LV_EVENT_CLICKED, nullptr); break;   // last: the button may delete both
+      default: break;
+    }
+  }, LV_EVENT_ALL, b);
+  return a;
+}
+void reach_later(lv_obj_t* parent, lv_obj_t* b) { if (reach_n < 32) reach_all[reach_n++] = corner_reach(parent, b); }
+
 lv_obj_t* button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const char* txt, lv_event_cb_t cb, void* ud) {
   lv_obj_t* b = box(parent, w, h, bg, 7);
   pressable(b);
@@ -606,6 +628,7 @@ bool pageByName(const char* n) {
   return false;
 }
 
+static bool building = false;   // inside build_ui
 lv_obj_t* make_page(bool full) {
   lv_obj_t* p = box(scr, SW, full ? FH() : CH(), C_BG);
   lv_obj_set_pos(p, RAIL, 18);
@@ -620,6 +643,7 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   lv_obj_set_style_border_width(h, 1, 0);
   lv_obj_t* b = button(h, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, back_cb, back_ud);
   lv_obj_align(b, LV_ALIGN_LEFT_MID, 0, 0);
+  if (building) reach_later(page, b);
   // title and subtitle from the top edge (17 + 15 px at the v2 fonts fill the 33 px above the border; centred, the
   // subtitle's lower edge was cut by the bar, uiaudit 2026-12-06). A header with no subtitle centres the title.
   lv_obj_t* col = box(h, SW - 52, 33, NONE);
@@ -1268,6 +1292,7 @@ void pickList(const char* title, const char* const* rows, int n, int current, vo
     lv_obj_set_width(l, SW - 32); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
   }
+  corner_reach(pk_ov, hb);
 }
 
 // Hold to confirm (0.4 Phase 7): for actions that destroy something (delete a chat, remove a contact, forget a network,
@@ -1459,6 +1484,7 @@ static void build_compose() {
   // top bar: close, recipient, (landscape: quick messages), send
   lv_obj_t* close = button(k_overlay, 40, bar_h, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, compose_cancel_cb, nullptr);
   lv_obj_set_pos(close, 4, por ? 3 : 2);
+  reach_later(k_overlay, close);
   k_to = label(k_overlay, &ms_font_11, C_MUTED, "To");
   lv_obj_set_pos(k_to, 50, 10);
   lv_obj_set_width(k_to, SW - 50 - (por ? 72 : 116));
@@ -1943,6 +1969,8 @@ void onDelivery(bool delivered) { notify_event(delivered ? NE_DELIVERED : NE_FAI
 
 // ------------------------------------------------------------------ build / rebuild (rotation)
 static void build_ui() {
+  settings_keep();
+  reach_n = 0; building = true;
   scr = lv_screen_active();
   lv_obj_clean(scr);
   DW = lv_display_get_horizontal_resolution(disp);
@@ -1959,7 +1987,10 @@ static void build_ui() {
   build_notify(); build_update(); build_link();
   build_rftools();   // Phase 6 tools: noise floor, channel scan, Hear me, link budget (MSUIRfTools.cpp)
   build_compose();
+  building = false;
+  for (int i = 0; i < reach_n; i++) lv_obj_move_foreground(reach_all[i]);
   showPage(cur_page);
+  settings_restore();
   update_status();
   if (lock_active()) lock_show();   // rotation rebuilt the screens: redraw the lock pad at the new size
 }

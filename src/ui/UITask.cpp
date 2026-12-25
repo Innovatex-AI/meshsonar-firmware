@@ -324,6 +324,7 @@ void UITask::loadStore() {
   uint32_t t = clock_after_restart();
   for (int i = 0; i < _msg_count; i++) {
     MSMessage* m = (MSMessage*) message(i);
+    if (m->kind == MK_CLI_IN && appTagged(m->text)) m->flags |= MSF_DELETED;   // stored by versions before 2.4.4
     if (m->kind != MK_DM_OUT && m->kind != MK_CLI_OUT) continue;
     bool out = m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT;
     if (out && m->kind == MK_DM_OUT && !(m->flags & MSF_VIA_APP) && MSRetry::resumes(t, m->ts, m->timeout_ms)) m->sent_ms = millis();
@@ -558,7 +559,7 @@ bool UITask::deleteMessage(uint32_t msg_id) {
 void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) {
   // "12|..." answers a command an app sent (MeshCore gives the app's tag back). The app shows it; here one settings pull
   // would push dozens of real messages out of the chats.
-  if (txt_type == TXT_TYPE_CLI_DATA && text[0] && text[1] && text[2] == '|') { _last_rx_ms = millis(); return; }
+  if (txt_type == TXT_TYPE_CLI_DATA && appTagged(text)) { _last_rx_ms = millis(); return; }
   // the sender retries until it hears our ACK, and MeshCore delivers each retry again: drop repeats
   for (int i = _msg_count - 1, k = 0; i >= 0 && k < 80; i--, k++) {
     const MSMessage* o = message(i);
@@ -1243,6 +1244,9 @@ static void ble_pin_default_once() {
 // their settings (NVS "msapps", "msrf", "msweb") and the installed app files (SPIFFS "apps/...") are deleted so they
 // do not sit in flash for ever. Runs once (NVS "msui"/"mig3").
 #include <dirent.h>
+
+// "12|...": the answer to a command an app sent, with the app's own tag in front (MeshCore copies it back)
+static bool appTagged(const char* t) { return t[0] && t[1] && t[2] == '|'; }
 static void cleanup_removed_once() {
   static bool done = false;
   if (done) return;

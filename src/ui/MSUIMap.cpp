@@ -1381,6 +1381,7 @@ void build_map() {
   lv_obj_t* hdr = box(m_opts, SW, 34, C_SURF);
   lv_obj_t* hb = button(hdr, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, opts_close, nullptr);
   lv_obj_align(hb, LV_ALIGN_LEFT_MID, 0, 0);
+  reach_later(m_opts, hb);
   lv_obj_t* ht = label(hdr, &ms_font_15b, C_TEXT, "Map layers"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);
   m_opts_list = scroll_list(m_opts, SW, CH() - 34);
   lv_obj_set_pos(m_opts_list, 0, 34);

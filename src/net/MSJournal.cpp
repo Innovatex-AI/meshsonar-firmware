@@ -213,8 +213,7 @@ uint32_t exportBegin() {
   if (!ok) return 0;
   xSemaphoreTake(lock, portMAX_DELAY);
   work();   // queued records first
-  uint32_t total = 0, from = 0, res; Rec r;
-  while (core.next(from, false, nullptr, nullptr, r, 1 << 20, &res) == 1) { total += 24 + r.len; from = r.seq + 1; }
+  uint32_t total = core.outSize();   // from the index: reading a full journal here took seconds and restarted the radio
   xSemaphoreGive(lock);
   ex_total = total; ex_off = 0; ex_seq = 0; ex_have = false;
   return total;
@@ -223,7 +222,10 @@ uint32_t exportBegin() {
 int exportRead(uint32_t off, uint8_t* dst, uint32_t n) {
   if (!ok) return 0;
   if (xSemaphoreTake(lock, pdMS_TO_TICKS(200)) != pdTRUE) return -1;
-  if (off < ex_off || (ex_have && off < ex_rec_at)) { ex_off = 0; ex_seq = 0; ex_have = false; }   // jump back: walk again
+  if (off < (ex_have ? ex_rec_at : ex_off) || off > (ex_have ? ex_rec_at + ex_rec_n : ex_off)) {   // a jump: start at its sector
+    ex_have = false; ex_off = ex_seq = 0;
+    if (!core.outSeek(off, ex_off, ex_seq)) { xSemaphoreGive(lock); return 0; }
+  }
   uint32_t done = 0;
   while (done < n && off + done < ex_total) {
     uint32_t want = off + done;

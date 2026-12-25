@@ -3,6 +3,8 @@
 ## 2.4.6: the radio's settings over Bluetooth
 - The app can read and change the radio's own settings, sharing, updates and packet log over Bluetooth. Before, that
   needed the radio and the phone on the same Wi-Fi. No extra pairing. (docs/APP-INTEGRATION.md, 4b)
+- Asking for the packet log no longer stops the radio. With a full log, working out its size took seconds and could
+  restart the radio, over Wi-Fi and Bluetooth, in every version since the log moved to its own storage.
 
 ## 2.4.5: every screen read again
 - Same words as MeshCore: "Zero-hop advert" and "Flood advert" instead of Announce, "path" instead of route, "RX boosted

@@ -157,6 +157,32 @@ void test_reboot_continues_head_sector() {
   TEST_ASSERT_EQUAL_UINT32(1, k.usedSectors());
 }
 
+// the log download's size and jumps come from the index: they must equal a walk over every record
+static void check_out(Core& j) {
+  std::vector<uint32_t> at, seqs; Rec r; uint32_t res, from = 0, total = 0;
+  while (j.next(from, false, nullptr, nullptr, r, 1000, &res) == 1) { at.push_back(total); seqs.push_back(r.seq); total += OUT_HDR + r.len; from = r.seq + 1; }
+  TEST_ASSERT_EQUAL_UINT32(total, j.outSize());
+  uint32_t start = 0, seq = 0;
+  TEST_ASSERT_FALSE(j.outSeek(total, start, seq));
+  for (size_t i = 0; i < at.size(); i++) {
+    TEST_ASSERT_TRUE(j.outSeek(at[i], start, seq));
+    TEST_ASSERT_TRUE(start <= at[i]);
+    TEST_ASSERT_EQUAL_INT(1, j.next(seq, false, nullptr, nullptr, r, 1000, &res));   // the record at `start`
+    size_t k = 0; while (at[k] != start) k++;
+    TEST_ASSERT_EQUAL_UINT32(seqs[k], r.seq);
+  }
+}
+void test_download_size_and_jumps() {
+  RamFlash f(6); Core j; j.begin(&f, idx, buf);
+  check_out(j);
+  for (int i = 0; i < 400; i++) { Rec r = pkt(1000 + i, "CMH", (i * 37) % 185, i % 3 != 0); if (i % 50 == 49) r.seq = j.nextSeq() + 5; j.append(r); if (i % 23 == 0) check_out(j); }   // wraps the ring
+  check_out(j);
+  j.mark(1, 1000, A_DELIVERED); check_out(j);
+  f.cut_after = 40; Rec t = pkt(9000, "CMH"); j.append(t); f.cut_after = -1; check_out(j);   // torn
+  Core k; k.begin(&f, idx, buf); check_out(k);
+  Rec n = pkt(9100, "CMH"); k.append(n); check_out(k);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_append_read_back);
@@ -166,5 +192,6 @@ int main(int, char**) {
   RUN_TEST(test_power_cut_mid_record);
   RUN_TEST(test_expire_and_budget);
   RUN_TEST(test_reboot_continues_head_sector);
+  RUN_TEST(test_download_size_and_jumps);
   return UNITY_END();
 }

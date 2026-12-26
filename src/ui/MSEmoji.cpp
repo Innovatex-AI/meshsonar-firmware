@@ -10,7 +10,11 @@ static bool changes_only(uint32_t c) {
 }
 static bool glyph(const lv_font_t* f, lv_font_glyph_dsc_t* d, uint32_t c, uint32_t next) {
   if (c == 0x2764) c = 0x2665;   // the red heart: Noto draws it hatched, too fine at this size; the filled one reads as a heart
-  if (!changes_only(c)) return lv_font_get_glyph_dsc_fmt_txt(f, d, c, next);
+  if (!changes_only(c)) {
+    if (!lv_font_get_glyph_dsc_fmt_txt(f, d, c, next)) return false;
+    if (c >= 0x1F1E6 && c <= 0x1F1FF) { d->ofs_x = 1; d->adv_w = d->box_w + 2; }   // a flag is two letters: close together, so it reads US
+    return true;
+  }
   d->adv_w = d->box_w = d->box_h = 0; d->ofs_x = d->ofs_y = 0; d->format = LV_FONT_GLYPH_FORMAT_NONE; d->is_placeholder = false; d->gid.index = 0;
   return true;
 }

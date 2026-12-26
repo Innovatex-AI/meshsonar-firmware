@@ -140,8 +140,14 @@ static void say(int id, Say& o) {
         if (st.pings) SUB2("Last: %u%%", (unsigned)st.heard_pct); else SUB2("Off");
       } else {
         BIG(MSDrive::ending() ? "Stopping" : ds == MSDrive::PAUSED ? "Paused" : st.pings ? "%u%% heard" : "Driving", (unsigned)st.heard_pct); o.col = ds == MSDrive::PAUSED ? C_BEACON : C_GOOD;
+        if (ds != MSDrive::PAUSED && !MSDrive::ending()) o.big2 = "Drive";
         SUB("%lu of %lu · %s · %lu:%02lu", (unsigned long)st.heard, (unsigned long)st.pings, far, (unsigned long)(st.duration_s / 3600), (unsigned long)(st.duration_s / 60 % 60));
         if (portrait()) SUB2("%lu of %lu", (unsigned long)st.heard, (unsigned long)st.pings); else SUB2("%lu of %lu · %s", (unsigned long)st.heard, (unsigned long)st.pings, far);
+        MSDrive::Live lv; MSDrive::live(lv);
+        if (!lv.gps_fix && ds != MSDrive::PAUSED) {   // no pings go out without one
+          if (st.pings) SUB("No GPS fix · %lu of %lu", (unsigned long)st.heard, (unsigned long)st.pings); else SUB("Waiting for GPS");
+          SUB2(portrait() ? "No GPS" : "No GPS fix");
+        }
       }
       if (drive_asking()) { BIG(ds == MSDrive::IDLE ? "Start?" : "Stop?"); SUB("Touch again"); SUB2("Again"); o.col = C_TEXT; }
       if (!drive_asking() && ds != MSDrive::IDLE && st.pings) { snprintf(town, sizeof(town), "%u%%", (unsigned)st.heard_pct); o.big2 = town; }
@@ -163,7 +169,7 @@ static void say(int id, Say& o) {
       }
       break; }
     case LT_PLACE: {
-      if (near_short[0]) { BIG("%s", near_short); strlcpy(town, near_short, sizeof(town)); if (char* c = strrchr(town, ',')) *c = 0; o.big2 = town; } else { BIG("No position"); o.col = C_MUTED; }
+      if (near_short[0]) { BIG("%s", near_short); strlcpy(town, near_short, sizeof(town)); if (char* c = strrchr(town, ',')) *c = 0; o.big2 = town; } else { BIG("No position"); o.big2 = "Position"; o.col = C_MUTED; }
       LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr; long sats = lp && T->prefs()->gps_enabled ? lp->satellitesCount() : 0;
       switch (my_position_source()) {
         case POS_GPS: if (sats > 0) { SUB("GPS · %ld satellites", sats); SUB2("GPS · %ld sats", sats); } else SUB("GPS"); break;
@@ -284,7 +290,7 @@ static void item(int cell, int x, int y, int w, int h) {
   if (t.id == LT_NONE) { lv_obj_set_style_bg_opa(t.k, LV_OPA_TRANSP, 0); lv_obj_center(label(t.k, &ms_font_13, C_MUTED, "+")); return; }
   int right = iw - px;
   if (t.id == LT_DRIVE) {   // its own start and stop
-    int bh = ih - (lock_list ? 2 : 6), bw = bh > 34 ? bh : portrait() && !lock_list ? 30 : 34;
+    int bh = ih - (lock_list ? 2 : 6), bw = portrait() && !lock_list && w < DW - 40 ? 30 : bh > 34 ? bh : 34;
     t.btn = button(t.k, bw, bh, C_ACCENT, C_ON_ACCENT, nullptr, [](lv_event_t*) { drive_go(); }, nullptr);
     lv_obj_set_style_radius(t.btn, 8, 0); lv_obj_set_pos(t.btn, iw - bw - (lock_list ? 0 : 3), lock_list ? 1 : 3);
     lv_obj_center(label(t.btn, &ms_font_13, C_ON_ACCENT, LV_SYMBOL_PLAY));

@@ -325,6 +325,11 @@ void paths_loop() {
   static uint32_t at = 0;
   if (millis() - at < 1000 || !pv_panel) return;
   at = millis();
+  double la, lo; PNode& me = V->node[0];
+  if (me.at == AT_SURE && my_position(la, lo)) {   // this radio moves
+    float x, y; map_norm(la, lo, x, y);
+    if (fabsf(x - me.nx) + fabsf(y - me.ny) > 2e-7f) { me.nx = x; me.ny = y; map_redraw(); }
+  }
   const Rec* r = V->rec.id ? T->paths(T->idNow(V->rec.id)) : nullptr;
   if (!r || copies(*r) == copies(V->rec)) return;
   bool more = r->n != V->rec.n;
@@ -415,6 +420,11 @@ void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
     if (amber && pv_sel < 0) amber_marks(L, oa, ln[s], S.path, col);
   }
 
+  // this radio: white, since a color is always a path here; below the repeaters, so that one next door keeps its number
+  if (V->node[0].at == AT_SURE) {
+    double x, y; map_px(V->node[0].nx, V->node[0].ny, x, y);
+    if (x > -300 && y > -300 && x < 700 && y < 700) draw_disc(L, oa.x1 + (int)lround(x), oa.y1 + (int)lround(y), 9, amber ? C_TEXT : 0xFFFFFF, EDGE, nullptr, C_TEXT);
+  }
   // the repeaters: a dot; in one path alone its place in the order
   lv_area_t* taken = V->taken; int nt = map_things(taken, 20);
   int bottom = map_h() - pv_h - 2; bool used[NODES] = {}; int nth[NODES] = {}; int order[NODES], no = 0;

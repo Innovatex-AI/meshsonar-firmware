@@ -402,9 +402,9 @@ void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
   }
   // the path's number on its line: on a stretch only it uses if there is one, the longest, clear of the dots. One path alone
   // has the repeaters' own numbers there; its number stands in the bar.
-  const int BR = amber ? 11 : 9;
+  const int NUM_R = amber ? 11 : 9;
   auto open_at = [&](int x, int y) {
-    lv_area_t b = { x - BR, y - BR, x + BR, y + BR };
+    lv_area_t b = { x - NUM_R, y - NUM_R, x + NUM_R, y + NUM_R };
     if (b.x1 < 0 || b.y1 < 0 || b.x2 >= map_w() || b.y2 > bottom) return false;
     for (int k = 0; k < nt; k++) if (meets(b, taken[k])) return false;
     return true;
@@ -433,8 +433,8 @@ void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
       draw_line(L, oa, { ax, ay, x, y }, EDGE, 4, 0, 0); draw_line(L, oa, { ax, ay, x, y }, col, 1, 0, 0);
     }
     char t[4]; snprintf(t, sizeof(t), "%d", p + 1);
-    draw_disc(L, oa.x1 + x, oa.y1 + y, BR, col, EDGE, t, number_color(p));
-    taken[nt++] = { x - BR, y - BR, x + BR, y + BR };
+    draw_disc(L, oa.x1 + x, oa.y1 + y, NUM_R, col, EDGE, t, number_color(p));
+    taken[nt++] = { x - NUM_R, y - NUM_R, x + NUM_R, y + NUM_R };
   }
   // names beside the dots, never over each other; a name with no room is left out (the text below has it)
   if (V->node[0].at == AT_SURE && pv_sel >= 0 && V->rec.p[pv_sel].hops()) {   // this radio's own dot, the last place of the line

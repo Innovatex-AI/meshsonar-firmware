@@ -375,10 +375,10 @@ static lv_obj_t* d_sheet = nullptr;
 static void d_close() { if (d_sheet) { lv_obj_delete(d_sheet); d_sheet = nullptr; } }
 // One hop of a path (its hash, 1-3 bytes of a public key) by name, on every page that shows a path: repeaters and rooms in
 // the contacts, then MeshSonar's repeater list, then any other contact. "(+n)" when n more have the same hash. No name
-// known: the ID and `note`.
+// known: the ID and `note`. The name stands alone, as in MeshCore's app (1.41.0: the hash only for unknown repeaters).
 void hop_name(const uint8_t* h, int sz, char* out, size_t n, const char* note) {
   char hex[8]; int k = 0; for (int i = 0; i < sz && i < 3; i++) k += snprintf(hex + k, sizeof(hex) - k, "%02X", h[i]);
-  auto say = [&](const char* name, int hits) { snprintf(out, n, hits > 1 ? "%s %s (+%d)" : "%s %s", hex, name, hits - 1); };
+  auto say = [&](const char* name, int hits) { snprintf(out, n, hits > 1 ? "%s (+%d)" : "%s", name, hits - 1); };
   // the iterator, not getContactByIdx(0..getNumContacts()): MeshCore keeps reserved slots in front of the real contacts, so
   // counting from 0 stopped short and the last contacts were never named (up to 2.4.7)
   char rpt[33] = "", other[33] = ""; int nr = 0, no = 0;

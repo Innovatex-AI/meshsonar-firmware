@@ -7,7 +7,7 @@
 Touch firmware for the **Heltec WiFi LoRa 32 V4 + Expansion Kit (Touch)** and the **V4-R8 + Expansion Kit V2**,
 built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1.19.0, MIT).
 
-[**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com)
+[**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com) · [Phone app](https://github.com/Innovatex-AI/meshsonar)
 
 <img src="docs/montage-0.3.1.png" width="100%" alt="MeshSonar firmware 0.3.1 screens: Home, Chats, a channel, the keyboard, Drive map, Coverage now, Nodes, Discover, Packets, Tools, MeshSonar uplink, Settings > MeshSonar region">
 
@@ -15,7 +15,8 @@ built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1
 
 ---
 
-MeshSonar Firmware turns the Heltec touch kit into an **offline MeshCore companion** and a **MeshSonar observer** at the
+MeshSonar is free, open-source MeshCore firmware with a touchscreen for the Heltec V4, with an offline street map on the radio
+and drives that map coverage without a phone. It turns the Heltec touch kit into an **offline MeshCore companion** and a **MeshSonar observer** at the
 same time. Read and send messages, administer repeaters, watch the packets around you and map coverage, all from the
 touch screen. The mesh side is stock MeshCore, so it talks to every other MeshCore node exactly as normal, and the
 MeshCore phone apps still pair over Bluetooth whenever you want them.

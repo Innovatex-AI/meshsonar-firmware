@@ -445,6 +445,15 @@ static void saver_show() {
 bool saver_dim() { return ss_on; }
 // a touch on the dimmed lock screen lights it and counts as a touch there (a tile opens, beside the tiles: back)
 static bool first_touch = false;
+// A pocket lights the screen by touch and goes on touching. Until the button or a key says a person is there, a drive
+// starts (every Start button) only when its button is touched twice within 4 s; on the lock screen it always asks.
+static bool by_button = false; static uint32_t drive_ask = 0;
+bool drive_asking() { if (drive_ask && (int32_t)(drive_ask - millis()) <= 0) drive_ask = 0; return drive_ask; }
+bool drive_confirm(bool always) {
+  if ((by_button && !always) || drive_asking()) { drive_ask = 0; return true; }
+  drive_ask = (millis() + 4000) | 1;
+  return false;
+}
 bool saver_first_touch() { return first_touch; }
 static void saver_light(bool by_touch) { first_touch = by_touch; ss_on = false; screen_off = false; last_activity = millis(); D->setBrightness(ss_bright ? ss_bright : 192); refresh_home(); }
 static void saver_hide() {
@@ -466,7 +475,7 @@ static void wake() {
 }
 
 static void sleep_screen(bool force_off = false) {
-  screen_off = true;
+  screen_off = true; by_button = false;
   lock_on_sleep();
   if (screensaver_on && !force_off && !calibrating) { saver_show(); return; }   // stays at full CPU speed while it draws
   D->turnOff();
@@ -2243,7 +2252,7 @@ static void button_double() {
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
-  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; ui_light(); last_person_ms = now | 1; }
+  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; ui_light(); by_button = true; last_person_ms = now | 1; }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
     if (!lock_active()) { compose_close(); showPage(P_CHATS); }
@@ -2261,7 +2270,7 @@ static void button_poll(uint32_t now) {
 // hardware keyboard (CardKB codes: Enter 0x0D, Esc 0x1B, Backspace 0x08, Delete 0x7F, arrows 0xB4 left 0xB5 up
 // 0xB6 down 0xB7 right). Typing into the compose / prompt field; Enter = send or OK, Esc = cancel (or back).
 bool keyInput(uint8_t c) {
-  last_activity = millis(); last_person_ms = last_activity | 1;
+  last_activity = millis(); last_person_ms = last_activity | 1; by_button = true;
   if (screen_off) { wake(); return true; }
   if (calibrating) return false;
   if (yn_ov) { if (c == 0x0D) yn_close(true); else if (c == 0x1B) yn_close(false); return true; }

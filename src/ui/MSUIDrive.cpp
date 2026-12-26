@@ -437,7 +437,12 @@ static void set_fig(lv_obj_t* v, lv_obj_t* sb, const char* val, uint32_t col, co
 }
 
 // ---- controls
-static void start_cb(lv_event_t* e) { (void)e; if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1); else map_follow_me(); drive_ui_tick(true); }   // a drive follows you on the map (2.1.0)
+static void start_cb(lv_event_t* e) {
+  (void)e;
+  if (!drive_confirm(false)) { toast("Start a drive?", "Touch Start drive again", -1); return; }
+  if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1); else map_follow_me();   // a drive follows you on the map (2.1.0)
+  drive_ui_tick(true);
+}
 static void stop_cb(lv_event_t* e) { (void)e; MSDrive::stop(); drive_ui_tick(true); }
 static void ping_cb(lv_event_t* e) {
   (void)e;

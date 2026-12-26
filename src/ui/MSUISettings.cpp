@@ -73,12 +73,7 @@ void fonts_apply(bool large) {
   *f11 = large ? ms_font_11_l : n11;
   *f13 = large ? ms_font_13_l : n13;
   *f15 = large ? ms_font_15b_l : n15;
-  // emoji (Noto Emoji, OFL: the ~55 most used on the mesh) behind the text fonts, sized to match; they in turn fall back
-  // to Montserrat for the LVGL symbols. Before this, received 👍 and 👋 (the top two replies on the mesh) were boxes.
-  n11.fallback = &ms_emoji_13;
-  f11->fallback = large ? &ms_emoji_13 : &ms_emoji_13;
-  f13->fallback = large ? &ms_emoji_16 : &ms_emoji_13;
-  f15->fallback = large ? &ms_emoji_18 : &ms_emoji_16;
+  // behind each: its accented letters (ms_latin_*), then every emoji (MSEmoji.cpp)
 }
 
 // ------------------------------------------------------------------ battery scale
@@ -306,7 +301,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static const int ST_N = 44;   // setting ids are 0 to ST_N - 1
+static const int ST_N = 45;   // setting ids are 0 to ST_N - 1
 static lv_obj_t* st_val[ST_N];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
@@ -319,6 +314,7 @@ static void st_back(lv_event_t* e) {
 }
 bool settings_in_category() { return st_cat >= 0; }
 void settings_root() { if (st_cat >= 0) st_back(nullptr); }
+void settings_open(int category) { showPage(P_SETTINGS); st_cat = category; st_fill(); refresh_page(P_SETTINGS, false); }
 
 static void pin_new_done(const char* t) {
   int n = strlen(t); bool digits = n >= 4 && n <= 8;
@@ -481,7 +477,15 @@ static void st_cb(lv_event_t* e) {
       pickList("Theme", TH, 3, theme_id, [](int i) { if (i >= 0 && i != theme_id) theme_set(i); });
       return;
     }
-    case 19: screensaver_on = !screensaver_on; save_settings(); break;
+    case 19: {   // what an unused radio shows
+      static const char* const L[] = { "Off: the screen turns off", "Tiles", "List" };
+      pickList("Lock screen", L, 3, !screensaver_on ? 0 : lock_list ? 2 : 1, [](int i) {
+        if (i < 0) return;
+        screensaver_on = i > 0; if (i) lock_list = i == 2;
+        save_settings(); lock_changed(); refresh_page(P_SETTINGS, false);
+      });
+      return; }
+    case 44: lock_text = !lock_text; lock_changed(); break;
     case 20: {
       char b[24] = "";
       if (clock_set()) { time_t tt = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&tt, &lt); strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &lt); }   // typed back in: always 24-hour
@@ -779,7 +783,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 3:   // Screen
       row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
-      row(body, 1, "Screen turns off after"); row(body, 19, "Idle screen");
+      row(body, 1, "Screen turns off after"); row(body, 19, "Lock screen"); row(body, 44, "Messages on the lock screen", true);
       row(body, 43, "Wake the screen with"); row(body, 26, "Press the button twice");
       row(body, 2, "Rotation"); row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
       break;
@@ -950,7 +954,7 @@ void refresh_settings() {
   sv(17, LV_SYMBOL_RIGHT);
   sv(18, font_large ? "Large" : "Normal");
   sv(34, theme_name(theme_id));
-  sv(19, screensaver_on ? "Dim clock" : "Turns off");
+  sv(19, !screensaver_on ? "Off" : lock_list ? "List" : "Tiles"); sw_set(44, lock_text);
   if (clock_set()) {
     char c[12]; fmt_clock_ampm(c, sizeof(c), rtc_clock.getCurrentTime());
     svf(20, "%s · %s", c, clock_source());

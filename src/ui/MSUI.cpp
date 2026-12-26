@@ -625,9 +625,13 @@ void nav_back() {
   if (quick_is_open()) { quick_close(); return; }
   if (k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN)) { compose_close(); return; }
   if (cur_page == P_SETTINGS && settings_in_category()) { settings_root(); return; }
+  if (cur_page == P_MAP && paths_on()) { paths_close(); return; }
   if (hist_n > 0) { Page p = hist[--hist_n]; show_page(p, false); return; }
   if (!is_tab(cur_page)) show_page(origin_tab, false);
 }
+
+// a page opened from the lock screen: the lit tab is the one it belongs to, and Back goes there
+void nav_root(Page tab) { hist_n = 0; origin_tab = tab; }
 
 void showPage(Page p) {
   if (p == P_MORE) { nav_back(); return; }   // More is gone (v2): old "back to More" callbacks go back instead

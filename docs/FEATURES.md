@@ -404,6 +404,12 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
 - **Reactions** (2.4.11, `MSReact`, host tests test/test_react): the reactions other MeshCore apps send as text ("r:eb83:02",
   or an emoji and a code) show under the message they name, with who sent them in its Details. Where that message is not
   here they read "Reacted 😂". The radio does not send reactions, as the phone app.
+- **Paths** (2.4.12, `MSPathCore` with host tests test/test_paths, `MSUIPaths.cpp`): every copy of a message the radio hears is
+  filed under MeshCore's packet hash; copies over the same repeaters are one path, also with another ID size, numbered in
+  the order they came. Details, the Rx log's packet page and the map show them. Colors 1 to 6 are fixed, later paths are
+  gray; in the amber theme each line also has its own make. Solid = sure, dashed = one-byte ID with one known repeater,
+  dotted = a repeater without a known position is between. 96 messages are kept in `/msgp.bin` (at most 16 KB, written
+  20 s after the last copy).
 - **Status bar**: time; then only what needs attention: unread messages, newly heard repeaters (from Discover runs),
   a drive in progress (heard/pings); Bluetooth (teal when the phone app is connected) and battery (red at 15 % or less).
   Rotation lock, Wi-Fi and GPS icons were removed from it (their state is on Home and in Settings).

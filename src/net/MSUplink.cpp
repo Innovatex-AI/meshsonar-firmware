@@ -336,6 +336,7 @@ static void ctx_retired(void* arg) {   // on the worker, after the client is des
 static void mqtt_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
   (void)base;
   MqCtx* c = (MqCtx*)arg;
+  MSMqttWorker::taskPriority(id);
   if (id == MQTT_EVENT_BEFORE_CONNECT) mq_wdt(c, true);
   else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED || id == MQTT_EVENT_ERROR) mq_wdt(c, false);
   if (!c->current) return;   // a client being stopped: its events are not ours any more

@@ -117,7 +117,8 @@ void setSlotPreset(int i, int p) {
 }
 
 static void event(void* arg, esp_event_base_t base, int32_t id, void* data) {
-  (void)base; (void)data;
+  (void)base;
+  MSMqttWorker::taskPriority(id);
   Slot& s = *(Slot*)arg;
   if (id == MQTT_EVENT_CONNECTED) { s.up = true; s.fails = 0; s.last_status_ms = 0; }
   else if (id == MQTT_EVENT_DISCONNECTED || id == MQTT_EVENT_ERROR) {

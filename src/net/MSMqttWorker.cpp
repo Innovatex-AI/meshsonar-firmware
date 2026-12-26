@@ -45,8 +45,13 @@ void begin() {
   if (q) return;
   q = xQueueCreate(24, sizeof(Job*));
   rq = xQueueCreate(32, sizeof(Res));
-  // core 0 next to the MQTT tasks, priority 1 (above idle, below Wi-Fi/lwIP/MQTT); waits on sockets, never spins
+  // core 0, priority 1 (above idle, below Wi-Fi/lwIP/MQTT); waits on sockets, never spins
   if (q && rq) xTaskCreatePinnedToCore(worker, "msmqttw", 3072, nullptr, 1, nullptr, 0);
+}
+
+void taskPriority(int32_t id) {
+  if (id == MQTT_EVENT_BEFORE_CONNECT) vTaskPrioritySet(nullptr, 0);
+  else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED) vTaskPrioritySet(nullptr, 5);   // MQTT_TASK_PRIORITY
 }
 
 static Job* make(size_t body) {

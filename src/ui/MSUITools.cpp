@@ -286,7 +286,8 @@ static MSUplink::RfPkt* rf_buf = nullptr;   // PSRAM (48 x 52 bytes is too much 
 static MSUplink::RfPkt pa_pkt;
 static lv_obj_t* pa_sheet = nullptr;
 static void pa_close() { if (pa_sheet) { lv_obj_delete(pa_sheet); pa_sheet = nullptr; } }
-static void pa_hop(const uint8_t* h, int sz, char* out, size_t n) {
+// sender or receiver of a direct message by its 1-byte hash: any contact, a person as well as a repeater
+static void pa_end(const uint8_t* h, int sz, char* out, size_t n) {
   char hex[8]; int k = 0; for (int i = 0; i < sz && i < 3; i++) k += snprintf(hex + k, sizeof(hex) - k, "%02X", h[i]);
   ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo c; int hits = 0; char first[33] = "";
   while (it.hasNext(&the_mesh, c)) if (memcmp(c.id.pub_key, h, sz) == 0) { if (!hits) strncpy(first, c.name, 32); hits++; }
@@ -326,7 +327,7 @@ static void pa_show() {
   lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_scroll_dir(c, LV_DIR_VER);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  char v[420];
+  static char v[1400];
   time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), (clock_24 ? "%a %b %d, %H:%M:%S" : lt.tm_hour % 12 && lt.tm_hour % 12 < 10 ? "%a %b %d,%l:%M:%S %p" : "%a %b %d, %I:%M:%S %p"), &lt);
   pa_row(c, "Heard", p.ts > 1700000000UL ? v : "Time not set");
   pa_row(c, "Route", PA_ROUTE[route]);
@@ -335,7 +336,7 @@ static void pa_show() {
   if (!hops) pa_row(c, "Hops", pk.isRouteDirect() ? "0: no repeaters left in the path" : "0: heard straight from the sender");
   else {
     int k = snprintf(v, sizeof(v), "%d repeater%s, in order:", hops, hops == 1 ? "" : "s");
-    for (int i = 0; i < hops && k < (int)sizeof(v) - 50; i++) { char nm[48]; pa_hop(&pk.path[i * hsz], hsz, nm, sizeof(nm)); k += snprintf(v + k, sizeof(v) - k, "\n> %s", nm); }
+    for (int i = 0; i < hops && k < (int)sizeof(v) - 80; i++) { char nm[56]; hop_name(&pk.path[i * hsz], hsz, nm, sizeof(nm)); k += snprintf(v + k, sizeof(v) - k, "\n> %s", nm); }
     if (pk.isRouteFlood()) snprintf(v + k, sizeof(v) - k, "\n> this radio");
     pa_row(c, pk.isRouteDirect() ? "Path still to go (direct)" : "Path so far", v);
   }
@@ -365,7 +366,7 @@ static void pa_show() {
     if (!shown) pa_row(c, "Message", "Encrypted for a channel this radio does not have");
   } else if (type == PAYLOAD_TYPE_TXT_MSG || type == PAYLOAD_TYPE_REQ || type == PAYLOAD_TYPE_RESPONSE || type == PAYLOAD_TYPE_PATH) {
     if (pk.payload_len >= 2) {
-      char to[48], fr[48]; pa_hop(&pk.payload[0], 1, to, sizeof(to)); pa_hop(&pk.payload[1], 1, fr, sizeof(fr));
+      char to[48], fr[48]; pa_end(&pk.payload[0], 1, to, sizeof(to)); pa_end(&pk.payload[1], 1, fr, sizeof(fr));
       bool mine = pk.payload[0] == the_mesh.self_id.pub_key[0];
       snprintf(v, sizeof(v), "To %s%s\nFrom %s\nEncrypted: only these two can read it%s", to, mine ? " (maybe this radio)" : "", fr, mine ? ". Messages to you are in Chats." : "");
       pa_row(c, "Addressed", v);
@@ -452,9 +453,19 @@ static void fmt_ms_ago(char* out, size_t n, uint32_t ms) {
   else snprintf(out, n, "%u h", (unsigned)(s / 3600));
 }
 
+// names of the last hops in view: 30 rows are drawn again for every packet, the contacts are read once per repeater
+static const char* rf_hop(const uint8_t* h, int sz) {
+  static struct { uint8_t h[4]; uint8_t sz; uint32_t ms; char name[56]; } c[16]; static int next = 0;
+  if (sz > 4) sz = 4;
+  for (auto& e : c) if (e.sz == sz && memcmp(e.h, h, sz) == 0 && millis() - e.ms < 30000) return e.name;
+  auto& e = c[next]; next = (next + 1) % 16;
+  memcpy(e.h, h, sz); e.sz = sz; e.ms = millis(); hop_name(h, sz, e.name, sizeof(e.name), "");
+  return e.name;
+}
+
 void refresh_rfmon() {
   if (!rf_list) return;
-  char b[96];
+  char b[128];
   for (int g = 0; g < G_COUNT; g++) {
     snprintf(b, sizeof(b), "%s %lu", G_NAME[g], (unsigned long)rf_count[g]);
     lv_obj_t* l = lv_obj_get_child(rf_chip[g], 0);
@@ -476,8 +487,8 @@ void refresh_rfmon() {
     int route = hdr & 3, type = (hdr >> 2) & 15, g = pkt_group(type);
     if (rf_filter != G_ALL && g != rf_filter) continue;
     int o = (route == 0 || route == 3) ? 5 : 1;   // transport codes before the path length
-    int hops = 0, hsz = 1; uint8_t last_hop = 0;
-    if (o < p.len) { hsz = (p.raw[o] >> 6) + 1; hops = p.raw[o] & 63; if (hops && o + hsz * hops < (int)sizeof(p.raw)) last_hop = p.raw[o + 1 + hsz * (hops - 1)]; }
+    int hops = 0, hsz = 1; const uint8_t* last_hop = nullptr;
+    if (o < p.len) { hsz = (p.raw[o] >> 6) + 1; hops = p.raw[o] & 63; if (hops && o + hsz * hops < (int)sizeof(p.raw)) last_hop = &p.raw[o + 1 + hsz * (hops - 1)]; }
     int k = shown++;
     rf_map[k] = i;
     lv_obj_remove_flag(rf_row[k], LV_OBJ_FLAG_HIDDEN);
@@ -488,7 +499,17 @@ void refresh_rfmon() {
     if (SW < 300) { if (hops) snprintf(b, sizeof(b), "%d hop%s", hops, hops == 1 ? "" : "s"); else strcpy(b, "from sender"); }   // portrait
     lbl_set(rf_route[k], b);
     fmt_ms_ago(b, sizeof(b), p.ms); lbl_set(rf_age[k], b);
-    if (hops) snprintf(b, sizeof(b), "%+.1f dB · %d dBm · %d B · via %02X", p.snr4 / 4.0f, p.rssi, p.len, last_hop);
+    if (last_hop) {   // the repeater it came from, by name; what does not fit beside it is on the packet's own page
+      const char* nm = rf_hop(last_hop, hsz);
+      const lv_font_t* f = lv_obj_get_style_text_font(rf_sig[k], LV_PART_MAIN);
+      for (int cut = 0; cut < 3; cut++) {
+        int q = snprintf(b, sizeof(b), "%+.1f dB", p.snr4 / 4.0f);
+        if (cut < 2) q += snprintf(b + q, sizeof(b) - q, " · %d dBm", p.rssi);
+        if (cut < 1) q += snprintf(b + q, sizeof(b) - q, " · %d B", p.len);
+        snprintf(b + q, sizeof(b) - q, " · via %s", nm);
+        if (lv_text_get_width(b, strlen(b), f, 0) <= SW - 16) break;
+      }
+    }
     else snprintf(b, sizeof(b), "%+.1f dB · %d dBm · %d B", p.snr4 / 4.0f, p.rssi, p.len);
     lbl_set(rf_sig[k], b);
   }

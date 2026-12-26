@@ -65,13 +65,7 @@ static void node_name(const uint8_t* k, int klen, char* out, size_t n) {
   for (int i = 0; rp && i < MSMapNet::rptCount(); i++) if (memcmp(rp[i].key, k, klen < 4 ? klen : 4) == 0 && rp[i].name[0]) { snprintf(out, n, "%s", rp[i].name); return; }
   snprintf(out, n, "%02X%02X%02X%02X (not a contact)", k[0], k[1], k[2], k[3]);
 }
-// a repeater by its 1-byte trace hash (contacts only: more than one can share a byte, the first is shown)
-static void hash_name(uint8_t h, char* out, size_t n) {
-  ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo x; int hits = 0; char first[33] = "";
-  while (it.hasNext(&the_mesh, x)) if (x.id.pub_key[0] == h && (x.type == ADV_TYPE_REPEATER || x.type == ADV_TYPE_ROOM)) { if (!hits) strncpy(first, x.name, 32); hits++; }
-  if (hits) snprintf(out, n, hits > 1 ? "%02X %s (+%d)" : "%02X %s", h, first, hits - 1);
-  else snprintf(out, n, "%02X", h);
-}
+static void hash_name(uint8_t h, char* out, size_t n) { hop_name(&h, 1, out, n, ""); }   // trace hashes are 1 byte
 static uint32_t q_color(MSRf::Quality q) { return q == MSRf::Q_GOOD ? C_GOOD : q == MSRf::Q_FAIR ? C_BEACON : C_DANGER; }
 
 // ------------------------------------------------------------------ noise floor
@@ -551,17 +545,17 @@ void trace_vis_update(lv_obj_t* host, const uint8_t* key6) {
   lv_obj_clean(host);
   int w = SW - 28;   // inside the contact page's answer card (8 px padding)
   int sf = T->prefs()->sf;
-  label(host, &ms_font_11, C_MUTED, "Signal at each hop (green good, amber fair, red weak)");
-  int lw = w * 45 / 100, vw = lv_text_get_width("+00.0", 5, &ms_font_11, 0) + 4, bmax = w - lw - vw - 6;
+  lv_obj_t* cap = label(host, &ms_font_11, C_MUTED, "Signal at each hop (green good, amber fair, red weak)");
+  lv_obj_set_width(cap, w); lv_label_set_long_mode(cap, LV_LABEL_LONG_WRAP);
+  int lw = w * 58 / 100, vw = lv_text_get_width("+00.0", 5, &ms_font_11, 0) + 4, bmax = w - lw - vw - 6;
   int lh = lv_font_get_line_height(&ms_font_11) + 4;
   for (int i = 0; i <= tr.len; i++) {
-    char from[40], to[40], t[96];
-    if (i == 0) snprintf(from, sizeof(from), "You"); else hash_name(tr.hashes[i - 1], from, sizeof(from));
+    char to[56], t[64];   // each row is the link to this one, from the row above (the first from you)
     if (i == tr.len) snprintf(to, sizeof(to), "You"); else hash_name(tr.hashes[i], to, sizeof(to));
     float snr = tr.snrs[i] / 4.0f;
     MSRf::Quality q = MSRf::snrQuality(snr, sf);
     lv_obj_t* r = box(host, w, lh, NONE);
-    snprintf(t, sizeof(t), "%s > %s", from, to);
+    snprintf(t, sizeof(t), "> %s", to);
     lv_obj_t* l = label(r, &ms_font_11, C_TEXT, t);
     lv_obj_set_size(l, lw, lh - 4); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT); lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
     // -20 dB .. +15 dB across the bar room

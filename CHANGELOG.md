@@ -18,6 +18,8 @@
 - Quick messages start with 34 emoji.
 - A chat with new messages opens with the line "2 new" at the top and the new messages under it. With one new message, the
   line used to be the last thing on the screen and the message was below the edge.
+- Time zones for Manitoba, Alberta with the Northwest Territories, and British Columbia with Yukon, which no longer change
+  their clocks. The list opens with the time in each zone. A zone you chose before stays as it is.
 - A backup of the settings also keeps the wake setting, the 24-hour clock, the units and the lock screen.
 
 ## 2.4.10: the drive count fits

@@ -181,7 +181,7 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
   (brightness, screen off after, text size, rotation, lock screen, touch sensitivity, lock PIN), Notifications (channel
   banners, sounds and quiet hours), Bluetooth (on / off, pairing PIN), Radio (RX boosted gain, front-end amplifier; a note
   points to Tools > Radio for frequency and power), Position and privacy (position in adverts, who can read position /
-  battery / sensors, add new contacts), Clock (clock, time zone), Battery (empty, full, calibrate), Device and advanced
+  battery / sensors, add new contacts), Clock (clock, time zone: a list with the time there now), Battery (empty, full, calibrate), Device and advanced
   (direct message acks, IO button double tap, CardKB, Bluetooth keyboard note, MeshSonar account, restart, about). A row whose
   title and value do not fit on one line becomes two lines (title, value under it) instead of overlapping.
 - Not verified on the radio when written: the layouts were checked by line-height arithmetic only (both builds compile);

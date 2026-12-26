@@ -14,8 +14,8 @@
 //    timestamp and text), never a loss.
 //  - Frames are kept in the V3 form (SNR byte + 2 reserved) and handed to each link in the version that link asked
 //    for with CMD_DEVICE_QUERY, as MeshCore would.
-//  - Full: the oldest drive ping makes room first, then the oldest channel message (as MeshCore), then the oldest direct
-//    message. A drive ping never pushes out a message: with no older ping in the box, the new one is not kept.
+//  - Full: the oldest drive ping makes room first, then the oldest channel message. With only direct messages waiting
+//    the new one is not kept (both as MeshCore).
 #pragma once
 #include <stdint.h>
 #include <stddef.h>

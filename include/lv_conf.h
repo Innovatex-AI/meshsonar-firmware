@@ -20,12 +20,13 @@
 #define LV_ASSERT_HANDLER abort();   // restart with a core dump at once; LVGL's own handler hangs until the watchdog
 
 // Built-in fonts: used as fallbacks for the Barlow fonts (symbols live in these)
-#define LV_FONT_MONTSERRAT_12 1
-#define LV_FONT_MONTSERRAT_14 1
-#define LV_FONT_MONTSERRAT_16 1
-#define LV_FONT_MONTSERRAT_22 1
-#define LV_FONT_MONTSERRAT_28 1
-#define LV_FONT_DEFAULT &lv_font_montserrat_14
+#define LV_FONT_MONTSERRAT_12 0
+#define LV_FONT_MONTSERRAT_14 0
+#define LV_FONT_MONTSERRAT_16 0
+#define LV_FONT_MONTSERRAT_22 0
+#define LV_FONT_MONTSERRAT_28 0   /* every text uses our own fonts, src/fonts */
+#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(ms_font_11_l)
+#define LV_FONT_DEFAULT &ms_font_11_l
 
 #define LV_USE_SNAPSHOT 1
 

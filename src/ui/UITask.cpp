@@ -9,6 +9,7 @@
 #include "MSHandoff.h"
 #include "MSRetry.h"
 #include "MSUtf8.h"
+#include "MSReact.h"
 #include "MSCmd.h"
 #include "MSScopes.h"
 #include "MSTcp.h"
@@ -516,8 +517,11 @@ int UITask::conversations(MSConv* out, int max, bool include_empty_channels) {
     strncpy(c.name, m->peer, 31); c.name[31] = 0;
     if (ck == 0) { ContactInfo* ci = the_mesh.lookupContactByPubKey(m->key, 6); if (ci) { strncpy(c.name, ci->name, 31); if (ci->type == ADV_TYPE_ROOM) c.kind = 0; } }
     bool mine = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT;
-    if (m->kind == MK_CH_IN && m->sender[0]) snprintf(c.last, sizeof(c.last), "%s: %s", m->sender, m->text);
-    else snprintf(c.last, sizeof(c.last), "%s%s", mine ? "You: " : "", m->text);
+    char rb[48]; const char* said = MSReact::shown(m->text, rb, sizeof(rb));
+    char ln[200];
+    if (m->kind == MK_CH_IN && m->sender[0]) snprintf(ln, sizeof(ln), "%s: %s", m->sender, said);
+    else snprintf(ln, sizeof(ln), "%s%s", mine ? "You: " : "", said);
+    utf8_copy(c.last, ln, sizeof(c.last));
     c.ts = msWhen(m); c.last_id = m->id; c.last_mine = mine; c.last_status = m->status;
     c.unread = unreadFor(ck, m->key);
     // newest message: incoming and past the read mark = waiting for a reply

@@ -44,11 +44,15 @@ static uint8_t lock_hash[8]; static bool lock_set = false; static bool locked = 
 static const uint32_t TIMEOUTS[6] = { 30000, 60000, 120000, 300000, 600000, 0 };
 static const char* TIMEOUT_NAMES[6] = { "30 s", "1 min", "2 min", "5 min", "10 min", "Never" };
 static const char* TZ_NAMES[] = { "Eastern", "Central", "Mountain", "Arizona", "Pacific", "Alaska", "Hawaii", "UTC",
-                                  "Atlantic", "Newfoundland", "Saskatchewan" };   // the saved number is the place in this list: add at the end
+                                  "Atlantic", "Newfoundland", "Saskatchewan",   // the saved number is the place in this list: add at the end
+                                  "Manitoba", "Alberta, N.W.T.", "British Columbia, Yukon" };   // no clock changes there since November 1, 2026 (Yukon 2020)
 static const char* TZ_RULES[] = { "EST5EDT,M3.2.0,M11.1.0", "CST6CDT,M3.2.0,M11.1.0", "MST7MDT,M3.2.0,M11.1.0", "MST7",
                                    "PST8PDT,M3.2.0,M11.1.0", "AKST9AKDT,M3.2.0,M11.1.0", "HST10", "UTC0",
-                                   "AST4ADT,M3.2.0,M11.1.0", "NST3:30NDT,M3.2.0,M11.1.0", "CST6" };
+                                   "AST4ADT,M3.2.0,M11.1.0", "NST3:30NDT,M3.2.0,M11.1.0", "CST6",
+                                   "EST5", "CST6", "MST7" };
+static const uint8_t TZ_SHOW[] = { 9, 8, 0, 11, 1, 10, 12, 2, 3, 13, 4, 5, 6, 7 };   // the order on the screen, east to west
 static const int TZ_N = sizeof(TZ_NAMES) / sizeof(TZ_NAMES[0]);
+static_assert(sizeof(TZ_RULES) == sizeof(TZ_NAMES) && sizeof(TZ_SHOW) == TZ_N, "one rule and one place for each zone");
 
 // ------------------------------------------------------------------ stored settings
 static void save_settings() {
@@ -73,12 +77,7 @@ void fonts_apply(bool large) {
   *f11 = large ? ms_font_11_l : n11;
   *f13 = large ? ms_font_13_l : n13;
   *f15 = large ? ms_font_15b_l : n15;
-  // emoji (Noto Emoji, OFL: the ~55 most used on the mesh) behind the text fonts, sized to match; they in turn fall back
-  // to Montserrat for the LVGL symbols. Before this, received 👍 and 👋 (the top two replies on the mesh) were boxes.
-  n11.fallback = &ms_emoji_13;
-  f11->fallback = large ? &ms_emoji_13 : &ms_emoji_13;
-  f13->fallback = large ? &ms_emoji_16 : &ms_emoji_13;
-  f15->fallback = large ? &ms_emoji_18 : &ms_emoji_16;
+  // behind each: its accented letters (ms_latin_*), then every emoji (MSEmoji.cpp)
 }
 
 // ------------------------------------------------------------------ battery scale
@@ -306,7 +305,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static const int ST_N = 44;   // setting ids are 0 to ST_N - 1
+static const int ST_N = 45;   // setting ids are 0 to ST_N - 1
 static lv_obj_t* st_val[ST_N];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
@@ -319,6 +318,7 @@ static void st_back(lv_event_t* e) {
 }
 bool settings_in_category() { return st_cat >= 0; }
 void settings_root() { if (st_cat >= 0) st_back(nullptr); }
+void settings_open(int category) { showPage(P_SETTINGS); st_cat = category; st_fill(); refresh_page(P_SETTINGS, false); }
 
 static void pin_new_done(const char* t) {
   int n = strlen(t); bool digits = n >= 4 && n <= 8;
@@ -401,7 +401,22 @@ static void st_cb(lv_event_t* e) {
       if (!imu()->isOk()) setRotation((rotation() + 1) % 4, true);
       else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
       break;
-    case 3: tz_idx = (tz_idx + 1) % TZ_N; apply_time_zone(); save_settings(); break;
+    case 3: {   // each zone with the time there now, so the right one is easy to see
+      static char rows[TZ_N][48]; static const char* L[TZ_N]; int cur = 0;
+      uint32_t t = rtc_clock.getCurrentTime();
+      for (int i = 0; i < TZ_N; i++) {
+        int z = TZ_SHOW[i]; if (z == tz_idx) cur = i;
+        setenv("TZ", TZ_RULES[z], 1); tzset();
+        char h[16]; fmt_clock_ampm(h, sizeof(h), t);
+        snprintf(rows[i], sizeof(rows[i]), clock_set() ? "%s  \xC2\xB7  %s" : "%s", TZ_NAMES[z], h);
+        L[i] = rows[i];
+      }
+      apply_time_zone();
+      pickList("Time zone", L, TZ_N, cur, [](int i) {
+        if (i < 0) return;
+        tz_idx = TZ_SHOW[i]; apply_time_zone(); save_settings(); refresh_page(P_SETTINGS, false);
+      });
+      return; }
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done, true); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done, true); return;
     case 5:
       if (T->bleOn() && T->appConnected()) {   // turning it off drops the phone: ask first, as the quick panel does
@@ -481,7 +496,15 @@ static void st_cb(lv_event_t* e) {
       pickList("Theme", TH, 3, theme_id, [](int i) { if (i >= 0 && i != theme_id) theme_set(i); });
       return;
     }
-    case 19: screensaver_on = !screensaver_on; save_settings(); break;
+    case 19: {   // what an unused radio shows
+      static const char* const L[] = { "Off: the screen turns off", "Tiles", "List" };
+      pickList("Lock screen", L, 3, !screensaver_on ? 0 : lock_list ? 2 : 1, [](int i) {
+        if (i < 0) return;
+        screensaver_on = i > 0; if (i) lock_list = i == 2;
+        save_settings(); lock_changed(); refresh_page(P_SETTINGS, false);
+      });
+      return; }
+    case 44: lock_text = !lock_text; lock_changed(); break;
     case 20: {
       char b[24] = "";
       if (clock_set()) { time_t tt = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&tt, &lt); strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &lt); }   // typed back in: always 24-hour
@@ -507,7 +530,7 @@ static void st_cb(lv_event_t* e) {
       break;
     }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
-    case 43: wake_button_only = !wake_button_only; save_settings(); break;
+    case 43: wake_button_only = !wake_button_only; person_sure(); save_settings(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
@@ -779,7 +802,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 3:   // Screen
       row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
-      row(body, 1, "Screen turns off after"); row(body, 19, "Idle screen");
+      row(body, 1, "Screen turns off after"); row(body, 19, "Lock screen"); row(body, 44, "Messages on the lock screen", true);
       row(body, 43, "Wake the screen with"); row(body, 26, "Press the button twice");
       row(body, 2, "Rotation"); row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
       break;
@@ -950,7 +973,7 @@ void refresh_settings() {
   sv(17, LV_SYMBOL_RIGHT);
   sv(18, font_large ? "Large" : "Normal");
   sv(34, theme_name(theme_id));
-  sv(19, screensaver_on ? "Dim clock" : "Turns off");
+  sv(19, !screensaver_on ? "Off" : lock_list ? "List" : "Tiles"); sw_set(44, lock_text);
   if (clock_set()) {
     char c[12]; fmt_clock_ampm(c, sizeof(c), rtc_clock.getCurrentTime());
     svf(20, "%s · %s", c, clock_source());
@@ -1075,7 +1098,7 @@ void refresh_gps() {
   char d[160] = "";
   if (on) lp->formatDiagnostics(d, sizeof(d));
   if (on && diag_field(d, "fa:", f, sizeof(f))) {
-    if (!strcmp(f, "never")) lbl_set(gp_age, "Never");
+    if (!strcmp(f, "never")) lbl_set(gp_age, my_position_source() == POS_LAST_FIX ? "Earlier" : "Never");
     else { fmt_ms_age(b, sizeof(b), strtoul(f, nullptr, 10)); lbl_set(gp_age, b); }
   } else lbl_set(gp_age, fix ? "Now" : "-");
   char ub[16];

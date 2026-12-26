@@ -11,12 +11,11 @@ extern MyMesh the_mesh;
 
 LV_FONT_DECLARE(ms_font_11);
 LV_FONT_DECLARE(ms_font_13)
-LV_FONT_DECLARE(ms_emoji_13)
-LV_FONT_DECLARE(ms_emoji_16)
-LV_FONT_DECLARE(ms_emoji_18);
+LV_FONT_DECLARE(ms_emoji);
 LV_FONT_DECLARE(ms_font_15b);
 LV_FONT_DECLARE(ms_font_22c);
 LV_FONT_DECLARE(ms_font_52c);
+LV_FONT_DECLARE(ms_font_64c);
 
 namespace MSCliCore { struct Offer; }
 namespace MSCliCore { struct Offer; }
@@ -98,6 +97,7 @@ bool quick_console(const char* cmd, const char* arg);   // serial "quick", "quic
 // Settings (MSUISettings.cpp): a group page is open / back to the group tiles
 bool settings_in_category();
 void settings_root();
+void settings_open(int category);   // Settings on one of its sections: 0 = Phone and Wi-Fi
 // Contacts (MSUINodes.cpp): 0 = People (chat contacts), 1 = Nodes (repeaters, rooms, sensors)
 void nodes_segment(int seg);
 // dense fact grids (GPS, Device info, Radio stats): a wrapping grid of cells, each a small muted key over a one-line
@@ -275,6 +275,7 @@ void notify_test(int ev);                      // plays an event regardless of q
 // MSUI.cpp services for the device modules
 bool person_here();   // screen on and touched in the last 30 s
 void ui_wake();
+void ui_light();                  // as ui_wake, but a dimmed lock screen stays
 void ui_sleep();
 void request_rebuild();                        // rebuild every screen on the next loop (font size change)
 // compose with text already in the field (reply)
@@ -298,6 +299,16 @@ int drive_bar_height();
 // Home (MSUIHome.cpp)
 void build_home(); void refresh_home();
 void home_wake_hint();            // lights "Press the button to wake" for a moment (a touch that does not wake)
+extern bool lock_list, lock_text;   // lock screen as rows / with message text
+void lock_changed();              // after changing them: saved and drawn again
+bool home_shows(int kind, const uint8_t* key);   // that chat has an item on the lock screen now
+bool send_confirm(uint32_t what, const char* touch);   // the same for sending; asks by itself with that line
+void person_sure();
+bool touch_waits();               // Button only, and the button was not pressed yet
+bool drive_confirm(bool always);   // may this touch start the drive now, or is it the first of two
+bool drive_asking();              // the first was made less than 4 s ago
+bool saver_first_touch();         // this finger lit the dimmed lock screen: it opens things, it does not change any
+bool saver_dim();                 // the lock screen is up and dimmed (MSUI.cpp)
 void home_loop();                 // sensor samples, network stats, nearest place
 bool home_console(const char* cmd, const char* arg);
 int  batt_pct();

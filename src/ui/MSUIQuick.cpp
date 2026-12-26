@@ -162,6 +162,7 @@ void quick_open() {
   lv_obj_set_style_text_font(lv_obj_get_child(wn, 0), &ms_font_13, 0);
   bool drv = MSDrive::state() != MSDrive::IDLE;
   lv_obj_t* db = button(br2, iw - 6 - bw2, 40, drv ? C_DANGER : C_GOOD, C_ON_ACCENT, drv ? LV_SYMBOL_STOP " Stop drive" : LV_SYMBOL_PLAY " Start drive", [](lv_event_t*) {
+    if (MSDrive::state() == MSDrive::IDLE && !drive_confirm(false)) { toast("Start a drive?", "Touch Start drive again", -1); return; }
     quick_close();
     if (MSDrive::state() != MSDrive::IDLE) MSDrive::stop();
     else if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1);

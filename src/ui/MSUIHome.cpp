@@ -266,9 +266,16 @@ static void tile_change(int cell) {
   pickList("What to show here", names, LT_N, lk_tile[cell] ? lk_tile[cell] - 1 : LT_N - 1, tile_pick);
 }
 static bool held = false;   // the finger that opened the list also ends as a tap: skip that one
+static lv_point_t down;     // where the finger came down. LVGL ends a swipe over an item as a tap, and nothing scrolls here to stop it
+static void note_down(lv_event_t*) { lv_indev_get_point(lv_indev_active(), &down); }
+static bool swiped() {
+  lv_point_t p; lv_indev_get_point(lv_indev_active(), &p);
+  return LV_ABS(p.x - down.x) > 20 || LV_ABS(p.y - down.y) > 20;   // as far as a list needs before it scrolls (MSUI.cpp)
+}
 static void tile_cb(lv_event_t* e) {
   int cell = (int)(intptr_t)lv_event_get_user_data(e);
-  if (lv_event_get_code(e) == LV_EVENT_PRESSED) held = false;
+  if (lv_event_get_code(e) == LV_EVENT_PRESSED) { held = false; note_down(e); }
+  else if (swiped()) return;
   else if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { held = true; if (!saver_first_touch()) tile_change(cell); }
   else if (lv_event_get_code(e) == LV_EVENT_CLICKED && !held) { if (lk_tile[cell]) tile_go(lk_tile[cell]); else tile_change(cell); }
 }
@@ -292,7 +299,8 @@ static void item(int cell, int x, int y, int w, int h) {
   int right = iw - px;
   if (t.id == LT_DRIVE) {   // its own start and stop
     int bh = ih - (lock_list ? 2 : 6), bw = portrait() && !lock_list && w < DW - 40 ? 30 : bh > 34 ? bh : 34;
-    t.btn = button(t.k, bw, bh, C_ACCENT, C_ON_ACCENT, nullptr, [](lv_event_t*) { drive_go(); }, nullptr);
+    t.btn = button(t.k, bw, bh, C_ACCENT, C_ON_ACCENT, nullptr, [](lv_event_t*) { if (!swiped()) drive_go(); }, nullptr);
+    lv_obj_add_event_cb(t.btn, note_down, LV_EVENT_PRESSED, nullptr);
     lv_obj_set_style_radius(t.btn, 8, 0); lv_obj_set_pos(t.btn, iw - bw - (lock_list ? 0 : 3), lock_list ? 1 : 3);
     lv_obj_center(label(t.btn, &ms_font_13, C_ON_ACCENT, LV_SYMBOL_PLAY));
     right = iw - bw - 8;

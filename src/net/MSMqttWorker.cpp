@@ -45,13 +45,8 @@ void begin() {
   if (q) return;
   q = xQueueCreate(24, sizeof(Job*));
   rq = xQueueCreate(32, sizeof(Res));
-  // core 0, priority 1 (above idle, below Wi-Fi/lwIP/MQTT); waits on sockets, never spins
+  // core 0 next to the MQTT tasks, priority 1 (above idle, below Wi-Fi/lwIP/MQTT); waits on sockets, never spins
   if (q && rq) xTaskCreatePinnedToCore(worker, "msmqttw", 3072, nullptr, 1, nullptr, 0);
-}
-
-void taskPriority(int32_t id) {
-  if (id == MQTT_EVENT_BEFORE_CONNECT) vTaskPrioritySet(nullptr, 1);
-  else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED) vTaskPrioritySet(nullptr, 5);   // MQTT_TASK_PRIORITY
 }
 
 static Job* make(size_t body) {
@@ -103,3 +98,16 @@ bool takeResult(uint32_t& tag, int& msg_id) {
 }
 
 }  // namespace MSMqttWorker
+
+// ESP-MQTT creates its task tied to no core, and the SDK library leaves no setting for it. A TLS handshake is 1.5 to 3 s
+// of maths at priority 5: whenever it landed on core 1 the main loop (priority 1: screen, touch, mesh) stood still for all
+// of it. The linker sends every task creation through here (platformio.ini), and this one task goes to core 0, like all our
+// other network tasks. Its watchdog risk there is covered by MSTlsWdt. A lower priority was tried instead: the sign-in then
+// took 9 to 18 s in place of 7.
+extern "C" BaseType_t __real_xTaskCreatePinnedToCore(TaskFunction_t fn, const char* name, const uint32_t stack, void* arg,
+                                                     UBaseType_t prio, TaskHandle_t* out, const BaseType_t core);
+extern "C" BaseType_t __wrap_xTaskCreatePinnedToCore(TaskFunction_t fn, const char* name, const uint32_t stack, void* arg,
+                                                     UBaseType_t prio, TaskHandle_t* out, const BaseType_t core) {
+  const bool mqtt = core == tskNO_AFFINITY && name && strcmp(name, "mqtt_task") == 0;
+  return __real_xTaskCreatePinnedToCore(fn, name, stack, arg, prio, out, mqtt ? 0 : core);
+}

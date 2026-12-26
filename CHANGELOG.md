@@ -2,7 +2,7 @@
 
 ## 2.4.13: no more pause when Wi-Fi comes back
 - Each time the radio signed in to MeshSonar or another server, at the start and whenever Wi-Fi came back, the screen, touch and
-  the mesh could stand still for up to 3 seconds. Now they take turns.
+  the mesh could stand still for up to 3 seconds. The sign-in now runs on the chip's other core, beside them.
 
 ## 2.4.12: every path of a message, one by one
 - A message often reaches you by several paths. Its Details now list each one: hops, how often it was heard, how much later

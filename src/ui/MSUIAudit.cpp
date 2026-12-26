@@ -70,15 +70,21 @@ static void texts(lv_obj_t* o) {
   uint32_t n = lv_obj_get_child_count(o);
   for (uint32_t i = 0; i < n; i++) texts(lv_obj_get_child(o, i));
 }
-static lv_obj_t* find_text(lv_obj_t* o, const char* want) {   // what is drawn last lies on top: look there first
+static lv_obj_t* find_text(lv_obj_t* o, const char* want, bool whole) {   // what is drawn last lies on top: look there first
   if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return nullptr;
-  if (lv_obj_check_type(o, &lv_label_class)) return strncmp(lv_label_get_text(o), want, strlen(want)) == 0 ? o : nullptr;
-  for (int i = (int) lv_obj_get_child_count(o) - 1; i >= 0; i--) if (lv_obj_t* r = find_text(lv_obj_get_child(o, i), want)) return r;
+  if (lv_obj_check_type(o, &lv_label_class)) {
+    const char* t = lv_label_get_text(o);
+    return (whole ? strcmp(t, want) : strncmp(t, want, strlen(want))) == 0 ? o : nullptr;
+  }
+  for (int i = (int) lv_obj_get_child_count(o) - 1; i >= 0; i--) if (lv_obj_t* r = find_text(lv_obj_get_child(o, i), want, whole)) return r;
   return nullptr;
 }
 static void press_text(const char* want) {
-  lv_obj_t* o = find_text(lv_layer_top(), want);
-  if (!o) o = find_text(lv_screen_active(), want);
+  lv_obj_t* o = nullptr;   // the whole text first: "Lock screen" is not "Lock screen PIN"
+  for (int whole = 1; whole >= 0 && !o; whole--) {
+    o = find_text(lv_layer_top(), want, whole);
+    if (!o) o = find_text(lv_screen_active(), want, whole);
+  }
   while (o && !lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) o = lv_obj_get_parent(o);
   if (!o) { Serial.println("ERR no such text"); return; }
   lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);

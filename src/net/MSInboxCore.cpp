@@ -52,7 +52,7 @@ void Box::removeAt(int i) {   // shift the older ones up one place: the ring kee
   n--;
 }
 
-// "MS:<id>", also with the sender's position behind it ("MM:O_L2VS7sTA:39.99497,-82.97965")
+// "MS:<id>", also with the sender's position behind it ("MM:O_L2VS7sTA:40.00000,-83.00000")
 bool pingShape(const char* t, size_t n) {
   for (size_t i = 3; i < n; i++) if (t[i] == ':') {
     size_t p = i + 1; bool comma = false;

@@ -266,7 +266,7 @@ static void do_download(int i) {
   free(head);
   if (ok) {
     prog = 100;
-    snprintf(result, sizeof(result), "The %s map is on the radio (%u KB).", r.name, (unsigned)(r.size / 1024));
+    snprintf(result, sizeof(result), "The %s map is on the radio.", r.name);
     const char* mine = MSMapNet::region();
     if (!mine || !mine[0]) MSMapNet::setRegion(r.slug);   // the overlays follow the map's region until the owner picks one
     Serial.printf("MAPDL %s written %u bytes\n", r.slug, (unsigned)r.size);

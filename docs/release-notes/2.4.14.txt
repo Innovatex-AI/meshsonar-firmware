@@ -1,0 +1,2 @@
+The Updates page no longer names an older version as the newest one after an update over USB.
+Message times show AM or PM.

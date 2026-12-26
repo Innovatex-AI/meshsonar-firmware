@@ -64,8 +64,8 @@ static void install_cb(lv_event_t* e) {
   (void)e;
   const MSOta::Offer& o = MSOta::offer();
   char q[200];
-  snprintf(q, sizeof(q), "Download MeshSonar %s (%u KB) over Wi-Fi and install it? The radio keeps working while it downloads. "
-           "Settings, contacts, messages and maps are kept.", o.version, (unsigned)(o.size / 1024));
+  snprintf(q, sizeof(q), "Download MeshSonar %s (%.1f MB) over Wi-Fi and install it? The radio keeps working while it downloads. "
+           "Settings, contacts, messages and maps are kept.", o.version, o.size / 1048576.0);
   askYesNo("Install update?", q, "Install", "Cancel", install_answer, nullptr);
 }
 static void restart_cb(lv_event_t* e) { (void)e; MSOta::restartNow(); refresh_update(true); }
@@ -133,8 +133,8 @@ static void map_get_cb(lv_event_t* e) {
   char cur[28]; uint32_t bytes = 0;
   bool have = MSMapDl::current(cur, sizeof(cur), bytes);
   char q[240];
-  snprintf(q, sizeof(q), "Download the %s map (%.1f MB) over Wi-Fi? It takes a minute or two%s%s%s. Settings, contacts and messages are kept.",
-           r->name, r->size / 1048576.0, have ? " and replaces the map on the radio now (" : "", have ? cur : "", have ? ")" : "");
+  snprintf(q, sizeof(q), "Download the %s map (%.1f MB) over Wi-Fi? It takes a minute or two%s%s. Settings, contacts and messages are kept.",
+           r->name, r->size / 1048576.0, have ? " and replaces the map on the radio, " : "", have ? cur : "");
   askYesNo("Download map?", q, "Download", "Cancel", map_get_answer, nullptr);
 }
 static void map_other_cb(lv_event_t* e) { (void)e; m_list_open = !m_list_open; m_pg = 0; refresh_maps(); }
@@ -403,7 +403,7 @@ void refresh_update(bool lists) {
   bool offer_vis = o.valid && !busy && s != MSOta::READY && s != MSOta::REBOOTING;
   show(u_offer, offer_vis);
   if (offer_vis) {
-    if (o.newer) lv_label_set_text_fmt(u_offer_title, "New: MeshSonar %s (%s) · %u KB", o.version, o.channel, (unsigned)(o.size / 1024));
+    if (o.newer) { char b[64]; snprintf(b, sizeof(b), "New: MeshSonar %s (%s) · %.1f MB", o.version, o.channel, o.size / 1048576.0); lv_label_set_text(u_offer_title, b); }
     else lv_label_set_text_fmt(u_offer_title, "Up to date · newest %s is %s", o.channel, o.version);
     if (o.newer && !o.allowed) {
       static char* n2 = nullptr;   // PSRAM: the notes can be long

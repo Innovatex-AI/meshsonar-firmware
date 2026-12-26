@@ -826,7 +826,7 @@ static int fmt_lpp(char* buf, size_t n, const uint8_t* d, int len) {
     for (int a = 0; a < def->axes; a++) {
       float v = LPPData::getFloat(d + pos, def->size, def->mult, def->sgn); pos += def->size;
       if (type == LPP_TEMPERATURE && !MSUnits::metric()) v = v * 9 / 5 + 32;   // the unit chosen under Distances
-      if (type == LPP_UNIXTIME) { char t[8]; fmt_clock(t, sizeof(t), (uint32_t)v); o += snprintf(buf + o, n - o, " %s", t); }
+      if (type == LPP_UNIXTIME) { char t[12]; fmt_clock_ampm(t, sizeof(t), (uint32_t)v); o += snprintf(buf + o, n - o, " %s", t); }
       else if (type == LPP_SWITCH || type == LPP_PRESENCE || type == LPP_DIGITAL_INPUT || type == LPP_DIGITAL_OUTPUT) o += snprintf(buf + o, n - o, " %s", v != 0 ? "on" : "off");
       else o += snprintf(buf + o, n - o, "%s%.*f", a ? ", " : " ", def->dec, v);
     }
@@ -1354,7 +1354,7 @@ void refresh_discover() {
     char t[400]; int o = snprintf(t, sizeof(t), "Recent runs");
     for (int i = 0; i < hn; i++) {
       const DvRun& r = dv_hist[(dv_hist_n - 1 - i) % 10];
-      char clk[8]; fmt_clock(clk, sizeof(clk), r.ts);
+      char clk[12]; fmt_clock_ampm(clk, sizeof(clk), r.ts);
       o += snprintf(t + o, sizeof(t) - o, "\n%s  %u answered%s", clk, r.count, "");
       if (r.new_count) o += snprintf(t + o, sizeof(t) - o, " · %u new (%u repeater%s)", r.new_count, r.new_rpt, r.new_rpt == 1 ? "" : "s");
     }

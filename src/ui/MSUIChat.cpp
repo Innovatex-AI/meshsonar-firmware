@@ -154,7 +154,7 @@ static lv_obj_t* line_label(lv_obj_t* parent, const lv_font_t* f, uint32_t col, 
 // by ACK, heard repeated, failed), the MSRetry cycle packed in MSMessage::flags (tries on the stored route and floods)
 // and, for channel posts, MSMessage::hops (repeats heard). icon/col: the list preview and the thread's state line.
 static void out_state(const MSMessage* m, const char*& icon, uint32_t& col, char* txt, size_t n) {
-  char clk[8]; fmt_clock(clk, sizeof(clk), msWhen(m));
+  char clk[12]; fmt_clock_ampm(clk, sizeof(clk), msWhen(m));
   icon = MSI_CHECK; col = C_MUTED;
   if (m->kind == MK_CH_OUT) {
     if (m->status == MS_FAILED) { icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "Not sent · %s", clk); }
@@ -849,7 +849,7 @@ void refresh_thread() {
     lv_obj_set_style_pad_ver(b, 6, 0);
     if (BORDER_W > 1) { lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(b, 1, 0); }
     flex(b, LV_FLEX_FLOW_COLUMN, 2, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
-    char clk[8]; fmt_clock(clk, sizeof(clk), msWhen(m));
+    char clk[12]; fmt_clock_ampm(clk, sizeof(clk), msWhen(m));
     // theirs: the sender in the area colour and the time on top (channels and rooms name every sender)
     bool named = !mine && (t_kind == 1 || m->kind == MK_ROOM_IN) && m->sender[0];
     if (named) {

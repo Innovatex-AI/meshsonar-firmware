@@ -128,7 +128,7 @@ static void draw_log() {
   for (int i = 0; i < T->messageCount() && !ui_mem_low(); i++) {
     const MSMessage* m = T->message(i);
     if (!UITask::convMatch(m, 2, cl_key) || at++ < total - CL_SHOWN) continue;
-    char clk[8]; fmt_clock(clk, sizeof(clk), msWhen(m));
+    char clk[12]; fmt_clock_ampm(clk, sizeof(clk), msWhen(m));
     if (m->kind == MK_CLI_OUT) {
       lv_obj_t* r = box(cl_list, W, LV_SIZE_CONTENT, NONE);
       flex(r, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);

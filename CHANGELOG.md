@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.10: the drive count fits
+- In a drive with unread messages, or with new repeaters found, the drive count in the top bar was cut off. It now shows
+  as much as fits: "DRIVE 12/40", then "12/40", then the mark alone.
+- With large text, sideways, the map credit no longer runs under the zoom button.
+
 ## 2.4.9: settings that show and stay
 Every setting was changed, looked at and looked at again after a restart. These were wrong:
 - Bluetooth switched off stays off after a restart, from Settings and from the Quick panel. It used to come back on.

@@ -240,7 +240,10 @@ static void tile_go(int id) {
     case LT_DRIVE: showPage(P_MAP); break;
     case LT_BATT: showPage(P_SENSORS); break;
     case LT_PLACE: showPage(P_GPS); break;
-    case LT_DISC: case LT_SIGNAL: launch_go(L_DISCOVER); break;
+    case LT_DISC: case LT_SIGNAL: {   // the answers it counts, with Scan beside them; none yet: ask now
+      UITask::Discovered one[1];
+      if (T->discovered(one, 1)) { discover_back = P_TOOLS; discover_ack_new(); showPage(P_DISCOVER); } else launch_go(L_DISCOVER);
+      break; }
     case LT_WIFI: launch_go(L_WIFI); break;
     case LT_RADIO: showPage(P_RADIO); break;
   }

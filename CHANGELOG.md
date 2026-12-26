@@ -8,6 +8,8 @@ Every setting was changed, looked at and looked at again after a restart. These 
 - Trying a radio setting and pressing Revert shows the old value again. The page kept showing the one you gave up.
 - A region code you type shows in capitals, as it is saved.
 - Sideways, the map keeps you in the free part while it follows you. The zoom button used to cover your position.
+- A name on the map no longer lies over another repeater's pin, a button, the scale or your position. A name with no free
+  side is left out; tap the pin to see it. A long name on the pin's card takes two lines instead of covering the text.
 
 ## 2.4.8: every repeater on a path by name
 - Device info: the amplifier has its own line, and "Drive upload" fits. Both were cut off with large text sideways.

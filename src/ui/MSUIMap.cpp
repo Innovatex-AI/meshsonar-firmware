@@ -721,20 +721,35 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
         jobs[nj++] = { (int16_t)px, (int16_t)(py - MSMapLook::headLift(role, sc)), (int16_t)MSMapLook::headRadius(role, sc), st, { N.key[0], N.key[1] }, true, N.name };
     }
   }
-  // names: placed in order, never overlapping each other, a place name, or the button column on the right
-  lv_area_t taken[MAX_NAME_JOBS + MAX_PL]; int nt = 0;
+  // names: placed in order, never over each other, a place name, another node's pin, or what lies on the map (buttons,
+  // chips, scale). A name with no free side is left out: a tap on the pin still shows it.
+  static const int MAX_ON_MAP = 15;
+  lv_area_t taken[2 * MAX_NAME_JOBS + MAX_PL + MAX_ON_MAP]; int nt = 0;
   for (int i = 0; i < m_pl_n; i++) taken[nt++] = { m_pl[i].x, m_pl[i].y, (int32_t)(m_pl[i].x + m_pl[i].w), (int32_t)(m_pl[i].y + m_pl[i].h) };
+  for (uint32_t i = 0, on = 0; i < lv_obj_get_child_count(m_host) && on < MAX_ON_MAP - 1; i++) {
+    lv_obj_t* o = lv_obj_get_child(m_host, i);
+    if (o == m_view || o == m_card || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) continue;
+    lv_area_t q; lv_obj_get_coords(o, &q);
+    if (lv_area_get_width(&q) > W * 3 / 4) continue;   // a layer over the whole map, not a thing on it
+    taken[nt++] = { q.x1 - oa.x1 - 2, q.y1 - oa.y1 - 2, q.x2 - oa.x1 + 2, q.y2 - oa.y1 + 2 }; on++;
+  }
+  for (int i = 0; i < M->n_marks; i++) if (M->marks[i].node < 0 && M->marks[i].o) {   // "you"
+    lv_area_t q; lv_obj_get_coords(M->marks[i].o, &q);
+    taken[nt++] = { q.x1 - oa.x1, q.y1 - oa.y1, q.x2 - oa.x1, q.y2 - oa.y1 }; break;
+  }
+  int pins = nt, bottom = H - 2 - drive_bar_height();
+  for (int j = 0; j < nj; j++) taken[nt++] = { jobs[j].x - jobs[j].hr, jobs[j].y - jobs[j].hr, jobs[j].x + jobs[j].hr, jobs[j].y + jobs[j].hr + 4 };
   for (int j = 0; j < nj; j++) {
     char hash[4], name[64];
     MSMapLook::labelText(jobs[j].key, jobs[j].name, hash, sizeof(hash), name, sizeof(name));
     int w, h; MSMapLook::labelSize(hash, name, w, h);
-    int gap = jobs[j].hr + 3;
-    int cand[2][2] = { { jobs[j].x + gap, jobs[j].y - h / 2 }, { jobs[j].x - gap - w, jobs[j].y - h / 2 } };
-    for (int c = 0; c < 2; c++) {
+    int gap = jobs[j].hr + 3, x = jobs[j].x, y = jobs[j].y;
+    int cand[4][2] = { { x + gap, y - h / 2 }, { x - gap - w, y - h / 2 }, { x - w / 2, y - gap - h }, { x - w / 2, y + gap + 6 } };
+    for (int c = 0; c < 4; c++) {
       lv_area_t b = { cand[c][0], cand[c][1], cand[c][0] + w, cand[c][1] + h };
-      if (b.x1 < 2 || b.y1 < 28 || b.x2 > W - 46 || b.y2 > H - 2) continue;
+      if (b.x1 < 2 || b.y1 < 2 || b.x2 > W - 2 || b.y2 > bottom) continue;
       bool clash = false;
-      for (int t = 0; t < nt && !clash; t++) clash = !(b.x2 < taken[t].x1 || b.x1 > taken[t].x2 || b.y2 < taken[t].y1 || b.y1 > taken[t].y2);
+      for (int t = 0; t < nt && !clash; t++) clash = t != pins + j && !(b.x2 < taken[t].x1 || b.x1 > taken[t].x2 || b.y2 < taken[t].y1 || b.y1 > taken[t].y2);
       if (clash) continue;
       taken[nt++] = b;
       lv_area_t sa = { oa.x1 + b.x1, oa.y1 + b.y1, oa.x1 + b.x2, oa.y1 + b.y2 };
@@ -1016,9 +1031,12 @@ static void card_show(int kind, int idx) {
   int W = lv_obj_get_width(m_card);
   lv_obj_t* d = box(m_card, 10, 10, dot, 5); lv_obj_set_pos(d, 10, 12);
   lv_obj_t* t = label(m_card, &ms_font_15b, C_TEXT, title);
-  lv_obj_set_width(t, W - 70); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_pos(t, 26, 6);
+  lv_obj_set_width(t, W - 70); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP); lv_obj_set_pos(t, 26, 6);
+  lv_point_t tt; lv_text_get_size(&tt, title, &ms_font_15b, 0, 0, W - 70, LV_TEXT_FLAG_NONE);
+  int sy = 6 + tt.y + 3;   // a long name takes two lines, and the text below it starts after them
+  if (sy < 28) sy = 28;
   lv_obj_t* s = label(m_card, &ms_font_11, C_MUTED, sub);
-  lv_obj_set_width(s, W - 20); lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP); lv_obj_set_pos(s, 10, 28);
+  lv_obj_set_width(s, W - 20); lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP); lv_obj_set_pos(s, 10, sy);
   lv_obj_t* x = button(m_card, 34, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, card_btn_cb, (void*)0);
   lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -4, 4);
   // buttons share the card width (3 fit in portrait at 240 px); the card grows with the text, never past the map
@@ -1036,7 +1054,7 @@ static void card_show(int kind, int idx) {
   if (can_msg) add_btn(2, narrow ? "Message" : LV_SYMBOL_ENVELOPE " Message", true);
   if (can_clear) add_btn(4, narrow ? "Clear" : LV_SYMBOL_CLOSE " Clear pin", false);
   lv_point_t ts; lv_text_get_size(&ts, sub, &ms_font_11, 0, 0, W - 20, LV_TEXT_FLAG_NONE);   // wrapped height (the card is still hidden)
-  int h = 28 + ts.y + 6 + (nb ? 32 + 8 : 0);
+  int h = sy + ts.y + 6 + (nb ? 32 + 8 : 0);
   if (h < 64) h = 64;
   if (h > MH - 12 - drive_bar_height()) h = MH - 12 - drive_bar_height();
   lv_obj_set_height(m_card, h);

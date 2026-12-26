@@ -294,9 +294,9 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
 - **Scale bar.** Bottom left above the attribution: a metric bar (5 m to 500 km, at most 90 px) for the latitude at the centre of the view, updated on zoom and pan.
 
 ## App integration — `src/net/MSAppApi.*`, `src/net/MSMdns.*`, `src/net/MSFwId.h`
-Reference: docs/APP-INTEGRATION.md. Prompt that built the app side (MeshSonar app build 78, More > Radio > MeshSonar radio): docs/IOS-BUILDER-PROMPT.md.
+Reference: docs/APP-INTEGRATION.md.
 - **Bluetooth identification without patching MeshCore**: `FIRMWARE_VERSION` (DEVICE_INFO, CLI `ver`) is built as
-  `v1.18.0-ms<version>` (MeshCore's MyMesh.h only sets it when undefined). Board from DEVICE_INFO's manufacturer string.
+  `v1.19.0-ms<version>` (MeshCore's MyMesh.h only sets it when undefined). Board from DEVICE_INFO's manufacturer string.
   BLE name prefix unchanged. Custom vars (SensorManager), the fixed CLI and adverts cannot carry MeshSonar data.
 - **Local app API** `/api/app/v1/...` on the existing web server (port 80): info, signed pairing (MeshCore CMD_SIGN_* over
   Bluetooth proves the same radio; the radio also signs the app's nonce) or approval on the screen, up to 4 hashed app

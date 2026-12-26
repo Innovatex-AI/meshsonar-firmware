@@ -1,12 +1,12 @@
 # Offline map packs for every US MeshSonar region
 
-Status: built and wired up on branch `feat/region-map-packs` (off `feat/sections-round1`). Not yet tested on a radio.
+In every release since 2.0.0. The radio downloads a pack itself (Settings > Device > Updates > Offline map), or the install page writes it.
 
 ## What a pack is
 
 One MSMP file (format 1, unchanged: `tools/mappack.py`, read by `src/ui/MSMapIndex.*` / `MSMapPack.*`): 256x256 tiles,
 16-colour palette at 4 bits per pixel, raw deflate, sorted index. It lives in the radio's `maps` flash partition
-(`partitions_meshsonar_16MB.csv`: offset 0x610000, size 0x680000 = 6.5 MB) and is the same file for the V4 and the V4-R8.
+(`partitions_meshsonar_16MB.csv`: offset 0x590000, size 0x580000 = 5.5 MB) and is the same file for the V4 and the V4-R8.
 On the R8 + Expansion Kit V2 a pack can also be read from `/maps/map.msmp` on the microSD card when the partition is empty.
 
 ## Slim style (Dec 5 2026)
@@ -37,32 +37,15 @@ refreshed with `tools/regionpacks.py regions`). Puerto Rico (`sju`, "Lajas, PR")
 left out, as the brief says USA only. Each region gives a slug (`cmh`), code (`CMH`), name, centre (`default_view`) and
 bounding box. The firmware's `MSMapNet::setRegion` stores the same slug, so a radio's MeshSonar region names its pack.
 
-The per-region table (tiles, size, zooms) is in [map-packs-regions.md](map-packs-regions.md), generated from the
-catalog by `tools/regionpacks.py report`.
-
-## Zoom range and size
-
-Every pack is built against the 6.45 MB budget (the 6.5 MB partition less room for the index), so it always fits.
-Coverage is filled in this order until the budget is used (`mappack.plan_region`):
-
-1. zoom 8-10 over the **whole region** (its bounding box plus 15 km), so the region and its towns are always on the map;
-2. zoom 11, 12, 13, 14 outward from the region's centre with the radii the Columbus pack used (60, 40, 32, 40 km),
-   kept inside the region;
-3. zoom 11, 12, 13 out to the rest of the region.
-
-Dense regions run out of budget in step 2 at zoom 14 (street level for about 25-50 km around the centre, like the
-Columbus pack); small regions fit whole at zoom 14 and their pack is smaller than 6.5 MB. With Wi-Fi the radio still
-draws online vector tiles from zoom 11 anywhere.
-
-All 211 packs are built: 1,273 MB together, 1.0 to 6.45 MB each (median 6.39 MB; 177 fill the budget). Each pack
-also passes the radio's limits (`regionpacks.py catalog` refuses one that does not): largest tile 18 KB (the reader takes
-40 KB), largest index 136 KB of PSRAM (11,597 tiles).
+The catalog with every pack's size, tiles and checksum is `https://meshsonar.com/firmware/maps/index.json`: 211 packs, 809 MB
+together, 0.2 to 5.45 MB each (median 4.1 MB). `regionpacks.py catalog` refuses a pack the radio could not read (largest tile
+40 KB, index in PSRAM).
 
 ## Where packs are hosted
 
 Next to the flasher files, on the site's `/firmware/` tree, shared by both boards:
 
-    /firmware/maps/<slug>-20261108.msmp     one pack per region (20261108 = the basemap build, na-20261108)
+    /firmware/maps/<slug>-20261108-slim.msmp  one pack per region (20261108 = the basemap build, na-20261108)
     /firmware/maps/index.json               catalog for the web flasher (name, code, centre, bbox, file, size, sha256, zooms)
     /firmware/maps/index.txt                the same for the radio, one line per region:
                                             slug|name|lat|lon|west|south|east|north|size|sha256|file
@@ -105,7 +88,7 @@ and the microSD route stays for the R8 kit (the card label on the Updates page s
 
 Settings > Device > Updates, "Offline map" card (`src/ui/MSUIUpdate.cpp`, `src/net/MSMapDl.*`):
 
-- shows the pack on the radio ("On the radio: Columbus (CMH) · 6.4 MB") or "No offline map";
+- shows the pack on the radio ("On the radio: Columbus (CMH) · 4.4 MB") or "No offline map";
 - the first time the page is open on Wi-Fi it loads `index.txt` (about 30 KB) by itself;
 - the big button is the suggested region: the radio's MeshSonar region if it has a pack, else the region whose box
   holds the radio's position (smallest box wins where regions overlap), else the nearest one; the line under it says why;
@@ -131,14 +114,19 @@ the radio's map).
 
 ### microSD (R8 + Kit V2, existing)
 
-Download `<slug>-20261108.msmp` from `/firmware/maps/` and copy it to the card as `/maps/map.msmp`. Used only when the
+Download `<slug>-20261108-slim.msmp` from `/firmware/maps/` and copy it to the card as `/maps/map.msmp`. Used only when the
 partition holds no pack (existing reader behaviour).
+
+## Tested on a V4 (2.4.13, December 26, 2026)
+
+- Settings > Device > Updates > Offline map: the list of 211 areas loads, the radio's own area is suggested, a 4.4 MB pack
+  downloads in about a minute and the map opens it.
+- Wi-Fi switched off at 35 percent: the page says that the connection dropped and that there is no offline map, the map shows
+  no pack, and a second download works.
 
 ## What still needs a radio test
 
-- Settings > Device > Updates > Offline map on both boards: list loads, suggestion, download of a 6.4 MB pack, map reopens it, the
-  Drive tab shows the new area; pull Wi-Fi mid-download and check the map shows no pack (not a broken one) and a second
-  download works.
+- The same on the R8.
 - Free internal RAM during the download with the MeshSonar uplink connected (one TLS session each, MSNetGate keeps the
   map download and tile/overlay fetches apart).
 - Both web flasher installs with an area picked (blob manifest), with "No offline map", and with "Keep".

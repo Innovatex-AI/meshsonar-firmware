@@ -91,7 +91,7 @@ static void put_result(bool keep, const char* fmt, va_list ap) {
   vsnprintf(tmp, sizeof(tmp), fmt, ap);
   portENTER_CRITICAL(&mux); memcpy(result, tmp, sizeof(tmp)); portEXIT_CRITICAL(&mux);
   Preferences p;
-  if (p.begin("msota", false)) { p.putString("result", keep ? tmp : ""); p.end(); }
+  if (p.begin("msota", false)) { p.putString("result", keep ? tmp : ""); p.putString("result_fw", MS_FW_VERSION); p.end(); }
   Serial.printf("OTA %s\n", tmp);
 }
 static void save_result(const char* fmt, ...) { va_list ap; va_start(ap, fmt); put_result(true, fmt, ap); va_end(ap); }
@@ -657,7 +657,8 @@ static void init() {
     String f = p.getString("feed", "");
     strncpy(feed_override, f.c_str(), sizeof(feed_override) - 1);
     String r = p.getString("result", "");
-    if (r.startsWith("Not enough free memory")) r = "";   // stored by 2.4.0 and older
+    // stored by another version (installed over USB since): "up to date (2.4.6 is the newest)" on 2.4.11 misleads
+    if (p.getString("result_fw", "") != MS_FW_VERSION) r = "";
     strncpy(result, r.c_str(), sizeof(result) - 1);
     pend_ver = p.getString("pend_ver", "");
     pend_part = p.getString("pend_part", "");

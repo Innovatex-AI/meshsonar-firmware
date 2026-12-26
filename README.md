@@ -9,7 +9,7 @@ built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1
 
 [**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com) · [Phone app](https://github.com/Innovatex-AI/meshsonar)
 
-<img src="docs/screens.png" width="100%" alt="MeshSonar firmware screens: lock screen, chats, offline map, the paths of one message in color, repeaters, received packets, tools and the quick panel"> MeshSonar region">
+<img src="docs/screens.png" width="100%" alt="MeshSonar firmware screens: lock screen, chats, offline map, the paths of one message in color, repeaters, received packets, tools and the quick panel">
 
 </div>
 
@@ -23,42 +23,17 @@ MeshCore phone apps still pair over Bluetooth whenever you want them.
 
 Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were MIT).
 
-### New in 2.4.0
+### New in 2.4
 
-- **The radio and the phone show the same chats** with the MeshSonar app: messages typed on the radio, sent from the
-  phone or received while the phone was away, in order, with the time they were sent. Read on one is read on the other.
-- Messages sent from any MeshCore app also show on the radio.
-- Drive pings never push messages out, and carry no text besides the ping.
-
-### New in 2.3.2
-Fixes the radio restarting by itself every minute or so when the MeshSonar uplink could not connect while a
-download wanted memory (it also made some 2.3.0 updates go back to 2.1.2). Details in CHANGELOG.md.
-
-### New in 2.3.0
-
-- **Messages like the MeshCore app**: 4 tries by the route, then 4 by flood, "try 2 of 8" on the message, drafts per
-  chat, a byte counter, channel history that follows the channel, and DMs a busy channel can't push out.
-- **Repeater check-up** on a repeater's or room's contact page: Healthy, Needs a look, Down or Not heard yet, and why.
-- **Distances**: Automatic (km in Canada, else miles), miles and feet, or kilometres and metres, on every screen.
-- Smart pinging discovers that a repeater answered upload as heard.
-
-### New in 2.2.1
-
-- **New map icons and names**, the same as meshsonar.com and the app: Beacon pins, Chart hexagons or Pulse discs, four
-  icon sizes, names with the key hash on a pill, outlined or in capitals, in IBM Plex. Map > options > Icons and names.
-
-### New in 0.4.0 (Heltec V4)
-
-- **Cleaner layout**: Settings is a short menu of nine groups; Tools holds the nine field tools. Dark, **Amber night** and
-  **High contrast** themes. Keys type on lift and snap to the nearest key. Hold to confirm before anything is deleted.
-- **Both phone apps at once**: Bluetooth plus a Wi-Fi app link (port 5000), each reply to the app that asked.
-- **Your real region**: packets are filed under the MeshSonar region you are in, never a default. Uploads carry the
-  community observer fields, and the radio can also feed a community analyzer (LetsMesh, MeshMapper, CHIMesh, ...).
-- **Better wardriving**: drives run with a phone connected, a two-way check per ping, home zone, fresh-fix and in-car
-  repeater filters, optional skip of covered spots, CSV / GPX / KML export from the radio's web page.
-- **Messages and radio**: DM auto-retry, flood scope per channel, radio changes kept only when you confirm them.
-- **Tools**: Discover with a two-way verdict, channel scan, noise floor chart, trace bars, link budget.
-- **Steady**: saving no longer freezes the screen, USB recovers by itself, a main-loop watchdog. Built on MeshCore 1.19.
+- **Lock screen that says something**: a big clock, your newest messages and channels, Drive with start and stop, repeaters
+  nearby, position and radio. Touch an item to go there. Tiles or a list, and you choose what shows.
+- **Every path of a message**: each one alone on the map or all together, each in its own color, with the repeaters by name.
+- **Emoji, reactions and accented letters** in messages, names and channels.
+- **The radio and the phone show the same chats** with the MeshSonar app: in order, with the time they were sent, and read
+  on one is read on the other. Messages sent from any MeshCore app also show on the radio.
+- **Repeater commands on the repeater's page**: every command MeshCore 1.19 takes over the air, offered as you type.
+- **The app changes the radio's settings over Bluetooth**, and the radio remembers 8 phones, tablets or computers.
+- **Steady**: no more pauses when Wi-Fi comes back, and settings that stay after a restart.
 
 Full list: [CHANGELOG.md](CHANGELOG.md).
 
@@ -166,9 +141,9 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 | `docs/FEATURES.md` | every feature, how it works, limits |
 | `docs/UPDATES.md` | over-the-air updates, web flasher, release process, per-board feeds, base map |
 | `docs/APP-INTEGRATION.md` | local app API (`/api/app/v1`), pairing, mDNS, for the MeshSonar app |
-| `docs/IOS-BUILDER-PROMPT.md` | prompt that built the MeshSonar radio page in the MeshSonar app (Flutter: iPhone, iPad and Android; app build 78) |
-| `docs/AGENT-BRIEF.md` | rules for agents working in this repo |
-| `docs/DISCORD-ANNOUNCEMENT.md` | the 0.2.0 launch post (`tools/post_discord.py`) |
+| `docs/map-packs.md` | the offline street maps: format, style, how they are built |
+| `docs/message-history.md` | how the radio and the app keep the same chats |
+| `docs/bluetooth-link.md` | the Bluetooth link: speed, pairings |
 | `THIRD_PARTY_NOTICES.md` | every component in the binary and its licence |
 
 ## Release (maintainers; publishes to https://meshsonar.com/firmware/)

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Post the firmware announcement (docs/DISCORD-ANNOUNCEMENT.md) to Discord through a channel webhook, one message per
+"""Post a firmware announcement (a Markdown file, --file) to Discord through a channel webhook, one message per
 <!-- message N --> block, each with the screenshots named in its <!-- attach: ... --> line.
 
-    ~/.venvs/inx/bin/python tools/post_discord.py --dry-run
-    MESHSONAR_DISCORD_WEBHOOK_URL='https://discord.com/api/webhooks/...' ~/.venvs/inx/bin/python tools/post_discord.py
+    ~/.venvs/inx/bin/python tools/post_discord.py --file post.md --dry-run
+    MESHSONAR_DISCORD_WEBHOOK_URL='https://discord.com/api/webhooks/...' ~/.venvs/inx/bin/python tools/post_discord.py --file post.md
 
 The webhook URL is read only from an environment variable (default MESHSONAR_DISCORD_WEBHOOK_URL, see --env) and is
 never printed. Create it in Discord: channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL.
@@ -128,7 +128,7 @@ def send(url: str, m: dict, username: str | None) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="print what would be sent; send nothing")
-    ap.add_argument("--file", default=str(ROOT / "docs" / "DISCORD-ANNOUNCEMENT.md"))
+    ap.add_argument("--file", required=True, help="the announcement")
     ap.add_argument("--shots", default=str(ROOT / "web" / "flasher" / "shots"), help="folder with the screenshots")
     ap.add_argument("--env", default="MESHSONAR_DISCORD_WEBHOOK_URL", help="environment variable holding the webhook URL")
     ap.add_argument("--username", help="name shown on the post (default: the webhook's own name)")

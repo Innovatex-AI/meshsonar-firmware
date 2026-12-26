@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.15: small corrections
+- Updates: after an update over USB the page could still name an older version as the newest one. It now forgets the result of
+  an earlier version.
+- Chats, the command line and Discover show AM or PM with the time, as the clock does.
+- The small line under a message is no longer cut off. Under your own messages the mark for sent, delivered, heard or failed
+  shows again; only its words were left.
+- The size of an update is given in MB.
+- Offline map: a download started right after Wi-Fi came back tries up to three times before it says that the server cannot be reached.
+
 ## 2.4.13: no more pause when Wi-Fi comes back
 - Each time the radio signed in to MeshSonar or another server, at the start and whenever Wi-Fi came back, the screen, touch and
   the mesh could stand still for up to 3 seconds. The sign-in now runs on the chip's other core, beside them.

@@ -440,7 +440,7 @@ static void refresh_hint() {
   bool lit = hint_until && (int32_t)(hint_until - millis()) > 0;
   if (!lit) hint_until = 0;
   const char* what = "Touch to open, hold to change, clock to go back";
-  if (wake_button_only && saver_dim()) what = "Press the button to wake";
+  if (touch_waits()) what = "Press the button to wake";
   else if (!lbl_fits(h_hint, &ms_font_11, what)) what = "Touch: open. Hold: change";
   lbl_set(h_hint, what);
   lbl_color(h_hint, lit ? C_ACCENT : C_MUTED);

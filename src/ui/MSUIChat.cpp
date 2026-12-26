@@ -376,9 +376,11 @@ static void d_close() { if (d_sheet) { lv_obj_delete(d_sheet); d_sheet = nullptr
 // name for a path hash (1-3 bytes of a public key); "?" when no contact matches, "(n match)" when several do
 static void hop_name(const uint8_t* h, int sz, char* out, size_t n) {
   int hits = 0; char first[24] = "";
-  for (int i = 0; i < the_mesh.getNumContacts(); i++) {
-    ContactInfo c;
-    if (!the_mesh.getContactByIdx(i, c) || memcmp(c.id.pub_key, h, sz) != 0) continue;
+  // the iterator, not getContactByIdx(0..getNumContacts()): MeshCore keeps reserved slots in front of the real contacts, so
+  // counting from 0 stopped short and the last contacts were never named (up to 2.4.7)
+  ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo c;
+  while (it.hasNext(&the_mesh, c)) {
+    if (memcmp(c.id.pub_key, h, sz) != 0) continue;
     if (!hits) strncpy(first, c.name, sizeof(first) - 1);
     hits++;
   }

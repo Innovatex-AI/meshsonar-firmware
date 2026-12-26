@@ -131,6 +131,17 @@ static esp_http_client_handle_t http_open(const char* url, int& status, int& len
   status = -2;
   return nullptr;
 }
+// Wi-Fi that has just come back often refuses the first connection (address, clock and the MeshSonar sign-in all start at
+// once): try three times before saying that the server cannot be reached
+static esp_http_client_handle_t http_open_retry(const char* url, int& status, int& len) {
+  for (int k = 0; k < 3; k++) {
+    if (k) vTaskDelay(pdMS_TO_TICKS(k * 3000));
+    esp_http_client_handle_t c = http_open(url, status, len);
+    if (c) return c;
+    if (status != -1) break;
+  }
+  return nullptr;
+}
 static void http_end(esp_http_client_handle_t c) { esp_http_client_close(c); esp_http_client_cleanup(c); }
 
 // ------------------------------------------------------------------ list
@@ -170,7 +181,7 @@ static void do_list() {
   if (!R) R = (Region*)ps_alloc(sizeof(Region) * MAX_REGIONS);
   if (!buf || !R) { snprintf(result, sizeof(result), "Not enough memory for the region list."); free(buf); return; }
   int status = 0, len = 0;
-  esp_http_client_handle_t c = http_open(LIST_URL, status, len);
+  esp_http_client_handle_t c = http_open_retry(LIST_URL, status, len);
   if (!c) { snprintf(result, sizeof(result), "Could not reach MeshSonar for the map list."); free(buf); return; }
   size_t n = 0;
   if (status == 200) while (n < LIST_MAX) { int r = esp_http_client_read(c, buf + n, LIST_MAX - n); if (r <= 0) break; n += r; }
@@ -203,7 +214,7 @@ static void do_download(int i) {
   snprintf(url, 160, "%s%s", BASE_URL, r.file);
   set_text("Connecting...");
   int status = 0, len = 0;
-  esp_http_client_handle_t c = http_open(url, status, len);
+  esp_http_client_handle_t c = http_open_retry(url, status, len);
   free(url);
   if (!c) { snprintf(result, sizeof(result), "Could not reach the map download."); free(buf); free(head); free(sha); return; }
   if (status != 200 || (len > 0 && (uint32_t)len != r.size)) {

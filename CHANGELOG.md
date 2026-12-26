@@ -5,6 +5,7 @@
   an earlier version.
 - Chats, the command line and Discover show AM or PM with the time, as the clock does.
 - The size of an update is given in MB.
+- Offline map: a download started right after Wi-Fi came back tries up to three times before it says that the server cannot be reached.
 
 ## 2.4.13: no more pause when Wi-Fi comes back
 - Each time the radio signed in to MeshSonar or another server, at the start and whenever Wi-Fi came back, the screen, touch and

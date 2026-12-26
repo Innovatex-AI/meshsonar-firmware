@@ -50,7 +50,7 @@ void begin() {
 }
 
 void taskPriority(int32_t id) {
-  if (id == MQTT_EVENT_BEFORE_CONNECT) vTaskPrioritySet(nullptr, 0);
+  if (id == MQTT_EVENT_BEFORE_CONNECT) vTaskPrioritySet(nullptr, 1);
   else if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED) vTaskPrioritySet(nullptr, 5);   // MQTT_TASK_PRIORITY
 }
 

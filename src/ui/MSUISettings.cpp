@@ -1098,7 +1098,7 @@ void refresh_gps() {
   char d[160] = "";
   if (on) lp->formatDiagnostics(d, sizeof(d));
   if (on && diag_field(d, "fa:", f, sizeof(f))) {
-    if (!strcmp(f, "never")) lbl_set(gp_age, my_position_source() == POS_LAST_FIX ? "Before restart" : "Never");
+    if (!strcmp(f, "never")) lbl_set(gp_age, my_position_source() == POS_LAST_FIX ? "Earlier" : "Never");
     else { fmt_ms_age(b, sizeof(b), strtoul(f, nullptr, 10)); lbl_set(gp_age, b); }
   } else lbl_set(gp_age, fix ? "Now" : "-");
   char ub[16];

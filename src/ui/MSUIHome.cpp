@@ -112,6 +112,7 @@ static void collect_chats() {
 }
 
 // ------------------------------------------------------------------ what each item says
+static bool drive_asking();
 struct Say { char big[48], sub[96], sub2[48]; const char *big2; uint32_t col; };   // big over sub; the shorter words where those do not fit
 static int heard_hour(char* newest, size_t n, char* age, size_t an) {
   static AdvertPath* hb = nullptr;   // PSRAM (16 x 110 bytes would be a lot of loop-task stack)
@@ -139,10 +140,12 @@ static void say(int id, Say& o) {
         if (st.pings) SUB("Last: %u%% of %lu · %s", (unsigned)st.heard_pct, (unsigned long)st.pings, far); else SUB("Not driving");
         if (st.pings) SUB2("Last: %u%%", (unsigned)st.heard_pct); else SUB2("Off");
       } else {
-        BIG(ds == MSDrive::PAUSED ? "Paused" : st.pings ? "%u%% heard" : "Driving", (unsigned)st.heard_pct); o.col = ds == MSDrive::PAUSED ? C_BEACON : C_GOOD;
+        BIG(MSDrive::ending() ? "Stopping" : ds == MSDrive::PAUSED ? "Paused" : st.pings ? "%u%% heard" : "Driving", (unsigned)st.heard_pct); o.col = ds == MSDrive::PAUSED ? C_BEACON : C_GOOD;
         SUB("%lu of %lu · %s · %lu:%02lu", (unsigned long)st.heard, (unsigned long)st.pings, far, (unsigned long)(st.duration_s / 3600), (unsigned long)(st.duration_s / 60 % 60));
         if (portrait()) SUB2("%lu of %lu", (unsigned long)st.heard, (unsigned long)st.pings); else SUB2("%lu of %lu · %s", (unsigned long)st.heard, (unsigned long)st.pings, far);
       }
+      if (drive_asking()) { BIG(ds == MSDrive::IDLE ? "Start?" : "Stop?"); SUB("Touch again"); SUB2("Again"); o.col = C_TEXT; }
+      if (!drive_asking() && ds != MSDrive::IDLE && st.pings) { snprintf(town, sizeof(town), "%u%%", (unsigned)st.heard_pct); o.big2 = town; }
       break; }
     case LT_DISC: {
       static UITask::Discovered* d = nullptr;   // PSRAM
@@ -187,7 +190,7 @@ static void say(int id, Say& o) {
       else { BIG("Sharing"); SUB("MeshSonar · %s", code); o.col = C_GOOD; }
       break; }
     case LT_BATT: {
-      int pct = batt_pct(); BIG("Battery %d%%", pct); if (pct <= 15) o.col = C_DANGER;
+      int pct = batt_pct(); BIG("Battery %d%%", pct); snprintf(town, sizeof(town), "%d%%", pct); o.big2 = town; if (pct <= 15) o.col = C_DANGER;
       // the last three hours decide what the line says: how long it lasts at this rate, or that it charges
       int n = MSSensorLog::count(); const MSSensorLog::Sample* e = MSSensorLog::at(n - 1); const MSSensorLog::Sample* f = nullptr;
       for (int i = n - 2; i >= 0 && e; i--) { const MSSensorLog::Sample* q = MSSensorLog::at(i); if (e->ts - q->ts > 3 * 3600) break; f = q; }
@@ -213,12 +216,17 @@ static void say(int id, Say& o) {
 }
 
 // ------------------------------------------------------------------ build
-struct Tile { int id; lv_obj_t *k, *ic, *big, *sub, *age, *pill, *btn; bool one; };   // one: everything on one line
+struct Tile { int id; lv_obj_t *k, *ic, *big, *sub, *age, *pill, *btn; bool one; int w, x; };   // one: everything on one line; w: inside, x: where big (one: sub) begins, LVGL knows neither before its first layout
 static Tile lt[CELLS + 1]; static int lt_n = 0;
 static int lt_shown = 0;   // which channels had a place when this was drawn: another one draws it again
 static int ed_cell = 0;    // the place being changed
 
+// Drive wants a second touch within 4 s here: a brush in a pocket neither starts nor stops one.
+static uint32_t drive_ask = 0;
+static bool drive_asking() { if (drive_ask && (int32_t)(drive_ask - millis()) <= 0) drive_ask = 0; return drive_ask; }
 static void drive_go() {
+  if (!drive_asking()) { drive_ask = (millis() + 4000) | 1; refresh_home(); return; }
+  drive_ask = 0;
   if (MSDrive::state() != MSDrive::IDLE) MSDrive::stop();
   else if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1);
   refresh_home();
@@ -256,7 +264,7 @@ static bool held = false;   // the finger that opened the list also ends as a ta
 static void tile_cb(lv_event_t* e) {
   int cell = (int)(intptr_t)lv_event_get_user_data(e);
   if (lv_event_get_code(e) == LV_EVENT_PRESSED) held = false;
-  else if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { held = true; tile_change(cell); }
+  else if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { held = true; if (!saver_first_touch()) tile_change(cell); }
   else if (lv_event_get_code(e) == LV_EVENT_CLICKED && !held) { if (lk_tile[cell]) tile_go(lk_tile[cell]); else tile_change(cell); }
 }
 // One item. Two lines where the height allows it: icon, headline, age and count over the text; else all on one line, with
@@ -270,14 +278,16 @@ static void item(int cell, int x, int y, int w, int h) {
     px = 4; h -= 1;
   } else { t.k = card(h_body, w, h); lv_obj_set_style_radius(t.k, 8, 0); b = BORDER_W; }
   lv_obj_set_pos(t.k, x, y);
-  pressable(t.k);
+  // not pressable(): its 44 px touch area reaches over the neighbours, and the item drawn last would take their touches
+  lv_obj_add_flag(t.k, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(t.k, lock_list ? 0 : 2);
+  lv_obj_set_style_bg_color(t.k, C(C_SURF_HST), LV_STATE_PRESSED); lv_obj_set_style_bg_opa(t.k, LV_OPA_COVER, LV_STATE_PRESSED);
   for (lv_event_code_t ev : { LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_CLICKED }) lv_obj_add_event_cb(t.k, tile_cb, ev, (void*)(intptr_t)cell);
   int iw = w - 2 * b, ih = h - 2 * b;
   if (t.id == LT_NONE) { lv_obj_set_style_bg_opa(t.k, LV_OPA_TRANSP, 0); lv_obj_center(label(t.k, &ms_font_13, C_MUTED, "+")); return; }
   int right = iw - px;
   if (t.id == LT_DRIVE) {   // its own start and stop
     int bh = ih - (lock_list ? 2 : 6), bw = bh > 34 ? bh : portrait() && !lock_list ? 30 : 34;
-    t.btn = button(t.k, bw, bh, C_ACCENT, C_ON_ACCENT, nullptr, [](lv_event_t*) { if (!saver_first_touch()) drive_go(); }, nullptr);
+    t.btn = button(t.k, bw, bh, C_ACCENT, C_ON_ACCENT, nullptr, [](lv_event_t*) { drive_go(); }, nullptr);
     lv_obj_set_style_radius(t.btn, 8, 0); lv_obj_set_pos(t.btn, iw - bw - (lock_list ? 0 : 3), lock_list ? 1 : 3);
     lv_obj_center(label(t.btn, &ms_font_13, C_ON_ACCENT, LV_SYMBOL_PLAY));
     right = iw - bw - 8;
@@ -288,7 +298,7 @@ static void item(int cell, int x, int y, int w, int h) {
   const char* icon = LT[t.id].icon;
   t.ic = label(t.k, icon[0] == '#' ? &ms_font_13 : &ms_icons_14, C_ACCENT, icon);
   lv_obj_set_pos(t.ic, px + (icon[0] == '#' ? 2 : 0), icon[0] == '#' ? y1 : y1 + (l13 - 14) / 2);
-  int tx = px + 18, col = t.one ? (iw > 260 ? 100 : 74) : 0;
+  int tx = px + 18, col = t.one ? (iw > 260 ? 100 : 74) : 0; t.w = iw; t.x = t.one ? tx + col + 6 : tx;
   t.big = line(t.k, &ms_font_13, C_TEXT, tx, y1, t.one ? col : right - tx);
   t.sub = t.one ? line(t.k, &ms_font_13, C_MUTED, tx + col + 6, y1, right - tx - col - 6) : line(t.k, &ms_font_11, C_MUTED, lock_list ? tx : px, y2, right - (lock_list ? tx : px));
   if (is_chat(t.id)) {
@@ -346,6 +356,15 @@ void build_home() {
   lt_n = 0;   // the old objects went with the old screen
   lk_tiles();
 }
+bool home_shows(int kind, const uint8_t* key) {
+  collect_chats();
+  if (shown_now() != lt_shown) lk_tiles();   // a channel that had no message yet
+  for (int i = 0; i < lt_n; i++) if (is_chat(lt[i].id)) {
+    const Chat& c = ch[lt[i].id - LT_DM];
+    if (c.on && c.kind == kind && (kind == 0 || !memcmp(c.key, key, 6))) return true;
+  }
+  return false;
+}
 static void lk_rebuild() { if (h_body) { lk_tiles(); refresh_home(); } }
 void lock_changed() { lock_save(); lk_rebuild(); }
 
@@ -386,12 +405,12 @@ static void refresh_state() {
 static void place_right(Tile& t, const char* age, int unread) {   // age and count at the right end of the headline
   char b[8]; snprintf(b, sizeof(b), unread > 99 ? "99+" : "%d", unread);
   lbl_set(t.age, age); lbl_set(lv_obj_get_child(t.pill, 0), unread ? b : "");
-  int end = lv_obj_get_width(t.k) - 2 * (lock_list ? 0 : BORDER_W) - 6, pw = 0;
+  int end = t.w - 6, pw = 0;
   if (unread) { pw = text_wide(font11_normal(), b) + 8; if (pw < 16) pw = 16; lv_obj_set_width(t.pill, pw); lv_obj_set_x(t.pill, end - pw); lv_obj_remove_flag(t.pill, LV_OBJ_FLAG_HIDDEN); pw += 4; }
   else lv_obj_add_flag(t.pill, LV_OBJ_FLAG_HIDDEN);
   int aw = age[0] ? text_wide(&ms_font_11, age) : 0; lv_obj_set_x(t.age, end - pw - aw);
   int room = end - pw - aw - (aw ? 5 : 0);
-  if (t.one) lv_obj_set_width(t.sub, room - lv_obj_get_x_aligned(t.sub)); else lv_obj_set_width(t.big, room - lv_obj_get_x_aligned(t.big));
+  lv_obj_set_width(t.one ? t.sub : t.big, room - t.x);
 }
 static void refresh_tile(Tile& t) {
   if (!t.id) return;
@@ -412,6 +431,7 @@ static void refresh_tile(Tile& t) {
   }
   Say o; say(t.id, o);
   lbl_set_fit(t.big, &ms_font_13, &ms_font_11, o.big2 && !lbl_fits(t.big, &ms_font_13, o.big) ? o.big2 : o.big); lbl_color(t.big, o.col);
+  if (t.id == LT_RADIO && !lbl_fits(t.sub, lv_obj_get_style_text_font(t.sub, 0), o.sub2)) snprintf(o.sub2, sizeof(o.sub2), "SF%d", T->prefs()->sf);
   lbl_set(t.sub, o.sub2[0] && !lbl_fits(t.sub, lv_obj_get_style_text_font(t.sub, 0), o.sub) ? o.sub2 : o.sub);
   if (t.btn) {
     bool on = MSDrive::state() != MSDrive::IDLE; lv_obj_t* l = lv_obj_get_child(t.btn, 0);
@@ -496,6 +516,7 @@ void home_loop() {
   MS_PROF("h.sensorlog", MSSensorLog::loop());
   uint32_t now = millis();
   if (hint_until && (int32_t)(now - hint_until) >= 0) refresh_hint();
+  if (drive_ask && !drive_asking()) refresh_home();
   if ((int32_t)(now - next_pos) >= 0) {
     next_pos = now + 10000;
     double la, lo;

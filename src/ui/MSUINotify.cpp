@@ -77,7 +77,7 @@ static lv_obj_t* fl_obj = nullptr;
 static uint8_t fl_left = 0; static uint32_t fl_next = 0; static bool fl_lit = false; static uint32_t fl_color = C_ACCENT;
 
 static void flash_start(int ev) {
-  ui_wake();
+  ui_light();
   if (!fl_obj) {
     fl_obj = box(lv_layer_top(), DW, SH, C_ACCENT);
     lv_obj_add_flag(fl_obj, LV_OBJ_FLAG_HIDDEN);

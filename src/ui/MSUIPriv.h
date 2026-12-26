@@ -275,6 +275,7 @@ void notify_test(int ev);                      // plays an event regardless of q
 // MSUI.cpp services for the device modules
 bool person_here();   // screen on and touched in the last 30 s
 void ui_wake();
+void ui_light();                  // as ui_wake, but a dimmed lock screen stays
 void ui_sleep();
 void request_rebuild();                        // rebuild every screen on the next loop (font size change)
 // compose with text already in the field (reply)
@@ -300,7 +301,8 @@ void build_home(); void refresh_home();
 void home_wake_hint();            // lights "Press the button to wake" for a moment (a touch that does not wake)
 extern bool lock_list, lock_text;   // lock screen as rows / with message text
 void lock_changed();              // after changing them: saved and drawn again
-bool saver_first_touch();         // this finger lit the dimmed lock screen: it opens things, it does not start or stop a drive
+bool home_shows(int kind, const uint8_t* key);   // that chat has an item on the lock screen now
+bool saver_first_touch();         // this finger lit the dimmed lock screen: it opens things, it does not change any
 bool saver_dim();                 // the lock screen is up and dimmed (MSUI.cpp)
 void home_loop();                 // sensor samples, network stats, nearest place
 bool home_console(const char* cmd, const char* arg);

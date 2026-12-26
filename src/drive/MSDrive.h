@@ -28,6 +28,7 @@ struct Point {             // one ping (or a position-only trail point when ping
 enum State { IDLE = 0, RUNNING = 1, PAUSED = 2 };   // PAUSED: a phone app connected mid-drive (no pings until it leaves)
 
 State state();
+bool ending();   // stop was asked for while a ping still listens: the drive ends with it
 uint32_t startedAt();      // UTC seconds of the current or last drive, 0 = none
 int pointCount();          // points of the current or last drive, oldest first
 bool point(int i, Point& out);

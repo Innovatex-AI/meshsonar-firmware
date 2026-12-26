@@ -446,7 +446,7 @@ bool saver_dim() { return ss_on; }
 // a touch on the dimmed lock screen lights it and counts as a touch there (a tile opens, beside the tiles: back)
 static bool first_touch = false;
 bool saver_first_touch() { return first_touch; }
-static void saver_light() { first_touch = true; ss_on = false; screen_off = false; last_activity = millis(); D->setBrightness(ss_bright ? ss_bright : 192); refresh_home(); }
+static void saver_light(bool by_touch) { first_touch = by_touch; ss_on = false; screen_off = false; last_activity = millis(); D->setBrightness(ss_bright ? ss_bright : 192); refresh_home(); }
 static void saver_hide() {
   if (!ss_on) return;
   ss_on = false;
@@ -473,6 +473,8 @@ static void sleep_screen(bool force_off = false) {
   setCpuFrequencyMhz(80);   // MeshCore's normal V4 speed; the UI is idle
 }
 void ui_wake() { wake(); }
+// a message or the button: the dimmed lock screen lights up and stays, to read it and to touch what is on it. With a PIN: the PIN.
+void ui_light() { if (ss_on && !lock_active()) saver_light(false); else wake(); }
 void ui_sleep() { sleep_screen(true); }
 
 // ------------------------------------------------------------------ LVGL glue
@@ -548,7 +550,7 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     last_touch_ms = millis();
     bool was_off = screen_off;
     if (!finger_down && !was_off) first_touch = false;   // a new contact
-    if (was_off && ss_on && !wake_button_only && !lock_active()) { saver_light(); was_off = false; }
+    if (was_off && ss_on && !wake_button_only && !lock_active()) { saver_light(true); was_off = false; }
     if (!was_off || !wake_button_only) { wake(); last_person_ms = millis() | 1; }   // Button only: a brush over a dark screen or the dim clock does nothing
     // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
     // held past one read pressed whatever was under it once the screen lit)
@@ -798,8 +800,12 @@ void onIncoming(const MSMessage* m) {
   notify_event(ck0 == 1 ? (mention ? NE_MENTION : NE_CHANNEL) : NE_DM);
   if (ck0 == 1 && !channel_banners && !mention) return;
   if (screen_off && notify_quiet_now()) return;               // quiet hours: a dark screen stays dark
-  wake();
+  ui_light();
   if (lock_active()) { toast("New message", "Unlock to read it", -1); return; }
+  if (cur_page == P_HOME) {
+    if (home_shows(ck0, m->key)) { refresh_home(); return; }      // a banner would only cover the clock and say it again
+    if (!lock_text) { toast("New message", "", -1); return; }
+  }
   // no banner for the conversation that is open on screen
   extern bool thread_is_open(int kind, const uint8_t* key);
   int ck = (m->kind == MK_CH_IN) ? 1 : 0;
@@ -2237,7 +2243,7 @@ static void button_double() {
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
-  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); last_person_ms = now | 1; }
+  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; ui_light(); last_person_ms = now | 1; }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
     if (!lock_active()) { compose_close(); showPage(P_CHATS); }

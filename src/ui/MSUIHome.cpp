@@ -234,6 +234,7 @@ static void drive_go() {   // two touches here, to start and to stop
 }
 static void tile_go(int id) {
   if (is_chat(id)) { const Chat& c = ch[id - LT_DM]; showPage(P_CHATS); if (c.on) open_thread(c.kind, c.key, c.name); return; }
+  nav_root(id == LT_SHARE ? P_SETTINGS : P_TOOLS);   // the tabs below set their own
   switch (id) {
     case LT_HEARD: showPage(P_NODES); break;
     case LT_PHONE: settings_open(0); break;

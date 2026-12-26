@@ -333,7 +333,24 @@ static void pa_show() {
   pa_row(c, "Route", PA_ROUTE[route]);
   if (!ok) { snprintf(v, sizeof(v), "Could not decode this packet (%d bytes kept)", len); pa_row(c, "Packet", v); return; }
   int hops = pk.getPathHashCount(), hsz = pk.getPathHashSize();
-  if (!hops) pa_row(c, "Hops", pk.isRouteDirect() ? "0: no repeaters left in the path" : "0: heard straight from the sender");
+  // the same packet by other repeaters, as far as the log goes back
+  static MSPathCore::Rec* ways = nullptr;
+  if (!ways) ways = (MSPathCore::Rec*) heap_caps_malloc(sizeof(MSPathCore::Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (ways) memset(ways, 0, sizeof(*ways));
+  if (ways && pk.isRouteFlood() && len == p.len && rf_buf) {
+    uint8_t h[MAX_HASH_SIZE], h2[MAX_HASH_SIZE]; pk.calculatePacketHash(h);
+    int n = MSUplink::recentPackets(rf_buf, RF_RING);
+    for (int i = n - 1; i >= 0; i--) {   // oldest first
+      const MSUplink::RfPkt& q = rf_buf[i]; mesh::Packet o;
+      if (q.len > sizeof(q.raw) || !o.readFrom(q.raw, q.len) || !o.isRouteFlood() || o.getPayloadType() != pk.getPayloadType()) continue;
+      o.calculatePacketHash(h2);
+      if (memcmp(h, h2, sizeof(h)) != 0) continue;
+      if (!ways->n) ways->t0 = q.ms;
+      MSPathCore::add(*ways, o.path_len, o.path, q.snr4, q.rssi, q.ms);
+    }
+  }
+  if (ways && ways->n && (hops || ways->n > 1)) paths_list(c, *ways, false, pa_close);
+  else if (!hops) pa_row(c, "Hops", pk.isRouteDirect() ? "0: no repeaters left in the path" : "0: heard straight from the sender");
   else {
     int k = snprintf(v, sizeof(v), "%d repeater%s, in order:", hops, hops == 1 ? "" : "s");
     for (int i = 0; i < hops && k < (int)sizeof(v) - 80; i++) { char nm[56]; hop_name(&pk.path[i * hsz], hsz, nm, sizeof(nm)); k += snprintf(v + k, sizeof(v) - k, "\n> %s", nm); }

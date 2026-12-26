@@ -111,6 +111,52 @@ void UITask::xSaveIfDue() {
   if (!MSFs::replace(MSX_PATH, b, n)) _x_dirty_ms = millis();   // queue full: try again in 5 s
   heap_caps_free(b);
 }
+
+// ------------------------------------------------------------------ every path of a message (MSPathCore)
+static const char* MSP_PATH = "/msgp.bin";
+static const size_t MSP_MAX = 16 * 1024;
+void UITask::pLoad() {
+  _p.recs = (MSPathCore::Rec*) heap_caps_calloc(MSPathCore::KEEP + MSPathCore::WAIT, sizeof(MSPathCore::Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!_p.recs) return;
+  { char tmp[32]; snprintf(tmp, sizeof(tmp), "%s.tmp", MSP_PATH); if (!SPIFFS.exists(MSP_PATH) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, MSP_PATH); }
+  File f = SPIFFS.open(MSP_PATH, "r");
+  if (!f) return;
+  size_t n = f.size();
+  uint8_t* b = n && n <= MSP_MAX ? (uint8_t*) heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : nullptr;
+  if (b) { if (f.read(b, n) == (int)n) _p.load(b, n); heap_caps_free(b); }
+  f.close();
+}
+void UITask::pSaveIfDue(bool now) {   // the copies of one message come within seconds: saved once, when they have all come
+  if (!_p.recs || !_p_dirty_ms || (!now && millis() - _p_dirty_ms < 20000)) return;
+  uint8_t* b = (uint8_t*) heap_caps_malloc(MSP_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!b) { _p_dirty_ms = millis() | 1; return; }
+  size_t n = _p.save(b, MSP_MAX);
+  _p_dirty_ms = n && !MSFs::replace(MSP_PATH, b, n) ? millis() | 1 : 0;
+  heap_caps_free(b);
+}
+// One more packet heard. A flood carries the repeaters it came through; a direct packet carries the ones still ahead.
+void UITask::pathHeard(const mesh::Packet& pk, int8_t snr4) {
+  uint8_t type = pk.getPayloadType();
+  if (!_p.recs || !pk.isRouteFlood()) return;
+  if (type != PAYLOAD_TYPE_GRP_TXT && !(type == PAYLOAD_TYPE_TXT_MSG && pk.payload_len && pk.payload[0] == the_mesh.self_id.pub_key[0])) return;
+  uint8_t h[MAX_HASH_SIZE]; pk.calculatePacketHash(h);
+  MSPathCore::Rec* r = _p.byHash(h);
+  if (!r) r = _p.wait(h, millis());
+  MSPathCore::add(*r, pk.path_len, pk.path, snr4, MSUplink::lastRawRssi(), millis());
+  if (r->id) _p_dirty_ms = millis() | 1;
+}
+// a repeater passing on what this radio sent
+void UITask::pathOwn(const MSMessage* m, const mesh::Packet& pk, int8_t snr4) {
+  uint8_t h[MAX_HASH_SIZE]; pk.calculatePacketHash(h);
+  MSPathCore::Rec* r = _p.make(m->id, h, m->sent_ms);
+  if (r && pk.getPathHashCount()) { MSPathCore::add(*r, pk.path_len, pk.path, snr4, MSUplink::lastRawRssi(), millis()); _p_dirty_ms = millis() | 1; }
+}
+void UITask::pathClaim(uint32_t id, mesh::Packet* pk) {
+  if (!pk || !pk->isRouteFlood()) return;
+  uint8_t h[MAX_HASH_SIZE]; pk->calculatePacketHash(h);
+  if (_p.claim(h, id)) _p_dirty_ms = millis() | 1;
+}
+
 static void x_from_packet(MSMsgX* x, mesh::Packet* pkt) {
   if (!x || !pkt) return;
   x->route = pkt->isRouteDirect() ? 2 : 1;
@@ -148,6 +194,8 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _reads = (ReadMark*) heap_caps_calloc(64, sizeof(ReadMark), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   _x = (MSMsgX*) heap_caps_calloc(MSX_N, sizeof(MSMsgX), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   xLoad();
+  pLoad();
+  MSUplink::setTapForced(true, 3);   // the other copies of a message are heard also with "Log packets" off; nothing is logged for it
   _disc = (Discovered*) heap_caps_calloc(24, sizeof(Discovered), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
 
@@ -584,7 +632,7 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   else m->kind = MK_DM_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
   m->hops = pkt ? pkt->getPathHashCount() : 0;
-  x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1;
+  x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1; pathClaim(m->id, pkt);
   memcpy(m->key, from.id.pub_key, 6);
   strncpy(m->peer, from.name, sizeof(m->peer) - 1);
   utf8_copy(m->text, text, sizeof(m->text));
@@ -643,7 +691,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const c
   m->kind = MK_CH_IN;
   m->snr4 = pkt ? (int8_t)(pkt->getSNR() * 4) : 0;
   m->hops = pkt ? pkt->getPathHashCount() : 0;
-  x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1;
+  x_from_packet(xFor(m->id), pkt); _x_dirty_ms = millis() | 1; pathClaim(m->id, pkt);
   int idx = the_mesh.findChannelIdx(ch.channel);
   m->key[0] = idx < 0 ? 0 : idx;
   if (idx >= 0) chanTag(idx, m->key + 1);
@@ -1055,6 +1103,11 @@ bool UITask::mergeStaged(MSMsgSyncCore::Stage& st, int& added, const void* link)
     for (int j = 0; j < nmoved && _x[i].id; j++) if (moved[j].was == _x[i].id) { now_id = moved[j].now; break; }
     if (_x[i].id) _x[i].id = now_id;
   }
+  if (_p.recs) for (int i = 0; i < MSPathCore::KEEP; i++) {
+    uint32_t now_id = 0;
+    for (int j = 0; j < nmoved && _p.recs[i].id; j++) if (moved[j].was == _p.recs[i].id) { now_id = moved[j].now; break; }
+    _p.recs[i].id = now_id;
+  }
 
   heap_caps_free(_msgs); _msgs = ring;
   _msg_count = n; _msg_head = n % MS_MAX_MESSAGES;
@@ -1070,7 +1123,7 @@ bool UITask::mergeStaged(MSMsgSyncCore::Stage& st, int& added, const void* link)
   _store_id_due_ms = millis() | 1; _store_tries = 0;
   rewriteStore();
   saveReads();
-  _x_dirty_ms = (millis() - 6000) | 1; xSaveIfDue();
+  _x_dirty_ms = (millis() - 6000) | 1; xSaveIfDue(); _p_dirty_ms = millis() | 1; pSaveIfDue(true);
   MSMsgSync::changed(first, link);
   _seq++;
   MSUI::onEvent(MSUI::EV_MESSAGE);
@@ -1313,7 +1366,7 @@ void UITask::loop() {
   MSBoard::g_step = "tcp+inbox"; t = millis(); MSTcp::loop(); MSInbox::loop(); MSBoard::secAdd(MSBoard::SEC_TCP, millis() - t);
   MSBoard::g_step = "drive"; t = millis(); MSDrive::loop(millis()); MSBoard::secAdd(MSBoard::SEC_DRIVE, millis() - t);
   if (_ch_listen_until && (int32_t)(millis() - _ch_listen_until) > 0) { _ch_listen_until = 0; MSUplink::setTapForced(false, 2); }
-  MSBoard::g_step = "save"; t = millis(); xSaveIfDue(); storeCheck(); if (_reads_dirty_ms && millis() - _reads_dirty_ms > 1000) saveReads(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
+  MSBoard::g_step = "save"; t = millis(); xSaveIfDue(); pSaveIfDue(); storeCheck(); if (_reads_dirty_ms && millis() - _reads_dirty_ms > 1000) saveReads(); MSBoard::secAdd(MSBoard::SEC_SAVE, millis() - t);
   MSBoard::g_step = "ui"; t = millis(); MSUI::loop(); MSBoard::secAdd(MSBoard::SEC_UI, millis() - t);
   prev_end = millis();
 }
@@ -1324,8 +1377,19 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
   if (len < 4 || len > 255) return;
   mesh::Packet pk;
   if (!pk.readFrom(raw, (uint8_t)len)) return;
-  if (pk.getPayloadType() != PAYLOAD_TYPE_GRP_TXT || pk.payload_len < PATH_HASH_SIZE + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE) return;
   uint32_t now = millis();
+  if (pk.getPayloadType() == PAYLOAD_TYPE_TXT_MSG && pk.isRouteFlood() && pk.payload_len > 2 + CIPHER_MAC_SIZE && pk.payload[1] == the_mesh.self_id.pub_key[0]) {
+    for (int i = _msg_count - 1; i >= 0; i--) {   // our own direct message, passed on: the same packet, so its MAC is right for that contact
+      const MSMessage* m = message(i);
+      if (m->kind != MK_DM_OUT || !m->sent_ms || now - m->sent_ms > 120000UL || m->key[0] != pk.payload[0]) continue;
+      ContactInfo* c = the_mesh.lookupContactByPubKey(m->key, 6);
+      uint8_t plain[MAX_PACKET_PAYLOAD]; uint32_t ts;
+      if (!c || mesh::Utils::MACThenDecrypt(c->getSharedSecret(the_mesh.self_id), plain, &pk.payload[2], pk.payload_len - 2) < 5) continue;
+      memcpy(&ts, plain, 4);
+      if (ts == msWireTs(m)) { pathOwn(m, pk, snr4); return; }
+    }
+  }
+  if (pk.getPayloadType() != PAYLOAD_TYPE_GRP_TXT || pk.payload_len < PATH_HASH_SIZE + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE) { pathHeard(pk, snr4); return; }
   for (int i = _msg_count - 1; i >= 0; i--) {
     MSMessage* m = (MSMessage*)message(i);
     if (!m || m->kind != MK_CH_OUT) continue;
@@ -1357,6 +1421,7 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
       if (x->nrep < 255) x->nrep++;
       _x_dirty_ms = millis() | 1;
     }
+    pathOwn(m, pk, snr4);
     m->timeout_ms = m->hops;   // saved with the update record (unused for channel sends)
     if (snr4 > m->snr4) m->snr4 = snr4;
     persistUpdate(*m);
@@ -1364,6 +1429,7 @@ void UITask::onRawRx(const uint8_t* raw, size_t len, int8_t snr4) {
     MSUI::onEvent(MSUI::EV_MESSAGE);
     return;
   }
+  pathHeard(pk, snr4);
 }
 
 // ------------------------------------------------------------------ MeshCore 1.19 replacements

@@ -153,7 +153,7 @@ static void cv_show(bool force) {
   } else {
     lbl_set(cv_snr, "--"); lbl_color(cv_snr, C_MUTED); lbl_set(cv_rssi, "");
     if (!MSUplink::tapOn()) lbl_set(cv_line, "Listens on the Map tab");
-    else if (listened < CV_WIN) { snprintf(b, sizeof(b), "Listening... nothing heard yet (%d s)", listened * 5); lbl_set(cv_line, b); }
+    else if (listened < CV_WIN) { snprintf(b, sizeof(b), "Nothing heard yet (%d s)", listened * 5); lbl_set(cv_line, b); }
     else lbl_set(cv_line, "Nothing heard in the last minute");
   }
   lv_obj_align_to(cv_rssi, cv_snr, LV_ALIGN_OUT_RIGHT_BOTTOM, 10, -2);
@@ -270,12 +270,16 @@ static void drive_sheet_fill() {
   snprintf(v[0], 24, "%u", (unsigned)st.pings); snprintf(v[1], 24, "%u%%", st.heard_pct);
   snprintf(v[2], 24, "%s", c2); snprintf(v[3], 24, "%s", d2);
   // the grid is SW - 12 wide with 6 px padding each side and 6 px gaps: four across in landscape, two in portrait
-  int tw = portrait() ? (SW - 12 - 12 - 6) / 2 : (SW - 12 - 12 - 18) / 4;
+  bool two = portrait();
+  int tw = two ? (SW - 12 - 12 - 6) / 2 : (SW - 12 - 12 - 18) / 4;
   lv_obj_remove_flag(grid, LV_OBJ_FLAG_CLICKABLE);
   const lv_font_t* vf = &ms_font_15b;   // one size for all four, small enough for the longest ("1,234 km", "12h 45m", large text)
   for (const lv_font_t* f : { (const lv_font_t*)&ms_font_13, (const lv_font_t*)&ms_font_11 }) {
     bool cut = false; for (int i = 0; i < 4; i++) cut |= lv_text_get_width(v[i], strlen(v[i]), vf, 0) > tw - 12 - 2 * BORDER_W;
     if (cut) vf = f;
+  }
+  if (!two) for (int i = 0; i < 4; i++) if (lv_text_get_width(v[i], strlen(v[i]), vf, 0) > tw - 12 - 2 * BORDER_W) {   // large text sideways: two rows of two
+    tw = (SW - 12 - 12 - 6) / 2; vf = &ms_font_15b; break;
   }
   for (int i = 0; i < 4; i++) {
     lv_obj_t* t = card(grid, tw, 48);
@@ -482,7 +486,7 @@ static lv_obj_t *dk_bv[4], *dk_bk[4], *dk_tw, *dk_b[3], *dk_bl[3], *dk_start_e;
 static int dk_hc = 36, dk_he = 92, dk_press_y = 0;
 static const int DK_HANDLE = 10;
 
-int drive_bar_height() { return dk_open ? dk_he : dk_hc; }   // plain numbers: the map asks while it is being rebuilt
+int drive_bar_height() { return paths_on() ? paths_panel_h() : dk_open ? dk_he : dk_hc; }   // plain numbers: the map asks while it is being rebuilt
 
 static void dk_apply() {
   if (!dk) return;
@@ -722,7 +726,7 @@ static void live_tick() {
   if (on) lv_obj_add_flag(dk_start_e, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(dk_start_e, LV_OBJ_FLAG_HIDDEN);
 
   // place chip
-  if (l_place) {
+  if (l_place && !paths_on()) {
     char pl[48]; map_center_place(pl, sizeof(pl));
     if (pl[0]) {
       if (lbl_set(l_place, pl)) {
@@ -1280,6 +1284,12 @@ static void tab_show(int t) {
   drive_ui_tick(true);
 }
 
+void drive_dock_show(bool on) {
+  if (!dk) return;
+  if (!on && d_tab != TAB_LIVE) tab_show(TAB_LIVE);
+  if (on) { lv_obj_remove_flag(dk, LV_OBJ_FLAG_HIDDEN); map_set_viewport(0, d_y0, SW, d_ch); } else lv_obj_add_flag(dk, LV_OBJ_FLAG_HIDDEN);
+  if (l_place && !on) lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);
+}
 void drive_release() {   // rows of the tabs and the sheet that are not shown; each is filled again when it is opened
   bool away = cur_page != P_MAP;
   if (!d_sheet || !d_list || !r_list || !h_list) return;

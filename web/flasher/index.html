@@ -391,6 +391,7 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
 // straight from the repo (no list) every name is tried and missing ones are dropped quietly.
 (function () {
   var SHOTS = [
+    ['home.png', 'Lock screen', 'Clock, messages, Drive, who is near, position and radio. Touch a tile to open it.'],
     ['chats.png', 'Chats', 'Channels and direct messages, with unread counts and filters.'],
     ['contacts.png', 'Contacts', 'Everyone the radio knows, with distance, direction, signal and age.'],
     ['nodes.png', 'Nodes', 'Repeaters and rooms: log in for status, telemetry, neighbors and commands.'],
@@ -400,8 +401,7 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
     ['packets.png', 'Packets', 'Every packet the radio hears, with type, path, hops, SNR and RSSI.'],
     ['settings.png', 'Settings', 'Phone and Wi-Fi, radio, messages, screen, MeshSonar and device.'],
     ['quick.png', 'Quick panel', 'Tap the status bar for adverts, brightness, Wi-Fi, Bluetooth and rotation lock.'],
-    ['wifi.png', 'Wi-Fi', 'Join, save and forget networks, as on a phone.'],
-    ['home.png', 'Idle screen', 'Clock, new messages and how to wake the radio.']
+    ['wifi.png', 'Wi-Fi', 'Join, save and forget networks, as on a phone.']
   ];
   var MSc = window.MS || {}, base = (MSc.base || '') + 'shots/';
   var have = Array.isArray(MSc.shots) ? MSc.shots : null;

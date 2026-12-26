@@ -974,7 +974,11 @@ void refresh_contact() {
     if (stale) snprintf(sub, sizeof(sub), "%s · log in again", type_name(c->type));
     else snprintf(sub, sizeof(sub), "%s · %s · %s ago", type_name(c->type), MSCmd::roleName(role), ag);
   }
-  set_text(cd_sub, sub);
+  const char* st = sub;
+  lv_obj_update_layout(cd_sub);
+  if (known && lv_text_get_width(sub, strlen(sub), lv_obj_get_style_text_font(cd_sub, LV_PART_MAIN), 0) > lv_obj_get_width(cd_sub))
+    if (const char* cut = strstr(sub, " · ")) st = cut + strlen(" · ");   // no room (large text): the login state matters more than the type
+  set_text(cd_sub, st);
   lv_obj_set_style_text_color(cd_sub, C(admin ? C_ACCENT : stale ? C_BEACON : type_area(c->type)), 0);
 
   // facts: last heard, hops and path, distance and bearing, position, key
@@ -998,6 +1002,11 @@ void refresh_contact() {
       double b = bearing_deg(mylat, mylon, la, lo);
       snprintf(pos, sizeof(pos), "%s %s · %.5f, %.5f", d, compass(b), la, lo);
     } else snprintf(pos, sizeof(pos), "%.5f, %.5f (no own position for distance)", la, lo);
+  }
+  if (pos[0]) {   // too wide (large text): the coordinates get their own line rather than a break inside a number
+    lv_obj_update_layout(cd_facts);
+    char* sep = strstr(pos, " · ");
+    if (sep && lv_text_get_width(pos, strlen(pos), lv_obj_get_style_text_font(cd_facts, LV_PART_MAIN), 0) > lv_obj_get_content_width(cd_facts)) { *sep = '\n'; memmove(sep + 1, sep + strlen(" · "), strlen(sep + strlen(" · ")) + 1); }
   }
   char heard[24];
   if (strcmp(age, "now") == 0) snprintf(heard, sizeof(heard), "just now"); else snprintf(heard, sizeof(heard), "%s ago", age);

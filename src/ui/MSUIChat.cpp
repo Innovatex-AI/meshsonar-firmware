@@ -1,6 +1,7 @@
 // Chats: conversation list (filters, unread counts), the thread (bubbles, delivery, resend, rooms) and starting new chats
 // (message a contact, join a #hashtag channel, add a private channel).
 #include "MSUIPriv.h"
+#include "MSReact.h"
 #include "MSCmd.h"
 #include "MSRetry.h"
 #include "MSIcons.h"
@@ -132,6 +133,8 @@ static void readall_cb(lv_event_t* e) { (void)e; T->markAllRead(); refresh_chats
 static void new_cb(lv_event_t* e) { (void)e; showPage(P_NEWCHAT); }
 
 static const MSMessage* msg_by_id(uint32_t id);
+static const char* msg_shown(const MSMessage* m);
+static void rc_each(uint32_t id, void (*f)(void* u, const char* emoji, const char* people, int count), void* u);
 
 // width of one line of text in a font (used to give one-line labels a fixed width, so LONG_DOT cuts them)
 static int text_w(const lv_font_t* f, const char* t) {
@@ -437,8 +440,9 @@ static void show_details(const MSMessage* m) {
   lv_obj_set_scrollbar_mode(c, LV_SCROLLBAR_MODE_AUTO);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   static char v[1400]; char w[48];   // a long path: 24 repeaters with full names
-  lv_obj_t* tx = label(c, &ms_font_13, C_TEXT, m->text);
+  lv_obj_t* tx = label(c, &ms_font_13, C_TEXT, msg_shown(m));
   lv_obj_set_width(tx, LV_PCT(100)); lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
+  rc_each(m->id, [](void* u, const char* emoji, const char* people, int) { d_row((lv_obj_t*) u, emoji, people); }, c);
   d_when(w, sizeof(w), msWhen(m));
   if (!out) {
     if (m->sender[0]) { snprintf(v, sizeof(v), "%s in %s", m->sender, m->peer); d_row(c, "From", v); }
@@ -526,7 +530,7 @@ static void menu_btn(lv_event_t* e) {
     char pre[40]; snprintf(pre, sizeof(pre), "@[%s] ", m->sender[0] ? m->sender : m->peer);
     compose_open_with(t_name, pre);
   } else if (act == 1) {
-    compose_open_with(t_name, m->text);
+    compose_open_with(t_name, msg_shown(m));
   } else if (act == 2) {
     T->resend(m->id); refresh_thread();
   } else if (act == 4) {
@@ -552,7 +556,7 @@ static void msg_hold_cb(lv_event_t* e) {
   lv_obj_center(c);
   lv_obj_set_style_pad_all(c, 8, 0);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  lv_obj_t* t = label(c, &ms_font_11, C_MUTED, m->text);
+  lv_obj_t* t = label(c, &ms_font_11, C_MUTED, msg_shown(m));
   lv_obj_set_width(t, DW - 56); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_height(t, 28);
   int bw = DW - 56;
   if (!out && (t_kind == 1 || m->kind == MK_ROOM_IN)) button(c, bw, 34, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_EDIT " Reply", menu_btn, (void*)0);
@@ -624,6 +628,70 @@ static bool in_thread(const MSMessage* m, bool& mine) {
   }
   mine = m->kind == MK_CH_OUT;
   return (m->kind == MK_CH_IN || m->kind == MK_CH_OUT) && m->key[0] == t_key[0] && UITask::chanCurrent(m);
+}
+
+// ------------------------------------------------------------------ reactions (MSReact.h): found among the messages of the open
+// chat each time it is drawn. One that finds its message shows under it and gets no bubble; the others read "Reacted 👍".
+struct RcHit { uint32_t target, by; char emoji[32]; };
+static const int RC_MAX = 48;   // the newest ones; older ones read "Reacted 👍"
+static RcHit* rc = nullptr; static int rc_n = 0;
+static const char* msg_shown(const MSMessage* m) { static char b[48]; return MSReact::shown(m->text, b, sizeof(b)); }
+static const char* rc_who(const MSMessage* m, bool mine) { return mine ? "You" : m->sender[0] ? m->sender : m->peer; }
+static bool rc_names(const MSReact::Reaction& r, const MSMessage* by, bool by_mine, const MSMessage* t) {
+  bool mine = false;
+  if (t == by || !in_thread(t, mine)) return false;
+  bool room = by->kind == MK_ROOM_IN || t->kind == MK_ROOM_IN;
+  if (t_kind == 0 && !room && mine == by_mine) return false;   // in a direct message people react to the other side
+  const char* who = t_kind == 0 && !room ? nullptr : mine ? the_mesh.getNodePrefs()->node_name : t->sender;
+  return MSReact::names(r, t->text, msWireTs(t), who, room, mesh::Utils::sha256);
+}
+static void rc_build() {
+  rc_n = 0;
+  if (!rc) rc = (RcHit*) heap_caps_calloc(RC_MAX, sizeof(RcHit), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!rc) return;
+  MSReact::Reaction r; bool mine = false;
+  for (int i = T->messageCount() - 1; i >= 0 && rc_n < RC_MAX; i--) {
+    const MSMessage* m = T->message(i);
+    if (!in_thread(m, mine) || !MSReact::parse(m->text, r)) continue;
+    const MSMessage* t = nullptr;
+    for (int k = i - 1; k >= 0 && !t; k--) if (rc_names(r, m, mine, T->message(k))) t = T->message(k);
+    for (int k = i + 1; k < T->messageCount() && !t; k++) if (rc_names(r, m, mine, T->message(k))) t = T->message(k);   // it came first
+    if (!t) continue;
+    rc[rc_n].target = t->id; rc[rc_n].by = m->id; strlcpy(rc[rc_n].emoji, r.emoji, sizeof(rc[0].emoji)); rc_n++;
+  }
+}
+static bool rc_folded(const MSMessage* m) { for (int i = 0; i < rc_n; i++) if (rc[i].by == m->id) return true; return false; }
+// one emoji of a message once, with how many people sent it: calls f(emoji, people, count) for each, oldest first
+static void rc_each(uint32_t id, void (*f)(void* u, const char* emoji, const char* people, int count), void* u) {
+  bool mine = false;
+  for (int i = rc_n - 1; i >= 0; i--) {
+    if (rc[i].target != id) continue;
+    bool done = false;
+    for (int k = rc_n - 1; k > i && !done; k--) done = rc[k].target == id && strcmp(rc[k].emoji, rc[i].emoji) == 0;
+    if (done) continue;
+    char people[160] = ""; size_t o = 0; int n = 0;
+    for (int k = i; k >= 0; k--) {
+      if (rc[k].target != id || strcmp(rc[k].emoji, rc[i].emoji) != 0) continue;
+      const MSMessage* m = msg_by_id(rc[k].by); if (!m || !in_thread(m, mine)) continue;
+      const char* who = rc_who(m, mine);
+      bool twice = false;   // the same person sent it again
+      for (int q = i; q > k && !twice; q--) {
+        const MSMessage* o2 = rc[q].target == id && strcmp(rc[q].emoji, rc[i].emoji) == 0 ? msg_by_id(rc[q].by) : nullptr; bool mn = false;
+        twice = o2 && in_thread(o2, mn) && strcmp(rc_who(o2, mn), who) == 0;
+      }
+      if (twice) continue;
+      if (o < sizeof(people) - 40) o += snprintf(people + o, sizeof(people) - o, "%s%s", n ? ", " : "", who);
+      n++;
+    }
+    if (n) f(u, rc[i].emoji, people, n);
+  }
+}
+static void rc_pill(void* u, const char* emoji, const char* people, int count) {
+  (void) people;
+  char t[48]; if (count > 1) snprintf(t, sizeof(t), "%s %d", emoji, count); else strlcpy(t, emoji, sizeof(t));
+  lv_obj_t* p = box((lv_obj_t*) u, LV_SIZE_CONTENT, LV_SIZE_CONTENT, C_SURF_HST, 10);
+  lv_obj_set_style_pad_hor(p, 7, 0); lv_obj_set_style_pad_ver(p, 2, 0);
+  label(p, &ms_font_13, C_TEXT, t);
 }
 void chats_release() {
   if (cur_page != P_CHATS && c_list) lv_obj_clean(c_list);
@@ -714,7 +782,8 @@ void refresh_thread() {
   int in_total = 0, in_seen = 0, total = 0, at = 0;
   lv_obj_t* new_line = nullptr;
   bool mine = false;
-  for (int i = 0; i < T->messageCount(); i++) if (in_thread(T->message(i), mine)) total++;
+  rc_build();
+  for (int i = 0; i < T->messageCount(); i++) if (in_thread(T->message(i), mine) && !rc_folded(T->message(i))) total++;
   if (t_newer > total - t_win) t_newer = total > t_win ? total - t_win : 0;
   w_total = total; w_n = 0; w_first = w_last = 0; w_ordered = true;
   int to = total - t_newer, from = to > t_win ? to - t_win : 0;
@@ -726,10 +795,16 @@ void refresh_thread() {
       bool in = t_kind == 0 ? ((m->kind == MK_DM_IN || m->kind == MK_ROOM_IN) && memcmp(m->key, t_key, 6) == 0) : (m->kind == MK_CH_IN && m->key[0] == t_key[0] && UITask::chanCurrent(m));
       if (in) in_total++;
     }
+  bool new_due = false; int new_n = 0;
   for (int i = 0; i < T->messageCount(); i++) {
     const MSMessage* m = T->message(i);
     if (!in_thread(m, mine)) continue;
     bool first_new = !mine && (m->kind == MK_DM_IN || m->kind == MK_ROOM_IN || m->kind == MK_CH_IN) && t_unread_open > 0 && ++in_seen == in_total - t_unread_open + 1;
+    if (first_new) {   // reactions are not counted: they show under older messages
+      new_due = true;
+      for (int k = i; k < T->messageCount(); k++) { bool mn = false; const MSMessage* q = T->message(k); if (in_thread(q, mn) && !mn && !rc_folded(q)) new_n++; }
+    }
+    if (rc_folded(m)) continue;
     int pos = at++;
     if (pos < from) continue;
     if (pos >= to) break;
@@ -746,10 +821,11 @@ void refresh_thread() {
         lv_obj_set_width(sep, RW); lv_obj_set_style_text_align(sep, LV_TEXT_ALIGN_CENTER, 0);
       }
     }
-    if (first_new) {
+    if (new_due && !mine) {
+      new_due = false;
       new_line = box(t_list, RW, 18, NONE);
       lv_obj_t* ln = box(new_line, RW, 1, C_ACCENT); lv_obj_center(ln);
-      char nt[16]; snprintf(nt, sizeof(nt), "%d new", t_unread_open);
+      char nt[16]; snprintf(nt, sizeof(nt), "%d new", new_n);
       lv_obj_t* pill = box(new_line, text_w(&ms_font_11, nt) + 14, 16, C_ACCENT, 8);
       lv_obj_center(pill);
       lv_obj_t* nl = label(pill, &ms_font_11, C_ON_ACCENT, nt);
@@ -775,7 +851,7 @@ void refresh_thread() {
     }
     bool is_card = (m->kind == MK_DM_IN || m->kind == MK_DM_OUT || m->kind == MK_CH_IN || m->kind == MK_CH_OUT || m->kind == MK_ROOM_IN) && card_render(b, m, mine, bw);
     if (!is_card) {
-      lv_obj_t* tx = label(b, &ms_font_13, C_TEXT, m->text);
+      lv_obj_t* tx = label(b, &ms_font_13, C_TEXT, msg_shown(m));
       lv_obj_set_style_max_width(tx, bw - 18, 0);
       lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
     }
@@ -786,7 +862,16 @@ void refresh_thread() {
       if (named) snprintf(meta, sizeof(meta), "%s · SNR %.1f", via, m->snr4 / 4.0f);
       else snprintf(meta, sizeof(meta), "%s · %s · SNR %.1f", clk, via, m->snr4 / 4.0f);
       line_label(b, &ms_font_11, C_MUTED, meta, bw - 18);
-    } else {        // yours: the delivery state under the bubble (icon + words, coloured by state)
+    }
+    for (int k = 0; k < rc_n; k++) if (rc[k].target == m->id) {
+      lv_obj_t* rr = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, NONE);
+      lv_obj_set_style_max_width(rr, bw, 0);
+      flex(rr, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+      lv_obj_set_style_pad_hor(rr, 4, 0);
+      rc_each(m->id, rc_pill, rr);
+      break;
+    }
+    if (mine) {     // yours: the delivery state under the bubble (icon + words, coloured by state)
       const char* ic; uint32_t col; char st[72];
       out_state(m, ic, col, st, sizeof(st));
       lv_obj_t* sr = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, NONE);

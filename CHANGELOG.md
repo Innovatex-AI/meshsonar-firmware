@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.11: a lock screen worth looking at, and every emoji
+- New lock screen: a big clock, your direct messages, your three newest channels, Drive with start and stop, Discover,
+  position and radio, each with its figures. Touch one to open it. Hold one to put something else there.
+- Tiles or a list: Settings > Screen > Lock screen. "Messages on the lock screen" hides names and texts and keeps the counts.
+- A touch on the clock at the top of any page opens the same screen.
+- Every emoji shows: 1,406 instead of 55. Accented letters, curly quotes and signs like € and → show too, in messages, names
+  and channel names.
+- An emoji reaction from another app shows under the message it belongs to. It used to show as text like "r:eb83:02".
+- Quick messages start with 34 emoji.
+- A backup of the settings also keeps the wake setting, the 24-hour clock, the units and the lock screen.
+
 ## 2.4.10: the drive count fits
 - In a drive with unread messages, or with new repeaters found, the drive count in the top bar was cut off. It now shows
   as much as fits: "DRIVE 12/40", then "12/40", then the mark alone.

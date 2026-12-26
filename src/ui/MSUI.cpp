@@ -1,6 +1,7 @@
 // MeshSonar touch UI (LVGL 9). Screens follow the MeshSonar Firmware mockups. Works in all four orientations:
 // LVGL rotates the frame in software and maps touches through the same rotation, so touch always follows the UI.
 #include "MSUIPriv.h"
+#include "MSReact.h"
 #include "MSPresence.h"
 #include "MSUnits.h"
 #include "MSIcons.h"
@@ -279,7 +280,7 @@ lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_eve
     pressable(t);
     lv_obj_add_flag(t, LV_OBJ_FLAG_USER_1);
     if (cb) lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, ud);
-    lv_obj_t* ic = label(t, icon_font ? icon_font : &lv_font_montserrat_22, icon_color, icon);
+    lv_obj_t* ic = label(t, icon_font ? icon_font : &ms_font_22c, icon_color, icon);
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 8, 0);
     lv_obj_t* nm = label(t, &ms_font_13, C_TEXT, name);
     lv_obj_align(nm, LV_ALIGN_LEFT_MID, 42, 0);
@@ -302,7 +303,7 @@ lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_eve
   const lv_font_t* f = &ms_font_13;
   if (text_w(name, f) > room) f = &ms_font_11;
   bool two = text_w(name, f) > room;
-  lv_obj_t* ic = label(t, icon_font ? icon_font : &lv_font_montserrat_22, icon_color, icon);
+  lv_obj_t* ic = label(t, icon_font ? icon_font : &ms_font_22c, icon_color, icon);
   int ih = lv_font_get_line_height(&ms_icons_22);
   lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, two ? 0 : 3);
   lv_obj_t* nm = label(t, f, C_TEXT, name);
@@ -441,6 +442,11 @@ static void saver_show() {
   ss_bright = D->getBrightness();
   D->setBrightness(ss_bright && ss_bright < 24 ? ss_bright : 24);
 }
+bool saver_dim() { return ss_on; }
+// a touch on the dimmed lock screen lights it and counts as a touch there (a tile opens, beside the tiles: back)
+static bool first_touch = false;
+bool saver_first_touch() { return first_touch; }
+static void saver_light() { first_touch = true; ss_on = false; screen_off = false; last_activity = millis(); D->setBrightness(ss_bright ? ss_bright : 192); refresh_home(); }
 static void saver_hide() {
   if (!ss_on) return;
   ss_on = false;
@@ -541,6 +547,8 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   if (down) {
     last_touch_ms = millis();
     bool was_off = screen_off;
+    if (!finger_down && !was_off) first_touch = false;   // a new contact
+    if (was_off && ss_on && !wake_button_only && !lock_active()) { saver_light(); was_off = false; }
     if (!was_off || !wake_button_only) { wake(); last_person_ms = millis() | 1; }   // Button only: a brush over a dark screen or the dim clock does nothing
     // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
     // held past one read pressed whatever was under it once the screen lit)
@@ -799,7 +807,8 @@ void onIncoming(const MSMessage* m) {
   char title[64];
   if (ck == 1) snprintf(title, sizeof(title), "%s · %s", m->peer, m->sender[0] ? m->sender : "?");
   else snprintf(title, sizeof(title), "%s", m->peer);
-  toast(title, m->text, ck, m->key, m->peer);
+  char rb[48];
+  toast(title, MSReact::shown(m->text, rb, sizeof(rb)), ck, m->key, m->peer);
 }
 
 // ------------------------------------------------------------------ status bar and nav
@@ -826,6 +835,8 @@ static void build_chrome() {
   lv_obj_set_style_border_width(sb, 1, 0);
   status_time = label(sb, &ms_font_11, C_TEXT, "--:--");
   lv_obj_align(status_time, LV_ALIGN_LEFT_MID, 6, 0);
+  lv_obj_add_flag(status_time, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(status_time, 6);   // the clock opens Home
+  lv_obj_add_event_cb(status_time, [](lv_event_t*) { showPage(P_HOME); }, LV_EVENT_CLICKED, nullptr);
   // what changed while you were not looking: unread messages, newly heard repeaters, a drive in progress
   lv_obj_t* mid = box(sb, SW - 150, 18, NONE);
   lv_obj_set_pos(mid, 44, 0);
@@ -1015,12 +1026,19 @@ static void (*k_done)(const char*) = nullptr;
 // 30 days to 2026-11-28; bot commands left out). {hops} and {snr} fill in from the last message heard in this chat,
 // {near} from the nearest town to your position; a phrase whose value is not known is not offered.
 struct QuickMsg { const char* text; uint8_t group; bool chip; };
-enum { QG_ACK, QG_YES, QG_HELLO, QG_SIGNAL, QG_ASK, QG_STATUS, QG_COUNT };
-static const char* QG_NAMES[QG_COUNT] = { "Test and copy", "Yes, no, thanks", "Hello", "Signal report", "Questions", "Status" };
+enum { QG_EMOJI, QG_ACK, QG_YES, QG_HELLO, QG_SIGNAL, QG_ASK, QG_STATUS, QG_COUNT };
+static const char* QG_NAMES[QG_COUNT] = { "Emoji", "Test and copy", "Yes, no, thanks", "Hello", "Signal report", "Questions", "Status" };
 static const QuickMsg QUICK[] = {
   { "Test", QG_ACK, true }, { "Copy", QG_ACK, true }, { "Ack", QG_ACK, true }, { "Received", QG_ACK, false },
   { "Testing, anyone copy?", QG_ACK, false }, { "Loud and clear", QG_ACK, false }, { "Roger", QG_ACK, false }, { "Ping", QG_ACK, false },
-  { "\xF0\x9F\x91\x8D", QG_YES, true }, { "\xF0\x9F\x91\x8B", QG_HELLO, true }, { "\xF0\x9F\x98\x82", QG_YES, false },
+  { "👍", QG_EMOJI, true }, { "👋", QG_EMOJI, true }, { "😂", QG_EMOJI, true }, { "❤️", QG_EMOJI, false }, { "😀", QG_EMOJI,
+  false }, { "😊", QG_EMOJI, false }, { "😉", QG_EMOJI, false }, { "😎", QG_EMOJI, false }, { "🤔", QG_EMOJI, false }, {
+  "😢", QG_EMOJI, false }, { "😡", QG_EMOJI, false }, { "😮", QG_EMOJI, false }, { "🙏", QG_EMOJI, false }, { "👏", QG_EMOJI,
+  false }, { "👌", QG_EMOJI, false }, { "💪", QG_EMOJI, false }, { "🎉", QG_EMOJI, false }, { "🔥", QG_EMOJI, false }, {
+  "⭐", QG_EMOJI, false }, { "✅", QG_EMOJI, false }, { "❌", QG_EMOJI, false }, { "⚠️", QG_EMOJI, false }, { "📡",
+  QG_EMOJI, false }, { "📻", QG_EMOJI, false }, { "🔋", QG_EMOJI, false }, { "🚗", QG_EMOJI, false }, { "🏠", QG_EMOJI,
+  false }, { "📍", QG_EMOJI, false }, { "☀️", QG_EMOJI, false }, { "🌧️", QG_EMOJI, false }, { "❄️", QG_EMOJI, false }, {
+  "⚡", QG_EMOJI, false }, { "🇺🇸", QG_EMOJI, false }, { "🇨🇦", QG_EMOJI, false },
   { "Yes", QG_YES, true }, { "No", QG_YES, true }, { "OK", QG_YES, true }, { "Thanks!", QG_YES, true }, { "Yep", QG_YES, false },
   { "Thank you", QG_YES, false }, { "Nice", QG_YES, false }, { "lol", QG_YES, false },
   { "Hello", QG_HELLO, true }, { "Good morning", QG_HELLO, true }, { "Hi", QG_HELLO, false }, { "Morning all", QG_HELLO, false },
@@ -1181,7 +1199,8 @@ static void quick_cb(lv_event_t* e) {
   char q[64];
   if (!quick_expand(QUICK[i].text, q, sizeof(q))) return;
   const char* cur = lv_textarea_get_text(k_ta);
-  if (cur && *cur && cur[strlen(cur) - 1] != ' ') lv_textarea_add_char(k_ta, ' ');
+  bool row = QUICK[i].group == QG_EMOJI && cur && *cur && (cur[strlen(cur) - 1] & 0x80);   // emoji after emoji: no space
+  if (cur && *cur && cur[strlen(cur) - 1] != ' ' && !row) lv_textarea_add_char(k_ta, ' ');
   lv_textarea_add_text(k_ta, q);
   quick_panel_show(false);
   if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { compose_send(); return; }
@@ -1215,8 +1234,8 @@ static void quick_fill() {
       // sized to the phrase (a fixed grid wrapped and clipped the longer ones), at least a comfortable tap width
       lv_obj_t* b = button(list, LV_SIZE_CONTENT, 32, C_SURF_HI, C_TEXT, q, quick_cb, (void*)(intptr_t)i);
       lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
-      lv_obj_set_style_min_width(b, bw / 2, 0);
-      lv_obj_set_style_pad_hor(b, 12, 0);
+      lv_obj_set_style_min_width(b, g == QG_EMOJI ? 42 : bw / 2, 0);
+      lv_obj_set_style_pad_hor(b, g == QG_EMOJI ? 4 : 12, 0);
     }
   }
 }
@@ -1362,18 +1381,18 @@ void pickList(const char* title, const char* const* rows, int n, int current, vo
   lv_obj_t* hb = button(pk_ov, 44, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { if (!dialog_locked()) pick_close(-1); }, nullptr);
   lv_obj_set_pos(hb, 4, 3);
   lv_obj_t* t = label(pk_ov, &ms_font_15b, C_TEXT, title);
-  lv_obj_set_width(t, SW - 60); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(t, DW - 60); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
   lv_obj_set_pos(t, 54, 8);
-  lv_obj_t* list = scroll_list(pk_ov, SW, SH - 38);
+  lv_obj_t* list = scroll_list(pk_ov, DW, SH - 38);
   lv_obj_set_pos(list, 0, 38);
   lv_obj_set_style_pad_all(list, 6, 0);
   lv_obj_set_style_pad_row(list, 4, 0);
   for (int i = 0; i < n; i++) {
-    lv_obj_t* r = card(list, SW - 12, 38);
+    lv_obj_t* r = card(list, DW - 12, 38);
     pressable(r);
     lv_obj_add_event_cb(r, [](lv_event_t* e) { if (!dialog_locked()) pick_close((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* l = label(r, &ms_font_13, i == current ? C_ACCENT : C_TEXT, i == current ? (String(LV_SYMBOL_OK "  ") + rows[i]).c_str() : rows[i]);
-    lv_obj_set_width(l, SW - 32); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(l, DW - 32); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
   }
   corner_reach(pk_ov, hb);
@@ -1666,7 +1685,7 @@ static void build_compose() {
   k_qpanel = box(k_overlay, DW, SH - ky, C_BG);
   lv_obj_set_pos(k_qpanel, 0, ky);
   lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED, "Tap adds to the message · hold sends now");
+  lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED, "Tap adds it. Hold sends it now.");
   lv_obj_set_pos(hint, 6, 2);
   lv_obj_t* list = box(k_qpanel, DW, SH - ky - 18, NONE);
   lv_obj_set_pos(list, 0, 18);

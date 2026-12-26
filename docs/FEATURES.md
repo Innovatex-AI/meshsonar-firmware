@@ -404,6 +404,8 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
   stub when nothing was heard). It never transmits. It listens while the Drive tab is open even with "Log what this
   radio hears" off: the MSUplink tap is forced under its own bit, next to the drive engine's. Packets come from an
   MSUplink raw listener (up to 6: Nodes, Packets, map pulses, the drive engine, Coverage now).
+- **Bluetooth off stays off** (2.4.9): the switch in Settings and on the Quick panel is saved (NVS `msui/bleoff`) and applied
+  at the end of `UITask::begin`.
 - **Bluetooth pairing PIN**: 000000 by default (MeshCore picks a random PIN on every boot for its 123456 default on
   display builds). A PIN the user set, including 123456, is kept. Settings shows the PIN; the More tab's Bluetooth tile
   shows it while no phone is connected; a new PIN is used by the next pairing without a restart.

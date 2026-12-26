@@ -44,6 +44,7 @@ static void apply(int kind, const char* name) {
   }
   list_dirty = true;
   refresh_page(cur_page, false);
+  refresh_soon();
 }
 
 static void typed_done(const char* t) { if (t && *t) apply(RK_NAME, t); }

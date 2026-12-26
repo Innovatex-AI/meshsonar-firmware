@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.4.9: settings that show and stay
+Every setting was changed, looked at and looked at again after a restart. These were wrong:
+- Bluetooth switched off stays off after a restart, from Settings and from the Quick panel. It used to come back on.
+- Position sharing, acks, the amplifier, RX boosted gain and the three telemetry settings show the new value at once. The
+  old one used to stay on the screen for a second or more.
+- Trying a radio setting and pressing Revert shows the old value again. The page kept showing the one you gave up.
+- A region code you type shows in capitals, as it is saved.
+- Sideways, the middle of the map is the middle of the part the buttons leave free, at every zoom. The zoom button used to
+  cover your position.
+- With 256 direct messages waiting for the phone and no channel message among them, the radio keeps those and leaves
+  the next one out of the phone's list, as MeshCore does. The oldest used to go. Every message is still in the radio's chats.
+- A name on the map no longer lies over another repeater's pin, a button, the scale or your position. A name with no free
+  side is left out; tap the pin to see it. Town names keep clear of the buttons and of you. A long name on the pin's card takes two lines instead of covering the text.
+
 ## 2.4.8: every repeater on a path by name
 - Device info: the amplifier has its own line, and "Drive upload" fits. Both were cut off with large text sideways.
 - Repeater page: how long ago you logged in is no longer cut off with large text, and a position is not split in the middle

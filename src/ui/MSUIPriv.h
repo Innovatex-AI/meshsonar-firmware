@@ -197,7 +197,7 @@ void map_px(float nx, float ny, double& x, double& y);
 int  map_w();
 int  map_h();
 int  map_things(lv_area_t* out, int max);        // buttons, chips, scale and you, in map pixels
-void map_fit(const float* nx, const float* ny, int n, int r);   // all of them in the free part of the map, dots of radius r
+int map_fit(const float* nx, const float* ny, int n, int r, bool look = false);   // all of them in the free part of the map, dots of radius r
 void map_redraw();
 void map_bottom_changed();
 void map_paths_changed();                        // the paths came or went: the rest of the map's marks go or come back

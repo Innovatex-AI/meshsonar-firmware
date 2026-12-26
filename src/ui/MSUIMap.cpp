@@ -279,7 +279,7 @@ static void map_update_chip() {
     lv_obj_set_size(m_chip, w < maxw ? w : maxw, lv_font_get_line_height(&ms_font_11) + 6);
     lv_label_set_text(m_chip, s);
   }
-  if (m_attr) { if (PACK.isOpen() || online_on()) lv_obj_remove_flag(m_attr, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(m_attr, LV_OBJ_FLAG_HIDDEN); }
+  if (m_attr) { if ((PACK.isOpen() || online_on()) && !paths_on()) lv_obj_remove_flag(m_attr, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(m_attr, LV_OBJ_FLAG_HIDDEN); }
 }
 
 // scale bar at the centre latitude: the longest round distance that fits in 90 px
@@ -778,12 +778,27 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
   }
 }
 
+static const char CREDIT[] = "OpenStreetMap";
+static bool credit_area(lv_area_t& a) {   // among paths: where the map's source stands
+  if (!paths_on() || !(PACK.isOpen() || online_on())) return false;
+  lv_point_t t; lv_text_get_size(&t, CREDIT, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  int y2 = MH - 9 - drive_bar_height(); a = { 2, y2 - t.y, 8 + t.x, y2 }; return true;
+}
 static void ovl_draw_cb(lv_event_t* e) {
   if (!M) return;
   lv_layer_t* layer = lv_event_get_layer(e);
   const lv_area_t clip = layer->_clip_area;
   lv_area_t oa; lv_obj_get_coords(m_ovl, &oa);
-  if (paths_on()) { draw_places(layer, clip, oa); paths_draw(layer, oa); return; }
+  if (paths_on()) {
+    draw_places(layer, clip, oa);
+    lv_area_t a;
+    if (credit_area(a)) {   // the map's source here, below the paths: it must not lie over a repeater
+      a = { oa.x1 + a.x1, oa.y1 + a.y1, oa.x1 + a.x2, oa.y1 + a.y2 };
+      lv_draw_rect_dsc_t bg; lv_draw_rect_dsc_init(&bg); bg.bg_color = C(C_BG); bg.bg_opa = LV_OPA_60; lv_draw_rect(layer, &bg, &a);
+      lv_draw_label_dsc_t d; lv_draw_label_dsc_init(&d); d.font = &ms_font_11; d.color = C(C_MUTED); d.text = CREDIT; a.x1 += 3; lv_draw_label(layer, &d, &a);
+    }
+    paths_draw(layer, oa); return;
+  }
   if (MSMapNet::overlayBusy()) { draw_drive(layer, clip, oa); draw_places(layer, clip, oa); draw_nodes(layer, clip, oa, false); return; }   // the overlay tables are being rewritten
   int W = MW, H = MH;
   double n = world_n(), left = view_left(), top = view_top();
@@ -1387,7 +1402,7 @@ void build_map() {
   lv_obj_set_ext_click_area(m_chip, 6);
   lv_obj_add_event_cb(m_chip, chip_cb, LV_EVENT_CLICKED, nullptr);
   lv_obj_add_flag(m_chip, LV_OBJ_FLAG_HIDDEN);   // the Drive map shows the place chip and the legend chip instead
-  m_attr = label(m_host, &ms_font_11, C_MUTED, "OpenStreetMap");
+  m_attr = label(m_host, &ms_font_11, C_MUTED, CREDIT);
   lv_obj_set_style_bg_color(m_attr, C(C_BG), 0);
   lv_obj_set_style_bg_opa(m_attr, LV_OPA_60, 0);
   lv_obj_set_style_pad_hor(m_attr, 3, 0);
@@ -1718,10 +1733,10 @@ void map_norm(double lat, double lon, float& nx, float& ny) { double a, b; ll_no
 void map_px(float nx, float ny, double& x, double& y) { double n = world_n(); x = nx * n - view_left(); y = ny * n - view_top(); }
 int map_w() { return MW; }
 int map_h() { return MH; }
-int map_things(lv_area_t* out, int max) { return things_on_map(out, max); }
+int map_things(lv_area_t* out, int max) { int n = things_on_map(out, max - 1); return credit_area(out[n]) ? n + 1 : n; }
 void map_redraw() { if (m_ovl) lv_obj_invalidate(m_ovl); }
-void map_fit(const float* nx, const float* ny, int n, int r) {
-  if (n < 1) return;
+int map_fit(const float* nx, const float* ny, int n, int r, bool look) {
+  if (n < 1) return mz;
   float x1 = 1, y1 = 1, x2 = 0, y2 = 0;
   for (int i = 0; i < n; i++) { x1 = nx[i] < x1 ? nx[i] : x1; x2 = nx[i] > x2 ? nx[i] : x2; y1 = ny[i] < y1 ? ny[i] : y1; y2 = ny[i] > y2 ? ny[i] : y2; }
   int L = 12, R = MW - MB - 16, Tp = 11, B = MH - drive_bar_height() - 11;
@@ -1730,6 +1745,7 @@ void map_fit(const float* nx, const float* ny, int n, int r) {
   int z = 14; if (z > map_max_zoom()) z = map_max_zoom();
   auto fits = [&](int q, int more) { return (x2 - x1) * 256.0 * (1 << q) <= R - L + more && (y2 - y1) * 256.0 * (1 << q) <= B - Tp + more; };
   while (z > map_min_zoom() && !fits(z, 2 * (10 - r))) z--;   // r = a dot's radius: it may touch the edge, whole zoom steps are big
+  if (look) return z;
   if (opt.follow) { opt.follow = false; opts_save(); style_follow_btn(); }
   mz = z; double w = world_n();
   double over = (B - Tp - (y2 - y1) * w) / 2, up = 16 - over;   // clear of the line with the map's source, as far as the top allows
@@ -1737,7 +1753,7 @@ void map_fit(const float* nx, const float* ny, int n, int r) {
   if (up < 0) up = 0;
   mcx = (x1 + x2) / 2.0 * w + MW / 2.0 - (L + R) / 2.0;
   mcy = (y1 + y2) / 2.0 * w + view_mid() - (Tp + B) / 2.0 + up;
-  reset_tiles(); refresh_map(); map_update_chip();
+  reset_tiles(); refresh_map(); map_update_chip(); return z;
 }
 void map_paths_changed() {
   card_close(); legend_close();

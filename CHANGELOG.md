@@ -6,7 +6,7 @@
   Drive starts and stops with two touches, so a brush in a pocket does neither. After a touch lit the screen, Start
   drive on the map and in the quick panel wants two as well.
 - After a touch lit the screen, the first Send asks for a second touch, unless you typed the message or pressed the button.
-  In a test of 1,000 dark screens touched like in a pocket, 46 messages went out instead of 251.
+  In a test of 1,000 dark screens touched like in a pocket, 53 messages went out instead of 251.
 - With "Button only", a message that lights the screen no longer lets touches through before you press the button.
 - A new message lights the lock screen and shows on its item. It used to jump to the last page with a banner over it. The
   button lights it too, and a second press goes back.
@@ -21,6 +21,7 @@
 - The Drive item says that it waits for GPS, or that the fix is lost, instead of "0 of 0".
 - An open list or question closes when the screen goes dark, so a touch in a pocket cannot answer it. Esc on a keyboard
   closes a list.
+- Drive settings: a long time or distance of the last drive is no longer cut off, in normal and large text.
 - Time zones for Manitoba, Alberta with the Northwest Territories, and British Columbia with Yukon, which no longer change
   their clocks. The list opens with the time in each zone. A zone you chose before stays as it is.
 - A backup of the settings also keeps the wake setting, the 24-hour clock, the units and the lock screen.

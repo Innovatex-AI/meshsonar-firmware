@@ -744,8 +744,10 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
     MSMapLook::labelText(jobs[j].key, jobs[j].name, hash, sizeof(hash), name, sizeof(name));
     int w, h; MSMapLook::labelSize(hash, name, w, h);
     int gap = jobs[j].hr + 3, x = jobs[j].x, y = jobs[j].y;
-    int cand[4][2] = { { x + gap, y - h / 2 }, { x - gap - w, y - h / 2 }, { x - w / 2, y - gap - h }, { x - w / 2, y + gap + 6 } };
-    for (int c = 0; c < 4; c++) {
+    int r = jobs[j].hr, up = y - gap - h, dn = y + gap + 6;   // beside the pin, then above or below it: centred, or from the pin's edge
+    int cand[8][2] = { { x + gap, y - h / 2 }, { x - gap - w, y - h / 2 }, { x - w / 2, up }, { x - w / 2, dn },
+                       { x - r, up }, { x + r - w, up }, { x - r, dn }, { x + r - w, dn } };
+    for (int c = 0; c < 8; c++) {
       lv_area_t b = { cand[c][0], cand[c][1], cand[c][0] + w, cand[c][1] + h };
       if (b.x1 < 2 || b.y1 < 2 || b.x2 > W - 2 || b.y2 > bottom) continue;
       bool clash = false;

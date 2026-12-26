@@ -60,9 +60,11 @@ static void facts_text(const Rec& r, int i, char* out, size_t n) {   // "heard 2
   if (p.dt100) k += snprintf(out + k, n - k, "+%.1f s · ", p.dt100 / 10.0f);
   snprintf(out + k, n - k, "SNR %+.1f dB", p.snr4 / 4.0f);
 }
-static void names_text(const Path& p, char* out, size_t n) {
-  int k = 0; out[0] = 0; double la, lo;
-  for (int i = 0; i < p.hops() && k < (int)n - 90; i++) {
+// keep: only the first so many names, then "3 more" and the last one, for a place too small for all
+static void names_text(const Path& p, char* out, size_t n, int keep = MAX_BYTES) {
+  int k = 0, last = p.hops() - 1; out[0] = 0; double la, lo;
+  for (int i = 0; i <= last && k < (int)n - 90; i++) {
+    if (i == keep && last - i > 0) { k += snprintf(out + k, n - k, "%s%d more", i ? " > " : "", last - i); i = last; }
     char nm[56]; hop_name(p.at(i), p.size(), nm, sizeof(nm), "");
     uint8_t w = hop_where(p.at(i), p.size(), la, lo);
     k += snprintf(out + k, n - k, "%s%s%s", i ? " > " : "", nm, w == AT_MANY ? " ?" : w == AT_NOWHERE ? " (no position)" : "");
@@ -176,27 +178,34 @@ static void fit() {
   if (n) map_fit(x, y, n, pv_sel < 0 ? 5 : 9);
 }
 
+static bool pv_full = false;   // a touch on the text: every name of a long path, to scroll
 static void say() {
   static char v[1400]; char h[16]; int k = 0; v[0] = 0;
+  int lh = lv_font_get_line_height(&ms_font_11), W = lv_obj_get_width(pv_panel) - 16, most = (portrait() ? 5 : 4) * lh;
+  lv_point_t t; auto measure = [&] { lv_text_get_size(&t, v, &ms_font_11, 0, 0, W, LV_TEXT_FLAG_NONE); };
   if (pv_sel >= 0) {
-    hops_text(V->rec.p[pv_sel], h, sizeof(h)); k = snprintf(v, sizeof(v), "%s · ", h);
+    const Path& p = V->rec.p[pv_sel];
+    hops_text(p, h, sizeof(h)); k = snprintf(v, sizeof(v), "%s · ", h);
     facts_text(V->rec, pv_sel, v + k, sizeof(v) - k); k = strlen(v);
-    if (V->rec.p[pv_sel].hops()) {
+    if (p.hops()) {
       k += snprintf(v + k, sizeof(v) - k, "\n"); if (pv_sent) k += snprintf(v + k, sizeof(v) - k, "You > ");
-      names_text(V->rec.p[pv_sel], v + k, sizeof(v) - k - 40); k = strlen(v);
-      if (!pv_sent) snprintf(v + k, sizeof(v) - k, " > you");
+      for (int keep = p.hops(); keep >= 0; keep--) {   // too long for the panel: the middle is counted, the last name always shows
+        names_text(p, v + k, sizeof(v) - k - 40, keep); int e = strlen(v);
+        if (!pv_sent) snprintf(v + e, sizeof(v) - e, " > you");
+        measure(); if (pv_full || t.y <= most) break;
+      }
     }
-    else snprintf(v + k, sizeof(v) - k, "\nHeard straight from the sender, no repeater between");
+    else snprintf(v + k, sizeof(v) - k, "\nHeard straight from the sender");
+    bool line = false; for (int s = 0; s < V->ns && !line; s++) line = V->seg[s].path == pv_sel;
+    k = strlen(v); if (!line && p.hops()) snprintf(v + k, sizeof(v) - k, " · no line to draw");
   } else {
     int gone = 0; for (int i = 1; i < V->nn; i++) gone += !placed(i);
     k = snprintf(v, sizeof(v), "%s%d paths, ", V->rec.more ? "Over " : "", V->rec.n);   // one line: the map needs the room
-    if (gone) snprintf(v + k, sizeof(v) - k, "%d repeater%s not on the map", gone, gone == 1 ? "" : "s");
+    if (gone) snprintf(v + k, sizeof(v) - k, "%d repeater%s with no position", gone, gone == 1 ? "" : "s");
     else snprintf(v + k, sizeof(v) - k, "heard %d times", copies(V->rec));
   }
-  lbl_set(pv_text, v);
-  int lh = lv_font_get_line_height(&ms_font_11), W = lv_obj_get_width(pv_panel) - 16;
-  lv_point_t t; lv_text_get_size(&t, v, &ms_font_11, 0, 0, W, LV_TEXT_FLAG_NONE);
-  int most = (portrait() ? 5 : 4) * lh, th = t.y < most ? t.y : most; pv_h = th + 9;   // whole lines; more than that scrolls
+  lbl_set(pv_text, v); measure();
+  int th = t.y < most ? t.y : most; pv_h = th + 9;   // whole lines; more than that scrolls
   lv_obj_t* in = lv_obj_get_parent(pv_text); lv_obj_set_size(in, W, th); lv_obj_set_width(pv_text, W); lv_obj_set_height(pv_panel, pv_h); lv_obj_scroll_to_y(in, 0, LV_ANIM_OFF);
   lv_obj_align(pv_panel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   map_bottom_changed();
@@ -220,7 +229,7 @@ static void chips() {
   lv_obj_scroll_to_view(on, LV_ANIM_OFF);
   if (pv_sel > 1 && lv_obj_get_scroll_right(pv_chips) > 0) lv_obj_scroll_by_bounded(pv_chips, -26, 0, LV_ANIM_OFF);   // the next one looks in
 }
-static void pick(int sel) { pv_sel = sel; chips(); say(); fit(); }
+static void pick(int sel) { pv_sel = sel; pv_full = false; chips(); say(); fit(); }
 static void chip_cb(lv_event_t* e) {
   int sel = (int)(intptr_t) lv_event_get_user_data(e);
   if (sel == pv_sel) { fit(); return; }
@@ -264,6 +273,7 @@ void paths_build() {
   lv_obj_set_style_border_side(pv_panel, LV_BORDER_SIDE_TOP, 0); lv_obj_set_style_border_width(pv_panel, 1, 0); lv_obj_set_style_border_color(pv_panel, C(C_OUTLINE_V), 0);
   lv_obj_add_flag(pv_panel, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* in = box(pv_panel, SW - 16, 30, NONE); lv_obj_add_flag(in, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(in, LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(in, LV_DIR_VER);
+  lv_obj_add_event_cb(in, [](lv_event_t*) { if (pv_sel >= 0) { pv_full = !pv_full; say(); } }, LV_EVENT_CLICKED, nullptr);
   pv_text = label(in, &ms_font_11, C_TEXT, ""); lv_label_set_long_mode(pv_text, LV_LABEL_LONG_WRAP);
   lv_obj_update_layout(pv_panel);
   rebuild(); pick(pv_sel);
@@ -278,7 +288,7 @@ bool paths_open(const Rec& r, int sel, bool sent) {
   rebuild();
   bool any = false;
   for (int p = 0; p < r.n; p++) if (shown(p)) for (int i = 0; i < r.p[p].hops(); i++) any |= placed(V->hop[p][i]);
-  if (!any) { toast("Map", pv_sel >= 0 && !r.p[pv_sel].hops() ? "Direct: no repeater to show" : "No repeater on this path has a known position", -1); return false; }
+  if (!any) { toast("Map", pv_sel >= 0 && !r.p[pv_sel].hops() ? "Heard straight from the sender: no line to draw" : "No line to draw: no repeater here has a known position", -1); return false; }
   pv_from = cur_page; pv_seen = false; pv_on = true;
   map_paths_changed();
   if (cur_page != P_MAP) showPage(P_MAP);
@@ -397,7 +407,7 @@ void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
     double x, y; map_px(V->node[order[j]].nx, V->node[order[j]].ny, x, y);
     bool far = x < -300 || y < -300 || x > 700 || y > 700; nx[j] = far ? -300 : (int)lround(x); ny[j] = far ? -300 : (int)lround(y);
     char t[4]; snprintf(t, sizeof(t), "%d", nth[order[j]]);
-    if (!far) draw_disc(L, oa.x1 + nx[j], oa.y1 + ny[j], r, pv_sel >= 0 ? C_BG : 0xFFFFFF, pv_sel >= 0 ? path_color(pv_sel) : EDGE, pv_sel >= 0 ? t : nullptr, C_TEXT);
+    if (!far) draw_disc(L, oa.x1 + nx[j], oa.y1 + ny[j], r, pv_sel >= 0 ? C_BG : amber ? C_TEXT : 0xFFFFFF, pv_sel >= 0 ? path_color(pv_sel) : EDGE, pv_sel >= 0 ? t : nullptr, C_TEXT);
     taken[nt++] = { nx[j] - r, ny[j] - r, nx[j] + r, ny[j] + r };
   }
   // the path's number on its line: on a stretch only it uses if there is one, the longest, clear of the dots. One path alone
@@ -437,7 +447,7 @@ void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
     taken[nt++] = { x - NUM_R, y - NUM_R, x + NUM_R, y + NUM_R };
   }
   // names beside the dots, never over each other; a name with no room is left out (the text below has it)
-  if (V->node[0].at == AT_SURE && pv_sel >= 0 && V->rec.p[pv_sel].hops()) {   // this radio's own dot, the last place of the line
+  if (V->node[0].at == AT_SURE) {   // this radio's own dot, where the lines end
     double x, y; map_px(V->node[0].nx, V->node[0].ny, x, y); int w, h; MSMapLook::labelSize("", "You", w, h);
     int at[4][2] = { { (int)x + 12, (int)y - h / 2 }, { (int)x - 12 - w, (int)y - h / 2 }, { (int)x - w / 2, (int)y + 12 }, { (int)x - w / 2, (int)y - 12 - h } };
     for (int c = 0; c < 4; c++) {

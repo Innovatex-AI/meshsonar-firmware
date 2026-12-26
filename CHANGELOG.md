@@ -5,6 +5,7 @@
   than the first copy, signal and the repeaters by name.
 - Touch a path to see it alone on the map, its repeaters numbered in order. "All paths" shows them together, each with its
   own color and number. Touch a line or a number to pick one.
+- Your own radio is the white dot named "You". A long path counts its middle ("4 more"); touch the text to read every name.
 - A dashed line means that a repeater is likely but not certain, because its ID is only one byte. A dotted line passes a
   repeater whose position is not known.
 - The same for messages you sent: the paths by which repeaters passed them on.

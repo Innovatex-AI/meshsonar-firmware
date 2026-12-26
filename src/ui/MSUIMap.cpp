@@ -515,7 +515,12 @@ static void map_layout() {
       if (mk.node >= 0) {
         int side = lv_obj_get_width(mk.o), lift = MSMapLook::headLift(node_role(M->nodes[mk.node].type), MSMapLook::scale());
         lv_obj_set_pos(mk.o, px - side / 2, py - lift - side / 2);
-      } else lv_obj_set_pos(mk.o, px - 15, py - 15);
+      } else {
+        lv_obj_set_pos(mk.o, px - 15, py - 15);
+        lv_obj_t* d = lv_obj_get_child(mk.o, 0); bool on_paths = paths_on();   // among paths a color is always a path: white with a dark edge
+        lv_obj_set_style_bg_color(d, on_paths ? C(MSTheme::AMBER == theme_id ? C_TEXT : 0xFFFFFF) : C(C_ACCENT), 0);
+        lv_obj_set_style_border_color(d, on_paths ? C(0x0A0E13) : C(C_TEXT), 0);
+      }
     }
   }
   if (m_pin) {

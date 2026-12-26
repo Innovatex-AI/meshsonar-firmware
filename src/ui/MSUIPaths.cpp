@@ -50,6 +50,13 @@ static uint8_t hop_where(const uint8_t* h, int sz, double& lat, double& lon) {
 }
 
 // ------------------------------------------------------------------ words
+// room for a long path's names. In PSRAM like everything big here: static arrays would take the internal memory Wi-Fi needs
+static const int WORDS = 1400;
+static char* words() {
+  static char* w = nullptr;
+  if (!w) w = (char*) heap_caps_calloc(1, WORDS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return w;
+}
 static void hops_text(const Path& p, char* out, size_t n) {
   int h = p.hops();
   if (!h) snprintf(out, n, "Direct"); else snprintf(out, n, "%d hop%s", h, h == 1 ? "" : "s");
@@ -109,7 +116,7 @@ void paths_list(lv_obj_t* c, const Rec& rec, bool sent, void (*close)()) {
     lv_obj_t* l = label(r, &ms_font_13, C_TEXT, t); lv_obj_set_flex_grow(l, 1); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     label(r, &ms_font_11, C_MUTED, LV_SYMBOL_RIGHT);
   }
-  static char v[1400];
+  char* v = words(); if (!v) return;
   for (int i = 0; i < rec.n; i++) {
     lv_obj_t* r = pl_row(c, i);
     number_dot(r, i, 20);
@@ -118,9 +125,9 @@ void paths_list(lv_obj_t* c, const Rec& rec, bool sent, void (*close)()) {
     auto line = [&](const lv_font_t* f, uint32_t col, const char* t) {
       lv_obj_t* l = label(m, f, col, t); lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     };
-    char h[16]; hops_text(rec.p[i], h, sizeof(h)); snprintf(v, sizeof(v), "Path %d · %s", i + 1, h); line(&ms_font_13, C_TEXT, v);
-    facts_text(rec, i, v, sizeof(v)); line(&ms_font_11, C_MUTED, v);
-    if (rec.p[i].hops()) { names_text(rec.p[i], v, sizeof(v)); line(&ms_font_11, C_TEXT, v); }
+    char h[16]; hops_text(rec.p[i], h, sizeof(h)); snprintf(v, WORDS, "Path %d · %s", i + 1, h); line(&ms_font_13, C_TEXT, v);
+    facts_text(rec, i, v, WORDS); line(&ms_font_11, C_MUTED, v);
+    if (rec.p[i].hops()) { names_text(rec.p[i], v, WORDS); line(&ms_font_11, C_TEXT, v); }
     if (rec.p[i].hops()) label(r, &ms_font_11, C_MUTED, LV_SYMBOL_RIGHT);
   }
 }
@@ -129,7 +136,12 @@ void paths_list(lv_obj_t* c, const Rec& rec, bool sent, void (*close)()) {
 static const int NODES = 100, SEGS = 260;
 struct PNode { float nx, ny; uint8_t at; uint8_t key[3], ksz; char name[34]; };
 struct PSeg { uint8_t a, b, path; bool likely, last, gap; };   // a < b, so that two paths over one stretch share its direction
-struct View { Rec rec; PNode node[NODES]; PSeg seg[SEGS]; uint8_t hop[MAX_PATHS][MAX_BYTES]; int nn, ns; };
+struct Ln { int x1, y1, x2, y2; };
+static const int THINGS = 2 * NODES + MAX_PATHS + 24;
+struct View {
+  Rec rec; PNode node[NODES]; PSeg seg[SEGS]; uint8_t hop[MAX_PATHS][MAX_BYTES]; int nn, ns;
+  Ln ln[SEGS]; bool ok[SEGS]; lv_area_t taken[THINGS]; int nx[NODES], ny[NODES];   // where things lie on the glass, while drawing
+};
 static View* V = nullptr;
 static bool pv_on = false, pv_sent = false; static int pv_sel = -1;
 static Page pv_from = P_COUNT; static bool pv_seen = false;
@@ -181,29 +193,30 @@ static int fit(bool look = false) {
 static int pv_less = 0, pv_kept = 0;   // lines given to the map; names before the counted middle
 static bool pv_full = false;   // a touch on the text: every name of a long path, to scroll
 static void say() {
-  static char v[1400]; char h[16]; int k = 0; v[0] = 0;
+  char* v = words(); if (!v) return;
+  char h[16]; int k = 0; v[0] = 0;
   int lh = lv_font_get_line_height(&ms_font_11), W = lv_obj_get_width(pv_panel) - 16, most = ((portrait() ? 5 : 4) - (pv_full ? 0 : pv_less)) * lh;
   lv_point_t t; auto measure = [&] { lv_text_get_size(&t, v, &ms_font_11, 0, 0, W, LV_TEXT_FLAG_NONE); };
   if (pv_sel >= 0) {
     const Path& p = V->rec.p[pv_sel];
-    hops_text(p, h, sizeof(h)); k = snprintf(v, sizeof(v), "%s · ", h);
-    facts_text(V->rec, pv_sel, v + k, sizeof(v) - k); k = strlen(v);
+    hops_text(p, h, sizeof(h)); k = snprintf(v, WORDS, "%s · ", h);
+    facts_text(V->rec, pv_sel, v + k, WORDS - k); k = strlen(v);
     if (p.hops()) {
-      k += snprintf(v + k, sizeof(v) - k, "\n"); if (pv_sent) k += snprintf(v + k, sizeof(v) - k, "You > ");
+      k += snprintf(v + k, WORDS - k, "\n"); if (pv_sent) k += snprintf(v + k, WORDS - k, "You > ");
       for (int keep = p.hops(); keep >= 0; keep--) {   // too long for the panel: the middle is counted, the last name always shows
-        names_text(p, v + k, sizeof(v) - k - 40, keep); pv_kept = keep; int e = strlen(v);
-        if (!pv_sent) snprintf(v + e, sizeof(v) - e, " > you");
+        names_text(p, v + k, WORDS - k - 40, keep); pv_kept = keep; int e = strlen(v);
+        if (!pv_sent) snprintf(v + e, WORDS - e, " > you");
         measure(); if (pv_full || t.y <= most) break;
       }
     }
-    else snprintf(v + k, sizeof(v) - k, "\nHeard straight from the sender");
+    else snprintf(v + k, WORDS - k, "\nHeard straight from the sender");
     bool line = false; for (int s = 0; s < V->ns && !line; s++) line = V->seg[s].path == pv_sel;
-    k = strlen(v); if (!line && p.hops()) snprintf(v + k, sizeof(v) - k, " · no line to draw");
+    k = strlen(v); if (!line && p.hops()) snprintf(v + k, WORDS - k, " · no line to draw");
   } else {
     int gone = 0; for (int i = 1; i < V->nn; i++) gone += !placed(i);
-    k = snprintf(v, sizeof(v), "%s%d paths, ", V->rec.more ? "Over " : "", V->rec.n);   // one line: the map needs the room
-    if (gone) snprintf(v + k, sizeof(v) - k, "%d repeater%s with no position", gone, gone == 1 ? "" : "s");
-    else snprintf(v + k, sizeof(v) - k, "heard %d times", copies(V->rec));
+    k = snprintf(v, WORDS, "%s%d paths, ", V->rec.more ? "Over " : "", V->rec.n);   // one line: the map needs the room
+    if (gone) snprintf(v + k, WORDS - k, "%d repeater%s with no position", gone, gone == 1 ? "" : "s");
+    else snprintf(v + k, WORDS - k, "heard %d times", copies(V->rec));
   }
   lbl_set(pv_text, v); measure();
   int th = t.y < most ? t.y : most; pv_h = th + 9;   // whole lines; more than that scrolls
@@ -321,7 +334,6 @@ void paths_loop() {
 }
 
 // ---- drawing
-struct Ln { int x1, y1, x2, y2; };
 static bool clip_line(double& x1, double& y1, double& x2, double& y2, double L, double Tp, double R, double B) {   // Liang-Barsky
   double t0 = 0, t1 = 1, dx = x2 - x1, dy = y2 - y1, p[4] = { -dx, dx, -dy, dy }, q[4] = { x1 - L, R - x1, y1 - Tp, B - y1 };
   for (int i = 0; i < 4; i++) {
@@ -387,7 +399,7 @@ static bool meets(const lv_area_t& a, const lv_area_t& b) { return a.x2 >= b.x1 
 void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
   if (!pv_on || !V) return;
   const uint32_t EDGE = theme_id == MSTheme::AMBER ? 0x000000 : 0x0A0E13;
-  static Ln ln[SEGS]; static bool ok[SEGS];
+  Ln* ln = V->ln; bool* ok = V->ok;
   for (int s = 0; s < V->ns; s++) ok[s] = shown(V->seg[s].path) && seg_line(s, ln[s]);
   const bool amber = theme_id == MSTheme::AMBER;
   auto width = [&](const PSeg& S) {
@@ -404,13 +416,13 @@ void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
   }
 
   // the repeaters: a dot; in one path alone its place in the order
-  static lv_area_t taken[2 * NODES + MAX_PATHS + 24]; int nt = map_things(taken, 20);
+  lv_area_t* taken = V->taken; int nt = map_things(taken, 20);
   int bottom = map_h() - pv_h - 2; bool used[NODES] = {}; int nth[NODES] = {}; int order[NODES], no = 0;
   for (int p = 0; p < V->rec.n; p++) if (shown(p)) for (int i = 0; i < V->rec.p[p].hops(); i++) {
     int k = V->hop[p][i]; if (k == 0xFF || !placed(k) || used[k]) continue;
     used[k] = true; nth[k] = i + 1; order[no++] = k;
   }
-  int pins = nt; static int nx[NODES], ny[NODES]; int r = pv_sel >= 0 ? 9 : 5;
+  int pins = nt; int *nx = V->nx, *ny = V->ny; int r = pv_sel >= 0 ? 9 : 5;
   for (int j = 0; j < no; j++) {
     double x, y; map_px(V->node[order[j]].nx, V->node[order[j]].ny, x, y);
     bool far = x < -300 || y < -300 || x > 700 || y > 700; nx[j] = far ? -300 : (int)lround(x); ny[j] = far ? -300 : (int)lround(y);
@@ -465,7 +477,7 @@ void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
       taken[nt++] = b; MSMapLook::drawLabel(L, oa.x1 + b.x1, oa.y1 + b.y1, "", "You", MSMapLook::ST_PLAIN); break;
     }
   }
-  for (int j = 0; j < no && nt < (int)(sizeof(taken) / sizeof(taken[0])); j++) {
+  for (int j = 0; j < no && nt < THINGS; j++) {
     char nh[4], nm[64]; MSMapLook::labelText(V->node[order[j]].key, V->node[order[j]].name, nh, sizeof(nh), nm, sizeof(nm));   // shortened as on the map
     if (!nm[0]) snprintf(nm, sizeof(nm), "%s", V->node[order[j]].name);
     int w, h; MSMapLook::labelSize("", nm, w, h);

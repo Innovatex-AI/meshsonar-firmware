@@ -509,18 +509,13 @@ static void map_layout() {
       else { double la, lo, a, b; if (!my_position(la, lo)) continue; ll_norm(la, lo, a, b); nx = a; ny = b; }
       int px, py; norm_to_px(nx, ny, px, py);
       bool on = px > -40 && py > -20 && px < W + 40 && py < H + 20;
-      if (mk.node >= 0 && paths_on()) on = false;
+      if (paths_on()) on = false;   // the paths draw their own dots, this radio's too
       if (!on) { lv_obj_add_flag(mk.o, LV_OBJ_FLAG_HIDDEN); if (mk.lbl) lv_obj_add_flag(mk.lbl, LV_OBJ_FLAG_HIDDEN); continue; }
       lv_obj_remove_flag(mk.o, LV_OBJ_FLAG_HIDDEN);
       if (mk.node >= 0) {
         int side = lv_obj_get_width(mk.o), lift = MSMapLook::headLift(node_role(M->nodes[mk.node].type), MSMapLook::scale());
         lv_obj_set_pos(mk.o, px - side / 2, py - lift - side / 2);
-      } else {
-        lv_obj_set_pos(mk.o, px - 15, py - 15);
-        lv_obj_t* d = lv_obj_get_child(mk.o, 0); bool on_paths = paths_on();   // among paths a color is always a path: white with a dark edge
-        lv_obj_set_style_bg_color(d, on_paths ? C(MSTheme::AMBER == theme_id ? C_TEXT : 0xFFFFFF) : C(C_ACCENT), 0);
-        lv_obj_set_style_border_color(d, on_paths ? C(0x0A0E13) : C(C_TEXT), 0);
-      }
+      } else lv_obj_set_pos(mk.o, px - 15, py - 15);
     }
   }
   if (m_pin) {

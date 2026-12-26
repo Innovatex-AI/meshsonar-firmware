@@ -373,25 +373,27 @@ static void bell_cb(lv_event_t* e) {
 // heard (which repeater, how many hops, SNR, RSSI, how long after sending).
 static lv_obj_t* d_sheet = nullptr;
 static void d_close() { if (d_sheet) { lv_obj_delete(d_sheet); d_sheet = nullptr; } }
-// name for a path hash (1-3 bytes of a public key); "?" when no contact matches, "(n match)" when several do
-static void hop_name(const uint8_t* h, int sz, char* out, size_t n) {
-  int hits = 0; char first[24] = "";
+// One hop of a path (its hash, 1-3 bytes of a public key) by name, on every page that shows a path: repeaters and rooms in
+// the contacts, then MeshSonar's repeater list, then any other contact. "(+n)" when n more have the same hash. No name
+// known: the ID and `note`.
+void hop_name(const uint8_t* h, int sz, char* out, size_t n, const char* note) {
+  char hex[8]; int k = 0; for (int i = 0; i < sz && i < 3; i++) k += snprintf(hex + k, sizeof(hex) - k, "%02X", h[i]);
+  auto say = [&](const char* name, int hits) { snprintf(out, n, hits > 1 ? "%s %s (+%d)" : "%s %s", hex, name, hits - 1); };
   // the iterator, not getContactByIdx(0..getNumContacts()): MeshCore keeps reserved slots in front of the real contacts, so
   // counting from 0 stopped short and the last contacts were never named (up to 2.4.7)
+  char rpt[33] = "", other[33] = ""; int nr = 0, no = 0;
   ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo c;
   while (it.hasNext(&the_mesh, c)) {
-    if (memcmp(c.id.pub_key, h, sz) != 0) continue;
-    if (!hits) strncpy(first, c.name, sizeof(first) - 1);
-    hits++;
+    if (memcmp(c.id.pub_key, h, sz) != 0 || !c.name[0]) continue;
+    if (c.type == ADV_TYPE_REPEATER || c.type == ADV_TYPE_ROOM) { if (!nr++) snprintf(rpt, sizeof(rpt), "%s", c.name); }
+    else if (!no++) snprintf(other, sizeof(other), "%s", c.name);
   }
-  char hex[8]; int k = 0; for (int i = 0; i < sz && i < 3; i++) k += snprintf(hex + k, sizeof(hex) - k, "%02X", h[i]);
-  if (!hits) {   // not a contact: MeshSonar's repeater list for the region (cached on the radio) often knows it
-    const MSMapNet::Rpt* rp = MSMapNet::rpts();
-    for (int i = 0; rp && i < MSMapNet::rptCount() && sz <= 4; i++) if (memcmp(rp[i].key, h, sz) == 0 && rp[i].name[0]) { snprintf(out, n, "%s %s", hex, rp[i].name); return; }
-    snprintf(out, n, "%s (not in your contacts)", hex);
-  }
-  else if (hits == 1) snprintf(out, n, "%s %s", hex, first);
-  else snprintf(out, n, "%s %s (+%d)", hex, first, hits - 1);
+  if (nr) { say(rpt, nr); return; }
+  const MSMapNet::Rpt* rp = MSMapNet::rpts(); const char* first = nullptr; int nl = 0;
+  for (int i = 0; rp && i < MSMapNet::rptCount() && sz <= 4; i++) if (memcmp(rp[i].key, h, sz) == 0 && rp[i].name[0] && !nl++) first = rp[i].name;
+  if (nl) { say(first, nl); return; }
+  if (no) { say(other, no); return; }
+  snprintf(out, n, "%s%s%s", hex, note[0] ? " " : "", note);
 }
 static void d_row(lv_obj_t* c, const char* k, const char* v, uint32_t col = C_TEXT) {
   lv_obj_t* r = box(c, LV_PCT(100), LV_SIZE_CONTENT, NONE);
@@ -405,8 +407,8 @@ static void d_when(char* out, size_t n, uint32_t t) {
 }
 static void d_path(char* out, size_t n, uint8_t path_len, const uint8_t* path, bool incoming) {
   int cnt = path_len & 63, sz = (path_len >> 6) + 1, k = 0; out[0] = 0;
-  for (int i = 0; i < cnt && k < (int)n - 40; i++) {
-    char nm[40]; hop_name(&path[i * sz], sz, nm, sizeof(nm));
+  for (int i = 0; i < cnt && k < (int)n - 80; i++) {
+    char nm[56]; hop_name(&path[i * sz], sz, nm, sizeof(nm));
     k += snprintf(out + k, n - k, "%s%s", i ? "\n> " : "", nm);
   }
   if (incoming && cnt) snprintf(out + k, n - k, "\n> this radio");
@@ -434,7 +436,7 @@ static void show_details(const MSMessage* m) {
   lv_obj_set_scroll_dir(c, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(c, LV_SCROLLBAR_MODE_AUTO);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  char v[400], w[48];
+  static char v[1400]; char w[48];   // a long path: 24 repeaters with full names
   lv_obj_t* tx = label(c, &ms_font_13, C_TEXT, m->text);
   lv_obj_set_width(tx, LV_PCT(100)); lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
   d_when(w, sizeof(w), msWhen(m));
@@ -468,8 +470,8 @@ static void show_details(const MSMessage* m) {
           d_row(c, "Scope (now)", MSScopes::describe(sm, nm, sb, sizeof(sb))); } }
       if (x && x->nrep) {
         int k = 0, nr = x->nrep < MSX_REPS ? x->nrep : MSX_REPS;
-        for (int i = 0; i < nr && k < (int)sizeof(v) - 80; i++) {
-          const MSRepeat& r = x->rep[i]; char nm[40];
+        for (int i = 0; i < nr && k < (int)sizeof(v) - 120; i++) {
+          const MSRepeat& r = x->rep[i]; char nm[56];
           if (r.hops) hop_name(r.hop, r.hsz, nm, sizeof(nm)); else snprintf(nm, sizeof(nm), "no path");
           k += snprintf(v + k, sizeof(v) - k, "%s%s\n   %d repeater%s · SNR %+.1f · %d dBm · +%.1f s", i ? "\n" : "", nm, r.hops, r.hops == 1 ? "" : "s",
                         r.snr4 / 4.0f, r.rssi, r.dt100 / 10.0f);

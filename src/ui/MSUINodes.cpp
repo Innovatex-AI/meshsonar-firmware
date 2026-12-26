@@ -837,10 +837,14 @@ static int fmt_lpp(char* buf, size_t n, const uint8_t* d, int len) {
   return o;
 }
 
-static const char* repeater_name_by_hash(uint8_t h) {
-  ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo x;
-  while (it.hasNext(&the_mesh, x)) if (x.id.pub_key[0] == h && x.type == ADV_TYPE_REPEATER) { ContactInfo* k = the_mesh.lookupContactByPubKey(x.id.pub_key, 32); return k ? k->name : ""; }
-  return "";
+// hop i of a trace out and back: the answer has 1 byte of each key, the stored path may have 2 or 3 to tell repeaters apart
+static void trace_hop(const ContactInfo* c, const UITask::TraceResult& tr, int i, char* out, size_t n) {
+  if (c) {
+    int hops = path_hops(*c), sz = path_sz(*c), j = i <= tr.len / 2 ? i : tr.len - 1 - i;
+    const uint8_t* h = j < hops ? &c->out_path[j * sz] : c->type == ADV_TYPE_REPEATER && j == hops ? c->id.pub_key : nullptr;
+    if (h && h[0] == tr.hashes[i]) { hop_name(h, sz, out, n, ""); return; }
+  }
+  hop_name(&tr.hashes[i], 1, out, n, "");
 }
 
 static bool render_result(char* buf, size_t n, bool* more) {
@@ -886,8 +890,10 @@ static bool render_result(char* buf, size_t n, bool* more) {
       bool to_last = c && c->type != ADV_TYPE_REPEATER;
       if (tr.at_ms && tr.len) {
         int o = snprintf(buf, n, "Trace%s, %d hop%s out and back · %.1f s\nYou", to_last ? " to the last repeater" : "", tr.len, tr.len == 1 ? "" : "s", (tr.at_ms - tr.started_ms) / 1000.0f);
-        for (int i = 0; i < tr.len && o < (int)n - 60; i++)
-          o += snprintf(buf + o, n - o, "\n  %+5.1f dB -> %02X %s", tr.snrs[i] / 4.0f, tr.hashes[i], repeater_name_by_hash(tr.hashes[i]));
+        for (int i = 0; i < tr.len && o < (int)n - 100; i++) {
+          char nm[56]; trace_hop(c, tr, i, nm, sizeof(nm));
+          o += snprintf(buf + o, n - o, "\n  %+5.1f dB -> %s", tr.snrs[i] / 4.0f, nm);
+        }
         snprintf(buf + o, n - o, "\n  %+5.1f dB -> You", tr.snrs[tr.len] / 4.0f);
       } else if (T->traceWaiting()) {
         snprintf(buf, n, "Trace sent (%d hop%s out and back), waiting... %d s", tr.sent_len, tr.sent_len == 1 ? "" : "s", (int)((tr.timeout_ms - (millis() - tr.started_ms) + 999) / 1000));
@@ -982,16 +988,16 @@ void refresh_contact() {
   lv_obj_set_style_text_color(cd_sub, C(admin ? C_ACCENT : stale ? C_BEACON : type_area(c->type)), 0);
 
   // facts: last heard, hops and path, distance and bearing, position, key
-  char facts[420], age[12], path[140];
+  static char facts[1700], path[1400]; char age[12];
   fmt_age(age, sizeof(age), c->lastmod);
   int hops = path_hops(*c), sz = path_sz(*c);
   if (hops < 0) snprintf(path, sizeof(path), "no path yet: messages go by flood");
   else if (hops == 0) snprintf(path, sizeof(path), "direct");
   else {
     int o = snprintf(path, sizeof(path), "via %d repeater%s:", hops, hops == 1 ? "" : "s");
-    for (int i = 0; i < hops && o < (int)sizeof(path) - 10; i++) {
-      o += snprintf(path + o, sizeof(path) - o, " ");
-      for (int b = 0; b < sz; b++) o += snprintf(path + o, sizeof(path) - o, "%02X", c->out_path[i * sz + b]);
+    for (int i = 0; i < hops && o < (int)sizeof(path) - 80; i++) {   // by name, as on a message's Details
+      char nm[56]; hop_name(&c->out_path[i * sz], sz, nm, sizeof(nm));
+      o += snprintf(path + o, sizeof(path) - o, "\n> %s", nm);
     }
   }
   char pos[96] = "No position shared";
@@ -1087,11 +1093,11 @@ void refresh_contact() {
   }
 
   // answer card
-  static char* buf = nullptr;   // 1.2 KB: PSRAM, not the loop task's stack
-  if (!buf) buf = (char*) heap_caps_malloc(1200, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  static char* buf = nullptr;   // 3 KB (a trace over many hops, by name): PSRAM, not the loop task's stack
+  if (!buf) buf = (char*) heap_caps_malloc(3000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!buf) return;
   bool more = false;
-  bool any = render_result(buf, 1200, &more);
+  bool any = render_result(buf, 3000, &more);
   if (any) {
     set_text(cd_res_lbl, buf);
     lv_obj_remove_flag(cd_res, LV_OBJ_FLAG_HIDDEN);
@@ -1281,11 +1287,11 @@ void refresh_discover() {
   // trace started here for a node that is not a contact
   const UITask::TraceResult& tr = T->lastTrace();
   if (dv_trace_mine && tr.started_ms && memcmp(tr.key, dv_trace_prefix, 6) == 0) {
-    char t[96];
-    if (tr.at_ms && tr.len) snprintf(t, sizeof(t), "Trace %02X%02X: it heard us %+.1f dB, we heard it back %+.1f dB", dv_trace_prefix[0], dv_trace_prefix[1], tr.snrs[0] / 4.0f, tr.snrs[tr.len] / 4.0f);
-    else if (T->traceWaiting()) snprintf(t, sizeof(t), "Trace %02X%02X: waiting...", dv_trace_prefix[0], dv_trace_prefix[1]);
-    else snprintf(t, sizeof(t), "Trace %02X%02X: no answer", dv_trace_prefix[0], dv_trace_prefix[1]);
-    lv_obj_t* l = label(dv_list, &ms_font_11, C_ACCENT, t); lv_obj_set_style_pad_all(l, 6, 0);
+    char t[140], nm[56]; hop_name(dv_trace_prefix, 3, nm, sizeof(nm), "");
+    if (tr.at_ms && tr.len) snprintf(t, sizeof(t), "Trace to %s: it heard us %+.1f dB, we heard it back %+.1f dB", nm, tr.snrs[0] / 4.0f, tr.snrs[tr.len] / 4.0f);
+    else if (T->traceWaiting()) snprintf(t, sizeof(t), "Trace to %s: waiting...", nm);
+    else snprintf(t, sizeof(t), "Trace to %s: no answer", nm);
+    lv_obj_t* l = label(dv_list, &ms_font_11, C_ACCENT, t); lv_obj_set_width(l, SW); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 6, 0);
   }
 
   for (int i = 0; i < n; i++) {

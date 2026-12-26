@@ -39,8 +39,7 @@ TEXT_SYM=$TEXT,0x2022                            # + LV_SYMBOL_BULLET
 
 cat > "$work/lucide.py" <<'PY'
 import json, re, sys
-# LVGL 9.2 LV_SYMBOL_* codepoint -> Lucide icon. Not mapped (stay FontAwesome via the Montserrat fallback):
-# 0xF7C2 SD_CARD (Lucide has no SD card).
+# LVGL 9.2 LV_SYMBOL_* codepoint -> Lucide icon. Not mapped, so not drawn: 0xF7C2 SD_CARD (Lucide has no SD card).
 LV = {0xF001:"music",0xF008:"video",0xF00B:"list",0xF00C:"check",0xF00D:"x",0xF011:"power",0xF013:"settings",
   0xF015:"house",0xF019:"download",0xF01C:"hard-drive",0xF021:"refresh-cw",0xF026:"volume-x",0xF027:"volume-1",
   0xF028:"volume-2",0xF03E:"image",0xF043:"droplet",0xF048:"skip-back",0xF04B:"play",0xF04C:"pause",0xF04D:"square",
@@ -130,17 +129,36 @@ icon_font() {  # name size set
 }
 
 # scale 12 / 14 / 16 / 20; the _l (Large text) set is one step up
-text_font ms_font_11    12 Montserrat-Medium.ttf   lv_font_montserrat_12 1
-text_font ms_font_11_l  14 Montserrat-Medium.ttf   lv_font_montserrat_14
-text_font ms_font_13    14 Montserrat-Medium.ttf   lv_font_montserrat_14 1
-text_font ms_font_13_l  16 Montserrat-Medium.ttf   lv_font_montserrat_16
-text_font ms_font_15b   16 Montserrat-SemiBold.ttf lv_font_montserrat_16 1
-text_font ms_font_15b_l 20 Montserrat-SemiBold.ttf lv_font_montserrat_22
-text_font ms_font_22c   20 Montserrat-SemiBold.ttf lv_font_montserrat_22
+text_font ms_font_11    12 Montserrat-Medium.ttf   ms_latin_12 1
+text_font ms_font_11_l  14 Montserrat-Medium.ttf   ms_latin_14
+text_font ms_font_13    14 Montserrat-Medium.ttf   ms_latin_14 1
+text_font ms_font_13_l  16 Montserrat-Medium.ttf   ms_latin_16
+text_font ms_font_15b   16 Montserrat-SemiBold.ttf ms_latin_16b 1
+text_font ms_font_15b_l 20 Montserrat-SemiBold.ttf ms_latin_20
+text_font ms_font_22c   20 Montserrat-SemiBold.ttf ms_latin_20
+# Letters beyond ASCII (accents, curly quotes, currency, arrows, signs), 2 bpp, behind the text fonts at the same sizes
+MORE=0xA1-0x17F,0x192,0x218-0x21B,0x2010-0x2015,0x2018-0x201E,0x2020-0x2021,0x2030,0x2032-0x2033,0x2039-0x203A,0x20AC,0x2116,0x2122,0x2190-0x2193,0x2212,0x221E,0x2248,0x2260,0x2264-0x2265
+for f in "12 Medium" "14 Medium" "16 Medium" "16 SemiBold" "20 SemiBold"; do
+  set -- $f; name=ms_latin_$1; [[ $1$2 == 16SemiBold ]] && name=ms_latin_16b
+  "${conv[@]}" --no-compress --bpp 2 --size "$1" --font "$src/Montserrat-$2.ttf" -r "$MORE" --format lvgl \
+    --lv-include lvgl.h --lv-fallback ms_emoji -o "$work/$name.c" --lv-font-name "$name" >/dev/null
+  finish "$work/$name.c" "$name"
+done
+# every emoji of Noto Emoji (one colour), one size for all text; what only changes the emoji before it has no picture
+# (src/ui/MSEmoji.cpp)
+emoji="$repo/assets/fonts/NotoEmoji-wght.ttf"
+"${conv[@]}" --no-compress --bpp 2 --size 15 --font "$emoji" -r "$(cat "$repo/tools/emoji-codepoints.txt")" --format lvgl \
+  --lv-include lvgl.h -o "$work/ms_emoji_set.c" --lv-font-name ms_emoji_set >/dev/null
+perl -pi -e "s#\Q$repo/\E##g" "$work/ms_emoji_set.c"
+finish "$work/ms_emoji_set.c" ms_emoji_set
 # big clock: digits and colon only, as before; 44 px keeps "00:00" about as wide as the old 52 px condensed face
 "${conv[@]}" --no-compress --bpp 4 --size 44 --font "$src/Montserrat-SemiBold.ttf" -r 0x20,0x30-0x3A --format lvgl \
   --lv-include lvgl.h -o "$work/ms_font_52c.c" --lv-font-name ms_font_52c >/dev/null
 finish "$work/ms_font_52c.c" ms_font_52c
+# the lock screen's clock, held sideways
+"${conv[@]}" --no-compress --bpp 4 --size 64 --font "$src/Montserrat-SemiBold.ttf" -r 0x2D,0x30-0x3A --format lvgl \
+  --lv-include lvgl.h -o "$work/ms_font_64c.c" --lv-font-name ms_font_64c >/dev/null
+finish "$work/ms_font_64c.c" ms_font_64c
 icon_font ms_icons_14 14 icons14
 icon_font ms_icons_22 22 icons22
 # Map names (Map look, Dec 11 2026; the website's Style tab and the apps): IBM Plex Sans SemiBold and Plex Mono Medium (OFL,

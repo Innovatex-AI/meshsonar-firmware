@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.4.11: a lock screen worth looking at, and every emoji
+- New lock screen: a big clock, your direct messages, your three newest channels, Drive with start and stop, Discover,
+  position and radio, each with its figures. Touch one to open it. Hold one to put something else there.
+  Drive starts and stops with two touches, so a brush in a pocket does neither. After a touch lit the screen, Start
+  drive on the map and in the quick panel wants two as well.
+- After a touch lit the screen, the first Send asks for a second touch, unless you typed the message or pressed the button.
+  In a test of 1,000 dark screens touched like in a pocket, 53 messages went out instead of 251.
+- With "Button only", a message that lights the screen no longer lets touches through before you press the button.
+- A new message lights the lock screen and shows on its item. It used to jump to the last page with a banner over it. The
+  button lights it too, and a second press goes back.
+- Tiles or a list: Settings > Screen > Lock screen. "Messages on the lock screen" hides names and texts and keeps the counts.
+- A touch on the clock at the top of any page opens the same screen.
+- Every emoji shows: 1,406 instead of 55. Accented letters, curly quotes and signs like € and → show too, in messages, names
+  and channel names.
+- An emoji reaction from another app shows under the message it belongs to. It used to show as text like "r:eb83:02".
+- Quick messages start with 34 emoji.
+- A chat with new messages opens with the line "2 new" at the top and the new messages under it. With one new message, the
+  line used to be the last thing on the screen and the message was below the edge.
+- The Drive item says that it waits for GPS, or that the fix is lost, instead of "0 of 0".
+- An open list or question closes when the screen goes dark, so a touch in a pocket cannot answer it. Esc on a keyboard
+  closes a list.
+- Drive settings: a long time or distance of the last drive is no longer cut off, in normal and large text.
+- Time zones for Manitoba, Alberta with the Northwest Territories, and British Columbia with Yukon, which no longer change
+  their clocks. The list opens with the time in each zone. A zone you chose before stays as it is.
+- A backup of the settings also keeps the wake setting, the 24-hour clock, the units and the lock screen.
+
 ## 2.4.10: the drive count fits
 - In a drive with unread messages, or with new repeaters found, the drive count in the top bar was cut off. It now shows
   as much as fits: "DRIVE 12/40", then "12/40", then the mark alone.

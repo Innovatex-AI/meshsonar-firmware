@@ -1,6 +1,7 @@
 // MeshSonar touch UI (LVGL 9). Screens follow the MeshSonar Firmware mockups. Works in all four orientations:
 // LVGL rotates the frame in software and maps touches through the same rotation, so touch always follows the UI.
 #include "MSUIPriv.h"
+#include "MSReact.h"
 #include "MSPresence.h"
 #include "MSUnits.h"
 #include "MSIcons.h"
@@ -279,7 +280,7 @@ lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_eve
     pressable(t);
     lv_obj_add_flag(t, LV_OBJ_FLAG_USER_1);
     if (cb) lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, ud);
-    lv_obj_t* ic = label(t, icon_font ? icon_font : &lv_font_montserrat_22, icon_color, icon);
+    lv_obj_t* ic = label(t, icon_font ? icon_font : &ms_font_22c, icon_color, icon);
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 8, 0);
     lv_obj_t* nm = label(t, &ms_font_13, C_TEXT, name);
     lv_obj_align(nm, LV_ALIGN_LEFT_MID, 42, 0);
@@ -302,7 +303,7 @@ lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_eve
   const lv_font_t* f = &ms_font_13;
   if (text_w(name, f) > room) f = &ms_font_11;
   bool two = text_w(name, f) > room;
-  lv_obj_t* ic = label(t, icon_font ? icon_font : &lv_font_montserrat_22, icon_color, icon);
+  lv_obj_t* ic = label(t, icon_font ? icon_font : &ms_font_22c, icon_color, icon);
   int ih = lv_font_get_line_height(&ms_icons_22);
   lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, two ? 0 : 3);
   lv_obj_t* nm = label(t, f, C_TEXT, name);
@@ -441,6 +442,34 @@ static void saver_show() {
   ss_bright = D->getBrightness();
   D->setBrightness(ss_bright && ss_bright < 24 ? ss_bright : 24);
 }
+bool saver_dim() { return ss_on; }
+// a touch on the dimmed lock screen lights it and counts as a touch there (a tile opens, beside the tiles: back)
+static bool first_touch = false;
+// A pocket lights the screen by touch and goes on touching. Until something shows that a person is there (the button, a
+// key, four letters typed at a person's pace, or one message or drive confirmed), the first Send and Start drive ask for
+// a second touch within 4 s. Asleep again, it starts over. The lock screen's own Start and Stop always ask.
+static bool person = true; static uint32_t drive_ask = 0;
+static void person_typing() {
+  static uint32_t last = 0; static int n = 0; uint32_t now = millis();
+  n = now - last < 1000 ? n + 1 : 0; last = now;
+  if (n >= 3) person = true;
+}
+bool send_confirm(uint32_t what, const char* touch) {   // what: the button or contact touched, so that the second touch is on the same one
+  static uint32_t until = 0, on = 0;
+  if (person || (until && (int32_t)(until - millis()) > 0 && on == what)) { until = 0; person = true; return true; }
+  until = (millis() + 4000) | 1; on = what; toast("Send it?", touch, -1);
+  return false;
+}
+bool drive_asking() { if (drive_ask && (int32_t)(drive_ask - millis()) <= 0) drive_ask = 0; return drive_ask; }
+bool drive_confirm(bool always) {
+  if ((person && !always) || drive_asking()) { drive_ask = 0; person = true; return true; }
+  drive_ask = (millis() + 4000) | 1;
+  return false;
+}
+void person_sure() { person = true; }
+bool touch_waits() { return wake_button_only && !person; }   // for the button
+bool saver_first_touch() { return first_touch; }
+static void saver_light(bool by_touch) { first_touch = by_touch; ss_on = false; screen_off = false; last_activity = millis(); D->setBrightness(ss_bright ? ss_bright : 192); refresh_home(); }
 static void saver_hide() {
   if (!ss_on) return;
   ss_on = false;
@@ -459,14 +488,18 @@ static void wake() {
   }
 }
 
+static void questions_close();
 static void sleep_screen(bool force_off = false) {
-  screen_off = true;
+  questions_close();
+  screen_off = true; person = false;
   lock_on_sleep();
   if (screensaver_on && !force_off && !calibrating) { saver_show(); return; }   // stays at full CPU speed while it draws
   D->turnOff();
   setCpuFrequencyMhz(80);   // MeshCore's normal V4 speed; the UI is idle
 }
 void ui_wake() { wake(); }
+// a message or the button: the dimmed lock screen lights up and stays, to read it and to touch what is on it. With a PIN: the PIN.
+void ui_light() { if (ss_on && !lock_active()) saver_light(false); else wake(); }
 void ui_sleep() { sleep_screen(true); }
 
 // ------------------------------------------------------------------ LVGL glue
@@ -538,9 +571,15 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
                     down ? "down" : "up", x, y, irq, TOUCH.stuck(), r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]);
     }
   }
+  if (down && wake_button_only && !person && !screen_off) {   // Button only, lit by a message: touches still wait for the button
+    if (!wake_swallow) { if (cur_page == P_HOME) home_wake_hint(); else toast("Locked", "Press the button first", -1); }
+    wake_swallow = true; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return;
+  }
   if (down) {
     last_touch_ms = millis();
     bool was_off = screen_off;
+    if (!finger_down && !was_off) first_touch = false;   // a new contact
+    if (was_off && ss_on && !wake_button_only && !lock_active()) { saver_light(true); was_off = false; }
     if (!was_off || !wake_button_only) { wake(); last_person_ms = millis() | 1; }   // Button only: a brush over a dark screen or the dim clock does nothing
     // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
     // held past one read pressed whatever was under it once the screen lit)
@@ -597,6 +636,7 @@ void showPage(Page p) {
   show_page(p, true);
 }
 
+static void toast_drop_shown();
 static void show_page(Page p, bool push) {
   if (p >= 0 && p < P_COUNT) { static char bc[24]; snprintf(bc, sizeof(bc), "page %s", page_name(p)); MSBoard::breadcrumb(bc); }
   if (p < 0 || p >= P_COUNT || !pages[p]) return;
@@ -620,6 +660,7 @@ static void show_page(Page p, bool push) {
     lv_obj_set_style_bg_opa(nav_btn[i], on ? LV_OPA_20 : LV_OPA_TRANSP, 0);
   }
   cur_page = p;
+  if (p == P_HOME) toast_drop_shown();
   release_pages();
   refresh_page(p, true);
   // the first pass over fresh Settings rows left a long value on top of its name until the next refresh: do that one now
@@ -753,6 +794,12 @@ static void toast_cb(lv_event_t* e) {
   if (toast_kind >= 0) open_thread(toast_kind, toast_key, toast_name);
 }
 
+// the lock screen opens while a banner is up for a chat it shows itself: the banner would only cover the clock
+static void toast_drop_shown() {
+  if (!toast_obj || !toast_until || toast_kind < 0 || !home_shows(toast_kind, toast_key)) return;
+  lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); toast_until = 0;
+}
+
 void toast(const char* title, const char* text, int kind, const uint8_t* key, const char* name) {
   if (!toast_obj) {
     toast_obj = box(lv_layer_top(), 300, 48, C_SURF_HST, 10);
@@ -790,8 +837,12 @@ void onIncoming(const MSMessage* m) {
   notify_event(ck0 == 1 ? (mention ? NE_MENTION : NE_CHANNEL) : NE_DM);
   if (ck0 == 1 && !channel_banners && !mention) return;
   if (screen_off && notify_quiet_now()) return;               // quiet hours: a dark screen stays dark
-  wake();
+  ui_light();
   if (lock_active()) { toast("New message", "Unlock to read it", -1); return; }
+  if (cur_page == P_HOME) {
+    if (home_shows(ck0, m->key)) { refresh_home(); return; }      // a banner would only cover the clock and say it again
+    if (!lock_text) { toast("New message", "", -1); return; }
+  }
   // no banner for the conversation that is open on screen
   extern bool thread_is_open(int kind, const uint8_t* key);
   int ck = (m->kind == MK_CH_IN) ? 1 : 0;
@@ -799,7 +850,8 @@ void onIncoming(const MSMessage* m) {
   char title[64];
   if (ck == 1) snprintf(title, sizeof(title), "%s · %s", m->peer, m->sender[0] ? m->sender : "?");
   else snprintf(title, sizeof(title), "%s", m->peer);
-  toast(title, m->text, ck, m->key, m->peer);
+  char rb[48];
+  toast(title, MSReact::shown(m->text, rb, sizeof(rb)), ck, m->key, m->peer);
 }
 
 // ------------------------------------------------------------------ status bar and nav
@@ -826,6 +878,8 @@ static void build_chrome() {
   lv_obj_set_style_border_width(sb, 1, 0);
   status_time = label(sb, &ms_font_11, C_TEXT, "--:--");
   lv_obj_align(status_time, LV_ALIGN_LEFT_MID, 6, 0);
+  lv_obj_add_flag(status_time, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(status_time, 6);   // the clock opens Home
+  lv_obj_add_event_cb(status_time, [](lv_event_t*) { showPage(P_HOME); }, LV_EVENT_CLICKED, nullptr);
   // what changed while you were not looking: unread messages, newly heard repeaters, a drive in progress
   lv_obj_t* mid = box(sb, SW - 150, 18, NONE);
   lv_obj_set_pos(mid, 44, 0);
@@ -1015,12 +1069,19 @@ static void (*k_done)(const char*) = nullptr;
 // 30 days to 2026-11-28; bot commands left out). {hops} and {snr} fill in from the last message heard in this chat,
 // {near} from the nearest town to your position; a phrase whose value is not known is not offered.
 struct QuickMsg { const char* text; uint8_t group; bool chip; };
-enum { QG_ACK, QG_YES, QG_HELLO, QG_SIGNAL, QG_ASK, QG_STATUS, QG_COUNT };
-static const char* QG_NAMES[QG_COUNT] = { "Test and copy", "Yes, no, thanks", "Hello", "Signal report", "Questions", "Status" };
+enum { QG_EMOJI, QG_ACK, QG_YES, QG_HELLO, QG_SIGNAL, QG_ASK, QG_STATUS, QG_COUNT };
+static const char* QG_NAMES[QG_COUNT] = { "Emoji", "Test and copy", "Yes, no, thanks", "Hello", "Signal report", "Questions", "Status" };
 static const QuickMsg QUICK[] = {
   { "Test", QG_ACK, true }, { "Copy", QG_ACK, true }, { "Ack", QG_ACK, true }, { "Received", QG_ACK, false },
   { "Testing, anyone copy?", QG_ACK, false }, { "Loud and clear", QG_ACK, false }, { "Roger", QG_ACK, false }, { "Ping", QG_ACK, false },
-  { "\xF0\x9F\x91\x8D", QG_YES, true }, { "\xF0\x9F\x91\x8B", QG_HELLO, true }, { "\xF0\x9F\x98\x82", QG_YES, false },
+  { "👍", QG_EMOJI, true }, { "👋", QG_EMOJI, true }, { "😂", QG_EMOJI, true }, { "❤️", QG_EMOJI, false }, { "😀", QG_EMOJI,
+  false }, { "😊", QG_EMOJI, false }, { "😉", QG_EMOJI, false }, { "😎", QG_EMOJI, false }, { "🤔", QG_EMOJI, false }, {
+  "😢", QG_EMOJI, false }, { "😡", QG_EMOJI, false }, { "😮", QG_EMOJI, false }, { "🙏", QG_EMOJI, false }, { "👏", QG_EMOJI,
+  false }, { "👌", QG_EMOJI, false }, { "💪", QG_EMOJI, false }, { "🎉", QG_EMOJI, false }, { "🔥", QG_EMOJI, false }, {
+  "⭐", QG_EMOJI, false }, { "✅", QG_EMOJI, false }, { "❌", QG_EMOJI, false }, { "⚠️", QG_EMOJI, false }, { "📡",
+  QG_EMOJI, false }, { "📻", QG_EMOJI, false }, { "🔋", QG_EMOJI, false }, { "🚗", QG_EMOJI, false }, { "🏠", QG_EMOJI,
+  false }, { "📍", QG_EMOJI, false }, { "☀️", QG_EMOJI, false }, { "🌧️", QG_EMOJI, false }, { "❄️", QG_EMOJI, false }, {
+  "⚡", QG_EMOJI, false }, { "🇺🇸", QG_EMOJI, false }, { "🇨🇦", QG_EMOJI, false },
   { "Yes", QG_YES, true }, { "No", QG_YES, true }, { "OK", QG_YES, true }, { "Thanks!", QG_YES, true }, { "Yep", QG_YES, false },
   { "Thank you", QG_YES, false }, { "Nice", QG_YES, false }, { "lol", QG_YES, false },
   { "Hello", QG_HELLO, true }, { "Good morning", QG_HELLO, true }, { "Hi", QG_HELLO, false }, { "Morning all", QG_HELLO, false },
@@ -1139,6 +1200,7 @@ static void compose_send() {
     if (k_done) k_done(buf);
     return;
   }
+  if (txt && *txt && !send_confirm(1, "Touch Send again")) return;
   if (txt && *txt && !thread_send_text(txt)) {
     // refused at once (the contact or channel is gone, or the radio's queue is full): keep the text, say so
     toast("Not sent", "Your radio could not take it. The text is kept: try Send again.", -1);
@@ -1170,7 +1232,7 @@ static void kb_cb(lv_event_t* e) {
   // Messages are sent only with Send at the top; a password or name prompt is one line, so its new-line key is Join / OK.
   if (code == LV_EVENT_READY) { if (k_mode != 0) compose_send(); }
   else if (code == LV_EVENT_CANCEL) compose_close();
-  else if (code == LV_EVENT_VALUE_CHANGED) { last_activity = millis(); auto_shift(); }
+  else if (code == LV_EVENT_VALUE_CHANGED) { last_activity = millis(); person_typing(); auto_shift(); }
 }
 
 static void quick_panel_show(bool on);
@@ -1181,7 +1243,8 @@ static void quick_cb(lv_event_t* e) {
   char q[64];
   if (!quick_expand(QUICK[i].text, q, sizeof(q))) return;
   const char* cur = lv_textarea_get_text(k_ta);
-  if (cur && *cur && cur[strlen(cur) - 1] != ' ') lv_textarea_add_char(k_ta, ' ');
+  bool row = QUICK[i].group == QG_EMOJI && cur && *cur && (cur[strlen(cur) - 1] & 0x80);   // emoji after emoji: no space
+  if (cur && *cur && cur[strlen(cur) - 1] != ' ' && !row) lv_textarea_add_char(k_ta, ' ');
   lv_textarea_add_text(k_ta, q);
   quick_panel_show(false);
   if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { compose_send(); return; }
@@ -1215,8 +1278,8 @@ static void quick_fill() {
       // sized to the phrase (a fixed grid wrapped and clipped the longer ones), at least a comfortable tap width
       lv_obj_t* b = button(list, LV_SIZE_CONTENT, 32, C_SURF_HI, C_TEXT, q, quick_cb, (void*)(intptr_t)i);
       lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
-      lv_obj_set_style_min_width(b, bw / 2, 0);
-      lv_obj_set_style_pad_hor(b, 12, 0);
+      lv_obj_set_style_min_width(b, g == QG_EMOJI ? 42 : bw / 2, 0);
+      lv_obj_set_style_pad_hor(b, g == QG_EMOJI ? 4 : 12, 0);
     }
   }
 }
@@ -1362,18 +1425,18 @@ void pickList(const char* title, const char* const* rows, int n, int current, vo
   lv_obj_t* hb = button(pk_ov, 44, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { if (!dialog_locked()) pick_close(-1); }, nullptr);
   lv_obj_set_pos(hb, 4, 3);
   lv_obj_t* t = label(pk_ov, &ms_font_15b, C_TEXT, title);
-  lv_obj_set_width(t, SW - 60); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(t, DW - 60); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
   lv_obj_set_pos(t, 54, 8);
-  lv_obj_t* list = scroll_list(pk_ov, SW, SH - 38);
+  lv_obj_t* list = scroll_list(pk_ov, DW, SH - 38);
   lv_obj_set_pos(list, 0, 38);
   lv_obj_set_style_pad_all(list, 6, 0);
   lv_obj_set_style_pad_row(list, 4, 0);
   for (int i = 0; i < n; i++) {
-    lv_obj_t* r = card(list, SW - 12, 38);
+    lv_obj_t* r = card(list, DW - 12, 38);
     pressable(r);
     lv_obj_add_event_cb(r, [](lv_event_t* e) { if (!dialog_locked()) pick_close((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* l = label(r, &ms_font_13, i == current ? C_ACCENT : C_TEXT, i == current ? (String(LV_SYMBOL_OK "  ") + rows[i]).c_str() : rows[i]);
-    lv_obj_set_width(l, SW - 32); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(l, DW - 32); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
   }
   corner_reach(pk_ov, hb);
@@ -1390,6 +1453,13 @@ static void hold_close() {
   if (hd_ov) { lv_obj_delete(hd_ov); hd_ov = nullptr; }
   hd_fill = hd_btn = nullptr;
 }
+// The screen goes dark: an open list, question or hold-to-confirm closes unanswered, so the touch that lights it cannot answer.
+static void questions_close() {
+  if (yn_ov && !yn_until) yn_close(false);   // one with its own time limit (an app that asks) waits for that
+  if (pk_ov) pick_close(-1);
+  if (hd_ov && !hd_firing) { hd_cb = nullptr; hold_close(); }
+}
+
 static void hold_fire(void*) {   // async: never delete the dialog from inside its own animation
   hd_firing = false;
   void (*cb)(void*) = hd_cb; void* ud = hd_ud; hd_cb = nullptr;
@@ -1666,7 +1736,7 @@ static void build_compose() {
   k_qpanel = box(k_overlay, DW, SH - ky, C_BG);
   lv_obj_set_pos(k_qpanel, 0, ky);
   lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED, "Tap adds to the message · hold sends now");
+  lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED, "Tap adds it. Hold sends it now.");
   lv_obj_set_pos(hint, 6, 2);
   lv_obj_t* list = box(k_qpanel, DW, SH - ky - 18, NONE);
   lv_obj_set_pos(list, 0, 18);
@@ -2218,7 +2288,7 @@ static void button_double() {
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
-  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; wake(); last_person_ms = now | 1; }
+  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; ui_light(); person = true; last_person_ms = now | 1; }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
     if (!lock_active()) { compose_close(); showPage(P_CHATS); }
@@ -2236,11 +2306,12 @@ static void button_poll(uint32_t now) {
 // hardware keyboard (CardKB codes: Enter 0x0D, Esc 0x1B, Backspace 0x08, Delete 0x7F, arrows 0xB4 left 0xB5 up
 // 0xB6 down 0xB7 right). Typing into the compose / prompt field; Enter = send or OK, Esc = cancel (or back).
 bool keyInput(uint8_t c) {
-  last_activity = millis(); last_person_ms = last_activity | 1;
+  last_activity = millis(); last_person_ms = last_activity | 1; person = true;
   if (screen_off) { wake(); return true; }
   if (calibrating) return false;
   if (yn_ov) { if (c == 0x0D) yn_close(true); else if (c == 0x1B) yn_close(false); return true; }
   if (lock_active()) return lock_key(c);
+  if (pk_ov) { if (c == 0x1B) pick_close(-1); return true; }
   bool open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!open) {
     if (c == 0x1B) { nav_back(); return true; }

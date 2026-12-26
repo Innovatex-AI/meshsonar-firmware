@@ -193,6 +193,7 @@ static void start_share(const uint8_t* pub32) {
 
 static void pk_row_cb(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
+  if (!send_confirm(100 + i, "Touch the same contact again")) return;
   pk_close();
   if (i < 0) start_share(nullptr);
   else if (i < pk_n) start_share(pk_keys[i]);

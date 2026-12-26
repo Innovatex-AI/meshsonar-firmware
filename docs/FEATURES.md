@@ -49,7 +49,7 @@
 - Text size: Normal / Large. Montserrat Medium/SemiBold on a 12/14/16/20 px scale (`tools/gen_fonts.sh`, lv_font_conv
   1.5.3); Large is one step up (12->14, 14->16, 16 semibold->20 semibold: `src/fonts/ms_font_*_l.c`). The three base font objects are writable so the glyph set is swapped
   in place and every screen is rebuilt.
-- Idle screen: Turns off / Dim clock (black screen, big clock, unread count and battery at 5 % backlight). "Screen
+- Lock screen: Off / Tiles / List (see Lock screen and Home; about 10 % backlight). "Screen
   off" (More) and the IO button double tap always turn the screen fully off.
 - Clock: Settings shows the time and what set it (GPS, Internet (NTP), Phone app, Mesh, Estimated) or "Not set"
   (year before 2025). The source is worked out from what changed when the clock moved (MeshCore sets the RTC itself).
@@ -69,7 +69,7 @@
 - Tap = back, hold 1 s = Home (unchanged). Settings > Screen > Press the button twice: Nothing / Screen off / Zero-hop advert. With an action
   set, a single tap waits 350 ms for a second one.
 - Settings > Screen > Wake the screen with: Touch or button (default) / Button only (NVS `msui/wakebtn`). With Button only a
-  touch on a dark screen does nothing (on the idle screen it lights "Press the button to wake"), and one press of the button wakes it. A new message still
+  touch on a dark screen does nothing (on the lock screen it lights "Press the button to wake"), and one press of the button wakes it. A new message still
   lights the screen (except in quiet hours).
 
 ### Serial console (testing)
@@ -101,12 +101,25 @@
   `tile <n|name>` scrolls that tile into view and taps it (prints the page before and after); `tile <n|name> show` only
   scrolls it into view and prints its centre for a real `tap x y`.
 
-## Home (src/ui/MSUIHome.cpp)
-What the screen shows, dimmed, while nobody uses the radio (Settings > Screen > Idle screen). Top to bottom: date, phone
-link and battery; the clock; a running drive ("Driving · 12 of 15 heard") or how many new messages there are when they do
-not all fit; the newest unread messages (who, age, text), or "No new messages"; and how to wake the screen, always:
-"Touch to wake" or, with Button only, "Press the button to wake". With Button only a touch lights that line for 2 s. With
-a screen PIN only the number of new messages shows. Waking goes back to the page you came from. Console `home`.
+## Lock screen and Home (src/ui/MSUIHome.cpp)
+One page: what the screen shows, dimmed, while nobody uses the radio (Settings > Screen > Lock screen: Off, Tiles, List),
+and what a touch on the clock in the status strip opens. Top to bottom: the clock, date, what is linked (phone, Wi-Fi,
+sharing) and battery; eight items; and what a touch does.
+- Items to begin with: direct messages, the three newest channels, Drive (start and stop on the item, the drive's figures
+  while it runs), Discover, Position, Radio. Hold an item to put another there: contacts heard, phone, sharing, battery,
+  last signal, Wi-Fi or nothing. Muted chats and #wardriving are left out. A channel item without a channel gives its place
+  to the others. Saved as NVS `msui/lktiles` (ids of the `LT_*` list, never renumbered), `lklist`, `lktext`.
+- A touch opens the item: a chat at its first unread message, the map, Discover, GPS, Radio. A touch on the dimmed
+  screen does the same; a long one there only lights the screen (`saver_first_touch`). Drive's start and stop asks and
+  wants a second touch within 4 s, so a brush in a pocket does neither. The Start buttons on the map and in the quick panel
+  ask the same while the screen was lit by a touch and no button or key was pressed since (`drive_confirm`), and so
+  does the first Send (`send_confirm`). Four letters typed at a person's pace, a confirmed send or drive, the button or a
+  key count as a person until the screen sleeps. With Button only, touches wait for the button, also when a message lit
+  the screen (`touch_waits`). Items take touches inside their own edges only
+  (not `pressable()`, whose 44 px area reaches over the neighbours). The clock
+  goes back to the page you came from. With Button only, a touch lights "Press the button to wake" for 2 s.
+- The button lights it and a second press goes back. A new message lights it too and shows on its item, without a banner.
+- "Messages on the lock screen" off, or a screen PIN: names and texts are hidden, the counts stay. Console `home`.
 
 ## Command line (src/ui/MSUICmdLine.cpp, MSCliCore.*)
 A node's page > Commands (companions: under More). Commands, their answers and ping results are message kinds of their own
@@ -165,10 +178,10 @@ when too long, so both orientations and Large text fit. Cells are made once; ref
   mounting), touch, motion sensor, rotation), CONTACTS AND MESSAGES (contacts of the maximum, heard in the last hour,
   messages stored, unread). Radio statistics are asked for every 15 s while the page is open.
 - **Settings**: every setting kept, ordered by how often people change them, with section headers: Screen and text
-  (brightness, screen off after, text size, rotation, idle screen, touch sensitivity, lock PIN), Notifications (channel
+  (brightness, screen off after, text size, rotation, lock screen, touch sensitivity, lock PIN), Notifications (channel
   banners, sounds and quiet hours), Bluetooth (on / off, pairing PIN), Radio (RX boosted gain, front-end amplifier; a note
   points to Tools > Radio for frequency and power), Position and privacy (position in adverts, who can read position /
-  battery / sensors, add new contacts), Clock (clock, time zone), Battery (empty, full, calibrate), Device and advanced
+  battery / sensors, add new contacts), Clock (clock, time zone: a list with the time there now), Battery (empty, full, calibrate), Device and advanced
   (direct message acks, IO button double tap, CardKB, Bluetooth keyboard note, MeshSonar account, restart, about). A row whose
   title and value do not fit on one line becomes two lines (title, value under it) instead of overlapping.
 - Not verified on the radio when written: the layouts were checked by line-height arithmetic only (both builds compile);
@@ -385,8 +398,12 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
   list: test and copy, yes/no/thanks, hello, signal report, questions, status). `{hops}` and `{snr}` fill in from the
   newest message heard in the open chat, `{near}` from the nearest town to your position; a phrase whose value is not
   known is not offered. Tap adds the phrase, hold sends it at once.
-- **Emoji**: the ~55 most used emoji (Noto Emoji, OFL) are fallbacks of the text fonts at 13/16/18 px (2 bpp), so
-  received 👍 👋 😂 show instead of boxes; 👍 and 👋 are quick-message chips.
+- **Emoji and letters** (2.4.11): behind every text font stand 261 letters and signs (`ms_latin_*`: accents, curly quotes,
+  currency, arrows) and then all 1,406 emoji of Noto Emoji in one colour (`ms_emoji_set`, `tools/emoji-codepoints.txt`).
+  Skin tones, joiners and "show as picture" marks take no room (`MSEmoji.cpp`). Quick messages start with 34 emoji.
+- **Reactions** (2.4.11, `MSReact`, host tests test/test_react): the reactions other MeshCore apps send as text ("r:eb83:02",
+  or an emoji and a code) show under the message they name, with who sent them in its Details. Where that message is not
+  here they read "Reacted 😂". The radio does not send reactions, as the phone app.
 - **Status bar**: time; then only what needs attention: unread messages, newly heard repeaters (from Discover runs),
   a drive in progress (heard/pings); Bluetooth (teal when the phone app is connected) and battery (red at 15 % or less).
   Rotation lock, Wi-Fi and GPS icons were removed from it (their state is on Home and in Settings).

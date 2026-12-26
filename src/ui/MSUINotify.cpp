@@ -77,7 +77,7 @@ static lv_obj_t* fl_obj = nullptr;
 static uint8_t fl_left = 0; static uint32_t fl_next = 0; static bool fl_lit = false; static uint32_t fl_color = C_ACCENT;
 
 static void flash_start(int ev) {
-  ui_wake();
+  ui_light();
   if (!fl_obj) {
     fl_obj = box(lv_layer_top(), DW, SH, C_ACCENT);
     lv_obj_add_flag(fl_obj, LV_OBJ_FLAG_HIDDEN);
@@ -163,8 +163,8 @@ static void nt_cb(lv_event_t* e) {
     case 2: flash_on = !flash_on; break;
     case 3: case 4: case 5: case 6: case 7: case 8: ev_mask ^= 1 << (id - 3); break;
     case 9: quiet_on = !quiet_on; break;
-    case 10: snprintf(b, sizeof(b), "%02u:%02u", quiet_start / 60, quiet_start % 60); promptText("Quiet hours start (24-hour HH:MM)", b, qs_done, true); return;
-    case 11: snprintf(b, sizeof(b), "%02u:%02u", quiet_end / 60, quiet_end % 60); promptText("Quiet hours end (24-hour HH:MM)", b, qe_done, true); return;
+    case 10: snprintf(b, sizeof(b), "%02u:%02u", quiet_start / 60, quiet_start % 60); promptText("Quiet hours start, like 22:00", b, qs_done, true); return;
+    case 11: snprintf(b, sizeof(b), "%02u:%02u", quiet_end / 60, quiet_end % 60); promptText("Quiet hours end, like 07:00", b, qe_done, true); return;
   }
   save();
   refresh_page(P_NOTIFY, false);

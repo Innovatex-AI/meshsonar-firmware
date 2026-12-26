@@ -69,10 +69,10 @@ taken from other projects is credited in the table "Code and ideas from other fi
 
 | Component | Version | Licence | URL | Notes |
 |---|---|---|---|---|
-| Montserrat Medium, SemiBold (The Montserrat Project Authors) | v7.222 | SIL OFL 1.1 (text below, "Licence texts") | https://github.com/JulietaUla/Montserrat | converted to `src/fonts/ms_font_*.c` (12/14/16/20 px, 44 px clock digits, 4 bpp) with lv_font_conv 1.5.3 by `tools/gen_fonts.sh`, linked |
+| Montserrat Medium, SemiBold (The Montserrat Project Authors) | v7.222 | SIL OFL 1.1 (text below, "Licence texts") | https://github.com/JulietaUla/Montserrat | converted to `src/fonts/ms_font_*.c` (12/14/16/20 px, 44 and 64 px clock digits, 4 bpp) and `ms_latin_*.c` (2 bpp) with lv_font_conv 1.5.3 by `tools/gen_fonts.sh`, linked |
 | Lucide icons (`lucide-static`) | 1.52.0 | ISC; icons derived from Feather: MIT (texts below, "Licence texts") | https://lucide.dev , https://github.com/lucide-icons/lucide | about 60 icons on the `LV_SYMBOL_*` codepoints inside `src/fonts/ms_font_*.c`, and the tool icons `src/fonts/ms_icons_14.c` / `ms_icons_22.c` (on the codepoints of `src/ui/MSIcons.h`), by `tools/gen_fonts.sh`, linked |
 | Barlow, Barlow Semi Condensed (Jeremy Tribby) | Google Fonts release | SIL OFL 1.1 (`assets/fonts/Barlow-OFL.txt`) | https://github.com/jpt/barlow | no longer linked (replaced by Montserrat, 2026-12); the TTFs stay in `assets/fonts/` |
-| Montserrat 12/14/16/22/28 (LVGL built-in fonts) | with LVGL 9.2.2 | SIL OFL 1.1 | https://github.com/JulietaUla/Montserrat | LVGL default font and fallback of `ms_font_*`, linked |
+| Montserrat 12/14/16/22/28 (LVGL built-in fonts) | with LVGL 9.2.2 | SIL OFL 1.1 | https://github.com/JulietaUla/Montserrat | no longer linked since 2.4.11 (our own `ms_latin_*` stand behind the text fonts) |
 | Font Awesome Free symbols (merged into LVGL's built-in fonts, `LV_SYMBOL_*`) | 4.x glyph subset | SIL OFL 1.1 (fonts) | https://fontawesome.com/license/free | LVGL's own widgets (keyboard, lists) and `LV_SYMBOL_SD_CARD`; our labels draw Lucide on these codepoints |
 | Map tiles drawn by `tools/mappack.py` (packs flashed to the radio) | Protomaps basemap build `na-20261108` | © OpenStreetMap contributors, ODbL 1.0 | https://www.openstreetmap.org/copyright | attribution must be shown with the map |
 
@@ -174,8 +174,8 @@ section. MeshCore (MIT), LVGL (MIT), LovyanGFX (FreeBSD) and the Barlow fonts (S
 | Tabler Icons (webfont) | 3.53.0 | MIT (`assets/icons/tabler-icons-LICENSE.txt`) | https://tabler.io/icons | no longer linked (replaced by Lucide, 2026-12); codepoints kept |
 
 ## Noto Emoji (assets/fonts/NotoEmoji-wght.ttf, src/fonts/ms_emoji_*.c)
-Copyright 2021 Google Inc. SIL Open Font License 1.1 (assets/fonts/NotoEmoji-OFL.txt). About 55 monochrome emoji are
-converted with lv_font_conv 1.5.3 at 13, 16 and 18 px (2 bpp) as fallbacks of the text fonts.
+Copyright 2021 Google Inc. SIL Open Font License 1.1 (assets/fonts/NotoEmoji-OFL.txt). All 1,406 monochrome emoji
+(`tools/emoji-codepoints.txt`) are converted with lv_font_conv 1.5.3 at 15 px (2 bpp), behind every text font.
 
 ## Code and ideas from other firmwares
 
@@ -191,6 +191,7 @@ Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every r
 | agessaman/MeshCore (MQTT observer firmware) | https://github.com/agessaman/MeshCore | MIT | MQTT broker presets (JWT + TLS settings) from `src/helpers/MQTTPresets.h`; labels are ours | `src/net/MSBrokers.cpp` |
 | Wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0-or-later | Idea only, no code: per-client reply routing between companion links | `src/net/MSRoute.h` |
 | meshcore_cardputer (Bruce's MeshCore) | https://github.com/zbruceli/meshcore_cardputer | MIT | Idea only, no code: the MeshMapper-importable CSV column layout (`Time,Latitude,Longitude,Status,Repeater,Name,SNR,RSSI,RemoteSNR,Packet,Accuracy,RptLat,RptLon`, status 5/6/0) and KML dots coloured by SNR band | `src/drive/MSDriveExport.cpp` |
+| MeshCore Open (zjs81) | https://github.com/zjs81/meshcore-open | MIT | The order of the 184 emoji of its short reaction form (the wire format) and its hash; the code is ours | `src/ui/MSReact.cpp` |
 | MeshMesh | https://github.com/IKrasnodymov/meshmesh | MIT | Idea only, no code: selective JSON settings backup and restore by group | `src/net/MSBackupFmt.*`, `src/net/MSBackup.*` |
 | MCLite | https://github.com/laserir/MCLite | MIT | Idea only, no code: night-vision (amber) and high-contrast themes | `src/ui/MSThemePal.h` |
 | CAIRN | https://github.com/cvhviz/CAIRN | none published (ideas only) | Idea only, no code: key decided on lift, snap to the nearest key, hold-to-confirm, dialog input lockout | `src/ui/MSKeySnap.h`, `src/ui/MSUI.cpp` |

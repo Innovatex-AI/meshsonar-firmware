@@ -422,6 +422,7 @@ static void flush_trail() {
 
 // ------------------------------------------------------------------ public reads
 State state() { return st; }
+bool ending() { return st != IDLE && stopping; }
 uint32_t startedAt() { return cur_id && cur_hdr ? cur_hdr->start : 0; }
 int pointCount() { return npts; }
 bool point(int i, Point& out) { if (!pts || i < 0 || i >= npts) return false; out = pts[i]; return true; }

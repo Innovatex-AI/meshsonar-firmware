@@ -22,4 +22,8 @@ namespace MSMqttWorker {
   bool publish(esp_mqtt_client_handle_t c, const char* topic, const char* body, int len, int qos, uint32_t tag, bool want_result);
   bool takeResult(uint32_t& tag, int& msg_id);
   int queued();
+  // Call first from every client's event handler (it runs in the client's own task). ESP-MQTT starts that task at priority 5
+  // and tied to no core. A TLS handshake is 1.5 to 3 s of maths, and whenever it landed on core 1 the main loop (priority 1)
+  // stood still for all of it: screen, touch and mesh. While it connects the task runs below the loop.
+  void taskPriority(int32_t event_id);
 }

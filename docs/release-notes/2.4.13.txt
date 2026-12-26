@@ -1,0 +1,2 @@
+No more pause of up to 3 seconds when Wi-Fi comes back and the radio signs in to MeshSonar.
+New in 2.4.12: every path a message took, one by one or all together on the map.

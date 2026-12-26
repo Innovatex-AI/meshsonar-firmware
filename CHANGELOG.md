@@ -4,6 +4,8 @@
 - Device info: the amplifier has its own line, and "Drive upload" fits. Both were cut off with large text sideways.
 - Repeater page: how long ago you logged in is no longer cut off with large text, and a position is not split in the middle
   of a number.
+- A message's path names every repeater in your contacts. The last 8 contacts of the list were left out.
+- Typing a command offers commands with that name first, then those that only mention it.
 
 ## 2.4.7: a clearer idle screen, and repeater commands in their own place
 - The idle screen always says how to wake the radio: "Touch to wake", or "Press the button to wake" when touch is off.

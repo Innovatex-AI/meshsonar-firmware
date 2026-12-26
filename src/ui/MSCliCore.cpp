@@ -234,20 +234,19 @@ int offers(const char* typed, uint8_t type, Offer* out, int max) {
     return n;
   }
   char l[48];
-  for (int pass = 0; pass < 2; pass++)
+  for (int pass = 0; pass < 3; pass++)   // begins with it, then a word of its name, then a word of its meaning
     for (int i = 0; i < CMD_N && n < max; i++) {
       if (!(CMDS[i].types & type)) continue;
       for (int g = 1; g >= 0; g--) {
         if (g ? !canGet(CMDS[i]) : !canSet(CMDS[i])) continue;
-        if (!g && CMDS[i].form == BARE && pass == 1) continue;
+        if (!g && CMDS[i].form == BARE && pass) continue;
         line(CMDS[i], g, l, sizeof(l));
         if (pass == 0) { if (starts(l, typed)) add(l, g); continue; }
-        // "power" finds "get pwrmgt.source" and "get tx": any word of the name or of its meaning
+        // "power" finds "get pwrmgt.source" and "get tx"; "ra" offers "get radio" before "clock sync" (its text says radio)
         bool hit = false;
-        const char* where[2] = { CMDS[i].name, CMDS[i].what };
-        for (const char* w : where)
-          for (const char* p = w; *p && !hit; p++)
-            if ((p == w || p[-1] == ' ' || p[-1] == '.') && starts(p, typed)) hit = true;
+        const char* w = pass == 1 ? CMDS[i].name : CMDS[i].what;
+        for (const char* p = w; *p && !hit; p++)
+          if ((p == w || p[-1] == ' ' || p[-1] == '.') && starts(p, typed)) hit = true;
         if (hit) add(l, g);
       }
     }

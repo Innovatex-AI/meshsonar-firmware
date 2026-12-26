@@ -44,11 +44,15 @@ static uint8_t lock_hash[8]; static bool lock_set = false; static bool locked = 
 static const uint32_t TIMEOUTS[6] = { 30000, 60000, 120000, 300000, 600000, 0 };
 static const char* TIMEOUT_NAMES[6] = { "30 s", "1 min", "2 min", "5 min", "10 min", "Never" };
 static const char* TZ_NAMES[] = { "Eastern", "Central", "Mountain", "Arizona", "Pacific", "Alaska", "Hawaii", "UTC",
-                                  "Atlantic", "Newfoundland", "Saskatchewan" };   // the saved number is the place in this list: add at the end
+                                  "Atlantic", "Newfoundland", "Saskatchewan",   // the saved number is the place in this list: add at the end
+                                  "Manitoba", "Alberta, N.W.T.", "British Columbia, Yukon" };   // no clock changes there since November 1, 2026 (Yukon 2020)
 static const char* TZ_RULES[] = { "EST5EDT,M3.2.0,M11.1.0", "CST6CDT,M3.2.0,M11.1.0", "MST7MDT,M3.2.0,M11.1.0", "MST7",
                                    "PST8PDT,M3.2.0,M11.1.0", "AKST9AKDT,M3.2.0,M11.1.0", "HST10", "UTC0",
-                                   "AST4ADT,M3.2.0,M11.1.0", "NST3:30NDT,M3.2.0,M11.1.0", "CST6" };
+                                   "AST4ADT,M3.2.0,M11.1.0", "NST3:30NDT,M3.2.0,M11.1.0", "CST6",
+                                   "EST5", "CST6", "MST7" };
+static const uint8_t TZ_SHOW[] = { 9, 8, 0, 11, 1, 10, 12, 2, 3, 13, 4, 5, 6, 7 };   // the order on the screen, east to west
 static const int TZ_N = sizeof(TZ_NAMES) / sizeof(TZ_NAMES[0]);
+static_assert(sizeof(TZ_RULES) == sizeof(TZ_NAMES) && sizeof(TZ_SHOW) == TZ_N, "one rule and one place for each zone");
 
 // ------------------------------------------------------------------ stored settings
 static void save_settings() {
@@ -397,7 +401,22 @@ static void st_cb(lv_event_t* e) {
       if (!imu()->isOk()) setRotation((rotation() + 1) % 4, true);
       else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
       break;
-    case 3: tz_idx = (tz_idx + 1) % TZ_N; apply_time_zone(); save_settings(); break;
+    case 3: {   // each zone with the time there now, so the right one is easy to see
+      static char rows[TZ_N][48]; static const char* L[TZ_N]; int cur = 0;
+      uint32_t t = rtc_clock.getCurrentTime();
+      for (int i = 0; i < TZ_N; i++) {
+        int z = TZ_SHOW[i]; if (z == tz_idx) cur = i;
+        setenv("TZ", TZ_RULES[z], 1); tzset();
+        char h[16]; fmt_clock_ampm(h, sizeof(h), t);
+        snprintf(rows[i], sizeof(rows[i]), clock_set() ? "%s  \xC2\xB7  %s" : "%s", TZ_NAMES[z], h);
+        L[i] = rows[i];
+      }
+      apply_time_zone();
+      pickList("Time zone", L, TZ_N, cur, [](int i) {
+        if (i < 0) return;
+        tz_idx = TZ_SHOW[i]; apply_time_zone(); save_settings(); refresh_page(P_SETTINGS, false);
+      });
+      return; }
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done, true); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done, true); return;
     case 5:
       if (T->bleOn() && T->appConnected()) {   // turning it off drops the phone: ask first, as the quick panel does

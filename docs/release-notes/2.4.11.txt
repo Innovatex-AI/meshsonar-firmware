@@ -3,3 +3,4 @@ Tiles or a list: Settings > Screen > Lock screen.
 Start and stop a drive from the lock screen.
 Every emoji shows, and so do accented letters. Emoji reactions show under their message.
 Quick messages start with 34 emoji.
+Time zones for Manitoba, Alberta and British Columbia, which no longer change their clocks.

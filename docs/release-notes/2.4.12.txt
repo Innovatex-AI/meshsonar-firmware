@@ -1,0 +1,4 @@
+Every path a message took, in its Details: hops, times heard, signal and repeaters by name.
+Touch a path to see it alone on the map, or all paths together, each in its own color.
+Also for messages you sent, and for packets in the Rx log.
+Drive settings: a long drive time is no longer cut off in large text.

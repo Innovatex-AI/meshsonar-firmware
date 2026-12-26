@@ -1,0 +1,3 @@
+Bluetooth stays off after a restart when you turn it off.
+A setting you change shows its new value at once, and Revert shows the old one again.
+Sideways, the map no longer hides your position behind the zoom button during a drive.

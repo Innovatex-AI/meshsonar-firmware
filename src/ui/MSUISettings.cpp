@@ -336,7 +336,7 @@ static void pin_off_done(const char* t) {
 static void ble_pin_done(const char* t) {
   uint32_t pin = strtoul(t, nullptr, 10);
   if (!(pin == 0 || (pin >= 100000 && pin <= 999999))) { toast("Bluetooth PIN", "Use 6 digits (not starting with 0), or 0 for the default 000000", -1); return; }
-  MSCmd::setBlePin(pin);
+  MSCmd::setBlePin(pin); refresh_soon();
 #ifdef BLE_PIN_CODE
   ::ble_apply_pin(pin ? pin : (uint32_t)BLE_PIN_CODE);
 #endif
@@ -385,6 +385,7 @@ static bool fem_on() {
 static uint8_t next_mode(uint8_t m) { return m == 2 ? 0 : (m == 0 ? 1 : 2); }   // allowed contacts -> everyone -> no one
 static void send_other(NodePrefs* p) {
   MSCmd::setOther(p->manual_add_contacts, p->telemetry_mode_base, p->telemetry_mode_loc, p->telemetry_mode_env, p->advert_loc_policy, p->multi_acks);
+  refresh_soon();
 }
 
 static int st_pressed = -1; static uint32_t st_pressed_at = 0;   // the setting tapped last
@@ -510,6 +511,7 @@ static void st_cb(lv_event_t* e) {
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
+  refresh_soon();
 }
 
 // Category pages (0.4 redesign): rows sit in rounded group cards under small-caps grey captions, hairline separators
@@ -919,7 +921,10 @@ void refresh_settings() {
     const MSNetStats::Data& d = MSNetStats::data();
     const char* how = MSNetStats::manualRegion()[0] ? "set by you" : "auto";
     if (d.slug[0]) svf(32, MSNetStats::manualRegion()[0] ? "%s (%s) · %s" : "%s (%s)", d.name, d.code, how);
-    else if (MSNetStats::manualRegion()[0]) svf(32, "%s · %s", MSNetStats::manualRegion(), how);
+    else if (MSNetStats::manualRegion()[0]) {   // not looked up yet: the code as it is written everywhere else, in capitals
+      char up[24]; int k = 0; for (const char* c = MSNetStats::manualRegion(); *c && k < 23; c++) up[k++] = toupper(*c); up[k] = 0;
+      svf(32, "%s · %s", up, how);
+    }
     else sv(32, "Automatic");
     if (region_refreshing()) sv(33, "Updating...");
     else {

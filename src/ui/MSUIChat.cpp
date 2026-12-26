@@ -150,6 +150,14 @@ static lv_obj_t* line_label(lv_obj_t* parent, const lv_font_t* f, uint32_t col, 
   return l;
 }
 
+// The small line of a message goes on in a second line, from the last "at" on, where it is wider than w: nothing is cut off
+static void break_at(char* t, const char* at, int w) {
+  if (text_w(&ms_font_11, t) <= w) return;
+  char* d = nullptr;
+  for (char* k = t; (k = strstr(k, at)); k++) d = k;
+  if (d) { *d = '\n'; memmove(d + 1, d + 4, strlen(d + 4) + 1); }
+}
+
 // The delivery state of one of your own messages, from the real state UITask keeps: MSMessage::status (sent, delivered
 // by ACK, heard repeated, failed), the MSRetry cycle packed in MSMessage::flags (tries on the stored route and floods)
 // and, for channel posts, MSMessage::hops (repeats heard). icon/col: the list preview and the thread's state line.
@@ -871,7 +879,10 @@ void refresh_thread() {
       if (m->hops == 0) snprintf(via, sizeof(via), "Direct"); else snprintf(via, sizeof(via), "via %d repeater%s", m->hops, m->hops == 1 ? "" : "s");
       if (named) snprintf(meta, sizeof(meta), "%s · SNR %.1f", via, m->snr4 / 4.0f);
       else snprintf(meta, sizeof(meta), "%s · %s · SNR %.1f", clk, via, m->snr4 / 4.0f);
-      line_label(b, &ms_font_11, C_MUTED, meta, bw - 18);
+      break_at(meta, " · SNR", bw - 18);
+      lv_obj_t* ml = label(b, &ms_font_11, C_MUTED, meta);
+      lv_obj_set_style_max_width(ml, bw - 18, 0);
+      lv_label_set_long_mode(ml, LV_LABEL_LONG_WRAP);
     }
     for (int k = 0; k < rc_n; k++) if (rc[k].target == m->id) {
       lv_obj_t* rr = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, NONE);
@@ -885,10 +896,11 @@ void refresh_thread() {
       const char* ic; uint32_t col; char st[72];
       out_state(m, ic, col, st, sizeof(st));
       lv_obj_t* sr = box(rowb, LV_SIZE_CONTENT, LV_SIZE_CONTENT, NONE);
-      flex(sr, LV_FLEX_FLOW_ROW, 3, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
+      flex(sr, LV_FLEX_FLOW_ROW, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);   // START: with END the box was measured without the icon, which then was cut off
       lv_obj_set_style_pad_right(sr, 4, 0);
       label(sr, &ms_icons_14, col, ic);
-      line_label(sr, &ms_font_11, col, st, RW - 24);
+      break_at(st, " · ", RW - 24);
+      lv_obj_set_style_max_width(label(sr, &ms_font_11, col, st), RW - 24, 0);
       if (m->status == MS_FAILED && m->kind == MK_DM_OUT) {   // "tap to resend": the words take the tap, not only the bubble
         lv_obj_add_flag(sr, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_ext_click_area(sr, 6);

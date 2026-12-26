@@ -488,7 +488,9 @@ static void wake() {
   }
 }
 
+static void questions_close();
 static void sleep_screen(bool force_off = false) {
+  questions_close();
   screen_off = true; person = false;
   lock_on_sleep();
   if (screensaver_on && !force_off && !calibrating) { saver_show(); return; }   // stays at full CPU speed while it draws
@@ -634,6 +636,7 @@ void showPage(Page p) {
   show_page(p, true);
 }
 
+static void toast_drop_shown();
 static void show_page(Page p, bool push) {
   if (p >= 0 && p < P_COUNT) { static char bc[24]; snprintf(bc, sizeof(bc), "page %s", page_name(p)); MSBoard::breadcrumb(bc); }
   if (p < 0 || p >= P_COUNT || !pages[p]) return;
@@ -657,6 +660,7 @@ static void show_page(Page p, bool push) {
     lv_obj_set_style_bg_opa(nav_btn[i], on ? LV_OPA_20 : LV_OPA_TRANSP, 0);
   }
   cur_page = p;
+  if (p == P_HOME) toast_drop_shown();
   release_pages();
   refresh_page(p, true);
   // the first pass over fresh Settings rows left a long value on top of its name until the next refresh: do that one now
@@ -788,6 +792,12 @@ static void toast_cb(lv_event_t* e) {
   if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN);
   toast_until = 0;
   if (toast_kind >= 0) open_thread(toast_kind, toast_key, toast_name);
+}
+
+// the lock screen opens while a banner is up for a chat it shows itself: the banner would only cover the clock
+static void toast_drop_shown() {
+  if (!toast_obj || !toast_until || toast_kind < 0 || !home_shows(toast_kind, toast_key)) return;
+  lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); toast_until = 0;
 }
 
 void toast(const char* title, const char* text, int kind, const uint8_t* key, const char* name) {
@@ -1443,6 +1453,13 @@ static void hold_close() {
   if (hd_ov) { lv_obj_delete(hd_ov); hd_ov = nullptr; }
   hd_fill = hd_btn = nullptr;
 }
+// The screen goes dark: an open list, question or hold-to-confirm closes unanswered, so the touch that lights it cannot answer.
+static void questions_close() {
+  if (yn_ov && !yn_until) yn_close(false);   // one with its own time limit (an app that asks) waits for that
+  if (pk_ov) pick_close(-1);
+  if (hd_ov && !hd_firing) { hd_cb = nullptr; hold_close(); }
+}
+
 static void hold_fire(void*) {   // async: never delete the dialog from inside its own animation
   hd_firing = false;
   void (*cb)(void*) = hd_cb; void* ud = hd_ud; hd_cb = nullptr;
@@ -2294,6 +2311,7 @@ bool keyInput(uint8_t c) {
   if (calibrating) return false;
   if (yn_ov) { if (c == 0x0D) yn_close(true); else if (c == 0x1B) yn_close(false); return true; }
   if (lock_active()) return lock_key(c);
+  if (pk_ov) { if (c == 0x1B) pick_close(-1); return true; }
   bool open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   if (!open) {
     if (c == 0x1B) { nav_back(); return true; }

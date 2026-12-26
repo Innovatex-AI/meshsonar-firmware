@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.9: settings that show and stay
+Every setting was changed, looked at and looked at again after a restart. These were wrong:
+- Bluetooth switched off stays off after a restart, from Settings and from the Quick panel. It used to come back on.
+- Position sharing, acks, the amplifier, RX boosted gain and the three telemetry settings show the new value at once. The
+  old one used to stay on the screen for a second or more.
+- Trying a radio setting and pressing Revert shows the old value again. The page kept showing the one you gave up.
+- A region code you type shows in capitals, as it is saved.
+- Sideways, the map keeps you in the free part while it follows you. The zoom button used to cover your position.
+
 ## 2.4.8: every repeater on a path by name
 - Device info: the amplifier has its own line, and "Drive upload" fits. Both were cut off with large text sideways.
 - Repeater page: how long ago you logged in is no longer cut off with large text, and a position is not split in the middle

@@ -2025,6 +2025,15 @@ static void refresh_sonar() {
 // Packets is not a list page: its rows are made once and refresh with the 2 s label refresh
 static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP || p == P_NEWCHAT || p == P_DISCOVER; }
 
+// A setting MeshCore keeps is sent as a command and taken on a later pass of the loop. The page drawn right after the tap
+// still had the old value, until the 2 s refresh: it looked as if the tap was missed, and a second tap changed it twice.
+void refresh_soon() {
+  static lv_timer_t* t = nullptr;
+  if (t) { lv_timer_set_repeat_count(t, 4); lv_timer_reset(t); lv_timer_resume(t); return; }
+  t = lv_timer_create([](lv_timer_t*) { refresh_page(cur_page, false); }, 80, nullptr);
+  lv_timer_set_repeat_count(t, 4);
+  lv_timer_set_auto_delete(t, false);
+}
 void refresh_page(Page p, bool lists) {
   switch (p) {
     case P_HOME: MSNetStats::refreshIfOlder(15 * 60); refresh_home(); break;

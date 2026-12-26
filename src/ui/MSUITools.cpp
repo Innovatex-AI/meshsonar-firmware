@@ -533,7 +533,7 @@ static void rd_load() {
   rd_loaded = true;
 }
 static void rd_back(lv_event_t* e) { (void)e; rd_loaded = false; settings_return = -1; nav_back(); }
-static void name_done(const char* n) { if (*n) { MSCmd::setName(n); toast("Name", "Saved. Send an advert so others see it.", -1); } }
+static void name_done(const char* n) { if (*n) { MSCmd::setName(n); refresh_soon(); toast("Name", "Saved. Send an advert so others see it.", -1); } }
 static void freq_done(const char* t) { float f = atof(t); if (f >= 150 && f <= 2500) { e_freq = f; refresh_radio(); } else toast("Frequency", "Enter MHz, e.g. 910.525", -1); }
 
 static void step_cb(lv_event_t* e) {
@@ -578,8 +578,11 @@ static void rt_close() { if (rt_ov) { lv_obj_delete(rt_ov); rt_ov = nullptr; rt_
 static void rt_end(bool keep, const char* why) {
   if (!rt_on) return;
   rt_on = false; rt_close(); rt_store(false);
-  if (!keep) rs_apply(rt_prev);
   rd_loaded = false;
+  if (!keep) {   // MeshCore takes the old settings back a moment later: show them now, not the ones just given up
+    rs_apply(rt_prev);
+    e_freq = rt_prev.freq; e_bw = rt_prev.bw; e_sf = rt_prev.sf; e_cr = rt_prev.cr; e_tx = rt_prev.tx; rd_loaded = true;
+  }
   char b[120];
   if (keep) snprintf(b, sizeof(b), "Kept %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm", rt_new.freq, rt_new.bw, rt_new.sf, rt_new.cr, rt_new.tx);
   else snprintf(b, sizeof(b), "%s: back to %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm", why, rt_prev.freq, rt_prev.bw, rt_prev.sf, rt_prev.cr, rt_prev.tx);

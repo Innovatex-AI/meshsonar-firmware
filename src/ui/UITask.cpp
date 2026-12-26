@@ -164,6 +164,13 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #endif
   MSInbox::begin();       // after MSTcp and MSHandoff registered their links; SPIFFS is mounted by now
   MSDrive::begin(this);   // after MSUplink: the drive listens to raw packets through its tap
+  { Preferences p; if (p.begin("msui", true)) { if (p.getBool("bleoff", false)) disableBluetooth(); p.end(); } }   // turned off by the user: stays off
+}
+
+void UITask::setBle(bool on) {
+  if (on) enableBluetooth(); else disableBluetooth();
+  Preferences p;
+  if (p.begin("msui", false)) { p.putBool("bleoff", !on); p.end(); }
 }
 
 #ifdef BLE_PIN_CODE

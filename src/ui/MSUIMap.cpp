@@ -241,6 +241,12 @@ static void map_align_buttons() {
     else lv_obj_align(m_btn[i], LV_ALIGN_BOTTOM_RIGHT, -4, -b - k * (MB + MB_GAP));
   }
 }
+// Sideways the buttons lie in a row that covers the middle of the map, and with it the "you" marker while it is
+// followed. Following then keeps "you" in the middle of the part that is free, this many pixels higher.
+static int follow_dy() {
+  int b = drive_bar_height() + 6;
+  return 3 * MB + 2 * MB_GAP > MH - b - 4 ? (b + MB) / 2 : 0;
+}
 static void map_place_buttons() {
   for (int i = 0; i < 4; i++) {
     if (!m_btn[i]) continue;
@@ -1098,6 +1104,7 @@ static void center_me(bool follow) {
   double la, lo;
   if (my_position(la, lo)) {
     map_center_on(la, lo);
+    if (follow) mcy += follow_dy();
     if (follow != opt.follow) { opt.follow = follow; opts_save(); }
   } else {
     if (PACK.isOpen()) map_center_on(PACK.centerLat(), PACK.centerLon());
@@ -1594,7 +1601,8 @@ void map_loop(uint32_t now) {
     if (my_position(la, lo)) {
       ll_to_world(la, lo, mz, wx, wy);
       if (opt.follow) {
-        if (fabs(wx - mcx) > 2 || fabs(wy - mcy) > 2) { mcx = wx; mcy = wy; map_layout(); }
+        double cy = wy + follow_dy();
+        if (fabs(wx - mcx) > 2 || fabs(cy - mcy) > 2) { mcx = wx; mcy = cy; map_layout(); }
         if (fabs(mcx - m_marks_cx) > MW / 2 || fabs(mcy - m_marks_cy) > MH / 2) list_dirty = true;
       } else if (me_z != mz || fabs(wx - me_wx) > 2 || fabs(wy - me_wy) > 2) map_layout();
       me_wx = wx; me_wy = wy; me_z = mz;

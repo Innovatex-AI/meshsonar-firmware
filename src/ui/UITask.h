@@ -128,7 +128,7 @@ public:
   uint16_t battMv();
   bool bleOn() const { return isBluetoothEnabled(); }
   bool appConnected() const;
-  void setBle(bool on) { if (on) enableBluetooth(); else disableBluetooth(); }
+  void setBle(bool on);   // the choice in Settings or the quick panel; kept across restarts
 
   int  messageCount() const { return _msg_count; }
   const MSMessage* message(int i) const;    // 0 = oldest

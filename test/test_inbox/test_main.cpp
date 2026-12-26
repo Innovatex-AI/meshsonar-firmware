@@ -166,6 +166,22 @@ void test_not_messages_are_refused() {
   TEST_ASSERT_EQUAL(0, box.total());
 }
 
+void test_full_of_direct_messages_keeps_them_as_meshcore_does() {
+  static Frame small[4]; box.begin(small, 4);
+  uint8_t f[FRAME_CAP], out[FRAME_CAP];
+  for (int i = 0; i < 4; i++) box.push(f, dm(f, i));
+  uint32_t dropped = box.dropped;
+  TEST_ASSERT_TRUE(box.push(f, dm(f, 4)));   // taken from MeshCore, but there is no room for it
+  TEST_ASSERT_TRUE(box.push(f, ch(f, 5)));
+  TEST_ASSERT_EQUAL_UINT32(dropped + 2, box.dropped);
+  box.onSync(&A_, 3, out);                   // "dm 0" is on its way, a new one takes its place, then the link drops
+  box.push(f, dm(f, 6));
+  box.linkLost(&A_);
+  App b{ &B_, 3 };
+  TEST_ASSERT_EQUAL(4, b.run());
+  for (int i = 0; i < 4; i++) TEST_ASSERT_EQUAL_STRING(("dm " + std::to_string(i)).c_str(), b.got[i].c_str());
+}
+
 // drive pings: slot 7 holds #wardriving
 static int ping(uint8_t* f, int i, uint8_t slot = 7) {
   int o = 0;
@@ -216,6 +232,7 @@ int main(int, char**) {
   RUN_TEST(test_versions);
   RUN_TEST(test_reply_meshcore_gave_directly_is_tracked);
   RUN_TEST(test_not_messages_are_refused);
+  RUN_TEST(test_full_of_direct_messages_keeps_them_as_meshcore_does);
   RUN_TEST(test_pings_never_push_out_a_message);
   RUN_TEST(test_ping_shape_only_counts_on_the_wardriving_channel);
   return UNITY_END();

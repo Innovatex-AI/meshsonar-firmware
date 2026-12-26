@@ -76,14 +76,15 @@ bool Box::isPing(const Frame& f) const {   // V3 channel frame: code, snr, 2 res
   return pingShape(t, len);
 }
 
-bool Box::makeRoom(bool for_ping) {   // false: full, and the new one is a ping with no older ping to replace
+// As MeshCore's own list: the oldest channel message makes room, and with only direct messages waiting the new one is not
+// kept. false = no room was made.
+bool Box::makeRoom(bool for_ping) {
   if (n < cap) return true;
   for (int i = 0; i < n; i++) if (isPing(at(i))) { removeAt(i); dropped_pings++; return true; }
   if (for_ping) { dropped_pings++; return false; }
   for (int i = 0; i < n; i++) if (isChannel(at(i).buf[0])) { removeAt(i); dropped++; return true; }
-  removeAt(0);   // all direct messages: the oldest goes
   dropped++;
-  return true;
+  return false;
 }
 
 bool Box::pushBack(const uint8_t* f, int len) {
@@ -92,7 +93,7 @@ bool Box::pushBack(const uint8_t* f, int len) {
   int m = convert(f, len, tmp.buf, FRAME_CAP, 3);
   if (m <= 0) return false;
   tmp.len = (uint8_t)m;
-  if (!makeRoom(isPing(tmp))) return true;   // handled: not kept
+  if (!makeRoom(isPing(tmp))) return true;   // taken from MeshCore, not kept
   at(n) = tmp;
   n++;
   _dirty = true;
@@ -101,7 +102,7 @@ bool Box::pushBack(const uint8_t* f, int len) {
 
 bool Box::pushFront(const Frame& f) {
   if (!q || cap <= 0) return false;
-  makeRoom(false);
+  if (!makeRoom(false)) removeAt(n - 1);   // it was here before the newest one
   head = (head + cap - 1) % cap;
   q[head] = f;
   n++;

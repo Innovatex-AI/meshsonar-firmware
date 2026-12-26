@@ -139,6 +139,7 @@ void launch_status(int id, char* out, size_t n, bool* hot);  // the tile's live 
 void open_discover(Page back_to);                            // starts a discovery and opens it (MSUINodes.cpp)
 extern Page discover_back;                                   // where Discover's back arrow goes
 void refresh_page(Page p, bool lists);
+void refresh_soon();   // the open page again shortly, once MeshCore has taken a command sent just now
 bool my_position(double& lat, double& lon);
 enum { POS_NONE, POS_GPS, POS_LAST_FIX, POS_SETTINGS, POS_MAP_PACK };
 int my_position_source();   // where the last my_position() came from

@@ -502,11 +502,11 @@ void refresh_rfmon() {
     if (last_hop) {   // the repeater it came from, by name; what does not fit beside it is on the packet's own page
       const char* nm = rf_hop(last_hop, hsz);
       const lv_font_t* f = lv_obj_get_style_text_font(rf_sig[k], LV_PART_MAIN);
-      for (int cut = 0; cut < 4; cut++) {
+      for (int cut = 0; cut < 3; cut++) {
         int q = snprintf(b, sizeof(b), "%+.1f dB", p.snr4 / 4.0f);
         if (cut < 2) q += snprintf(b + q, sizeof(b) - q, " · %d dBm", p.rssi);
         if (cut < 1) q += snprintf(b + q, sizeof(b) - q, " · %d B", p.len);
-        snprintf(b + q, sizeof(b) - q, " · via %s", cut == 3 && strchr(nm, ' ') ? strchr(nm, ' ') + 1 : nm);
+        snprintf(b + q, sizeof(b) - q, " · via %s", nm);
         if (lv_text_get_width(b, strlen(b), f, 0) <= SW - 16) break;
       }
     }

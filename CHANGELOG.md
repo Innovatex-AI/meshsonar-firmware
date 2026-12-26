@@ -6,8 +6,8 @@
   of a number.
 - A message's path names every repeater in your contacts. The last 8 contacts of the list were left out, and a long path
   was cut short.
-- Every other place with a path names its repeaters too: a contact's page, a trace, Discover and the Rx log. A repeater
-  without a known name keeps its ID.
+- Every other place with a path names its repeaters too: a contact's page, a trace, Discover and the Rx log. A known
+  repeater shows its name alone, one without a known name shows its ID.
 - Typing a command offers commands with that name first, then those that only mention it.
 
 ## 2.4.7: a clearer idle screen, and repeater commands in their own place

@@ -445,15 +445,29 @@ static void saver_show() {
 bool saver_dim() { return ss_on; }
 // a touch on the dimmed lock screen lights it and counts as a touch there (a tile opens, beside the tiles: back)
 static bool first_touch = false;
-// A pocket lights the screen by touch and goes on touching. Until the button or a key says a person is there, a drive
-// starts (every Start button) only when its button is touched twice within 4 s; on the lock screen it always asks.
-static bool by_button = false; static uint32_t drive_ask = 0;
+// A pocket lights the screen by touch and goes on touching. Until something shows that a person is there (the button, a
+// key, four letters typed at a person's pace, or one message or drive confirmed), the first Send and Start drive ask for
+// a second touch within 4 s. Asleep again, it starts over. The lock screen's own Start and Stop always ask.
+static bool person = true; static uint32_t drive_ask = 0;
+static void person_typing() {
+  static uint32_t last = 0; static int n = 0; uint32_t now = millis();
+  n = now - last < 1000 ? n + 1 : 0; last = now;
+  if (n >= 3) person = true;
+}
+bool send_confirm(uint32_t what, const char* touch) {   // what: the button or contact touched, so that the second touch is on the same one
+  static uint32_t until = 0, on = 0;
+  if (person || (until && (int32_t)(until - millis()) > 0 && on == what)) { until = 0; person = true; return true; }
+  until = (millis() + 4000) | 1; on = what; toast("Send it?", touch, -1);
+  return false;
+}
 bool drive_asking() { if (drive_ask && (int32_t)(drive_ask - millis()) <= 0) drive_ask = 0; return drive_ask; }
 bool drive_confirm(bool always) {
-  if ((by_button && !always) || drive_asking()) { drive_ask = 0; return true; }
+  if ((person && !always) || drive_asking()) { drive_ask = 0; person = true; return true; }
   drive_ask = (millis() + 4000) | 1;
   return false;
 }
+void person_sure() { person = true; }
+bool touch_waits() { return wake_button_only && !person; }   // for the button
 bool saver_first_touch() { return first_touch; }
 static void saver_light(bool by_touch) { first_touch = by_touch; ss_on = false; screen_off = false; last_activity = millis(); D->setBrightness(ss_bright ? ss_bright : 192); refresh_home(); }
 static void saver_hide() {
@@ -475,7 +489,7 @@ static void wake() {
 }
 
 static void sleep_screen(bool force_off = false) {
-  screen_off = true; by_button = false;
+  screen_off = true; person = false;
   lock_on_sleep();
   if (screensaver_on && !force_off && !calibrating) { saver_show(); return; }   // stays at full CPU speed while it draws
   D->turnOff();
@@ -554,6 +568,10 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
       Serial.printf("TOUCH %s x=%d y=%d int=%d stuck=%d raw=%02X %02X %02X %02X %02X %02X %02X %02X | %02X %02X %02X %02X\n",
                     down ? "down" : "up", x, y, irq, TOUCH.stuck(), r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]);
     }
+  }
+  if (down && wake_button_only && !person && !screen_off) {   // Button only, lit by a message: touches still wait for the button
+    if (!wake_swallow) { if (cur_page == P_HOME) home_wake_hint(); else toast("Locked", "Press the button first", -1); }
+    wake_swallow = true; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return;
   }
   if (down) {
     last_touch_ms = millis();
@@ -1172,6 +1190,7 @@ static void compose_send() {
     if (k_done) k_done(buf);
     return;
   }
+  if (txt && *txt && !send_confirm(1, "Touch Send again")) return;
   if (txt && *txt && !thread_send_text(txt)) {
     // refused at once (the contact or channel is gone, or the radio's queue is full): keep the text, say so
     toast("Not sent", "Your radio could not take it. The text is kept: try Send again.", -1);
@@ -1203,7 +1222,7 @@ static void kb_cb(lv_event_t* e) {
   // Messages are sent only with Send at the top; a password or name prompt is one line, so its new-line key is Join / OK.
   if (code == LV_EVENT_READY) { if (k_mode != 0) compose_send(); }
   else if (code == LV_EVENT_CANCEL) compose_close();
-  else if (code == LV_EVENT_VALUE_CHANGED) { last_activity = millis(); auto_shift(); }
+  else if (code == LV_EVENT_VALUE_CHANGED) { last_activity = millis(); person_typing(); auto_shift(); }
 }
 
 static void quick_panel_show(bool on);
@@ -2252,7 +2271,7 @@ static void button_double() {
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
-  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; ui_light(); by_button = true; last_person_ms = now | 1; }
+  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; ui_light(); person = true; last_person_ms = now | 1; }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
     if (!lock_active()) { compose_close(); showPage(P_CHATS); }
@@ -2270,7 +2289,7 @@ static void button_poll(uint32_t now) {
 // hardware keyboard (CardKB codes: Enter 0x0D, Esc 0x1B, Backspace 0x08, Delete 0x7F, arrows 0xB4 left 0xB5 up
 // 0xB6 down 0xB7 right). Typing into the compose / prompt field; Enter = send or OK, Esc = cancel (or back).
 bool keyInput(uint8_t c) {
-  last_activity = millis(); last_person_ms = last_activity | 1; by_button = true;
+  last_activity = millis(); last_person_ms = last_activity | 1; person = true;
   if (screen_off) { wake(); return true; }
   if (calibrating) return false;
   if (yn_ov) { if (c == 0x0D) yn_close(true); else if (c == 0x1B) yn_close(false); return true; }

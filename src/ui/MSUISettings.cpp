@@ -511,7 +511,7 @@ static void st_cb(lv_event_t* e) {
       break;
     }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
-    case 43: wake_button_only = !wake_button_only; save_settings(); break;
+    case 43: wake_button_only = !wake_button_only; person_sure(); save_settings(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);

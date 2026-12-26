@@ -133,7 +133,12 @@ static void world_to_ll(double wx, double wy, int z, double& lat, double& lon) {
 }
 static inline double world_n() { return 256.0 * (double)(1 << mz); }
 static inline double view_left() { return mcx - MW / 2.0; }
-static inline double view_top() { return mcy - MH / 2.0; }
+static const int MB = 44, MB_GAP = 8;   // map buttons, see map_align_buttons()
+static bool map_btn_row() { return 3 * MB + 2 * MB_GAP > MH - drive_bar_height() - 10; }
+// Where the map's centre lies on the glass, from the top. Sideways the buttons lie in a row that covers the middle, so
+// the centre (you, a node opened on the map, what a zoom keeps in place) is the middle of the part above them.
+static int view_mid() { return map_btn_row() ? (MH - drive_bar_height() - 6 - MB) / 2 : MH / 2; }
+static inline double view_top() { return mcy - view_mid(); }
 // screen position (in the map view) of a normalised point
 static inline void norm_to_px(float nx, float ny, int& px, int& py) {
   double n = world_n();
@@ -227,25 +232,18 @@ static bool mem_ok() {
 // map buttons (zoom in, out, locate): v2 (Andy, 5 Dec 2026) 44 px, 8 px apart, a thumb column at the BOTTOM RIGHT of
 // the map just above the drive dock, locate lowest (it toggles follow, map_btn_cb). When the column does not fit above
 // the dock (landscape with the dock open) they go in a row along the bottom, locate on the right.
-static const int MB = 44, MB_GAP = 8;
 static bool map_btn_column() { return true; }
 static int map_btn_room() { return MB + 8; }    // width the buttons take on the right (cards, legend)
 static int map_chip_room() { return MB + 8; }
 static void map_align_buttons() {
   int b = drive_bar_height() + 6;
-  bool row = 3 * MB + 2 * MB_GAP > MH - b - 4;
+  bool row = map_btn_row();
   for (int i = 0; i < 3; i++) {
     if (!m_btn[i]) continue;
     int k = 2 - i;   // steps from the bottom-right corner: locate 0, minus 1, plus 2
     if (row) lv_obj_align(m_btn[i], LV_ALIGN_BOTTOM_RIGHT, -4 - k * (MB + MB_GAP), -b);
     else lv_obj_align(m_btn[i], LV_ALIGN_BOTTOM_RIGHT, -4, -b - k * (MB + MB_GAP));
   }
-}
-// Sideways the buttons lie in a row that covers the middle of the map, and with it the "you" marker while it is
-// followed. Following then keeps "you" in the middle of the part that is free, this many pixels higher.
-static int follow_dy() {
-  int b = drive_bar_height() + 6;
-  return 3 * MB + 2 * MB_GAP > MH - b - 4 ? (b + MB) / 2 : 0;
 }
 static void map_place_buttons() {
   for (int i = 0; i < 4; i++) {
@@ -312,6 +310,22 @@ static inline bool hits(const lv_area_t& a, const lv_area_t& clip) {
   return a.x2 >= clip.x1 && a.x1 <= clip.x2 && a.y2 >= clip.y1 && a.y1 <= clip.y2;
 }
 
+// What lies on the map and must stay readable: buttons, chips, scale, and you. In map view pixels.
+static const int MAX_ON_MAP = 15;
+static int things_on_map(lv_area_t* out, int max) {
+  int n = 0; lv_area_t v; lv_obj_get_coords(m_view, &v);
+  for (uint32_t i = 0; i < lv_obj_get_child_count(m_host) && n < max - 1; i++) {
+    lv_obj_t* o = lv_obj_get_child(m_host, i);
+    if (o == m_view || o == m_card || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) continue;
+    lv_area_t q; lv_obj_get_coords(o, &q);
+    if (lv_area_get_width(&q) > MW * 3 / 4) continue;   // a layer over the whole map, not a thing on it
+    out[n++] = { q.x1 - v.x1 - 2, q.y1 - v.y1 - 2, q.x2 - v.x1 + 2, q.y2 - v.y1 + 2 };
+  }
+  double la, lo, a, b; int px, py;
+  if (my_position(la, lo)) { ll_norm(la, lo, a, b); norm_to_px(a, b, px, py); out[n++] = { px - 10, py - 10, px + 10, py + 10 }; }
+  return n;
+}
+
 // Picks the town names to draw for the current view: rows in the view's latitude band only (the table is sorted by
 // latitude), inside a screen tile that has no names of its own, at most 64 candidates, then the best-ranked that do
 // not overlap, MAX_PL at most (fewer in portrait). Runs when the tile buffer is redrawn, not every frame.
@@ -331,6 +345,7 @@ static void place_labels_pick() {
   static MSPlaceLabels::Box box[MAX_PL_CAND]; static uint8_t rk[MAX_PL_CAND]; static uint16_t idx[MAX_PL_CAND]; static int order[MAX_PL_CAND];
   int n = 0, lh = lv_font_get_line_height(&ms_font_11) + 2;
   double wn = world_n();
+  static lv_area_t on[MAX_ON_MAP]; int non = things_on_map(on, MAX_ON_MAP);
   // smaller places only when zoomed in: rank floor drops with zoom so a zoomed-out view is not a wall of suburbs
   int min_rank = mz <= 7 ? 12 : mz <= 8 ? 6 : mz <= 9 ? 2 : 0;
   for (int i = lo; i < MSPlaces::count() && MSPlaces::lats()[i] <= (int)ceil(lat_top * 100); i++) {
@@ -341,18 +356,22 @@ static void place_labels_pick() {
     bool in_unl = false;
     for (int u = 0; u < m_unl_n && !in_unl; u++) in_unl = px >= m_unl[u].x1 && px <= m_unl[u].x2 && py >= m_unl[u].y1 && py <= m_unl[u].y2;
     if (!in_unl) continue;
+    lv_point_t sz; lv_text_get_size(&sz, MSPlaces::name(i), &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int w = sz.x + 6;
+    MSPlaceLabels::Box bx = { px - w / 2, py - lh / 2, px - w / 2 + w, py - lh / 2 + lh };
+    if (bx.y2 > H - drive_bar_height()) continue;
+    bool covered = false;
+    for (int t = 0; t < non && !covered; t++) covered = !(bx.x2 < on[t].x1 || bx.x1 > on[t].x2 || bx.y2 < on[t].y1 || bx.y1 > on[t].y2);
+    if (covered) continue;
     int slot = n;
     if (n == MAX_PL_CAND) {   // full: replace the lowest-ranked candidate if this one is better
       int lowi = 0; for (int k = 1; k < n; k++) if (rk[k] < rk[lowi]) lowi = k;
       if (rk[lowi] >= m_pl_rank[i]) continue;
       slot = lowi;
     } else n++;
-    lv_point_t sz; lv_text_get_size(&sz, MSPlaces::name(i), &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    int w = sz.x + 6;
-    box[slot] = { px - w / 2, py - lh / 2, px - w / 2 + w, py - lh / 2 + lh };
+    box[slot] = bx;
     rk[slot] = m_pl_rank[i]; idx[slot] = (uint16_t)i;
   }
-  // keep labels clear of the chip (top left) and the buttons (right edge)
   for (int i = 0; i < n; i++) order[i] = i;
   int out[MAX_PL], mx = portrait() ? 6 : MAX_PL;
   int k = MSPlaceLabels::pick(box, rk, order, n, mx, out);
@@ -509,11 +528,11 @@ static void map_zoom(int dz, int fx, int fy) {
   int nz = mz + dz;
   if (nz < map_min_zoom() || nz > map_max_zoom()) return;
   // keep the world point under (fx, fy) fixed
-  double wx = mcx - MW / 2.0 + fx, wy = mcy - MH / 2.0 + fy;
+  double wx = mcx - MW / 2.0 + fx, wy = mcy - view_mid() + fy;
   double f = ldexp(1.0, dz);
   wx *= f; wy *= f;
   mz = nz;
-  mcx = wx - fx + MW / 2.0; mcy = wy - fy + MH / 2.0;
+  mcx = wx - fx + MW / 2.0; mcy = wy - fy + view_mid();
   reset_tiles();
   refresh_map();   // markers: names only from zoom 11 in
 }
@@ -521,7 +540,7 @@ static void map_zoom(int dz, int fx, int fy) {
 static void map_set_zoom(int z) {
   if (z < map_min_zoom()) z = map_min_zoom();
   if (z > map_max_zoom()) z = map_max_zoom();
-  if (z != mz) map_zoom(z - mz, MW / 2, MH / 2);
+  if (z != mz) map_zoom(z - mz, MW / 2, view_mid());
 }
 
 // ------------------------------------------------------------------ overlays (one custom-drawn object)
@@ -679,7 +698,7 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
       uint8_t role = r[i].role ? MSMapLook::ROLE_ROOM : MSMapLook::ROLE_REPEATER;
       if (hits(a, clip)) MSMapLook::drawSymbol(layer, oa.x1 + px, oa.y1 + py, small ? MSMapLook::ROLE_UNKNOWN : role, st, ring, small ? sc * 0.8f : sc);
       if (small || px < 0 || py < 0 || px > W || py > H) continue;
-      int d = (px - W / 2) * (px - W / 2) + (py - H / 2) * (py - H / 2);
+      int d = (px - W / 2) * (px - W / 2) + (py - view_mid()) * (py - view_mid());
       if (nn < MAX_NAME_JOBS) { near_idx[nn] = i; near_d[nn] = d; nn++; }
       else { int worst = 0; for (int k = 1; k < nn; k++) if (near_d[k] > near_d[worst]) worst = k; if (d < near_d[worst]) { near_idx[worst] = i; near_d[worst] = d; } }
     }
@@ -723,20 +742,9 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
   }
   // names: placed in order, never over each other, a place name, another node's pin, or what lies on the map (buttons,
   // chips, scale). A name with no free side is left out: a tap on the pin still shows it.
-  static const int MAX_ON_MAP = 15;
   lv_area_t taken[2 * MAX_NAME_JOBS + MAX_PL + MAX_ON_MAP]; int nt = 0;
   for (int i = 0; i < m_pl_n; i++) taken[nt++] = { m_pl[i].x, m_pl[i].y, (int32_t)(m_pl[i].x + m_pl[i].w), (int32_t)(m_pl[i].y + m_pl[i].h) };
-  for (uint32_t i = 0, on = 0; i < lv_obj_get_child_count(m_host) && on < MAX_ON_MAP - 1; i++) {
-    lv_obj_t* o = lv_obj_get_child(m_host, i);
-    if (o == m_view || o == m_card || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) continue;
-    lv_area_t q; lv_obj_get_coords(o, &q);
-    if (lv_area_get_width(&q) > W * 3 / 4) continue;   // a layer over the whole map, not a thing on it
-    taken[nt++] = { q.x1 - oa.x1 - 2, q.y1 - oa.y1 - 2, q.x2 - oa.x1 + 2, q.y2 - oa.y1 + 2 }; on++;
-  }
-  for (int i = 0; i < M->n_marks; i++) if (M->marks[i].node < 0 && M->marks[i].o) {   // "you"
-    lv_area_t q; lv_obj_get_coords(M->marks[i].o, &q);
-    taken[nt++] = { q.x1 - oa.x1, q.y1 - oa.y1, q.x2 - oa.x1, q.y2 - oa.y1 }; break;
-  }
+  nt += things_on_map(taken + nt, MAX_ON_MAP);
   int pins = nt, bottom = H - 2 - drive_bar_height();
   for (int j = 0; j < nj; j++) taken[nt++] = { jobs[j].x - jobs[j].hr, jobs[j].y - jobs[j].hr, jobs[j].x + jobs[j].hr, jobs[j].y + jobs[j].hr + 4 };
   for (int j = 0; j < nj; j++) {
@@ -1124,7 +1132,6 @@ static void center_me(bool follow) {
   double la, lo;
   if (my_position(la, lo)) {
     map_center_on(la, lo);
-    if (follow) mcy += follow_dy();
     if (follow != opt.follow) { opt.follow = follow; opts_save(); }
   } else {
     if (PACK.isOpen()) map_center_on(PACK.centerLat(), PACK.centerLon());
@@ -1139,8 +1146,8 @@ static void center_me(bool follow) {
 static void opts_show();
 static void map_btn_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
-  if (id == 0) map_zoom(+1, MW / 2, MH / 2);
-  else if (id == 1) map_zoom(-1, MW / 2, MH / 2);
+  if (id == 0) map_zoom(+1, MW / 2, view_mid());
+  else if (id == 1) map_zoom(-1, MW / 2, view_mid());
   else if (id == 2) {   // locate: first tap centres and follows, a tap while following stops following (it never could)
     if (!opt.follow) center_me(true); else { opt.follow = false; opts_save(); }
     style_follow_btn();
@@ -1553,6 +1560,7 @@ void map_bottom_changed() {
     if (h > MH - 12 - b) lv_obj_set_height(m_card, MH - 12 - b);
     lv_obj_align(m_card, LV_ALIGN_BOTTOM_LEFT, 6, -6 - b - 6);
   }
+  if (m_init) map_layout();   // the centre moved with it
 }
 void map_set_viewport(int x, int y, int w, int h) {
   if (!m_host || w < 40 || h < 40) return;
@@ -1621,8 +1629,7 @@ void map_loop(uint32_t now) {
     if (my_position(la, lo)) {
       ll_to_world(la, lo, mz, wx, wy);
       if (opt.follow) {
-        double cy = wy + follow_dy();
-        if (fabs(wx - mcx) > 2 || fabs(cy - mcy) > 2) { mcx = wx; mcy = cy; map_layout(); }
+        if (fabs(wx - mcx) > 2 || fabs(wy - mcy) > 2) { mcx = wx; mcy = wy; map_layout(); }
         if (fabs(mcx - m_marks_cx) > MW / 2 || fabs(mcy - m_marks_cy) > MH / 2) list_dirty = true;
       } else if (me_z != mz || fabs(wx - me_wx) > 2 || fabs(wy - me_wy) > 2) map_layout();
       me_wx = wx; me_wy = wy; me_z = mz;

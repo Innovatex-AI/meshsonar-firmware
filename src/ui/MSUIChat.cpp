@@ -447,8 +447,9 @@ static void show_details(const MSMessage* m) {
   // every path it came by; a message from before 2.4.12 has the first one only
   const MSPathCore::Rec* ways = T->paths(m->id);
   if (!ways && !out && x && x->route == 1 && x->path_len != 0xFF && MSPathCore::valid(x->path_len) && (x->path_len & 63) * ((x->path_len >> 6) + 1) <= (int)sizeof(x->path)) {
-    static MSPathCore::Rec one; memset(&one, 0, sizeof(one)); one.t0 = 0;
-    MSPathCore::add(one, x->path_len, x->path, m->snr4, x->rssi, 0); ways = &one;
+    static MSPathCore::Rec* one = nullptr;
+    if (!one) one = (MSPathCore::Rec*) heap_caps_malloc(sizeof(MSPathCore::Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (one) { memset(one, 0, sizeof(*one)); MSPathCore::add(*one, x->path_len, x->path, m->snr4, x->rssi, 0); ways = one; }
   }
   if (!out) {
     if (m->sender[0]) { snprintf(v, sizeof(v), "%s in %s", m->sender, m->peer); d_row(c, "From", v); }

@@ -423,7 +423,7 @@ void paths_draw(lv_layer_t* L, const lv_area_t& oa) {
   // this radio: white, since a color is always a path here; below the repeaters, so that one next door keeps its number
   if (V->node[0].at == AT_SURE) {
     double x, y; map_px(V->node[0].nx, V->node[0].ny, x, y);
-    if (x > -300 && y > -300 && x < 700 && y < 700) draw_disc(L, oa.x1 + (int)lround(x), oa.y1 + (int)lround(y), 9, amber ? C_TEXT : 0xFFFFFF, EDGE, nullptr, C_TEXT);
+    if (x > -300 && y > -300 && x < 700 && y < 700) draw_disc(L, oa.x1 + (int)lround(x), oa.y1 + (int)lround(y), pv_sel >= 0 ? 11 : 9, amber ? C_TEXT : 0xFFFFFF, EDGE, nullptr, C_TEXT);
   }
   // the repeaters: a dot; in one path alone its place in the order
   lv_area_t* taken = V->taken; int nt = map_things(taken, 20);

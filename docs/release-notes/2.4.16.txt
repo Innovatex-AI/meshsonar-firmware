@@ -1,0 +1,3 @@
+Your own messages show their mark for sent, delivered, heard or failed again, and message times show AM or PM.
+The Updates page no longer names an older version as the newest one after an update over USB.
+On the lock screen a swipe over an item no longer opens it.

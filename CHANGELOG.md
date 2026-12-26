@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.4.16: a swipe is not a touch
+- Lock screen: a finger that swiped over an item opened it, and a slow swipe opened its choice. Now only a touch or a hold does.
+
 ## 2.4.15: small corrections
 - Updates: after an update over USB the page could still name an older version as the newest one. It now forgets the result of
   an earlier version.

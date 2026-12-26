@@ -444,15 +444,24 @@ static void show_details(const MSMessage* m) {
   lv_obj_set_width(tx, LV_PCT(100)); lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
   rc_each(m->id, [](void* u, const char* emoji, const char* people, int) { d_row((lv_obj_t*) u, emoji, people); }, c);
   d_when(w, sizeof(w), msWhen(m));
+  // every path it came by; a message from before 2.4.12 has the first one only
+  const MSPathCore::Rec* ways = T->paths(m->id);
+  if (!ways && !out && x && x->route == 1 && x->path_len != 0xFF && MSPathCore::valid(x->path_len) && (x->path_len & 63) * ((x->path_len >> 6) + 1) <= (int)sizeof(x->path)) {
+    static MSPathCore::Rec* one = nullptr;
+    if (!one) one = (MSPathCore::Rec*) heap_caps_malloc(sizeof(MSPathCore::Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (one) { memset(one, 0, sizeof(*one)); MSPathCore::add(*one, x->path_len, x->path, m->snr4, x->rssi, 0); ways = one; }
+  }
   if (!out) {
     if (m->sender[0]) { snprintf(v, sizeof(v), "%s in %s", m->sender, m->peer); d_row(c, "From", v); }
     else d_row(c, "From", m->peer);
     d_row(c, "Received", w);
+    if (ways) paths_list(c, *ways, false, d_close);
     const char* rt = x ? (x->route == 2 ? "Direct (a stored path)" : x->route == 1 ? "Flood (passed on by every repeater)" : "Unknown") : "Unknown";
     d_row(c, "Route", rt);
-    if (m->hops == 0) d_row(c, "Repeaters", "None: heard straight from the sender");
+    if (ways) {}   // the paths say it
+    else if (m->hops == 0) d_row(c, "Repeaters", "None: heard straight from the sender");
     else { snprintf(v, sizeof(v), "%d between the sender and you", m->hops); d_row(c, "Repeaters", v); }
-    if (x && x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, true); d_row(c, "Path (first repeater first)", v); }
+    if (!ways && x && x->path_len != 0xFF && (x->path_len & 63)) { d_path(v, sizeof(v), x->path_len, x->path, true); d_row(c, "Path (first repeater first)", v); }
     if (x) snprintf(v, sizeof(v), "SNR %+.1f dB · RSSI %d dBm", m->snr4 / 4.0f, x->rssi);
     else snprintf(v, sizeof(v), "SNR %+.1f dB", m->snr4 / 4.0f);
     d_row(c, "Signal of the last link", v);
@@ -460,6 +469,7 @@ static void show_details(const MSMessage* m) {
   } else {
     d_row(c, m->kind == MK_CH_OUT ? "Channel" : "To", m->peer);
     d_row(c, "Sent", w);
+    if (ways) paths_list(c, *ways, true, d_close);
     if (m->kind == MK_CH_OUT) {
       if (m->status == MS_FAILED) d_row(c, "Status", "Not sent", C_DANGER);
       else if (m->status == MS_HEARD) {
@@ -472,7 +482,7 @@ static void show_details(const MSMessage* m) {
       { ChannelDetails cd; char nm[34], sb[64];
         if (the_mesh.getChannel(m->key[0], cd) && cd.name[0]) { MSScopes::Mode sm = MSScopes::channelScope(cd.channel.secret, nm, sizeof(nm));
           d_row(c, "Scope (now)", MSScopes::describe(sm, nm, sb, sizeof(sb))); } }
-      if (x && x->nrep) {
+      if (!ways && x && x->nrep) {
         int k = 0, nr = x->nrep < MSX_REPS ? x->nrep : MSX_REPS;
         for (int i = 0; i < nr && k < (int)sizeof(v) - 120; i++) {
           const MSRepeat& r = x->rep[i]; char nm[56];
@@ -482,7 +492,7 @@ static void show_details(const MSMessage* m) {
         }
         if (x->nrep > MSX_REPS) snprintf(v + k, sizeof(v) - k, "\n+ %d more", x->nrep - MSX_REPS);
         d_row(c, "Repeaters heard passing it on", v);
-      } else if (m->status == MS_HEARD) d_row(c, "Repeaters heard passing it on", "Not kept for this message");
+      } else if (!ways && m->status == MS_HEARD) d_row(c, "Repeaters heard passing it on", "Not kept for this message");
     } else {
       const char* st = m->status == MS_DELIVERED ? "Delivered" : m->status == MS_FAILED ? "Not delivered" :
                        m->status == MS_SENT_DIRECT ? "Sent direct, waiting for the reply" : m->status == MS_SENT_FLOOD ? "Sent by flood, waiting for the reply" : "Sending";

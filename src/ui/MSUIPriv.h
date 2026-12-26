@@ -3,6 +3,7 @@
 #include "MSUtf8.h"
 #include "MSUI.h"
 #include "UITask.h"
+#include "MSPathCore.h"
 #include "MSDisplay.h"
 #include <lvgl.h>
 #include <target.h>
@@ -90,6 +91,7 @@ void nav_cb(lv_event_t* e);
 // v2 navigation (MSUI.cpp): back to the page you came from (the back stack); a tab root with nothing behind it stays
 void nav_back();
 // v2 Quick panel (MSUIQuick.cpp): opened by a tap on the status strip
+void nav_root(Page tab);   // before showPage: the tab the page belongs to
 void quick_open();
 void quick_close();
 bool quick_is_open();
@@ -177,6 +179,29 @@ void map_loop(uint32_t now);   // every UI loop: pack reload, map downloads, tra
 void map_show_node(const uint8_t* key6);
 // open the Map tab on a point (a Discover or Drive result) with a pin and a card titled label
 void map_show_point(double lat, double lon, const char* label);
+// every path a message took (MSUIPaths.cpp): the list for Details, and the paths on the map
+void paths_list(lv_obj_t* parent, const MSPathCore::Rec& r, bool sent, void (*close)());   // close: puts the sheet away once the map opens
+bool paths_open(const MSPathCore::Rec& r, int sel, bool sent);   // sel -1 = all; false = nothing to show (said on the screen)
+void paths_close();
+void paths_build();                              // after the Map page was made again
+void paths_loop();
+void paths_draw(lv_layer_t* layer, const lv_area_t& map);
+bool paths_tap(int x, int y);
+bool paths_on();
+int  paths_panel_h();
+// what they need of the map (MSUIMap.cpp)
+bool my_position(double& lat, double& lon);
+lv_obj_t* map_host();
+void map_norm(double lat, double lon, float& nx, float& ny);
+void map_px(float nx, float ny, double& x, double& y);
+int  map_w();
+int  map_h();
+int  map_things(lv_area_t* out, int max);        // buttons, chips, scale and you, in map pixels
+int map_fit(const float* nx, const float* ny, int n, int r, bool look = false);   // all of them in the free part of the map, dots of radius r
+void map_redraw();
+void map_bottom_changed();
+void map_paths_changed();                        // the paths came or went: the rest of the map's marks go or come back
+void drive_dock_show(bool on);                   // the drive controls at the foot of the map; off also turns to the Live tab
 void build_contact(); void refresh_contact();
 // a node's command line: its commands, answers and ping results, and the list of all commands (MSUICmdLine.cpp)
 void build_cmdline(); void refresh_cmdline(); void cmdline_loop(); void cmdline_release();

@@ -9,7 +9,7 @@ built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1
 
 [**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com) · [Phone app](https://github.com/Innovatex-AI/meshsonar)
 
-<img src="docs/montage-0.3.1.png" width="100%" alt="MeshSonar firmware 0.3.1 screens: Home, Chats, a channel, the keyboard, Drive map, Coverage now, Nodes, Discover, Packets, Tools, MeshSonar uplink, Settings > MeshSonar region">
+<img src="docs/screens.png" width="100%" alt="MeshSonar firmware screens: lock screen, chats, offline map, the paths of one message in color, repeaters, received packets, tools and the quick panel"> MeshSonar region">
 
 </div>
 
@@ -124,7 +124,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 
 <p align="center">
 <img src="web/flasher/shots/chats.png" width="240" alt="Chats"> <img src="web/flasher/shots/map.png" width="240" alt="Offline map"> <img src="web/flasher/shots/tools.png" width="240" alt="Tools"><br>
-<img src="web/flasher/shots/packets.png" width="240" alt="Packets"> <img src="web/flasher/shots/nodes.png" width="240" alt="Nodes"> <img src="web/flasher/shots/sonar.png" width="240" alt="MeshSonar uplink">
+<img src="web/flasher/shots/packets.png" width="240" alt="Packets"> <img src="web/flasher/shots/nodes.png" width="240" alt="Nodes"> <img src="web/flasher/shots/paths.png" width="240" alt="Every path of a message">
 </p>
 
 ## How it is put together

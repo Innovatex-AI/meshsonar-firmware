@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.4.12: every path of a message, one by one
+- A message often reaches you by several paths. Its Details now list each one: hops, how often it was heard, how much later
+  than the first copy, signal and the repeaters by name.
+- Touch a path to see it alone on the map, its repeaters numbered in order. "All paths" shows them together, each with its
+  own color and number. Touch a line or a number to pick one.
+- Your own radio is the white dot named "You". A long path counts its middle ("4 more"); touch the text to read every name.
+- A dashed line means that a repeater is likely but not certain, because its ID is only one byte. A dotted line passes a
+  repeater whose position is not known.
+- The same for messages you sent: the paths by which repeaters passed them on.
+- A packet in the Rx log lists the paths of all its copies too.
+- The radio keeps the paths of the newest 96 messages, also after a restart.
+- Discover, GPS, Radio and the other tools opened from the lock screen light the tab they belong to, and Back goes there.
+- Drive settings: with large text the time of a long drive is no longer cut off.
+
 ## 2.4.11: a lock screen worth looking at, and every emoji
 - New lock screen: a big clock, your direct messages, your three newest channels, Drive with start and stop, Discover,
   position and radio, each with its figures. Touch one to open it. Hold one to put something else there.
@@ -21,7 +35,7 @@
 - The Drive item says that it waits for GPS, or that the fix is lost, instead of "0 of 0".
 - An open list or question closes when the screen goes dark, so a touch in a pocket cannot answer it. Esc on a keyboard
   closes a list.
-- Drive settings: a long time or distance of the last drive is no longer cut off, in normal and large text.
+- Drive settings: a long time or distance of the last drive is no longer cut off in normal text.
 - Time zones for Manitoba, Alberta with the Northwest Territories, and British Columbia with Yukon, which no longer change
   their clocks. The list opens with the time in each zone. A zone you chose before stays as it is.
 - A backup of the settings also keeps the wake setting, the 24-hour clock, the units and the lock screen.

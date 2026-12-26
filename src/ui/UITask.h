@@ -5,6 +5,7 @@
 
 class UITask;   // MeshCore 1.19: target.h (reached through MyMesh.h below) declares `extern UITask ui_task;`
 
+#include "MSPathCore.h"
 #include <MeshCore.h>
 #include <helpers/ui/DisplayDriver.h>
 #include <helpers/SensorManager.h>
@@ -161,6 +162,7 @@ public:
   // were added, every message has a new id and the history a new store id. False: not possible now, nothing changed.
   bool mergeStaged(MSMsgSyncCore::Stage& st, int& added, const void* link);
   static int messageRoom();                  // how many messages the radio keeps
+  const MSPathCore::Rec* paths(uint32_t id) const { return const_cast<UITask*>(this)->_p.byId(id); }   // the ways a message came; nullptr = not kept
   uint32_t idNow(uint32_t id) const;         // an id taken before the last merge, as it is now
   void clockMoved(int32_t by_s, bool was_trusted);   // the clock was corrected: so are the times taken from it since start
   bool sendCLI(const uint8_t* key_prefix, const char* cmd);   // repeater/room admin command (reply arrives as MK_CLI_IN)
@@ -193,6 +195,12 @@ public:
 private:
   MSMsgX* xFor(uint32_t id);   // finds or makes the record
   void xLoad(); void xSaveIfDue();
+  // every path of the last 96 messages (MSPathCore), in PSRAM and in /msgp.bin
+  MSPathCore::Store _p; uint32_t _p_dirty_ms = 0;
+  void pLoad(); void pSaveIfDue(bool now = false);
+  void pathHeard(const mesh::Packet& pk, int8_t snr4);
+  void pathOwn(const MSMessage* m, const mesh::Packet& pk, int8_t snr4);
+  void pathClaim(uint32_t id, mesh::Packet* pk);
   bool _auto_retry = true;
   MSMsgX* _x = nullptr; int _x_head = 0; uint32_t _x_dirty_ms = 0, _ch_listen_until = 0;
   DisplayDriver* _display = nullptr;

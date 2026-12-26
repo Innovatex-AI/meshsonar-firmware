@@ -905,8 +905,9 @@ void refresh_thread() {
     lv_obj_set_width(l, RW); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   }
   lv_obj_update_layout(t_list);
-  if (t_scroll_unread && new_line) { lv_obj_scroll_to_view(new_line, LV_ANIM_OFF); t_scroll_unread = false; }
-  else if (at_bottom) lv_obj_scroll_to_y(t_list, LV_COORD_MAX, LV_ANIM_OFF);
+  if (t_scroll_unread && new_line) {   // "2 new" at the top, the new messages under it; with few of them the end of the chat
+    lv_obj_scroll_to_y(t_list, lv_obj_get_y(new_line) - 6, LV_ANIM_OFF); t_scroll_unread = false;
+  } else if (at_bottom) lv_obj_scroll_to_y(t_list, LV_COORD_MAX, LV_ANIM_OFF);
   else lv_obj_scroll_to_y(t_list, t_to_top ? 0 : keep_y, LV_ANIM_OFF);
   t_to_top = false;
 }

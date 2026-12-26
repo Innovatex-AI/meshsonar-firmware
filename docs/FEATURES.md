@@ -111,7 +111,8 @@ sharing) and battery; eight items; and what a touch does.
   to the others. Saved as NVS `msui/lktiles` (ids of the `LT_*` list, never renumbered), `lklist`, `lktext`.
 - A touch opens the item: a chat at its first unread message, the map, Discover, GPS, Radio. A touch on the dimmed
   screen does the same; a long one there only lights the screen (`saver_first_touch`). Drive's start and stop asks and
-  wants a second touch within 4 s, so a brush in a pocket does neither. Items take touches inside their own edges only
+  wants a second touch within 4 s, so a brush in a pocket does neither. The Start buttons on the map and in the quick panel
+  ask the same while the screen was lit by a touch and no button or key was pressed since (`drive_confirm`). Items take touches inside their own edges only
   (not `pressable()`, whose 44 px area reaches over the neighbours). The clock
   goes back to the page you came from. With Button only, a touch lights "Press the button to wake" for 2 s.
 - The button lights it and a second press goes back. A new message lights it too and shows on its item, without a banner.

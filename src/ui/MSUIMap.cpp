@@ -175,7 +175,7 @@ static bool load_last_fix(double& lat, double& lon) {
 }
 bool my_position(double& lat, double& lon) {
   LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
-  if (lp && lp->isValid()) {
+  if (lp && T->prefs()->gps_enabled && lp->isValid()) {
     lat = lp->getLatitude() / 1e6; lon = lp->getLongitude() / 1e6;
     save_last_fix(lat, lon);
     s_pos_src = POS_GPS; return true;

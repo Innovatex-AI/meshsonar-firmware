@@ -112,7 +112,6 @@ static void collect_chats() {
 }
 
 // ------------------------------------------------------------------ what each item says
-static bool drive_asking();
 struct Say { char big[48], sub[96], sub2[48]; const char *big2; uint32_t col; };   // big over sub; the shorter words where those do not fit
 static int heard_hour(char* newest, size_t n, char* age, size_t an) {
   static AdvertPath* hb = nullptr;   // PSRAM (16 x 110 bytes would be a lot of loop-task stack)
@@ -221,12 +220,8 @@ static Tile lt[CELLS + 1]; static int lt_n = 0;
 static int lt_shown = 0;   // which channels had a place when this was drawn: another one draws it again
 static int ed_cell = 0;    // the place being changed
 
-// Drive wants a second touch within 4 s here: a brush in a pocket neither starts nor stops one.
-static uint32_t drive_ask = 0;
-static bool drive_asking() { if (drive_ask && (int32_t)(drive_ask - millis()) <= 0) drive_ask = 0; return drive_ask; }
-static void drive_go() {
-  if (!drive_asking()) { drive_ask = (millis() + 4000) | 1; refresh_home(); return; }
-  drive_ask = 0;
+static void drive_go() {   // two touches here, to start and to stop
+  if (!drive_confirm(true)) { refresh_home(); return; }
   if (MSDrive::state() != MSDrive::IDLE) MSDrive::stop();
   else if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1);
   refresh_home();
@@ -519,7 +514,7 @@ void home_loop() {
   MS_PROF("h.sensorlog", MSSensorLog::loop());
   uint32_t now = millis();
   if (hint_until && (int32_t)(now - hint_until) >= 0) refresh_hint();
-  if (drive_ask && !drive_asking()) refresh_home();
+  static bool asked = false; bool ask = drive_asking(); if (asked && !ask) refresh_home(); asked = ask;
   if ((int32_t)(now - next_pos) >= 0) {
     next_pos = now + 10000;
     double la, lo;

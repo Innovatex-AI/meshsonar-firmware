@@ -3,7 +3,8 @@
 ## 2.4.11: a lock screen worth looking at, and every emoji
 - New lock screen: a big clock, your direct messages, your three newest channels, Drive with start and stop, Discover,
   position and radio, each with its figures. Touch one to open it. Hold one to put something else there.
-  Drive starts and stops with two touches, so a brush in a pocket does neither.
+  Drive starts and stops with two touches, so a brush in a pocket does neither. After a touch lit the screen, Start
+  drive on the map and in the quick panel wants two as well.
 - A new message lights the lock screen and shows on its item. It used to jump to the last page with a banner over it. The
   button lights it too, and a second press goes back.
 - Tiles or a list: Settings > Screen > Lock screen. "Messages on the lock screen" hides names and texts and keeps the counts.

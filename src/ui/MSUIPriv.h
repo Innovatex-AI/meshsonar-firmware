@@ -302,6 +302,8 @@ void home_wake_hint();            // lights "Press the button to wake" for a mom
 extern bool lock_list, lock_text;   // lock screen as rows / with message text
 void lock_changed();              // after changing them: saved and drawn again
 bool home_shows(int kind, const uint8_t* key);   // that chat has an item on the lock screen now
+bool drive_confirm(bool always);   // may this touch start the drive now, or is it the first of two
+bool drive_asking();              // the first was made less than 4 s ago
 bool saver_first_touch();         // this finger lit the dimmed lock screen: it opens things, it does not change any
 bool saver_dim();                 // the lock screen is up and dimmed (MSUI.cpp)
 void home_loop();                 // sensor samples, network stats, nearest place

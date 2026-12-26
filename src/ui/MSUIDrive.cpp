@@ -272,12 +272,17 @@ static void drive_sheet_fill() {
   // the grid is SW - 12 wide with 6 px padding each side and 6 px gaps: four across in landscape, two in portrait
   int tw = portrait() ? (SW - 12 - 12 - 6) / 2 : (SW - 12 - 12 - 18) / 4;
   lv_obj_remove_flag(grid, LV_OBJ_FLAG_CLICKABLE);
+  const lv_font_t* vf = &ms_font_15b;   // one size for all four, small enough for the longest ("1,234 km", "12h 45m", large text)
+  for (const lv_font_t* f : { (const lv_font_t*)&ms_font_13, (const lv_font_t*)&ms_font_11 }) {
+    bool cut = false; for (int i = 0; i < 4; i++) cut |= lv_text_get_width(v[i], strlen(v[i]), vf, 0) > tw - 12 - 2 * BORDER_W;
+    if (cut) vf = f;
+  }
   for (int i = 0; i < 4; i++) {
     lv_obj_t* t = card(grid, tw, 48);
     lv_obj_remove_flag(t, LV_OBJ_FLAG_CLICKABLE);   // a drag that starts on a tile still scrolls the sheet
     lv_obj_add_flag(t, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_style_pad_all(t, 4, 0);
-    lv_obj_t* vl = label(t, &ms_font_15b, i == 1 ? (st.heard_pct >= 50 ? C_HEARD : C_BEACON) : C_TEXT, v[i]);
+    lv_obj_t* vl = label(t, vf, i == 1 ? (st.heard_pct >= 50 ? C_HEARD : C_BEACON) : C_TEXT, v[i]);
     lv_obj_align(vl, LV_ALIGN_TOP_LEFT, 2, 0);
     lv_obj_t* kl = label(t, &ms_font_11, C_MUTED, k[i]);
     lv_obj_align(kl, LV_ALIGN_BOTTOM_LEFT, 2, 0);

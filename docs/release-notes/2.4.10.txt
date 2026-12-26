@@ -1,0 +1,5 @@
+Bluetooth stays off after a restart when you turn it off.
+A setting you change shows its new value at once, and Revert shows the old one again.
+Sideways, the map no longer hides your position behind the zoom button.
+Names on the map no longer cover other pins, buttons or your position.
+The number of pings and answers in a drive is no longer cut off in the top bar.

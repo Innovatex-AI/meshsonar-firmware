@@ -912,24 +912,14 @@ static void update_status() {
   char buf[64];
   fmt_clock_ampm(buf, sizeof(buf), rtc_clock.getCurrentTime());
   lv_label_set_text(status_time, buf);
-  {   // the unread / new / drive marks start after the clock: "12:45 PM" is wider than "12:45" (2.1.0, 12-hour default)
-    int mx = 6 + (int)lv_text_get_width(buf, strlen(buf), &ms_font_11, 0) + 10;
-    lv_obj_t* mid = lv_obj_get_parent(status_unread);
-    if (lv_obj_get_x(mid) != mx) { lv_obj_set_x(mid, mx); lv_obj_set_width(mid, LV_MAX(40, SW - 106 - mx)); }
-  }
+  // the unread / new / drive marks start after the clock: "12:45 PM" is wider than "12:45" (2.1.0, 12-hour default)
+  const int marks_x = 6 + (int)lv_text_get_width(buf, strlen(buf), &ms_font_11, 0) + 10;
   int un = T->unread();
   if (un > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_ENVELOPE " %d", un > 99 ? 99 : un); else buf[0] = 0;
   status_set(status_unread, buf);
   int nr = discover_new_count();
   if (nr > 0) snprintf(buf, sizeof(buf), LV_SYMBOL_WIFI " +%d new", nr); else buf[0] = 0;
   status_set(status_newrpt, buf);
-  if (MSDrive::state() == MSDrive::RUNNING) {
-    // the engine's running totals (before: every point of the drive was copied out of PSRAM once a second)
-    uint32_t pings = 0, heard = 0; MSDrive::totals(pings, heard);
-    if (portrait() && font_large) strcpy(buf, LV_SYMBOL_GPS);   // no room for the count either: the mark alone
-    else snprintf(buf, sizeof(buf), LV_SYMBOL_GPS "%s %lu/%lu", portrait() ? "" : " DRIVE", (unsigned long)heard, (unsigned long)pings);   // held upright there is no room for the word
-  } else buf[0] = 0;
-  status_set(status_drive, buf);
   int p = batt_pct();
   const char* batt = p > 80 ? LV_SYMBOL_BATTERY_FULL : p > 55 ? LV_SYMBOL_BATTERY_3 : p > 30 ? LV_SYMBOL_BATTERY_2 : p > 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
   snprintf(buf, sizeof(buf), "%s %d%%", batt, p);
@@ -946,6 +936,24 @@ static void update_status() {
     lv_label_set_text(status_net, nb);
     lv_obj_set_style_text_color(status_net, C(fix ? C_GOOD : C_MUTED), 0);
     lv_obj_align_to(status_net, status_ble, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  }
+  {   // the marks get the room between the clock and the icons; a drive shows as much as fits there: "DRIVE 12/40", "12/40", the mark
+    lv_obj_update_layout(status_net);
+    lv_obj_t* mid = lv_obj_get_parent(status_unread);
+    const int room = LV_MAX(20, (int)lv_obj_get_x(status_net) - 8 - marks_x);
+    if (lv_obj_get_x(mid) != marks_x || lv_obj_get_width(mid) != room) { lv_obj_set_x(mid, marks_x); lv_obj_set_width(mid, room); }
+    buf[0] = 0;
+    if (MSDrive::state() == MSDrive::RUNNING) {
+      auto width = [](const char* t) { return (int)lv_text_get_width(t, strlen(t), &ms_font_11, 0); };
+      int left = room;
+      for (lv_obj_t* l : { status_unread, status_newrpt }) { const char* t = lv_label_get_text(l); if (*t) left -= width(t) + 8; }
+      // the engine's running totals (before: every point of the drive was copied out of PSRAM once a second)
+      uint32_t pings = 0, heard = 0; MSDrive::totals(pings, heard);
+      snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " DRIVE %lu/%lu", (unsigned long)heard, (unsigned long)pings);
+      if (width(buf) > left) snprintf(buf, sizeof(buf), LV_SYMBOL_GPS " %lu/%lu", (unsigned long)heard, (unsigned long)pings);
+      if (width(buf) > left) strcpy(buf, LV_SYMBOL_GPS);
+    }
+    status_set(status_drive, buf);
   }
 
   int u = T->unread();

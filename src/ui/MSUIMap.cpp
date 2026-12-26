@@ -1376,7 +1376,7 @@ void build_map() {
   lv_obj_set_ext_click_area(m_chip, 6);
   lv_obj_add_event_cb(m_chip, chip_cb, LV_EVENT_CLICKED, nullptr);
   lv_obj_add_flag(m_chip, LV_OBJ_FLAG_HIDDEN);   // the Drive map shows the place chip and the legend chip instead
-  m_attr = label(m_host, &ms_font_11, C_MUTED, "© OpenStreetMap");
+  m_attr = label(m_host, &ms_font_11, C_MUTED, "OpenStreetMap");
   lv_obj_set_style_bg_color(m_attr, C(C_BG), 0);
   lv_obj_set_style_bg_opa(m_attr, LV_OPA_60, 0);
   lv_obj_set_style_pad_hor(m_attr, 3, 0);

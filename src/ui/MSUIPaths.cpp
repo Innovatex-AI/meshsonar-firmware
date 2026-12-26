@@ -170,18 +170,19 @@ static void rebuild() {
   }
 }
 
-static void fit() {
+static int fit(bool look = false) {
   float x[NODES], y[NODES]; int n = 0; bool used[NODES] = {};
   for (int s = 0; s < V->ns; s++) if (shown(V->seg[s].path)) used[V->seg[s].a] = used[V->seg[s].b] = true;
   for (int p = 0; p < V->rec.n; p++) if (shown(p)) for (int i = 0; i < V->rec.p[p].hops(); i++) if (placed(V->hop[p][i])) used[V->hop[p][i]] = true;
   for (int i = 0; i < V->nn; i++) if (used[i]) { x[n] = V->node[i].nx; y[n++] = V->node[i].ny; }
-  if (n) map_fit(x, y, n, pv_sel < 0 ? 5 : 9);
+  return n ? map_fit(x, y, n, pv_sel < 0 ? 5 : 9, look) : 0;
 }
 
+static int pv_less = 0, pv_kept = 0;   // lines given to the map; names before the counted middle
 static bool pv_full = false;   // a touch on the text: every name of a long path, to scroll
 static void say() {
   static char v[1400]; char h[16]; int k = 0; v[0] = 0;
-  int lh = lv_font_get_line_height(&ms_font_11), W = lv_obj_get_width(pv_panel) - 16, most = (portrait() ? 5 : 4) * lh;
+  int lh = lv_font_get_line_height(&ms_font_11), W = lv_obj_get_width(pv_panel) - 16, most = ((portrait() ? 5 : 4) - (pv_full ? 0 : pv_less)) * lh;
   lv_point_t t; auto measure = [&] { lv_text_get_size(&t, v, &ms_font_11, 0, 0, W, LV_TEXT_FLAG_NONE); };
   if (pv_sel >= 0) {
     const Path& p = V->rec.p[pv_sel];
@@ -190,7 +191,7 @@ static void say() {
     if (p.hops()) {
       k += snprintf(v + k, sizeof(v) - k, "\n"); if (pv_sent) k += snprintf(v + k, sizeof(v) - k, "You > ");
       for (int keep = p.hops(); keep >= 0; keep--) {   // too long for the panel: the middle is counted, the last name always shows
-        names_text(p, v + k, sizeof(v) - k - 40, keep); int e = strlen(v);
+        names_text(p, v + k, sizeof(v) - k - 40, keep); pv_kept = keep; int e = strlen(v);
         if (!pv_sent) snprintf(v + e, sizeof(v) - e, " > you");
         measure(); if (pv_full || t.y <= most) break;
       }
@@ -229,7 +230,14 @@ static void chips() {
   lv_obj_scroll_to_view(on, LV_ANIM_OFF);
   if (pv_sel > 1 && lv_obj_get_scroll_right(pv_chips) > 0) lv_obj_scroll_by_bounded(pv_chips, -26, 0, LV_ANIM_OFF);   // the next one looks in
 }
-static void pick(int sel) { pv_sel = sel; pv_full = false; chips(); say(); fit(); }
+static void pick(int sel) { pv_sel = sel; pv_full = false; pv_less = 0; chips(); say();
+  if (pv_sel >= 0) {   // one or two lines of names less, when that shows the path a zoom step bigger (a touch still shows every name)
+    int z = fit(true), best = 0;
+    for (int l = 1; l <= 2; l++) { pv_less = l; say(); int q = fit(true); if (q > z && pv_kept) { z = q; best = l; } }
+    pv_less = best; say();
+  }
+  fit();
+}
 static void chip_cb(lv_event_t* e) {
   int sel = (int)(intptr_t) lv_event_get_user_data(e);
   if (sel == pv_sel) { fit(); return; }

@@ -13,6 +13,8 @@ static void test_typing() {
   TEST_ASSERT_TRUE(at(o, n, "get advert.interval") > 0);   // a word inside comes after
   n = offers("power", F_RPT, o, 12);                       // by its meaning
   TEST_ASSERT_TRUE(at(o, n, "get tx") >= 0); TEST_ASSERT_TRUE(at(o, n, "powersaving") == 1 || at(o, n, "powersaving") == 0);
+  n = offers("ra", F_RPT, o, 12);                          // its name before its meaning
+  TEST_ASSERT_EQUAL_STRING("get radio", o[0].text); TEST_ASSERT_TRUE(at(o, n, "clock sync") != 0);
   n = offers("set tx", F_RPT, o, 12);
   TEST_ASSERT_TRUE(at(o, n, "set tx ") >= 0);
 }

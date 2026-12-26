@@ -1,0 +1,4 @@
+A path names every repeater the radio knows: in a message's details, on a contact's page, in a trace and in the Rx log.
+Long paths and traces are shown in full.
+Typing a command puts the commands with that name first.
+With large text, Device info and the repeater page are no longer cut off.

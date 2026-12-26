@@ -148,6 +148,7 @@ bool region_refreshing();
 const char* type_name(uint8_t t);
 void name_tag(char out[4], const char* name);
 void hex6(const uint8_t* k, char* out);   // "A1B2C3D4E5F6"
+void hop_name(const uint8_t* h, int sz, char* out, size_t n, const char* note = "(not in your contacts)");   // one hop of a path: "3D44 Example Hill" (MSUIChat.cpp)
 
 // text entry on the screen keyboard; done() gets the text (never called on cancel)
 // digits: the keyboard opens on its number keys (PINs, times, voltages, frequency)

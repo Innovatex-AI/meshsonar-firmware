@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.14: small corrections
+## 2.4.15: small corrections
 - Updates: after an update over USB the page could still name an older version as the newest one. It now forgets the result of
   an earlier version.
 - Chats, the command line and Discover show AM or PM with the time, as the clock does.

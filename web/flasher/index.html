@@ -86,6 +86,15 @@ footer{margin-top:28px;font-size:13px;color:var(--muted)}
 .feat li{margin:4px 0}
 .feat .wide{grid-column:1/-1}
 .built{font-size:14px;color:var(--muted);margin:16px 0 0}
+[hidden]{display:none!important}
+.tests{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+.tests>div{display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
+.tests h3{margin:14px 0 4px;font-size:17px}
+.tests .tag{align-self:flex-start;font-size:13px;font-weight:600;color:var(--warn,#e8b10c);border:1px solid currentColor;border-radius:999px;padding:2px 10px;margin:12px 0 0}
+.tests .tag+h3{margin-top:8px}
+.tests p{font-size:14px;margin:0 0 14px}
+.tests a.btn{display:block;margin-top:auto;text-align:center;text-decoration:none}
+@media (max-width:640px){.tests{grid-template-columns:1fr}}
 dialog.lb{border:1px solid var(--line);border-radius:14px;background:var(--surf);color:var(--text);padding:12px;max-width:min(96vw,980px);width:auto}
 dialog.lb::backdrop{background:rgba(0,0,0,.85)}
 dialog.lb img{display:block;max-width:100%;max-height:78vh;width:auto;height:auto;margin:0 auto;border-radius:8px;image-rendering:pixelated}
@@ -114,6 +123,15 @@ Chrome or Edge on a computer.</p>
   <p class="muted" id="areainfo" style="font-size:14px;margin:8px 0 0"></p>
 </div>
 <div id="boards"></div>
+
+<section class="card" id="tests" aria-labelledby="tests-h" hidden>
+  <h2 id="tests-h">Test builds: testers wanted</h2>
+  <p>MeshSonar for these radios is new and has <b>not run on a real one yet</b>. It may not start, and parts of it may not work.
+  Got one? Try it and tell us what works and what doesn't.</p>
+  <p class="muted">The install page first copies everything on your radio to your computer. With that copy it can put your old firmware back.</p>
+  <div class="tests" id="testlist"></div>
+  <p class="muted" style="margin:16px 0 0">Feedback: <a href="https://discord.gg/bqwxT2pNJg">Discord</a> or <a href="/support">another way to reach us</a>.</p>
+</section>
 
 <div class="card">
   <h2>How to install</h2>
@@ -225,7 +243,7 @@ Map screenshots: map data &copy; <a href="https://www.openstreetmap.org/copyrigh
 <script type="module" src="/*MS_EWT*/ewt/install-button.js"></script>
 <script>
 // Filled in by tools/release.py: the boards on this page and the path from this page to /firmware/.
-var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
+var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[],"tests":[]};
 (function () {
   var chan = document.getElementById('chan'), host = document.getElementById('boards');
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -376,6 +394,19 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[]};
           '</span> · <a href="' + esc(dir + f.version + '/SHA256SUMS') + '">all files</a>' + (MS.only ? '' : ' · <a href="' + esc(dir) + '">board page</a>');
       }).catch(function () { ver.textContent = 'No ' + c + ' release for this board yet.'; });
     });
+  }
+  // radios nobody has tried yet: no install button here, only the way to their own page, which copies the radio first
+  if (MS.tests && MS.tests.length) {
+    MS.tests.forEach(function (t) {
+      var d = el('div'), dir = esc(MS.base + t.slug + '/');
+      d.innerHTML = '<div class="bezel"><img src="' + dir + 'shots/home.png" width="640" height="480" loading="lazy" alt="MeshSonar\'s lock screen for the ' + esc(t.short) + '"></div>' +
+        '<span class="tag">Test build</span><h3>' + esc(t.name) + '</h3><p class="muted">' + esc(t.facts.join(' · ')) + '</p>' +
+        '<a class="btn btn-update" href="' + dir + '">Test it on a ' + esc(t.short) + '</a>';
+      document.getElementById('testlist').appendChild(d);
+    });
+    document.getElementById('tests').hidden = false;
+    document.getElementById('lede').innerHTML += ' There are <a href="#tests">test builds</a> for the ' +
+      MS.tests.map(function (t) { return esc(t.short); }).join(' and ') + '.';
   }
   if (MS.only && MS.boards.length) {
     var b0 = MS.boards[0];

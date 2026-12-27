@@ -35,4 +35,4 @@ MeshCore formats storage it can't read and makes a new identity when it finds no
 `test/test_guard` runs the rules on a computer.
 
 ## Install page
-`/firmware/lilygo-tdeck/`, by link only (`"hidden": True` in `tools/release.py`). See `docs/UPDATES.md`, "Pages shared by link".
+`/firmware/lilygo-tdeck/`, listed on `/firmware/` as a test build (`"test": True` in `tools/release.py`). See `docs/UPDATES.md`, "Test builds".

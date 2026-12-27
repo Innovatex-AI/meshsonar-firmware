@@ -1,1 +1,1 @@
-Words over the keyboard as you type a message, and a T9 keypad with big keys (the T9 key next to 1#). Settings > Messages, sounds turns the words off. A text that arrived no longer shows "Not delivered" in a long chat.
+Words over the keyboard as you type a message, and a T9 keypad with big keys (the T9 key next to 1#). Settings > Messages, sounds turns the words off. Send sends with one touch, always. A text that arrived no longer shows "Not delivered" in a long chat.

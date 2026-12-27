@@ -84,6 +84,26 @@ BOARDS = [
         "pictures": [["home.png", "Lock screen"], ["write.png", "Words come up as you type"], ["nodes.png", "Repeaters and rooms"],
                      ["tools.png", "Radio tools"], ["signs.png", "Signs the keyboard lacks"]],
     },
+    {
+        "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "hidden": True,
+        "name": "Elecrow ThinkNode M9", "short": "ThinkNode M9",
+        "facts": ["ThinkNode M9", "Both hardware versions", "MeshCore v1.19.0"],
+        "connect": "Slide the power switch on and plug in a USB-C data cable. There is no button to hold, and the memory card can "
+                   "stay in. Press Connect and choose \"USB Serial\" or \"CH340\" in the list.",
+        "missing": "Windows and some Macs need the CH340 driver from the chip's maker, WCH (wch-ic.com). Install it, plug the "
+                   "radio in again and press the button once more. Still not there: plug it straight into the computer, without "
+                   "a hub, and try another cable: some only charge.",
+        "start": "It starts by itself. If the screen stays dark, slide the power switch off and on.",
+        "after": ["Pair your phone over Bluetooth. The PIN is 000000 until you change it in Settings > Phone and Wi-Fi. If the "
+                  "phone knew this radio before, forget it in the phone's Bluetooth settings first.",
+                  "The arrows move the orange outline, OK opens, Back goes back. The @ key opens more, like the menu of a message.",
+                  "In a chat just start typing. OK sends.",
+                  "Settings > Device > Hardware check shows what the radio found: keyboard, version, GPS, card and radio.",
+                  "On Wi-Fi the radio updates itself from Settings > Device > Updates."],
+        "pictures": [["home.png", "Lock screen"], ["write.png", "Words come up as you type"], ["map.png", "Offline map and drives"],
+                     ["nodes.png", "Repeaters and rooms"], ["paths.png", "Every path a message took"], ["chats.png", "Chats"],
+                     ["tools.png", "Radio tools"], ["packets.png", "Every packet it hears"], ["settings.png", "Settings"]],
+    },
 ]
 
 # Boards with "hidden" are shared by link only: their page (web/flasher/board.html) copies the whole radio before it

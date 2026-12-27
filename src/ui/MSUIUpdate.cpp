@@ -188,11 +188,11 @@ static void build_maps_card(lv_obj_t* l, int W) {
   m_next = button(m_pager, 60, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_RIGHT, map_page_cb, (void*)1);
   lv_obj_align(m_next, LV_ALIGN_RIGHT_MID, 0, 0);
 #ifdef MS_BOARD_M9
-  const bool card = false;   // the M9's card is taped in, and some came with a Windows virus: it stays in the radio
+  #define MAPS_CARD false   // the M9's card is taped in, and some came with a Windows virus: it stays in the radio
 #else
-  const bool card = MSBoard::caps().has_sd;
+  #define MAPS_CARD MSBoard::caps().has_sd
 #endif
-  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED, card
+  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED, MAPS_CARD
     ? "Also: install a map from meshsonar.com/firmware over USB, or copy a pack to the microSD card as /maps/map.msmp."
     : "Or pick your area when you install over USB at\nmeshsonar.com/firmware");
   lv_obj_set_width(sd, W - 18);

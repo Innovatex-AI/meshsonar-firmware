@@ -30,6 +30,11 @@ A key on a dark screen only lights it. "Delete" and other hold-to-confirm questi
   `CustomLR1110::startReceive()`, which sets the interrupt line and clears the flags the way MeshCore does for every receive.
 - Screen, memory card and radio share one SPI bus (`MS_ONE_SPI_BUS`). The battery is not measured while Wi-Fi uses that converter.
 
+- Sizes: `KEYSZ(touch, keys)` in `src/ui/MSUIPriv.h` gives the second size on a radio with only keys (`MS_NO_TOUCH`, the M9). A control
+  that no finger has to hit is 22 to 30 px high, not 40 or more. Use it for every new control; the T-Deck, V4 and V4-R8 get the first
+  size. The map's pins and names are a step smaller too (`MSMapLook.cpp`), and the side menu has its own narrow face so that
+  "Contacts" is whole.
+
 ## Install page
 `/firmware/thinknode-m9/`, listed on `/firmware/` as a test build (docs/UPDATES.md, "Test builds"). Its texts and pictures are the `m9` row in `tools/release.py`; the
 pictures come from the simulator (`web/flasher/shots/thinknode-m9`). The radio is reached through its CH340K chip: 921600 baud, 115200

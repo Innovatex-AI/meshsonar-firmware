@@ -183,7 +183,7 @@ static void nt_section(lv_obj_t* body, const char* t) {
   lv_obj_set_style_pad_top(l, 6, 0);
 }
 static void nt_row(lv_obj_t* body, int id, const char* title, int test_ev = -1) {
-  lv_obj_t* r = card(body, SW - 12, 36);
+  lv_obj_t* r = card(body, SW - 12, KEYSZ(36, 30));
   pressable(r);
   lv_obj_add_event_cb(r, nt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   lv_obj_t* l = label(r, &ms_font_13, C_TEXT, title);
@@ -192,7 +192,7 @@ static void nt_row(lv_obj_t* body, int id, const char* title, int test_ev = -1) 
   lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
   nv[id] = label(r, &ms_font_13, C_ACCENT, "");
   if (test_ev >= 0) {
-    lv_obj_t* tb = button(r, 40, 30, C_SURF_HI, C_ACCENT, LV_SYMBOL_PLAY, nt_test, (void*)(intptr_t)test_ev);
+    lv_obj_t* tb = button(r, KEYSZ(40, 32), KEYSZ(30, 22), C_SURF_HI, C_ACCENT, LV_SYMBOL_PLAY, nt_test, (void*)(intptr_t)test_ev);
     lv_obj_align(tb, LV_ALIGN_RIGHT_MID, -3, 0);
     lv_obj_align(nv[id], LV_ALIGN_RIGHT_MID, -50, 0);
   } else lv_obj_align(nv[id], LV_ALIGN_RIGHT_MID, -10, 0);

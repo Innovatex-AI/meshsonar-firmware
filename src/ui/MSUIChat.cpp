@@ -216,8 +216,9 @@ static lv_obj_t* conv_badge(lv_obj_t* parent, int kind, const ContactInfo* ci, i
 
 void build_chats() {
   lv_obj_t* p = pages[P_CHATS] = make_page(false);
-  lv_obj_t* h = box(p, SW, 34, C_BG);
-  lv_obj_t* row = box(h, SW - 46, 34, NONE);
+  const int top = KEYSZ(34, 30);
+  lv_obj_t* h = box(p, SW, top, C_BG);
+  lv_obj_t* row = box(h, SW - 46, top, NONE);
   lv_obj_set_pos(row, 4, 0);
   flex(row, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -231,20 +232,20 @@ void build_chats() {
   }
   lv_obj_add_flag(c_chip[2], LV_OBJ_FLAG_HIDDEN);   // "Not replied": no companion app has it, and it hid the Direct / Channels chips (2.1.0)
   // mark everything read
-  lv_obj_t* ra = button(h, 36, 28, C_SURF_HI, C_MUTED, MSI_CHECKS, readall_cb, nullptr);
+  lv_obj_t* ra = button(h, KEYSZ(36, 32), KEYSZ(28, 24), C_SURF_HI, C_MUTED, MSI_CHECKS, readall_cb, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(ra, 0), &ms_icons_14, 0);
   lv_obj_set_style_radius(ra, 14, 0);
   lv_obj_align(ra, LV_ALIGN_RIGHT_MID, -4, 0);
-  const int bar = 40;
-  c_list = scroll_list(p, SW, CH() - 34 - bar);
-  lv_obj_set_pos(c_list, 0, 34);
+  const int bar = KEYSZ(40, 30);
+  c_list = scroll_list(p, SW, CH() - top - bar);
+  lv_obj_set_pos(c_list, 0, top);
   // "New message": solid in the Chats blue (v2 look), always reachable under the list
-  lv_obj_t* nb = box(p, SW - 16, 32, C_AREA_CHATS, 16);
+  lv_obj_t* nb = box(p, SW - 16, KEYSZ(32, 24), C_AREA_CHATS, 16);
   lv_obj_set_style_bg_opa(nb, LV_OPA_COVER, 0);
   lv_obj_set_style_border_color(nb, C(C_AREA_CHATS), 0);
   lv_obj_set_style_border_opa(nb, LV_OPA_60, 0);
   lv_obj_set_style_border_width(nb, 1, 0);
-  lv_obj_set_pos(nb, 8, CH() - bar + 4);
+  lv_obj_set_pos(nb, 8, CH() - bar + KEYSZ(4, 3));
   pressable(nb);
   lv_obj_set_style_bg_opa(nb, LV_OPA_70, LV_STATE_PRESSED);
   lv_obj_add_event_cb(nb, new_cb, LV_EVENT_CLICKED, nullptr);
@@ -262,8 +263,8 @@ void refresh_chats() {
   }
   conv_n = T->conversations(convs, 40, true);
   lv_obj_clean(c_list);
-  const int RH = 46, X0 = 46;
   const int lh13 = lv_font_get_line_height(&ms_font_13), lh11 = lv_font_get_line_height(&ms_font_11);
+  const int RH = KEYSZ(46, lh13 + lh11 + 7), X0 = KEYSZ(46, 42), PAD = KEYSZ(5, 3);
   int shown = 0;
   for (int i = 0; i < conv_n; i++) {
     MSConv& c = convs[i];
@@ -280,7 +281,7 @@ void refresh_chats() {
     lv_obj_set_style_border_width(r, 1, 0);
     lv_obj_add_event_cb(r, conv_cb, LV_EVENT_CLICKED, &convs[i]);
     lv_obj_add_event_cb(r, conv_cb, LV_EVENT_LONG_PRESSED, &convs[i]);
-    lv_obj_t* bd = conv_badge(r, c.kind, ci, 30);
+    lv_obj_t* bd = conv_badge(r, c.kind, ci, KEYSZ(30, 26));
     lv_obj_align(bd, LV_ALIGN_LEFT_MID, 8, 0);
     // top line: name, age on the right (teal when there is something unread)
     char age[12] = "";
@@ -288,11 +289,11 @@ void refresh_chats() {
     int aw = 0;
     if (age[0]) {
       lv_obj_t* al = label(r, &ms_font_11, c.unread ? C_ACCENT : C_MUTED, age);
-      lv_obj_align(al, LV_ALIGN_TOP_RIGHT, -8, 6 + (lh13 - lh11) / 2);
+      lv_obj_align(al, LV_ALIGN_TOP_RIGHT, -8, PAD + 1 + (lh13 - lh11) / 2);
       aw = text_w(&ms_font_11, age) + 6;
     }
     lv_obj_t* nm = line_label(r, &ms_font_13, C_TEXT, c.name, SW - X0 - 8 - aw);
-    lv_obj_set_pos(nm, X0, 5);
+    lv_obj_set_pos(nm, X0, PAD);
     // bottom line: delivery icon (your own last message), preview, unread pill
     int pill_w = 0;
     if (c.unread > 0) {
@@ -301,7 +302,7 @@ void refresh_chats() {
       lv_obj_t* b = box(r, pill_w, 17, C_ACCENT, 9);
       lv_obj_t* bl = label(b, &ms_font_11, C_ON_ACCENT, nb);
       lv_obj_center(bl);
-      lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -8, -5);
+      lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -8, -PAD);
       pill_w += 6;
     }
     int x = X0;
@@ -311,14 +312,14 @@ void refresh_chats() {
       const char* ic; uint32_t col; char st[64];
       out_state(lm, ic, col, st, sizeof(st));
       lv_obj_t* il = label(r, &ms_icons_14, col, ic);
-      lv_obj_set_pos(il, x, RH - 5 - 15);
+      lv_obj_set_pos(il, x, RH - PAD - 15);
       x += 17;
       if (!strncmp(prev, "You: ", 5)) prev += 5;   // the icon says it is yours
     }
     lv_obj_t* pv = label(r, &ms_font_11, C_MUTED, prev);
     lv_obj_set_size(pv, SW - x - 8 - pill_w, lh11);
     lv_label_set_long_mode(pv, LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(pv, x, RH - 5 - lh11 - (15 - lh11) / 2);
+    lv_obj_set_pos(pv, x, RH - PAD - lh11 - (15 - lh11) / 2);
     shown++;
   }
   if (shown == 0) {
@@ -445,7 +446,7 @@ static void show_details(const MSMessage* m) {
   lv_obj_t* hd = box(pnl, LV_PCT(100), 30, NONE);
   lv_obj_t* tl = label(hd, &ms_font_13, C_ACCENT, out ? "Sent message" : "Received message");
   lv_obj_align(tl, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* cb = button(hd, 40, 30, C_SURF_HST, C_TEXT, LV_SYMBOL_CLOSE, [](lv_event_t*) { d_close(); }, nullptr);
+  lv_obj_t* cb = button(hd, KEYSZ(40, 32), KEYSZ(30, 24), C_SURF_HST, C_TEXT, LV_SYMBOL_CLOSE, [](lv_event_t*) { d_close(); }, nullptr);
   lv_obj_align(cb, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_t* c = box(pnl, LV_PCT(100), LV_SIZE_CONTENT, NONE);
   lv_obj_set_flex_grow(c, 1);
@@ -584,16 +585,16 @@ static void msg_hold_cb(lv_event_t* e) {
   lv_obj_t* t = label(c, &ms_font_11, C_MUTED, msg_shown(m));
   lv_obj_set_width(t, DW - 56); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_height(t, 28);
   int bw = DW - 56;
-  if (!out && (t_kind == 1 || m->kind == MK_ROOM_IN)) button(c, bw, 34, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_EDIT " Reply", menu_btn, (void*)0);
-  button(c, bw, 34, C_SURF_HST, C_TEXT, LV_SYMBOL_COPY " Copy to message", menu_btn, (void*)1);
-  if (out && m->status == MS_FAILED && m->kind == MK_DM_OUT) button(c, bw, 34, C_SURF_HST, C_TEXT, LV_SYMBOL_REFRESH " Send again", menu_btn, (void*)2);
-  button(c, bw, 34, C_SURF_HST, C_TEXT, LV_SYMBOL_LIST " Details", menu_btn, (void*)3);
-  button(c, bw, 34, C_SURF_HST, C_DANGER, LV_SYMBOL_TRASH " Delete", menu_btn, (void*)4);
+  if (!out && (t_kind == 1 || m->kind == MK_ROOM_IN)) button(c, bw, KEYSZ(34, 26), C_ACCENT, C_ON_ACCENT, LV_SYMBOL_EDIT " Reply", menu_btn, (void*)0);
+  button(c, bw, KEYSZ(34, 26), C_SURF_HST, C_TEXT, LV_SYMBOL_COPY " Copy to message", menu_btn, (void*)1);
+  if (out && m->status == MS_FAILED && m->kind == MK_DM_OUT) button(c, bw, KEYSZ(34, 26), C_SURF_HST, C_TEXT, LV_SYMBOL_REFRESH " Send again", menu_btn, (void*)2);
+  button(c, bw, KEYSZ(34, 26), C_SURF_HST, C_TEXT, LV_SYMBOL_LIST " Details", menu_btn, (void*)3);
+  button(c, bw, KEYSZ(34, 26), C_SURF_HST, C_DANGER, LV_SYMBOL_TRASH " Delete", menu_btn, (void*)4);
 }
 
 // header icon button (14 px Tabler icon)
 static lv_obj_t* hdr_btn(lv_obj_t* h, const char* icon, lv_event_cb_t cb, int right) {
-  lv_obj_t* b = button(h, 32, 30, C_SURF, C_MUTED, icon, cb, nullptr);
+  lv_obj_t* b = button(h, KEYSZ(32, 28), KEYSZ(30, 26), C_SURF, C_MUTED, icon, cb, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &ms_icons_14, 0);
   lv_obj_set_style_radius(b, 15, 0);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -right, 0);
@@ -606,26 +607,27 @@ void build_thread() {
   lv_obj_t* p = pages[P_THREAD] = make_page(true);
   lv_obj_t* h = header(p, "", thread_back, nullptr, &t_title, &t_sub);
   hdr_btn(h, MSI_DOTS, thread_menu_cb, 2);
-  t_person = hdr_btn(h, MSI_USER, thread_info, 36);
-  t_bell = hdr_btn(h, MSI_BELL, bell_cb, 70);
-  lv_obj_set_width(lv_obj_get_child(h, 1), SW - 46 - 106);
+  t_person = hdr_btn(h, MSI_USER, thread_info, KEYSZ(36, 32));
+  t_bell = hdr_btn(h, MSI_BELL, bell_cb, KEYSZ(70, 62));
+  lv_obj_set_width(lv_obj_get_child(h, 1), SW - KEYSZ(46 + 106, 38 + 94));
 
-  t_list = scroll_list(p, SW, FH() - 34 - 44);
+  t_list = scroll_list(p, SW, FH() - 34 - KEYSZ(44, 32));
   lv_obj_set_pos(t_list, 0, 34);
   lv_obj_set_style_pad_all(t_list, 6, 0);
   lv_obj_set_style_pad_row(t_list, 6, 0);
 
-  t_bar = box(p, SW, 44, C_SURF);
+  const int bh = KEYSZ(34, 24), by = KEYSZ(44, 32);   // the controls under the messages, and their bar
+  t_bar = box(p, SW, by, C_SURF);
   lv_obj_set_style_border_side(t_bar, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_color(t_bar, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(t_bar, 1, 0);
-  lv_obj_set_pos(t_bar, 0, FH() - 44);
+  lv_obj_set_pos(t_bar, 0, FH() - by);
   // left of the field: share a contact card
-  t_extra = button(t_bar, 34, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, extra_cb, nullptr);
+  t_extra = button(t_bar, 34, bh, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, extra_cb, nullptr);
   lv_obj_set_style_radius(t_extra, 17, 0);
   lv_obj_align(t_extra, LV_ALIGN_LEFT_MID, 6, 0);
   // the message box opens the compose keyboard (compose_open_for_thread)
-  lv_obj_t* field = button(t_bar, SW - 6 - 34 - 6 - 6 - 40 - 6, 34, C_SURF_HI, C_MUTED, nullptr, compose_cb, nullptr);
+  lv_obj_t* field = button(t_bar, SW - 6 - 34 - 6 - 6 - 40 - 6, bh, C_SURF_HI, C_MUTED, nullptr, compose_cb, nullptr);
   lv_obj_set_style_radius(field, 17, 0);
   lv_obj_set_style_border_color(field, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(field, 1, 0);
@@ -633,11 +635,11 @@ void build_thread() {
   lv_obj_t* fl = label(field, &ms_font_13, C_MUTED, "Message");
   lv_obj_set_width(fl, SW - 98 - 24); lv_label_set_long_mode(fl, LV_LABEL_LONG_DOT);
   lv_obj_align(fl, LV_ALIGN_LEFT_MID, 12, 0);
-  lv_obj_t* send = button(t_bar, 40, 34, C_ACCENT, C_ON_ACCENT, MSI_SEND, compose_cb, nullptr);
+  lv_obj_t* send = button(t_bar, 40, bh, C_ACCENT, C_ON_ACCENT, MSI_SEND, compose_cb, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(send, 0), &ms_icons_22, 0);
   lv_obj_set_style_radius(send, 17, 0);
   lv_obj_align(send, LV_ALIGN_RIGHT_MID, -6, 0);
-  t_login = button(t_bar, SW - 12, 34, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_KEYBOARD "  Log in to this room", login_cb, nullptr);
+  t_login = button(t_bar, SW - 12, bh, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_KEYBOARD "  Log in to this room", login_cb, nullptr);
   lv_obj_set_style_radius(t_login, 17, 0);
   lv_obj_align(t_login, LV_ALIGN_CENTER, 0, 0);
   lv_obj_add_flag(t_login, LV_OBJ_FLAG_HIDDEN);
@@ -774,7 +776,7 @@ static void thread_subline(char* sub, size_t n, bool& room) {
     else if (m == MSScopes::CH_NONE) snprintf(rt, sizeof(rt), "channel · no scope");
     else if (!rx) snprintf(rt, sizeof(rt), "channel");
   }
-  const int wide = SW - 46 - 106;   // the title bar without its buttons
+  const int wide = SW - KEYSZ(46 + 106, 38 + 94);   // the title bar without its buttons
   auto fits = [&](const char* t) { lv_point_t p; lv_text_get_size(&p, t, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); return p.x <= wide; };
   if (!strcmp(in, "not logged in") && !fits(in)) snprintf(in, sizeof(in), "no login");
   if (hops_to > 0 && !fits(rt)) snprintf(rt, sizeof(rt), "%d hop%s", hops_to, hops_to == 1 ? "" : "s");
@@ -825,7 +827,7 @@ void refresh_thread() {
   if (t_newer > total - t_win) t_newer = total > t_win ? total - t_win : 0;
   w_total = total; w_n = 0; w_first = w_last = 0; w_ordered = true;
   int to = total - t_newer, from = to > t_win ? to - t_win : 0;
-  if (from > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Older messages", window_cb, (void*)1);
+  if (from > 0) button(t_list, RW, KEYSZ(32, 24), C_SURF_HI, C_ACCENT, "Older messages", window_cb, (void*)1);
   if (t_unread_open > 0)
     for (int i = 0; i < T->messageCount(); i++) {
       const MSMessage* m = T->message(i);
@@ -941,7 +943,7 @@ void refresh_thread() {
     }
     shown++;
   }
-  if (t_newer > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Newer messages", window_cb, nullptr);
+  if (t_newer > 0) button(t_list, RW, KEYSZ(32, 24), C_SURF_HI, C_ACCENT, "Newer messages", window_cb, nullptr);
   if (shown == 0) {
     lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." :
 #ifdef MS_NO_TOUCH

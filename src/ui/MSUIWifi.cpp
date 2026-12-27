@@ -29,7 +29,7 @@ static uint32_t w_scan_kick = 0;
 static char j_ssid[33] = "", j_pw[65] = "", j_replace[33] = "";
 static bool j_hidden = false, j_secure = false, j_wait = false;
 
-static const int ROW_H = 44;
+static const int ROW_H = KEYSZ(44, 40);
 
 // ------------------------------------------------------------------ small parts
 static int bars_of(int rssi) { return rssi == 0 ? 0 : rssi > -55 ? 4 : rssi > -67 ? 3 : rssi > -75 ? 2 : 1; }
@@ -108,13 +108,13 @@ static lv_obj_t* sheet_open(const char* title) {
   ui_wake();
   sh_ov = box(lv_layer_top(), DW, SH, C_BG);
   lv_obj_add_flag(sh_ov, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* hb = button(sh_ov, 44, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { lv_async_call(sheet_close_async, nullptr); }, nullptr);
+  lv_obj_t* hb = button(sh_ov, KEYSZ(44, 32), KEYSZ(34, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { lv_async_call(sheet_close_async, nullptr); }, nullptr);
   lv_obj_set_pos(hb, 4, 2);
   lv_obj_t* t = label(sh_ov, &ms_font_15b, C_TEXT, title);
   lv_obj_set_width(t, DW - 64); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(t, 56, 10);
-  sh_body = scroll_list(sh_ov, DW, SH - 40);
-  lv_obj_set_pos(sh_body, 0, 40);
+  lv_obj_set_pos(t, KEYSZ(56, 44), KEYSZ(10, 5));
+  sh_body = scroll_list(sh_ov, DW, SH - KEYSZ(40, 30));
+  lv_obj_set_pos(sh_body, 0, KEYSZ(40, 30));
   lv_obj_set_style_pad_all(sh_body, 8, 0);
   lv_obj_set_style_pad_row(sh_body, 8, 0);
   sh_timer = lv_timer_create(sheet_timer_cb, 500, nullptr);
@@ -126,7 +126,7 @@ static lv_obj_t* sheet_text(const char* t, uint32_t color = C_TEXT, const lv_fon
   return l;
 }
 static lv_obj_t* sheet_button(const char* t, uint32_t bg, uint32_t fg, lv_event_cb_t cb) {
-  return button(sh_body, DW - 16, ROW_H, bg, fg, t, cb, nullptr);
+  return button(sh_body, DW - 16, KEYSZ(ROW_H, 28), bg, fg, t, cb, nullptr);
 }
 
 // ------------------------------------------------------------------ joining
@@ -337,7 +337,7 @@ void build_wifi() {
   lv_obj_set_style_pad_row(body, 6, 0);
 
   // the switch row: the whole row toggles
-  lv_obj_t* top = card(body, SW - 12, 48);
+  lv_obj_t* top = card(body, SW - 12, KEYSZ(48, 44));
   pressable(top);
   lv_obj_add_event_cb(top, wifi_toggle, LV_EVENT_CLICKED, nullptr);
   lv_obj_t* ic = label(top, &ms_icons_14, C_ACCENT, MSI_WIFI);
@@ -348,7 +348,7 @@ void build_wifi() {
   lv_obj_set_size(w_sub, SW - 12 - 36 - 66, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(w_sub, LV_LABEL_LONG_DOT);
   lv_obj_align(w_sub, LV_ALIGN_BOTTOM_LEFT, 36, -5);
   w_sw = lv_switch_create(top);
-  lv_obj_set_size(w_sw, 50, 26);
+  lv_obj_set_size(w_sw, KEYSZ(50, 36), KEYSZ(26, 20));
   lv_obj_align(w_sw, LV_ALIGN_RIGHT_MID, -10, 0);
   lv_obj_remove_flag(w_sw, LV_OBJ_FLAG_CLICKABLE);   // taps go to the row
   lv_obj_set_style_bg_color(w_sw, C(C_SURF_HST), LV_PART_MAIN);
@@ -410,17 +410,17 @@ static void rebuild(bool on, bool conn, bool joining, int n_saved, const MSWifi:
     w_cur_sub = label(top, &ms_font_11, C_MUTED, b);
     lv_obj_set_size(w_cur_sub, SW - 28 - 34, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(w_cur_sub, LV_LABEL_LONG_DOT);
     lv_obj_align(w_cur_sub, LV_ALIGN_BOTTOM_LEFT, 30, 0);
-    lv_obj_t* row = box(c, SW - 28, 40, NONE);
+    lv_obj_t* row = box(c, SW - 28, KEYSZ(40, 26), NONE);
     if (conn) {
       int bw = (SW - 28 - 8) / 2;
-      lv_obj_t* d = button(row, bw, 40, C_SURF_HI, C_TEXT, "Disconnect", cur_disconnect, nullptr);
+      lv_obj_t* d = button(row, bw, KEYSZ(40, 26), C_SURF_HI, C_TEXT, "Disconnect", cur_disconnect, nullptr);
       lv_obj_align(d, LV_ALIGN_LEFT_MID, 0, 0);
       if (MSWifi::isSaved(cur)) {
-        lv_obj_t* f = button(row, bw, 40, C_SURF_HI, C_DANGER, "Forget", cur_forget, nullptr);
+        lv_obj_t* f = button(row, bw, KEYSZ(40, 26), C_SURF_HI, C_DANGER, "Forget", cur_forget, nullptr);
         lv_obj_align(f, LV_ALIGN_RIGHT_MID, 0, 0);
       }
     } else {
-      lv_obj_t* d = button(row, SW - 28, 40, C_SURF_HI, C_TEXT, "Cancel", cur_disconnect, nullptr);
+      lv_obj_t* d = button(row, SW - 28, KEYSZ(40, 26), C_SURF_HI, C_TEXT, "Cancel", cur_disconnect, nullptr);
       lv_obj_align(d, LV_ALIGN_LEFT_MID, 0, 0);
     }
   }

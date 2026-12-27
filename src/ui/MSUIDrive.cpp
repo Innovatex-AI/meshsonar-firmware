@@ -1101,12 +1101,12 @@ static void rpt_row_cb(lv_event_t* e) {
   lv_obj_set_width(tl, w - 60); lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT); lv_obj_set_pos(tl, 10, 8);
   lv_obj_t* sl = label(rs_sheet, &ms_font_11, C_MUTED, have ? "Repeater in your contacts" : "Not in your contacts: trace and node page need its key");
   lv_obj_set_width(sl, w - 20); lv_label_set_long_mode(sl, LV_LABEL_LONG_DOT); lv_obj_set_pos(sl, 10, 8 + lh(&ms_font_15b));
-  lv_obj_t* x = button(rs_sheet, 34, 30, C_SURF, C_TEXT, LV_SYMBOL_CLOSE, rs_btn_cb, (void*)0);
+  lv_obj_t* x = button(rs_sheet, KEYSZ(34, 28), KEYSZ(30, 24), C_SURF, C_TEXT, LV_SYMBOL_CLOSE, rs_btn_cb, (void*)0);
   lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -4, 4);
   int bw = (w - 20 - 12) / 3;
   static const char* L[3] = { "Trace", "Open node", "Show on map" };
   for (int i = 0; i < 3; i++) {
-    lv_obj_t* b = button(rs_sheet, bw, 34, i == 0 ? C_ACCENT : C_SURF, i == 0 ? C_ON_ACCENT : C_TEXT, L[i], rs_btn_cb, (void*)(intptr_t)(i + 1));
+    lv_obj_t* b = button(rs_sheet, bw, KEYSZ(34, 25), i == 0 ? C_ACCENT : C_SURF, i == 0 ? C_ON_ACCENT : C_TEXT, L[i], rs_btn_cb, (void*)(intptr_t)(i + 1));
     lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, 10 + i * (bw + 6), -8);
     if (!have || (i == 2 && c.gps_lat == 0 && c.gps_lon == 0)) lv_obj_set_style_opa(b, LV_OPA_40, 0);
   }
@@ -1273,7 +1273,7 @@ static void hist_fill() {
   }
 }
 static void hist_build(lv_obj_t* pn) {
-  int bh = 30, gap = 4;
+  int bh = KEYSZ(30, 24), gap = 4;
   h_list = scroll_list(pn, SW, d_ch - bh - 2 * gap);
   lv_obj_set_pos(h_list, 0, 0);
   int bw = (SW - 4 * gap) / 3;
@@ -1324,7 +1324,7 @@ void drive_release() {   // rows of the tabs and the sheet that are not shown; e
 void drive_ui_build(lv_obj_t* page) {
   d_page = page;
   l_place = nullptr; dk = nullptr; rs_sheet = nullptr;
-  int hh = lh(&ms_font_15b) + 4, th = lh(&ms_font_13) + 10;
+  int hh = lh(&ms_font_15b) + 4, th = lh(&ms_font_13) + KEYSZ(10, 5);
   d_y0 = hh + th + 2; d_ch = CH() - d_y0;
   // header: "Drive · 0:42 · 18.4 mi" and GPS / speed, settings
   lv_obj_t* hdr = box(page, SW, hh, C_BG);
@@ -1333,11 +1333,11 @@ void drive_ui_build(lv_obj_t* page) {
   d_title = label(hdr, &ms_font_15b, C_TEXT, "Map");
   lv_obj_set_size(d_title, SW - 26 - 110, lh(&ms_font_15b)); lv_label_set_long_mode(d_title, LV_LABEL_LONG_DOT);   // one line
   lv_obj_align(d_title, LV_ALIGN_LEFT_MID, 24, 0);
-  lv_obj_t* gear = button(hdr, 40, hh, C_BG, C_TEXT, LV_SYMBOL_SETTINGS, sheet_open_cb, nullptr);
+  lv_obj_t* gear = button(hdr, KEYSZ(40, 32), hh, C_BG, C_TEXT, LV_SYMBOL_SETTINGS, sheet_open_cb, nullptr);
   lv_obj_align(gear, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_set_ext_click_area(gear, (40 - hh) / 2 > 0 ? (40 - hh) / 2 : 0);   // 40 px touch target
   d_right = label(hdr, &ms_font_11, C_MUTED, "");
-  lv_obj_align(d_right, LV_ALIGN_RIGHT_MID, -42, 0);
+  lv_obj_align(d_right, LV_ALIGN_RIGHT_MID, KEYSZ(-42, -34), 0);
   lv_obj_add_flag(d_right, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(d_right, 14);   // "no GPS fix": tap for the GPS page (2.1.0)
   lv_obj_add_event_cb(d_right, [](lv_event_t*) { showPage(P_GPS); }, LV_EVENT_CLICKED, nullptr);
   // tab row: the selected tab is a teal pill
@@ -1380,7 +1380,7 @@ void drive_ui_build(lv_obj_t* page) {
   d_sheet = box(page, SW, CH(), C_BG);
   lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* sh = box(d_sheet, SW, 34, C_SURF);
-  lv_obj_t* hb = button(sh, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, sheet_close, nullptr);
+  lv_obj_t* hb = button(sh, KEYSZ(44, 32), KEYSZ(34, 28), C_SURF, C_TEXT, LV_SYMBOL_LEFT, sheet_close, nullptr);
   lv_obj_align(hb, LV_ALIGN_LEFT_MID, 0, 0);
   reach_later(d_sheet, hb);
   lv_obj_t* ht = label(sh, &ms_font_15b, C_TEXT, "Drive settings"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);

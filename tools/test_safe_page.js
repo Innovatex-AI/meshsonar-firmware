@@ -3,8 +3,11 @@
 //
 //   python3 tools/release.py --channel stable --boards tdeck --no-build --map-dir '' --dist /tmp/dist
 //   node tools/test_safe_page.js /tmp/dist [picture folder] [board slug]
+// A board whose page names a CH340 has a serial chip in between (ThinkNode M9): closing the port does not reset it, and only RTS without
+// DTR does; the page then changes to 921600 baud.
 const http = require('http'), fs = require('fs'), path = require('path'), { chromium } = require('playwright');
 const root = process.argv[2], pics = process.argv[3], slug = process.argv[4] || 'lilygo-tdeck';
+let serial = false;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((q, r) => {
   let f = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname));
@@ -14,7 +17,7 @@ const server = http.createServer((q, r) => {
 });
 
 // ---- runs inside the page, before its scripts
-function fakeRadio() {
+function fakeRadio(serial) {
   function md5(b) {
     const s = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21], K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) | 0);
     const n = ((b.length + 8) >> 6) + 1, p = new Uint8Array(n * 64), v = new DataView(p.buffer), M = new Int32Array(16);
@@ -41,14 +44,19 @@ function fakeRadio() {
   class Port extends EventTarget {
     constructor() { super(); this.connected = true; }
     getInfo() { return { usbVendorId: sim.usb, usbProductId: 0x1001 }; }
-    async open() {
+    async open(o) {
       if (this.readable) throw new DOMException('open', 'InvalidStateError');
-      sim.opens++; this.frame = []; this.esc = false; this.stub = false; this.mem = 0; this.wait = null; this.regs = {};
+      sim.opens++; this.frame = []; this.esc = false; this.wait = null;
+      if (!serial || !this.regs) { this.stub = false; this.regs = {}; this.baud = 115200; }
+      this.host = o.baudRate; if (serial && this.stub) sim.fast = Math.max(sim.fast || 0, o.baudRate);
       this.readable = new ReadableStream({ start: (c) => { this.out = c; } });
       this.writable = new WritableStream({ write: (b) => this.take(b) });
     }
     async close() { try { this.out.close(); } catch (e) {} this.readable = this.writable = null; }
-    async setSignals(s) { if (s.requestToSend) { sim.resets++; this.stub = false; this.wait = null; } }
+    async setSignals(s) {
+      if ('dataTerminalReady' in s) this.dtr = s.dataTerminalReady;
+      if (s.requestToSend && !(serial && this.dtr)) { sim.resets++; this.stub = false; this.wait = null; this.baud = 115200; }
+    }
     drop() { const o = this.out; this.wait = null; o.error(new DOMException('The device has been lost.', 'NetworkError')); }
     send(b) {
       const o = [0xc0]; for (const x of b) { if (x === 0xc0) o.push(0xdb, 0xdc); else if (x === 0xdb) o.push(0xdb, 0xdd); else o.push(x); } o.push(0xc0);
@@ -56,6 +64,7 @@ function fakeRadio() {
     }
     reply(op, val, data) { const d = data || new Uint8Array(0), n = d.length + (this.stub ? 2 : 4), b = new Uint8Array(8 + n); b[0] = 1; b[1] = op; b[2] = n; b[3] = n >> 8; b.set(le(val), 4); b.set(d, 8); this.send(b); }
     async take(b) {
+      if (serial && this.host !== this.baud) return;   // the wrong line speed: the chip hears noise
       for (const x of b) {
         if (x === 0xc0) { if (this.frame.length) { const f = new Uint8Array(this.frame); this.frame = []; await this.got(f); } }
         else if (x === 0xdb) this.esc = true;
@@ -85,6 +94,7 @@ function fakeRadio() {
       }
       if (op === 0x09) { this.regs[u32(d, 0)] = u32(d, 4); return this.reply(op, 0); }
       if (op === 0x06) { this.reply(op, 0); this.stub = true; return this.send(new TextEncoder().encode('OHAI')); }
+      if (op === 0x0f && this.stub) { this.reply(op, 0); this.baud = u32(d, 0); return; }
       if (!this.stub || op === 0x05 || op === 0x07 || op === 0x0f) return this.reply(op, 0);
       if (op === 0xd2) { this.wait = { at: u32(d, 0), size: u32(d, 4), sent: 0, acked: 0 }; this.reply(op, 0); return this.pump(); }
       if (op === 0x13) return this.reply(op, 0, md5(sim.flash.subarray(u32(d, 0), u32(d, 0) + u32(d, 4))));
@@ -136,6 +146,7 @@ function fakeRadio() {
   const br = await chromium.launch(), errs = []; let failed = 0;
   const ok = (c, t) => { console.log((c ? 'PASS  ' : 'FAIL  ') + t); if (!c) failed++; };
   const usb = +/"usb": (\d+)/.exec(fs.readFileSync(path.join(root, 'firmware', slug, 'index.html'), 'utf8'))[1];
+  serial = usb === 0x1a86;
   const parts = JSON.parse(fs.readFileSync(path.join(root, 'firmware', slug, 'stable-update.json'))).builds[0].parts
     .map((p) => ({ at: p.offset, b64: fs.readFileSync(path.join(root, 'firmware', slug, p.path)).toString('base64') }));
   // Every story has its own page and its own radio, so they run side by side.
@@ -145,7 +156,7 @@ function fakeRadio() {
     pg.on('console', (m) => { if (m.type() === 'error' && !/fonts|404/.test(m.text())) errs.push(m.text()); });
     pg.on('crash', () => { console.log('FAIL  the page crashed'); process.exit(1); });
     await pg.addInitScript((u) => { window.simUsb = u; }, usb);
-    await pg.addInitScript(fakeRadio);
+    await pg.addInitScript(fakeRadio, serial);
     const open = async (kind, set) => { await pg.goto(url, { waitUntil: 'networkidle' }); await pg.evaluate(([k, s]) => { sim.make(k); Object.assign(sim, s || {}); }, [kind, set]); };
     const on = (s) => pg.isEnabled(s), txt = (s) => pg.innerText(s);
     const press = async (b, say, want) => { await pg.click(b); await pg.waitForFunction(([s, w]) => new RegExp(w).test(document.querySelector(s).textContent), [say, want], { timeout: 180000 }); await pg.waitForTimeout(60); return txt(say); };
@@ -189,6 +200,7 @@ function fakeRadio() {
       ok(/is installed/.test(t) && await installed(), 'every part is in place after one was written wrong: ' + t);
       ok(await kept(0x9000, 0xe000) && await kept(0xc90000, 0xff0000), 'settings and storage are untouched');
       ok(await pg.evaluate(() => sim.erased.length === 0), 'nothing was erased');
+      if (serial) ok(await pg.evaluate(() => sim.fast === 921600 && sim.resets > 0), 'the serial chip ran at 921600 baud');
       await shot('4-installed');
       const file = Buffer.from(await pg.evaluate(async () => { const r = new FileReader(); return new Promise((d) => { r.onload = () => d(r.result.split(',')[1]); r.readAsDataURL(new Blob([sim.file])); }); }), 'base64');
       await pg.setInputFiles('#file', { name: 'x.bin', mimeType: 'application/octet-stream', buffer: file });

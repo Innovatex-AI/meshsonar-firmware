@@ -423,8 +423,9 @@ def main() -> None:
     out_root.mkdir(parents=True, exist_ok=True)
     released = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     a.default_pack = publish_maps(a, out_root)
-    for b in chosen:
-        release_board(b, a, version, notes, base, out_root, released)
+    for b in chosen:                               # a board can have its own words: docs/release-notes/<version>-<slug>.txt
+        own_notes = ROOT / "docs" / "release-notes" / f"{version}-{b['slug']}.txt"
+        release_board(b, a, version, own_notes.read_text().strip() if own_notes.exists() else notes, base, out_root, released)
 
     # pages: landing (all boards) + one page per board, ESP Web Tools once at /firmware/ewt/
     web = ROOT / "web" / "flasher"

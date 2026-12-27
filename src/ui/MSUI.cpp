@@ -9,6 +9,7 @@
 #include "MSBrokers.h"
 #include "MSTcp.h"
 #include "MSBoard.h"
+#include "MSFsWriter.h"
 #include "MSTouch.h"
 #include "MSImu.h"
 #include "MSWifi.h"
@@ -64,7 +65,6 @@ static volatile uint32_t inj_until = 0;
 static int inj_x2 = -1, inj_y2 = -1; static uint32_t inj_start = 0, inj_len = 1;
 static bool touch_log = false;
 static bool finger_down = false;
-static const uint32_t DRAW_WAIT_MS = 2500;       // the longest the screen waits for the end of a packet we send
 static uint32_t last_touch_ms = 0;
 static uint32_t last_person_ms = 0;   // last touch, key or button press that did something (MSPresence.h)
 
@@ -1490,7 +1490,7 @@ static void compose_send() {
   }
   lv_textarea_set_text(k_ta, "");
   compose_close();
-  refresh_page(P_THREAD, true);
+  thread_refresh_soon();
 }
 
 static void auto_shift() {
@@ -2455,6 +2455,44 @@ void refresh_page(Page p, bool lists) {
   }
 }
 
+// The radio goes first. MeshCore puts it back on receive from the main loop, and the other side answers a text 0.2 s after
+// our packet. Drawing a long chat (0.7 to 1.5 s) or a write to the flash (up to 0.6 s, it stops the whole chip) in that
+// moment lost the answer: the text had arrived and the chat said "Not delivered". So nothing is drawn or written while we
+// send and, after a text, until its answer is here or was due.
+static const uint32_t SEND_WAIT_MS = 2500;       // the longest the screen waits for the end of a packet
+static uint32_t rf_text_ms = 0, rf_sending_ms = 0, rf_listen_ms = 0, rf_pass_ms = 0, rf_longest = 0, rf_wrote = 0;
+static uint8_t rf_mode = 3;                      // console "sendwait N", for measuring: 1 = drawing waits, 2 = the flash waits
+static void rf_hold(uint32_t ms) { if (rf_mode & 2) MSFs::hold(ms); }
+void textSent() { rf_text_ms = rf_pass_ms = millis() | 1; rf_listen_ms = rf_longest = 0; rf_wrote = MSFs::wroteMs(); rf_hold(1500); }
+static void text_line(const char* how) {
+  uint32_t now = millis();
+  Serial.printf("SEND %s %lu ms after the text (radio listening since %lu ms); longest pass %lu ms, flash %lu ms, wait %u\n", how, (unsigned long)(now - rf_text_ms),
+                rf_listen_ms ? (unsigned long)(now - rf_listen_ms) : 0UL, (unsigned long)rf_longest, (unsigned long)(MSFs::wroteMs() - rf_wrote), rf_mode);
+  rf_text_ms = 0;
+}
+void textAnswered() { if (rf_text_ms) text_line("answered"); }
+void sendWait(int mode) { if (mode >= 0) rf_mode = mode & 3; Serial.printf("OK sendwait %u\n", rf_mode); }
+static bool radio_first() {
+  uint32_t now = millis();
+  if (rf_text_ms) { if (now - rf_pass_ms > rf_longest) rf_longest = now - rf_pass_ms; rf_pass_ms = now; }
+  if (!radio_driver.isInRecvMode()) {
+    if (!rf_sending_ms) rf_sending_ms = now | 1;
+    if (now - rf_sending_ms >= SEND_WAIT_MS) return false;
+    rf_hold(400);
+    return rf_mode & 1;
+  }
+  if (rf_sending_ms) { if (rf_text_ms && !rf_listen_ms) rf_listen_ms = now | 1; rf_sending_ms = 0; }
+  if (!rf_text_ms) return false;
+  uint32_t due = 500 + 2 * radio_driver.getEstAirtimeFor(12);   // the answer: 0.2 s of delay, a short packet, some slack
+  if (due > 1500) due = 1500;
+  if (rf_listen_ms ? now - rf_listen_ms >= due : now - rf_text_ms >= 3000) { text_line("no answer"); return false; }
+  if (!rf_listen_ms) return false;               // not on the air yet (the channel is busy)
+  rf_hold(400);
+  return rf_mode & 1;
+}
+static bool thread_due = false;
+void thread_refresh_soon() { thread_due = true; }   // as soon as the radio has had its turn
+
 void onEvent(Event e) { if (e == EV_MESSAGE) last_activity = millis(); list_dirty = true; }
 void onDelivery(bool delivered) { notify_event(delivered ? NE_DELIVERED : NE_FAILED); }
 
@@ -2732,19 +2770,15 @@ void loop() {
   MS_PROF("maploop", map_loop(now));                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); MSBoard::subAdd("status", millis() - now); }
 
-  // While the radio sends, nothing is drawn: MeshCore puts it back on receive in the next pass of the main loop. A long
-  // chat takes up to 0.7 s to draw; the other side's answer comes 0.2 s after our packet and was missed ("Not delivered"
-  // under a text that had arrived). At the end of a packet the radio listens by itself, whatever is drawn.
-  static uint32_t sending_ms = 0;
-  if (radio_driver.isInRecvMode()) sending_ms = 0;
-  else {
-    if (!sending_ms) sending_ms = millis() | 1;
-    if (millis() - sending_ms < DRAW_WAIT_MS) return;
-  }
+  if (radio_first()) return;
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;
   if (T->changeSeq() != last_seq) { last_seq = T->changeSeq(); list_dirty = true; }
+  if (thread_due && !finger_down && !kb_open) {
+    thread_due = false;
+    if (cur_page == P_THREAD) { list_dirty = false; last_list_refresh = now; refresh_page(P_THREAD, true); }
+  }
   if (quiet && list_dirty && is_list_page(cur_page) && now - last_list_refresh > 500) {
     list_dirty = false; last_list_refresh = now;
     uint32_t t = millis(); refresh_page(cur_page, true); MSBoard::secAdd(MSBoard::SEC_UI_REFRESH, millis() - t);

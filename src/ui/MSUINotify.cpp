@@ -56,6 +56,13 @@ void notify_load() {
 
 const char* notify_event_name(int ev) { return ev >= 0 && ev < NE_COUNT ? EV_NAMES[ev] : "?"; }
 
+#ifdef MS_I2S_SPEAKER
+  #define NT_SOURCE "Speaker"
+  #define NT_NONE "\nSpeaker off"
+#else
+  #define NT_SOURCE "Buzzer"
+  #define NT_NONE "\nNo buzzer"
+#endif
 static bool buzzer_usable() { return MSBuzzer::available() && buzz_fitted; }
 
 bool notify_quiet_now() {
@@ -199,7 +206,7 @@ void build_notify() {
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 4, 0);
   nt_section(body, "SOUND");
-  nt_row(body, 0, "Buzzer"); nt_row(body, 1, "Volume"); nt_row(body, 2, "Flash the screen");
+  nt_row(body, 0, NT_SOURCE); nt_row(body, 1, "Volume"); nt_row(body, 2, "Flash the screen");
   nt_section(body, "SOUND FOR");
   for (int i = 0; i < NE_COUNT; i++) nt_row(body, 3 + i, EV_NAMES[i], i);
   nt_section(body, "QUIET HOURS");
@@ -212,8 +219,12 @@ void refresh_notify(bool lists) {
   (void)lists;
   static const char* VOL[4] = { "", "Quiet", "Medium", "Loud" };
   if (!MSBuzzer::available()) lv_label_set_text(nv[0], "Not in this build");
+#ifdef MS_I2S_SPEAKER
+  else lv_label_set_text(nv[0], buzz_fitted ? "On" : "Off");
+#else
   else if (buzz_fitted) lv_label_set_text_fmt(nv[0], "Fitted (GPIO %d)", MSBuzzer::pin());
   else lv_label_set_text(nv[0], "Not fitted");
+#endif
   lv_label_set_text(nv[1], buzzer_usable() ? VOL[volume & 3] : "-");
   lv_label_set_text(nv[2], buzzer_usable() ? (flash_on ? "On" : "Off") : "On");   // no buzzer: always on
   for (int i = 0; i < NE_COUNT; i++) lv_label_set_text(nv[3 + i], (ev_mask & (1 << i)) ? "On" : "Off");
@@ -223,7 +234,7 @@ void refresh_notify(bool lists) {
   const char* st = !quiet_on ? "" : (!clock_set() ? "\nThe clock is not set, so quiet hours cannot start yet." :
                                      (notify_quiet_now() ? "\nQuiet now." : "\nNot quiet now."));
   lv_label_set_text_fmt(nt_note, "Quiet hours: no sounds, flashes or screen for new messages.%s\n%s plays the sound.%s", st, LV_SYMBOL_PLAY,
-                        buzzer_usable() ? "" : "\nNo buzzer: events flash the screen instead.");
+                        buzzer_usable() ? "" : NT_NONE ": events flash the screen instead.");
 }
 
 }  // namespace MSUI

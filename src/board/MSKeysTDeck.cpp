@@ -2,6 +2,7 @@
 #include "MSKeysTDeck.h"
 #include "MSKeyboard.h"
 #include "MSUI.h"
+#include "MSUIHwCheck.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <Wire.h>
@@ -24,7 +25,6 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t steps[4], clicks = 0, nkeys = 0, probe_at = 0;
 static uint8_t last = 0, fails = 0;
 static bool kb = false, reversed = false;
-static volatile int light = -1;
 
 static void put(uint8_t c) {
   portENTER_CRITICAL(&mux);
@@ -80,11 +80,6 @@ static void click(uint32_t now) {
 
 static void keyboard(uint32_t now) {
   if (!kb && now < probe_at) return;
-  if (light >= 0) {
-    uint8_t v = light; light = -1;
-    Wire.beginTransmission(ADDR); Wire.write((uint8_t)0x01); Wire.write(v); Wire.endTransmission();
-    return;
-  }
   // one byte per read, 0 = nothing pressed. It holds a single key, so it is read on every pass
   if (Wire.requestFrom((int)ADDR, 1) != 1) { if (++fails >= 8) { kb = false; fails = 0; probe_at = now + 1000; } return; }
   uint8_t c = Wire.read();
@@ -103,7 +98,6 @@ uint32_t ballSteps(int dir) { return dir >= 0 && dir < 4 ? steps[dir] : 0; }
 uint32_t ballClicks() { return clicks; }
 bool ballReversed() { return reversed; }
 void setBallReversed(bool on) { reversed = on; Preferences p; if (p.begin("msui", false)) { p.putBool("ballrev", on); p.end(); } }
-void setLight(uint8_t level) { light = level; }
 
 }  // namespace MSKeysTDeck
 
@@ -115,5 +109,12 @@ const char* busName() { return MSKeysTDeck::present() ? "built in" : "none"; }
 uint32_t keyCount() { return MSKeysTDeck::keyCount(); }
 uint8_t lastKey() { return MSKeysTDeck::lastKey(); }
 void rescan() { }
+}
+
+void msHwRows(MSHwRow add) {
+  char b[80];
+  snprintf(b, sizeof(b), "left %u, up %u, down %u, right %u, clicks %u", (unsigned)MSKeysTDeck::ballSteps(0), (unsigned)MSKeysTDeck::ballSteps(1),
+           (unsigned)MSKeysTDeck::ballSteps(2), (unsigned)MSKeysTDeck::ballSteps(3), (unsigned)MSKeysTDeck::ballClicks());
+  add("Trackball", b);
 }
 #endif

@@ -3,6 +3,7 @@
 #include "target.h"
 #include <Preferences.h>
 #include <SPI.h>
+#include "../../board/MSGuard.h"
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 
 TDeckMSBoard board;
@@ -15,20 +16,24 @@ WRAPPER_CLASS radio_driver(radio, board);
 ESP32RTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
 
+// Looking for a GPS takes 5 seconds, and the plain T-Deck has none: after three starts in a row without an answer it is
+// left out, until it answers again or the owner asks for it (GPS page, "Look for a GPS").
+static const uint8_t GPS_TRIES = 3;
 static bool s_gps_skipped = false;
 bool tdeck_gps_skipped() { return s_gps_skipped; }
-void tdeck_gps_look_again() { Preferences p; if (p.begin("msgps", false)) { p.remove("none"); p.end(); } }
+void tdeck_gps_look_again() { Preferences p; if (p.begin("msgps", false)) { p.remove("miss"); p.end(); } }
 
 class TDeckGps : public MicroNMEALocationProvider {
 public:
   using MicroNMEALocationProvider::MicroNMEALocationProvider;
   bool autoDetect() override {
     Preferences p;
-    bool none = p.begin("msgps", true) && p.getBool("none", false);
-    p.end();
-    if (none) { s_gps_skipped = true; return false; }
+    uint8_t miss = 0;
+    if (p.begin("msgps", true)) { miss = p.getUChar("miss", 0); p.end(); }
+    if (miss >= GPS_TRIES) { s_gps_skipped = true; return false; }
     bool found = MicroNMEALocationProvider::autoDetect();
-    if (!found && p.begin("msgps", false)) { p.putBool("none", true); p.end(); }
+    uint8_t now = found ? 0 : miss + 1;
+    if (now != miss && p.begin("msgps", false)) { p.putUChar("miss", now); p.end(); }
     return found;
   }
 };
@@ -45,7 +50,7 @@ bool radio_init() {
   rtc_clock.begin(Wire);
   gpio_set_pull_mode((gpio_num_t)P_LORA_MISO, GPIO_PULLUP_ONLY);   // starting the bus took the pull-up away
   for (int i = 0; i < 3; i++) {
-    if (radio.std_init(&SPI)) return true;
+    if (radio.std_init(&SPI)) { MSGuard::run(); return true; }   // just before MeshCore opens the storage
     delay(200);
   }
   // Some T-Decks are sold without a radio. Say so and stay here: MeshCore would stop with "Loading..." on the screen.
@@ -58,6 +63,10 @@ bool radio_init() {
   display.drawTextCentered(160, 132, "Switch it off and on to try again.");
   display.endFrame();
   for (;;) { Serial.println("RADIO not found"); delay(5000); }
+}
+
+uint8_t msGuardKey() {   // the keyboard, before the touch task runs: one byte per read, 0 = nothing pressed
+  return Wire.requestFrom(0x55, 1) == 1 ? Wire.read() : 0;
 }
 
 mesh::LocalIdentity radio_new_identity() {

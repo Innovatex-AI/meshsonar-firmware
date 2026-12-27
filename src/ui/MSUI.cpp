@@ -415,6 +415,9 @@ void fmt_clock_ampm(char* out, size_t n, uint32_t t) {
   if (!clock_24 && t >= 1700000000UL) { time_t tt = t; struct tm lt; localtime_r(&tt, &lt); size_t l = strlen(out); snprintf(out + l, n - l, lt.tm_hour < 12 ? " AM" : " PM"); }
 }
 
+#ifdef MS_USB_ABOVE_MV
+bool on_usb() { return T->battMv() > MS_USB_ABOVE_MV; }   // the board measures the USB voltage then: the battery is not known
+#endif
 int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Battery
 
 // screen saver (Settings > Display > Idle screen): Home (clock, new messages, how to wake it) on a dim screen
@@ -1006,6 +1009,9 @@ static void update_status() {
   int p = batt_pct();
   const char* batt = p > 80 ? LV_SYMBOL_BATTERY_FULL : p > 55 ? LV_SYMBOL_BATTERY_3 : p > 30 ? LV_SYMBOL_BATTERY_2 : p > 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
   snprintf(buf, sizeof(buf), "%s %d%%", batt, p);
+#ifdef MS_USB_ABOVE_MV
+  if (on_usb()) strcpy(buf, LV_SYMBOL_USB " USB");
+#endif
   lv_label_set_text(status_icons, buf);
   lv_obj_set_style_text_color(status_icons, C(p <= 15 ? C_DANGER : C_MUTED), 0);
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
@@ -1605,6 +1611,30 @@ static void quick_panel_show(bool on) {
   else lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN);
 }
 
+#ifdef MS_BOARD_TDECK
+// The signs the T-Deck's keyboard doesn't have, in two rows at the bottom: always there for passwords and names, behind
+// the "#%" button while a message is written.
+static lv_obj_t *k_sym = nullptr, *k_symb = nullptr;
+static void sym_show(bool on) {
+  if (!k_sym) return;
+  if (on) { lv_obj_remove_flag(k_sym, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(k_sym); } else lv_obj_add_flag(k_sym, LV_OBJ_FLAG_HIDDEN);
+}
+static void sym_cb(lv_event_t* e) { keyInput((uint8_t)(intptr_t)lv_event_get_user_data(e)); }
+static void build_sym(int bar_h) {
+  static const char SYM[] = "%&<=>[]{}^~|\\`";
+  const int n = sizeof(SYM) - 1, per = n / 2, gap = 4, w = (DW - gap) / per - gap, h = 34;
+  k_sym = box(k_overlay, DW, 2 * (h + gap) + 4 * gap, C_BG);
+  lv_obj_align(k_sym, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_add_flag(k_sym, LV_OBJ_FLAG_CLICKABLE);
+  for (int i = 0; i < n; i++) {
+    char t[2] = { SYM[i], 0 };
+    lv_obj_t* b = button(k_sym, w, h, C_SURF_HST, C_TEXT, t, sym_cb, (void*)(intptr_t)(uint8_t)SYM[i]);
+    lv_obj_set_pos(b, gap + (i % per) * (w + gap), 4 * gap + (i / per) * (h + gap));
+  }
+  k_symb = button(k_overlay, 44, bar_h, C_SURF_HI, C_TEXT, "#%", [](lv_event_t*) { sym_show(lv_obj_has_flag(k_sym, LV_OBJ_FLAG_HIDDEN)); }, nullptr);
+  lv_obj_set_pos(k_symb, DW - 68 - 48, 2);   // the place of a password's eye
+}
+#endif
 static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); if (k_mode != 0) { k_mode = 0; lv_textarea_set_text(k_ta, ""); } }
 static void compose_send_cb(lv_event_t* e) { (void)e; compose_send(); }
 
@@ -1687,6 +1717,10 @@ static void compose_open(lv_event_t* e) {
   prompt_layout();
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Password" : (k_mode == 3 ? "Command" : k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
+#ifdef MS_BOARD_TDECK
+  sym_show(k_mode != 0);
+  if (k_mode != 0) lv_obj_add_flag(k_symb, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_symb, LV_OBJ_FLAG_HIDDEN);
+#endif
   compose_bytes_update();
   if (k_mode == 3) command_help();
   if (k_qrow) { if (k_mode != 3 && (k_mode != 0 || !portrait())) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); }
@@ -1801,11 +1835,16 @@ static void hold_close() {
 // Hold to confirm with keys: OK three times, each within 3 seconds of the last; the bar fills a third each time. An arrow,
 // Back or a pause starts again.
 static const int HOLD_PRESSES = 3; static const uint32_t HOLD_KEY_MS = 3000;
+#ifdef MS_NO_TOUCH
+#define HOLD_KEY_TEXT "Press OK"
+#else
+#define HOLD_KEY_TEXT "Hold, or click"   // a finger holds, the trackball clicks
+#endif
 static int hk_n = 0; static uint32_t hk_at = 0;
 static void hold_key_text() {
   if (!hd_btn) return;
   char t[60]; int left = HOLD_PRESSES - hk_n;
-  snprintf(t, sizeof(t), hk_n ? "%d more time%s" : "Press OK %d time%s", left, left == 1 ? "" : "s");   // the title says what it does
+  snprintf(t, sizeof(t), hk_n ? "%d more time%s" : HOLD_KEY_TEXT " %d time%s", left, left == 1 ? "" : "s");   // the title says what it does
   lv_label_set_text(lv_obj_get_child(hd_btn, 1), t);
   if (hd_fill) lv_obj_set_width(hd_fill, lv_obj_get_width(hd_btn) * hk_n / HOLD_PRESSES);
 }
@@ -1887,7 +1926,7 @@ void askHold(const char* title, const char* text, const char* action, void (*cb)
   lv_obj_align(hd_fill, LV_ALIGN_LEFT_MID, 0, 0);
 #ifdef MS_KEY_NAV
   char lb[40]; hk_n = 0; (void)action;
-  snprintf(lb, sizeof(lb), "Press OK %d times", HOLD_PRESSES);
+  snprintf(lb, sizeof(lb), HOLD_KEY_TEXT " %d times", HOLD_PRESSES);
 #else
   char lb[40]; snprintf(lb, sizeof(lb), "Hold to %s", action ? action : "confirm");
 #endif
@@ -2136,6 +2175,9 @@ static void build_compose() {
   lv_obj_add_flag(k_kb, LV_OBJ_FLAG_HIDDEN);
   if (k_qbtn) { lv_obj_delete(k_qbtn); k_qbtn = nullptr; }
   if (k_wlist) { lv_obj_delete(k_wlist); k_wlist = nullptr; }
+#ifdef MS_BOARD_TDECK
+  build_sym(bar_h);
+#endif
   lv_obj_delete(k_wspell); k_wspell = nullptr;
   lv_obj_set_size(k_wrow, DW, 30); lv_obj_set_pos(k_wrow, 0, ta_y + KEY_TA_H + 3); lv_obj_set_style_pad_hor(k_wrow, 4, 0);
   ky = ta_y + KEY_TA_H + 36;
@@ -2144,7 +2186,7 @@ static void build_compose() {
   lv_obj_set_pos(k_qpanel, 0, ky);
   lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED,
-#ifdef MS_KEY_NAV
+#ifdef MS_NO_TOUCH
                          "OK adds one. Menu key: send it now.");
 #else
                          "Tap adds it. Hold sends it now.");
@@ -2329,7 +2371,11 @@ static void refresh_info() {
   fact_set(i_v[I_LOOP], b);
   fact_set(i_v[I_FW], MS_FW_VERSION);
   fact_set(i_v[I_CORE], MS_CORE_VERSION);
-  { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); fact_set(i_v[I_BATT], b); }
+  { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct());
+#ifdef MS_USB_ABOVE_MV
+    if (on_usb()) strcpy(b, "On USB");
+#endif
+    fact_set(i_v[I_BATT], b); }
   { uint32_t m = now / 60000;
     if (m < 60) snprintf(b, sizeof(b), "%lu min", (unsigned long)m);
     else if (m < 1440) snprintf(b, sizeof(b), "%lu h %lu min", (unsigned long)(m / 60), (unsigned long)(m % 60));
@@ -2700,7 +2746,7 @@ void begin(UITask* task, MSDisplay* display) {
     }
   }
 
-#ifdef MS_BOARD_M9
+#if defined(MS_BOARD_M9) || defined(MS_BOARD_TDECK)   // the keys fix which way up it is held
   rot = 0; rot_locked = true;
 #endif
 

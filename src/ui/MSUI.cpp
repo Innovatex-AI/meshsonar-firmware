@@ -411,6 +411,9 @@ void fmt_clock_ampm(char* out, size_t n, uint32_t t) {
   if (!clock_24 && t >= 1700000000UL) { time_t tt = t; struct tm lt; localtime_r(&tt, &lt); size_t l = strlen(out); snprintf(out + l, n - l, lt.tm_hour < 12 ? " AM" : " PM"); }
 }
 
+#ifdef MS_USB_ABOVE_MV
+bool on_usb() { return T->battMv() > MS_USB_ABOVE_MV; }   // the board measures the USB voltage then: the battery is not known
+#endif
 int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Battery
 
 // screen saver (Settings > Display > Idle screen): Home (clock, new messages, how to wake it) on a dim screen
@@ -983,6 +986,9 @@ static void update_status() {
   int p = batt_pct();
   const char* batt = p > 80 ? LV_SYMBOL_BATTERY_FULL : p > 55 ? LV_SYMBOL_BATTERY_3 : p > 30 ? LV_SYMBOL_BATTERY_2 : p > 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
   snprintf(buf, sizeof(buf), "%s %d%%", batt, p);
+#ifdef MS_USB_ABOVE_MV
+  if (on_usb()) strcpy(buf, LV_SYMBOL_USB " USB");
+#endif
   lv_label_set_text(status_icons, buf);
   lv_obj_set_style_text_color(status_icons, C(p <= 15 ? C_DANGER : C_MUTED), 0);
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
@@ -2230,7 +2236,11 @@ static void refresh_info() {
   fact_set(i_v[I_LOOP], b);
   fact_set(i_v[I_FW], MS_FW_VERSION);
   fact_set(i_v[I_CORE], MS_CORE_VERSION);
-  { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct()); fact_set(i_v[I_BATT], b); }
+  { int mv = T->battMv(); snprintf(b, sizeof(b), "%.2f V · %d %%", mv / 1000.0f, batt_pct());
+#ifdef MS_USB_ABOVE_MV
+    if (on_usb()) strcpy(b, "On USB");
+#endif
+    fact_set(i_v[I_BATT], b); }
   { uint32_t m = now / 60000;
     if (m < 60) snprintf(b, sizeof(b), "%lu min", (unsigned long)m);
     else if (m < 1440) snprintf(b, sizeof(b), "%lu h %lu min", (unsigned long)(m / 60), (unsigned long)(m % 60));

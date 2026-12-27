@@ -20,5 +20,4 @@ namespace MSKeysTDeck {
   uint32_t ballClicks();
   bool ballReversed();
   void setBallReversed(bool on);           // saved
-  void setLight(uint8_t level);            // keyboard light 0..255 (keyboards from before 2024-12 ignore it)
 }

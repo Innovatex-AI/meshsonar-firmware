@@ -282,6 +282,9 @@ extern uint8_t btn_double_action;              // IO button double tap: 0 none, 
 extern bool wake_button_only;                  // Wake the screen with: Button only (touches on a dark screen do nothing)
 extern bool font_large;
 void thread_refresh_soon();                    // redraws the open chat once the radio has had its turn (MSUI.cpp)
+#ifdef MS_USB_ABOVE_MV
+bool on_usb();
+#endif
 extern bool word_row_on;                       // words over the keyboard while a message is typed
 extern bool kb_t9;                             // messages are typed on the T9 keypad (kept when it changes)
 extern bool clock_24;                          // 24-hour (true) or 12-hour clock

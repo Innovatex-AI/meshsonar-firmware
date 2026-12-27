@@ -29,6 +29,7 @@ extern MSBleNimble bluetooth_interface;
 #include <Wire.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
+#include "MSUIHwCheck.h"
 
 extern MyMesh the_mesh;
 
@@ -128,6 +129,10 @@ static void run(char* cmd) {
                   st.period_ms ? "on" : "off", (unsigned long)st.period_ms, (unsigned long)st.samples, (unsigned long)st.events,
                   (unsigned long)st.max_queued, (unsigned long)st.coalesced, (unsigned long)st.dropped, (unsigned long)st.max_gap_ms,
                   (unsigned long)MSUI::touch()->stuckEvents());
+#ifdef MS_HW_CHECK
+  } else if (strcmp(cmd, "hwcheck") == 0) {   // hwcheck [open]: what every part of the radio answers
+    if (arg && strcmp(arg, "open") == 0) MSUI::hwcheck_open(); else MSUI::hwcheck_print();
+#endif
   } else if (strcmp(cmd, "i2c") == 0) {
     uint8_t f[16];
     int n = MSUI::touch()->scanBus(f, 16);

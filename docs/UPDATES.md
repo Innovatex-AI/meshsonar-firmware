@@ -90,6 +90,8 @@ The page (`web/flasher/safe/flash.js`, on `esptool/esptool.js`) goes in fixed st
 4. Install the keep-data parts (`stable-update.json`), each compared by MD5. Storage that holds no MeshCore data needs a second yes.
 "Put my old firmware back" writes such a file over the whole flash.
 
+A board can have its own release notes, on its page and on the radio: `docs/release-notes/<version>-<slug>.txt`.
+
 Test: `python3 tools/release.py --channel stable --boards tdeck --no-build --map-dir '' --dist /tmp/dist`, then
 `node tools/test_safe_page.js /tmp/dist` (needs Playwright). It runs the page against a made-up ESP32-S3 that speaks the real protocol.
 For a board with a serial chip (ThinkNode M9): `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9 ch340`.

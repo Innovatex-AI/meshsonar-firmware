@@ -64,6 +64,19 @@ void test_landscape_rows_are_40px_or_more() {
   TEST_ASSERT_TRUE(MSKeySnap::row_height(139, 4, 2, 3) < 40);
 }
 
+// V4-R8: a press between two letters goes to the one the word goes on with, a press on the middle of a letter never does
+static bool row24(int i, Rect& r) { if (i < 0 || i > 9) return false; r = { i * 24 + 1, 100, i * 24 + 22, 146 }; return true; }
+void test_between_two_letters_the_likely_one() {
+  auto third = [](int i) { return i == 3 ? 0.9f : 0.01f; };
+  TEST_ASSERT_EQUAL_INT(3, likely_key(10, row24, third, 2, 67, 120));   // 7 px right of the middle of 2, 17 px from 3
+  TEST_ASSERT_EQUAL_INT(3, likely_key(10, row24, third, 4, 101, 120));
+  for (int k = 0; k < 10; k++)
+    for (int dx = -3; dx <= 3; dx++) TEST_ASSERT_EQUAL_INT(k, likely_key(10, row24, third, k, k * 24 + 11 + dx, 123));
+  TEST_ASSERT_EQUAL_INT(5, likely_key(10, row24, [](int) { return 0.1f; }, 5, 140, 120));   // all the same: the nearest
+  TEST_ASSERT_EQUAL_INT(5, likely_key(10, row24, [](int) { return 0.0f; }, 5, 140, 120));   // nothing known: as it was
+  TEST_ASSERT_EQUAL_INT(2, likely_key(10, row24, [](int i) { return i == 3 ? -1.0f : 0.1f; }, 2, 70, 120));   // 3 is no letter
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_inside_a_key);
@@ -73,5 +86,6 @@ int main(int, char**) {
   RUN_TEST(test_corner_distance_is_euclidean);
   RUN_TEST(test_hidden_keys_are_skipped);
   RUN_TEST(test_landscape_rows_are_40px_or_more);
+  RUN_TEST(test_between_two_letters_the_likely_one);
   return UNITY_END();
 }

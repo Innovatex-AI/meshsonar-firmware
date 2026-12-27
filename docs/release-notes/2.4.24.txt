@@ -1,0 +1,4 @@
+Heltec V4-R8: touch lands closer to your finger in the middle, at the right side and in the lower right corner.
+Heltec V4-R8: a press just beside a button counts for that button.
+Heltec V4-R8: in a message, a press between two letters picks the one that fits the word.
+Thanks to our testers Battlehippo (V4-R8) and 511 (ThinkNode M9).

@@ -30,6 +30,9 @@
 #include <src/display/lv_display_private.h>
 #include <src/widgets/buttonmatrix/lv_buttonmatrix_private.h>   // the key rectangles, for nearest-key picking
 #include "MSKeySnap.h"
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+#include "MSTapReach.h"
+#endif
 #include "MSPredict.h"
 #include "MSCliCore.h"
 #include <target.h>
@@ -566,10 +569,62 @@ static void ui_to_base(int ux, int uy, int& bx, int& by) {
   }
 }
 
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+static void base_to_ui(int bx, int by, int& ux, int& uy) {
+  switch (rot) {
+    case 1: ux = 239 - by; uy = bx; break;
+    case 2: ux = 319 - bx; uy = 239 - by; break;
+    case 3: ux = by; uy = 319 - bx; break;
+    default: ux = bx; uy = by; break;
+  }
+}
+#endif
+
 // "tstream on": every controller frame that differs from the last one, with the time, how many identical frames came
 // in between, and the interrupt count (to see whether the controller signals new data on PIN_TOUCH_INT)
 // (the frames are printed by the sampling task, MSTouch::streamFrame)
 void setTouchStream(bool on) { TOUCH.setStream(on); }
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+// V4-R8: a press just beside a button counts for the nearest one (MSTapReach.h). The whole contact moves by the same few
+// pixels, so a drag keeps its shape. The lock screen's items keep their own edges (a pocket must not start a drive), and
+// the keyboard has its own nearest key (MSKeySnap).
+static uint32_t reach_n_taps = 0;   // console "reach": presses that were moved to a button
+static int reach_dx = 0, reach_dy = 0;   // how far this contact was moved, in the base frame
+static uint8_t reach_mode = 1;      // console "reach 0": off, to compare on a radio
+static lv_obj_t* reach_hit(int x, int y) {
+  lv_point_t p = { x, y };
+  lv_obj_t* layers[3] = { lv_layer_sys(), lv_layer_top(), lv_screen_active() };   // the order LVGL looks in
+  for (lv_obj_t* l : layers) if (lv_obj_t* o = lv_indev_search_obj(l, &p)) return o;
+  return nullptr;
+}
+static bool reach_button(lv_obj_t* o) {   // something to tap: it acts, does not scroll, and is no page or map
+  return o && lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && !lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && !lv_obj_has_state(o, LV_STATE_DISABLED) &&
+         lv_obj_get_event_count(o) > 0 && lv_obj_get_width(o) * lv_obj_get_height(o) < DW * SH / 3;
+}
+static bool reach_inside(lv_obj_t* o, int x, int y) {   // on what is seen of it, not on the clear area around it
+  lv_area_t a; lv_obj_get_coords(o, &a);
+  return x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2;
+}
+static void reach_press(int bx, int by, int& dx, int& dy) {
+  dx = dy = 0;
+  if (!reach_mode || cur_page == P_HOME) return;
+  int ux, uy; base_to_ui(bx, by, ux, uy);
+  lv_obj_t* o = reach_hit(ux, uy);
+  bool btn = reach_button(o);
+  if (btn && reach_inside(o, ux, uy)) return;
+  if (o && !btn && lv_obj_get_class(o) != &lv_obj_class) return;   // the keyboard, a text field, a slider
+  int x = ux, y = uy;
+  int reach = btn || (o && !lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_event_count(o) > 0) ? MSTapReach::ACTS : MSTapReach::EMPTY;
+  int r = MSTapReach::tap_reach(x, y, DW, SH, reach, [](int px, int py) { lv_obj_t* t = reach_hit(px, py); return reach_button(t) && reach_inside(t, px, py); });
+  if (r < 0) return;
+  int nx, ny; ui_to_base(x, y, nx, ny);
+  dx = nx - bx; dy = ny - by; reach_n_taps++;
+}
+void reach_console(const char* arg) {
+  if (arg && (*arg == '0' || *arg == '1')) reach_mode = *arg - '0';
+  Serial.printf("OK reach %d moved=%lu\n", reach_mode, (unsigned long)reach_n_taps);
+}
+#endif
 static bool wake_swallow = false;   // the contact that woke a dark screen: ignored until it lifts
 
 static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
@@ -642,6 +697,10 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     if (was_off && wake_button_only && ss_on) home_wake_hint();
     if (wake_swallow) { finger_down = false; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return; }
     if (!finger_down) { touch_x = x; touch_y = y; }
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+    if (!finger_down) reach_press(x, y, reach_dx, reach_dy);
+    x = constrain(x + reach_dx, 0, 319); y = constrain(y + reach_dy, 0, 239);
+#endif
     finger_down = true;
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
   } else {
@@ -653,6 +712,9 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     }
 #endif
     wake_swallow = false;
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+    if (finger_down) { x = constrain(x + reach_dx, 0, 319); y = constrain(y + reach_dy, 0, 239); }   // it lifts where it was
+#endif
     finger_down = false;
     data->point.x = x; data->point.y = y;
     data->state = LV_INDEV_STATE_RELEASED;
@@ -2060,7 +2122,21 @@ static int kb_key_at(int x, int y) {
     r.x1 = oc.x1 + a.x1; r.y1 = oc.y1 + a.y1; r.x2 = oc.x1 + a.x2; r.y2 = oc.y1 + a.y2;
     return true;
   };
-  return MSKeySnap::snap_key((int)bm->btn_cnt, rect_of, x, y, KB_SNAP_MAX);
+  int id = MSKeySnap::snap_key((int)bm->btn_cnt, rect_of, x, y, KB_SNAP_MAX);
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  // V4-R8: between two letters of a message, the one the word goes on with (MSKeySnap.h). Off with Word suggestions.
+  auto letter = [&](int i) { const char* t = lv_buttonmatrix_get_button_text(k_kb, i); return t && t[0] && !t[1] && MSPredict::digitOf(t[0]) ? (t[0] | 32) - 'a' : -1; };
+  if (id >= 0 && reach_mode && k_mode == 0 && word_row_on && letter(id) >= 0) {
+    static MSPredict::Word asked = "?"; static float p[26]; static bool known = false;
+    MSPredict::Word w;
+    const char* t = lv_textarea_get_text(k_ta); int at = cursor_byte(t);
+    bool start = !word_here(w);
+    if (start && (word_char(t[at]) || (at > 0 && t[at - 1] != ' ' && t[at - 1] != '\n'))) return id;   // inside a word, or after a number
+    if (strcmp(w, asked) != 0) { strcpy(asked, w); known = MSPredict::nextLetters(w, p); }
+    if (known) id = MSKeySnap::likely_key((int)bm->btn_cnt, rect_of, [&](int i) { int l = letter(i); return l < 0 ? -1.0f : p[l]; }, id, x, y);
+  }
+#endif
+  return id;
 }
 static void kb_select(int id) {
   if (id < 0) return;

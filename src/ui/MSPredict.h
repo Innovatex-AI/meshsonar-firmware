@@ -18,6 +18,10 @@ int complete(const char* typed, Word* out, int max);
 // `exact` gets how many are exactly that long.
 int fromDigits(const char* digits, Word* out, int max, int* exact);
 
+// How likely each letter (p[0] = a) comes after `typed`, by the words that begin with it; they add up to 1. false: no word
+// goes on from here (a name, an abbreviation), p is not set.
+bool nextLetters(const char* typed, float p[26]);
+
 // The keypad digit of a letter ('a' gives '2'), 0 for anything else
 char digitOf(char letter);
 // The letters of a digit ("abc" for '2'), "" for 0 and 1

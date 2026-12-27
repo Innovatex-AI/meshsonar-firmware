@@ -232,4 +232,6 @@ Built on [MeshCore](https://github.com/meshcore-dev/MeshCore) by Scott Powell an
 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors and place names from [GeoNames](https://www.geonames.org).
 Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with Heltec or the MeshCore project.
 
+Tested on real radios by Battlehippo (Heltec V4-R8) and 511 (ThinkNode M9). Thank you.
+
 Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).

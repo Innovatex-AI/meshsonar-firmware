@@ -21,11 +21,11 @@ namespace MSSensorLog {
 }
 
 namespace MSPlaces {
-  // nearest place in the embedded list; false if the list is empty
+  // nearest place in the embedded list; false if the list is empty. *name is good until the next call
   bool nearest(double lat, double lon, const char** name, const char** state, float* km);
   int  count();
   // the table itself (sorted by latitude, 1/100 degree), for the map's town names
   const int16_t* lats();
   const int16_t* lons();
-  const char* name(int i);
+  const char* name(int i, char* out, size_t n);   // unpacked into out (the longest has 45 letters)
 }

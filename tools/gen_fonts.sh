@@ -120,6 +120,19 @@ text_font() {  # name size ttf fallback writable
   finish "$work/$name.c" "$name" "$wr"
 }
 
+twin() {  # name alias: a const font object over name's letters
+  NAME=$1 ALIAS=$2 python3 - "$out/$1.c" <<'PY'
+import os, re, sys
+p, name, alias = sys.argv[1], os.environ["NAME"], os.environ["ALIAS"]
+s = open(p).read()
+body = re.search(r"^lv_font_t " + name + r" = \{\n(?:#endif\n)?(.*?^\};)", s, re.S | re.M).group(1)
+note = f"/* The Large text set (Settings > Text size) needs the same letters: {alias} shares them (tools/gen_fonts.sh, twin) */"
+pub = f"{note}\n#if LVGL_VERSION_MAJOR >= 8\nconst lv_font_t {alias} = {{\n#else\nlv_font_t {alias} = {{\n#endif\n{body}"
+k = s.rindex("#endif /*#if MS_FONT")
+open(p, "w").write(s[:k].rstrip() + "\n\n" + pub + "\n\n\n" + s[k:])
+PY
+}
+
 icon_font() {  # name size set
   local name=$1 size=$2 set=$3; local -a icons=()
   while IFS= read -r a; do icons+=("$a"); done < <(py ranges "$cps" "$set")
@@ -130,12 +143,13 @@ icon_font() {  # name size set
 
 # scale 12 / 14 / 16 / 20; the _l (Large text) set is one step up
 text_font ms_font_11    12 Montserrat-Medium.ttf   ms_latin_12 1
-text_font ms_font_11_l  14 Montserrat-Medium.ttf   ms_latin_14
 text_font ms_font_13    14 Montserrat-Medium.ttf   ms_latin_14 1
 text_font ms_font_13_l  16 Montserrat-Medium.ttf   ms_latin_16
 text_font ms_font_15b   16 Montserrat-SemiBold.ttf ms_latin_16b 1
-text_font ms_font_15b_l 20 Montserrat-SemiBold.ttf ms_latin_20
 text_font ms_font_22c   20 Montserrat-SemiBold.ttf ms_latin_20
+# the same size and face twice: a second font object in the same file, one copy of the letters in flash (2.4.19)
+twin ms_font_13  ms_font_11_l
+twin ms_font_22c ms_font_15b_l
 # Letters beyond ASCII (accents, curly quotes, currency, arrows, signs), 2 bpp, behind the text fonts at the same sizes
 MORE=0xA1-0x17F,0x192,0x218-0x21B,0x2010-0x2015,0x2018-0x201E,0x2020-0x2021,0x2030,0x2032-0x2033,0x2039-0x203A,0x20AC,0x2116,0x2122,0x2190-0x2193,0x2212,0x221E,0x2248,0x2260,0x2264-0x2265
 for f in "12 Medium" "14 Medium" "16 Medium" "16 SemiBold" "20 SemiBold"; do

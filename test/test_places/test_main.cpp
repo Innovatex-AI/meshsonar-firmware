@@ -2,7 +2,8 @@
 #include <unity.h>
 #include "MSPlaceLabels.h"
 #include "MSBeacon.h"
-#include "MSPlacesData.h"
+#include "MSPlaceNames.h"
+#include <stdlib.h>
 #include <string.h>
 
 using namespace MSPlaceLabels;
@@ -67,20 +68,22 @@ void test_sos_repeats() {
   TEST_ASSERT_FALSE(sos_due(5, 999999, 0));
 }
 
-// the built-in table: sorted, every offset on a name, and both countries in it
+// the built-in table: sorted, every packed name unpacks to a name, and both countries in it
 void test_table_is_sound() {
   for (int i = 0; i < MS_PLACES_COUNT; i++) {
     if (i) TEST_ASSERT_TRUE(MS_PLACE_LAT[i] >= MS_PLACE_LAT[i - 1]);
-    TEST_ASSERT_TRUE(MS_PLACE_NAME[i] < sizeof(MS_PLACE_NAMES));
-    TEST_ASSERT_TRUE(i == 0 || MS_PLACE_NAMES[MS_PLACE_NAME[i] - 1] == 0);
     TEST_ASSERT_TRUE(MS_PLACE_ST[i] < MS_PLACES_STATES);
-    const char* n = MS_PLACE_NAMES + MS_PLACE_NAME[i];
-    TEST_ASSERT_TRUE(strlen(n) >= 2 && strlen(n) < 64);
+    char n[64]; MSPlaceNames::get(i, n, sizeof(n));
+    TEST_ASSERT_TRUE(strlen(n) >= 2 && strlen(n) < 48);   // the screens give it 48 bytes
+    for (const char* p = n; *p; p++) TEST_ASSERT_TRUE(*p >= 32 && *p < 127);
   }
+  char s[6]; TEST_ASSERT_EQUAL_STRING("", MSPlaceNames::get(MS_PLACES_COUNT, s, sizeof(s)));
+  char one[4]; MSPlaceNames::get(0, one, sizeof(one)); TEST_ASSERT_TRUE(strlen(one) <= 3);   // cut, never past the end
 }
 static bool has(const char* name, const char* st, int lat, int lon) {
+  char n[64];
   for (int i = 0; i < MS_PLACES_COUNT; i++)
-    if (!strcmp(MS_PLACE_NAMES + MS_PLACE_NAME[i], name) && !strcmp(MS_PLACE_STATE[MS_PLACE_ST[i]], st))
+    if (!strcmp(MSPlaceNames::get(i, n, sizeof(n)), name) && !strcmp(MS_PLACE_STATE[MS_PLACE_ST[i]], st))
       return abs(MS_PLACE_LAT[i] - lat) < 15 && abs(MS_PLACE_LON[i] - lon) < 15;
   return false;
 }

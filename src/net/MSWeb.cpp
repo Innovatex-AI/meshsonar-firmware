@@ -76,7 +76,8 @@ static void send_err(int status, const char* msg) {
 
 static void handle_root() {
   server->sendHeader("Cache-Control", "no-store");
-  server->send_P(200, "text/html; charset=utf-8", RADIO_PAGE, sizeof(RADIO_PAGE) - 1);
+  server->sendHeader("Content-Encoding", "gzip");
+  server->send_P(200, "text/html; charset=utf-8", (const char*) RADIO_PAGE_GZ, sizeof(RADIO_PAGE_GZ));
 }
 
 // ------------------------------------------------------------------ map pack upload

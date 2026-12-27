@@ -2084,6 +2084,29 @@ lv_font_t ms_font_13 = {
     .user_data = NULL,
 };
 
+/* The Large text set (Settings > Text size) needs the same letters: ms_font_11_l shares them (tools/gen_fonts.sh, twin) */
+#if LVGL_VERSION_MAJOR >= 8
+const lv_font_t ms_font_11_l = {
+#else
+lv_font_t ms_font_11_l = {
+#endif
+    .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,    /*Function pointer to get glyph's data*/
+    .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,    /*Function pointer to get glyph's bitmap*/
+    .line_height = 16,          /*The maximum line height required by the font*/
+    .base_line = 3,             /*Baseline measured from the bottom of the line*/
+#if !(LVGL_VERSION_MAJOR == 6 && LVGL_VERSION_MINOR == 0)
+    .subpx = LV_FONT_SUBPX_NONE,
+#endif
+#if LV_VERSION_CHECK(7, 4, 0) || LVGL_VERSION_MAJOR >= 8
+    .underline_position = -1,
+    .underline_thickness = 1,
+#endif
+    .dsc = &font_dsc,          /*The custom font data. Will be accessed by `get_glyph_bitmap/dsc` */
+#if LV_VERSION_CHECK(8, 2, 0) || LVGL_VERSION_MAJOR >= 9
+    .fallback = &ms_latin_14,
+#endif
+    .user_data = NULL,
+};
 
 
 #endif /*#if MS_FONT_13*/

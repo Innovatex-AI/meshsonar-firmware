@@ -3,6 +3,8 @@
 // here needs Andy's word and a run on a real V4. The V4-R8 has its own test (test_touch_r8) and its own code.
 #include <unity.h>
 #include "touch_host/touch_rig.h"
+#include <utility>
+#include <vector>
 #include "../../src/board/MSTouch.cpp"
 #ifdef MS_TOUCH_ON_BOARD_I2C
 #error "this test is the V4's"
@@ -72,6 +74,35 @@ void test_screen_settings() {
     TEST_ASSERT_TRUE_MESSAGE(ui.find(w) != std::string::npos, w);
 }
 
+// Every character the V4 build compiles out of the touch code, without comments and spaces and without the V4-R8's parts.
+// The answers above cannot see every number (waits, the bus, the stuck-contact counts); this sees each one.
+static std::string v4_code(const char* path) {
+  std::istringstream in(file(path)); std::string line, out;
+  std::vector<std::pair<bool, bool>> skip;   // per #if: skipped now, belongs to the R8's switch
+  while (std::getline(in, line)) {
+    size_t c = line.find("//"); if (c != std::string::npos) line.resize(c);
+    std::string t; for (char ch : line) if (!isspace((unsigned char) ch)) t += ch;
+    bool r8 = false;
+    if (t.rfind("#if", 0) == 0) {
+      r8 = t == "#ifdefMS_TOUCH_ON_BOARD_I2C" || t == "#ifndefMS_TOUCH_ON_BOARD_I2C";
+      skip.push_back({ t == "#ifdefMS_TOUCH_ON_BOARD_I2C", r8 });
+    } else if (t.rfind("#el", 0) == 0 && !skip.empty() && skip.back().second) { skip.back().first = !skip.back().first; r8 = true; }
+    else if (t.rfind("#endif", 0) == 0 && !skip.empty()) { r8 = skip.back().second; skip.pop_back(); }
+    bool off = r8; for (auto& k : skip) off = off || k.first;
+    if (!off) out += t;
+  }
+  return out;
+}
+static uint32_t fnv(const std::string& s) { uint32_t h = 2166136261u; for (unsigned char c : s) { h ^= c; h *= 16777619u; } return h; }
+
+void test_code_is_unchanged() {
+  std::string c = v4_code("src/board/MSTouch.cpp"), h = v4_code("src/board/MSTouch.h");
+  // 2.4.17, on Andy's V4 since 2026-12-26; 2.4.18 is the same
+  TEST_ASSERT_TRUE(c.size() > 5000 && h.size() > 1000);
+  TEST_ASSERT_EQUAL_HEX32(0xF1C31F2E, fnv(c));
+  TEST_ASSERT_EQUAL_HEX32(0x1B43404D, fnv(h));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_bus);
@@ -79,5 +110,6 @@ int main() {
   RUN_TEST(test_every_report_is_used_as_it_comes);
   RUN_TEST(test_same_answers_as_2416);
   RUN_TEST(test_screen_settings);
+  RUN_TEST(test_code_is_unchanged);
   return UNITY_END();
 }

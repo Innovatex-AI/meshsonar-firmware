@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.21 (in work)
+## 2.4.21: V4-R8 touch, and the button can turn the screen
 - Heltec V4-R8: the touch controller starts anew each time the screen comes back on, with no finger on the glass. A touch on the dark
   screen lights it when the finger lifts.
 - Heltec V4-R8: Settings > Advanced > Touch test. Press 15 crosses, and the screen shows where each press landed and how far off it was.

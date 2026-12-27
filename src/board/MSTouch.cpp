@@ -1,5 +1,8 @@
 #include "MSTouch.h"
 #include <Preferences.h>
+#ifdef MS_TOUCH_ON_BOARD_I2C
+#include "MSTouchEdge.h"
+#endif
 
 #ifndef PIN_TOUCH_SDA
   #define PIN_TOUCH_SDA 47
@@ -169,12 +172,14 @@ bool MSTouch::readRaw(int& nx, int& ny) {
 }
 
 // Fixed mapping, no user calibration (Andy, 2026-11-28: "your calibration don't work"). The controller reports in the
-// panel's own portrait pixels (x 0..239, y 0..319), already aligned at the factory; Meshtastic uses them as they are,
-// and that was good on Greg's V4-R8. Our base frame is the panel at rotation 3 (landscape 320x240): x = 319 - y, y = x.
+// panel's own portrait pixels (x 0..239, y 0..319). The V4's panel is aligned; the V4-R8's is off near its edges, and
+// MSTouchEdge.h takes that out, the same for every radio. Our base frame is the panel at rotation 3 (landscape 320x240): x = 319 - y, y = x.
 void MSTouch::map(float rx, float ry, int& x, int& y) const {
   float sx = 319.0f - ry;
   float sy = rx;
 #ifdef MS_TOUCH_ON_BOARD_I2C
+  float ex, ey; MSTouchEdge::fix(rx, ry, ex, ey);   // Kit V2: the panel's own error near the edges
+  sx = 319.0f - ey; sy = ex;
   if (_fix_on) { sx = _fix[0] * rx + _fix[1] * ry + _fix[2]; sy = _fix[3] * rx + _fix[4] * ry + _fix[5]; }
 #endif
   x = constrain((int)lroundf(sx), 0, 319);
@@ -218,7 +223,8 @@ bool MSTouch::read(int& x, int& y) {
   }
   _bad_run = 0; _up_run = 0;
 #ifdef MS_TOUCH_ON_BOARD_I2C
-  if (!_was_down && !_in_run) { _tap.fx = _tap.x0 = _tap.x1 = nx; _tap.fy = _tap.y0 = _tap.y1 = ny; _tap.reports = 0; }
+  if (!_was_down && !_in_run) { _tap.fx = _tap.x0 = _tap.x1 = nx; _tap.fy = _tap.y0 = _tap.y1 = ny; _tap.reports = 0; _tap.sx = _tap.sy = _tap.held = 0; }
+  if (_tap.reports >= 3 && _tap.held < 20) { _tap.sx += nx; _tap.sy += ny; _tap.held++; }
   _tap.lx = nx; _tap.ly = ny; if (_tap.reports < 60000) _tap.reports++;
   if (nx < _tap.x0) _tap.x0 = nx; if (nx > _tap.x1) _tap.x1 = nx; if (ny < _tap.y0) _tap.y0 = ny; if (ny > _tap.y1) _tap.y1 = ny;
   _hold.report(nx, ny, _raw_id);   // Kit V2: the press stays where the finger landed (MSTouchHold.h)

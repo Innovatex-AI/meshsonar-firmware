@@ -9,11 +9,15 @@
 #define PIN_TOUCH_RST 21
 #include "touch_host/touch_rig.h"
 #include "../../src/board/MSTouch.cpp"
+// what the edge correction (MSTouchEdge.h) makes of a place the controller reports, in the base frame
+static int bx(int rx, int ry) { float x, y; MSTouchEdge::fix(rx, ry, x, y); return (int)lroundf(319.0f - y); }
+static int by(int rx, int ry) { float x, y; MSTouchEdge::fix(rx, ry, x, y); return (int)lroundf(x); }
 void setUp() {}
 void tearDown() {}
 
 static void press_at(Rig& r, int rot, int ux, int uy, bool wander) {
-  int rx, ry, gx, gy; ui_to_glass(rot, ux, uy, rx, ry);
+  int rx, ry, gx, gy, wx, wy; ui_to_glass(rot, ux, uy, rx, ry);
+  to_ui(rot, bx(rx, ry), by(rx, ry), wx, wy);   // where that report belongs on the turned screen
   char why[64]; snprintf(why, sizeof(why), "rotation %d, point %d,%d%s", rot, ux, uy, wander ? ", wandering" : "");
   int far_y = ry > 160 ? ry - 60 : ry + 60;
   for (int i = 0; i < 8; i++) {
@@ -22,11 +26,11 @@ static void press_at(Rig& r, int rot, int ux, int uy, bool wander) {
     r.at(jump ? rx : constrain(rx + roll, 0, 239), jump ? far_y : ry, jump ? 1 : 0);
     to_ui(rot, r.x, r.y, gx, gy);
     TEST_ASSERT_TRUE_MESSAGE(r.down, why);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(ux, gx, why); TEST_ASSERT_EQUAL_INT_MESSAGE(uy, gy, why);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(wx, gx, why); TEST_ASSERT_EQUAL_INT_MESSAGE(wy, gy, why);
   }
   r.none();                                                // one empty report is bridged at the same place
   to_ui(rot, r.x, r.y, gx, gy);
-  TEST_ASSERT_EQUAL_INT_MESSAGE(ux, gx, why); TEST_ASSERT_EQUAL_INT_MESSAGE(uy, gy, why);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(wx, gx, why); TEST_ASSERT_EQUAL_INT_MESSAGE(wy, gy, why);
   r.lift();
   TEST_ASSERT_FALSE_MESSAGE(r.down, why);
 }
@@ -42,10 +46,55 @@ void test_corners_edges_rows_every_rotation() {
     }
 }
 
-void test_every_row_and_column_answers() {
+void test_every_row_and_column_answers() {   // never backwards, no gap wider than 2, and both ends are reached
   Rig r(Wire, 20);
-  for (int ry = 0; ry < 320; ry++) { TEST_ASSERT_TRUE(r.at(120, ry)); TEST_ASSERT_EQUAL_INT(319 - ry, r.x); r.lift(); }
-  for (int rx = 0; rx < 240; rx++) { TEST_ASSERT_TRUE(r.at(rx, 160)); TEST_ASSERT_EQUAL_INT(rx, r.y); r.lift(); }
+  for (int rx : { 0, 60, 120, 200, 239 }) {
+    int last = 320;
+    for (int ry = 0; ry < 320; ry++) {
+      TEST_ASSERT_TRUE(r.at(rx, ry)); TEST_ASSERT_TRUE(r.x <= last && last - r.x <= 2); last = r.x; r.lift();
+      if (ry == 0) TEST_ASSERT_EQUAL_INT(319, last);
+    }
+    TEST_ASSERT_EQUAL_INT(0, last);
+  }
+  for (int ry : { 0, 30, 60, 90, 160, 250, 319 }) {
+    int last = 0;
+    for (int rx = 0; rx < 240; rx++) {
+      TEST_ASSERT_TRUE(r.at(rx, ry)); TEST_ASSERT_TRUE(r.y >= last && r.y - last <= 2); last = r.y; r.lift();
+      if (rx == 0) TEST_ASSERT_EQUAL_INT(0, last);
+    }
+    TEST_ASSERT_EQUAL_INT(239, last);
+  }
+}
+
+void test_the_middle_of_the_screen_is_left_alone() {
+  Rig r(Wire, 20);
+  for (int ry = 110; ry <= 280; ry += 10) for (int rx = 0; rx <= 185; rx += 5) {
+    r.at(rx, ry); TEST_ASSERT_INT_WITHIN(4, 319 - ry, r.x); TEST_ASSERT_EQUAL_INT(rx, r.y); r.lift();
+  }
+}
+
+// The touch test's three runs on a real V4-R8 with 2.4.21 (2026-12-27), read off the photos: where each press on the
+// 15 crosses came out, row by row from the top. The same presses have to land closer now, in every run.
+void test_the_measured_presses_land_closer() {
+  static const int CX[3] = { 12, 120, 227 }, CY[5] = { 9, 42, 160, 277, 310 };
+  static const int RUN[3][15][2] = {
+    { { 35, 22 }, { 157, 31 }, { 212, 45 }, { 28, 55 }, { 135, 53 }, { 224, 60 }, { 5, 158 }, { 106, 155 }, { 211, 156 }, { 8, 284 }, { 102, 280 }, { 209, 280 }, { 1, 318 }, { 107, 303 }, { 216, 295 } },
+    { { 47, 41 }, { 170, 40 }, { 238, 20 }, { 41, 66 }, { 155, 53 }, { 238, 50 }, { 27, 167 }, { 134, 171 }, { 221, 159 }, { 14, 271 }, { 132, 281 }, { 222, 280 }, { 27, 285 }, { 133, 303 }, { 226, 310 } },
+    { { 41, 25 }, { 149, 40 }, { 222, 51 }, { 37, 47 }, { 145, 51 }, { 225, 46 }, { 7, 160 }, { 104, 169 }, { 205, 167 }, { 6, 282 }, { 119, 282 }, { 224, 278 }, { 1, 318 }, { 123, 296 }, { 206, 292 } },
+  };
+  Rig r(Wire, 20);
+  for (auto& run : RUN) {
+    float was = 0, now = 0, top_was = 0, top_now = 0;
+    for (int i = 0; i < 15; i++) {
+      int cx = CX[i % 3], cy = CY[i / 3];
+      r.at(run[i][0], run[i][1]);
+      float a = hypotf(run[i][0] - cx, run[i][1] - cy), b = hypotf(r.y - cx, 319 - r.x - cy);
+      was += a; now += b; if (i < 6) { top_was += a; top_now += b; }
+      r.lift();
+    }
+    TEST_ASSERT_TRUE_MESSAGE(now < was * 0.75f, "all crosses: a quarter closer at least");
+    TEST_ASSERT_TRUE_MESSAGE(top_now < top_was * 0.6f, "the two top rows: 40 percent closer at least");
+  }
 }
 
 void test_a_drag_follows_the_finger() {
@@ -53,7 +102,7 @@ void test_a_drag_follows_the_finger() {
   for (int v : { 1, 4, 10, 25, 29 }) {
     int d = 0;
     r.at(20, 20);
-    for (; d + v < 250; ) { d += v; r.at(20, 20 + d); if (d > MSTouchHold::SLOP) TEST_ASSERT_EQUAL_INT(299 - d, r.x); }
+    for (; d + v < 250; ) { d += v; r.at(20, 20 + d); if (d > MSTouchHold::SLOP) TEST_ASSERT_EQUAL_INT(bx(20, 20 + d), r.x); }
     r.lift();
   }
 }
@@ -64,7 +113,7 @@ void test_a_flick_is_not_held_back() {
     r.at(120, 300);
     r.at(120, 300 - v);
     r.at(120, 300 - 2 * v);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(19 + 2 * v, r.x, "the second report of a flick counts");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(bx(120, 300 - 2 * v), r.x, "the second report of a flick counts");
     r.lift();
   }
 }
@@ -72,14 +121,14 @@ void test_a_flick_is_not_held_back() {
 void test_a_second_finger_counts_when_it_stays() {
   Rig r(Wire, 20);
   r.at(40, 40, 0); r.at(40, 40, 0);
-  r.at(200, 250, 1); r.at(200, 250, 1); TEST_ASSERT_EQUAL_INT(279, r.x);
-  r.at(200, 250, 1); TEST_ASSERT_EQUAL_INT(69, r.x); TEST_ASSERT_EQUAL_INT(200, r.y);
+  r.at(200, 250, 1); r.at(200, 250, 1); TEST_ASSERT_EQUAL_INT(bx(40, 40), r.x);
+  r.at(200, 250, 1); TEST_ASSERT_EQUAL_INT(bx(200, 250), r.x); TEST_ASSERT_EQUAL_INT(by(200, 250), r.y);
 }
 
 void test_each_press_starts_new() {
   Rig r(Wire, 20);
   r.at(40, 40); r.lift();
-  r.at(200, 250, 1); TEST_ASSERT_EQUAL_INT(69, r.x); TEST_ASSERT_EQUAL_INT(200, r.y);
+  r.at(200, 250, 1); TEST_ASSERT_EQUAL_INT(bx(200, 250), r.x); TEST_ASSERT_EQUAL_INT(by(200, 250), r.y);
 }
 
 void test_the_last_press_is_kept_as_the_panel_sent_it() {   // the touch test reads it (MSTapTest.h)
@@ -88,7 +137,9 @@ void test_the_last_press_is_kept_as_the_panel_sent_it() {   // the touch test re
   MSTouch::Tap t = r.t.lastTap();
   TEST_ASSERT_EQUAL_INT(40, t.fx); TEST_ASSERT_EQUAL_INT(50, t.fy); TEST_ASSERT_EQUAL_INT(41, t.lx); TEST_ASSERT_EQUAL_INT(120, t.ly);
   TEST_ASSERT_EQUAL_INT(40, t.x0); TEST_ASSERT_EQUAL_INT(43, t.x1); TEST_ASSERT_EQUAL_INT(48, t.y0); TEST_ASSERT_EQUAL_INT(120, t.y1);
-  TEST_ASSERT_EQUAL_INT(3, t.reports);
+  TEST_ASSERT_EQUAL_INT(3, t.reports); TEST_ASSERT_EQUAL_INT(0, t.held);
+  r.at(40, 50); for (int i = 0; i < 5; i++) r.at(44, 52); r.lift(); t = r.t.lastTap();   // held: the reports from the 4th on
+  TEST_ASSERT_EQUAL_INT(3, t.held); TEST_ASSERT_EQUAL_INT(132, t.sx); TEST_ASSERT_EQUAL_INT(156, t.sy);
   r.at(200, 10); TEST_ASSERT_EQUAL_INT(200, r.t.lastTap().x0); TEST_ASSERT_EQUAL_INT(1, r.t.lastTap().reports);
 }
 
@@ -97,7 +148,7 @@ void test_a_correction_is_only_there_while_it_is_tried() {
   const float m[6] = { 0, -1.1f, 330, 1.2f, 0, -4 };
   r.t.setFix(m); r.at(100, 100); TEST_ASSERT_EQUAL_INT(220, r.x); TEST_ASSERT_EQUAL_INT(116, r.y); r.lift();
   r.at(239, 319); TEST_ASSERT_EQUAL_INT(0, r.x); TEST_ASSERT_EQUAL_INT(239, r.y); r.lift();   // never off the screen
-  r.t.setFix(nullptr); r.at(100, 100); TEST_ASSERT_EQUAL_INT(219, r.x); TEST_ASSERT_EQUAL_INT(100, r.y);
+  r.t.setFix(nullptr); r.at(100, 200); TEST_ASSERT_EQUAL_INT(bx(100, 200), r.x); TEST_ASSERT_EQUAL_INT(by(100, 200), r.y);
 }
 
 void test_rate() {
@@ -108,6 +159,8 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_corners_edges_rows_every_rotation);
   RUN_TEST(test_every_row_and_column_answers);
+  RUN_TEST(test_the_middle_of_the_screen_is_left_alone);
+  RUN_TEST(test_the_measured_presses_land_closer);
   RUN_TEST(test_a_drag_follows_the_finger);
   RUN_TEST(test_a_flick_is_not_held_back);
   RUN_TEST(test_a_second_finger_counts_when_it_stays);

@@ -28,6 +28,8 @@ PATHS=(
   lib/ed25519
   variants/heltec_v4 variants/heltec_v4_r8
   boards/heltec_v4.json boards/heltec_v4_r8.json
+  # not built, but the T-Deck and the ThinkNode M9 follow them (src/variant): a change there is worth a look
+  variants/lilygo_tdeck variants/thinknode_m9 boards/t-deck.json
   build_as_lib.py library.json
 )
 existing=()

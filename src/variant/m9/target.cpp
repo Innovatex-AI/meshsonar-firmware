@@ -2,6 +2,7 @@
 // wadamesh variants/thinknode_m9 (GPL-3.0), which runs on real M9s.
 #ifdef MS_BOARD_M9
 #include "target.h"
+#include "MSKeysM9.h"
 #include <SPI.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 #ifdef MS_DATA_GUARD
@@ -22,6 +23,19 @@ UITask ui_task(&board, &display);
 
 static int chip_fw = 0;
 int radio_chip_firmware() { return chip_fw; }
+
+void board_facts(char* out, size_t n, int which) {
+  if (which == 0) {
+    uint8_t a = MSKeysM9::address();
+    if (!a) snprintf(out, n, "Not found");
+    else snprintf(out, n, "%s board (%02X) · %lu keys, last %02X", a == 0x6D ? "Newer" : "Older", a, (unsigned long)MSKeysM9::count(), MSKeysM9::lastCode());
+  } else if (which == 1) {
+    static const char* const WAY[] = { "older", "newer", "newer, pulse" };
+    if (!gps_driver.found()) snprintf(out, n, "Not found");
+    else snprintf(out, n, "Found · %s wiring · %s", WAY[gps_driver.way()], gps_driver.isActive() ? "on" : "off");
+  } else if (chip_fw) snprintf(out, n, "LR1110 %d.%d", chip_fw >> 8, chip_fw & 255);
+  else snprintf(out, n, "LR1110");
+}
 
 // The switch between antenna, receiver and the two transmitters hangs on the chip's DIO5 and DIO6. Without this table the
 // radio starts and hears nothing.

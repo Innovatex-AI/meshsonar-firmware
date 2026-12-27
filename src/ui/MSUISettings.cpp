@@ -34,7 +34,10 @@ uint32_t screen_timeout_ms = 120000;
 bool channel_banners = true;
 bool word_row_on = true;
 bool kb_t9 = false;
-uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
+#ifndef MS_BATT_FULL_MV
+#define MS_BATT_FULL_MV 4150
+#endif
+uint16_t batt_empty_mv = 3300, batt_full_mv = MS_BATT_FULL_MV;
 bool screensaver_on = false;
 uint8_t btn_double_action = 0;
 bool wake_button_only = false;
@@ -187,7 +190,7 @@ void settings_load() {
     tz_idx = p.getUChar("tz", 0) % TZ_N;
     lock_set = p.getBool("lset", false);
     if (p.getBytesLength("lhash") == 8) p.getBytes("lhash", lock_hash, 8);
-    batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", 4150);
+    batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", MS_BATT_FULL_MV);
     screensaver_on = p.getBool("saver", false);
     btn_double_action = p.getUChar("btn2", 0) % 3;
     wake_button_only = p.getBool("wakebtn", false);
@@ -808,8 +811,11 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 3:   // Screen
       row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
       row(body, 1, "Screen turns off after"); row(body, 19, "Lock screen"); row(body, 44, "Messages on the lock screen", true);
+#ifndef MS_BOARD_M9   // no touch, no button, and the keys fix which way up it is held
       row(body, 43, "Wake the screen with"); row(body, 26, "Press the button twice");
-      row(body, 2, "Rotation"); row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
+      row(body, 2, "Rotation");
+#endif
+      row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
       break;
     case 4:   // MeshSonar
       row(body, 38, "Sharing"); row(body, 17, "MeshSonar account");
@@ -827,13 +833,18 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 6:   // Advanced: right as they are for almost everyone
       section(body, "RADIO");
       row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)", true);
-      row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain"); row(body, 25, "Front-end amplifier", true);
+      row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain");
+#ifndef MS_BOARD_M9
+      row(body, 25, "Front-end amplifier", true);
+#endif
       section(body, "WHO GETS MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "BATTERY SCALE");
       row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
+#ifndef MS_BOARD_M9
       section(body, "TOUCH AND KEYS");
       row(body, 28, "Touch sensitivity"); row(body, 27, "CardKB keyboard");
+#endif
       break;
   }
 }
@@ -922,7 +933,11 @@ static void st_tile_values() {
   lbl_set(st_tv[4], b);
   // Device: firmware version and battery
   snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv[5], b);
+#ifdef MS_BOARD_M9
+  lbl_set(st_tv[6], "Telemetry, battery");
+#else
   lbl_set(st_tv[6], "Telemetry, touch");
+#endif
 }
 
 void refresh_settings() {

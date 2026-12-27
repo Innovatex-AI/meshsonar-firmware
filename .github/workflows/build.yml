@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [meshsonar_heltec_v4_touch, meshsonar_heltec_v4_r8_touch]
+        env: [meshsonar_heltec_v4_touch, meshsonar_heltec_v4_r8_touch, meshsonar_lilygo_tdeck, meshsonar_thinknode_m9]
     steps:
       - uses: actions/checkout@v4
         with:

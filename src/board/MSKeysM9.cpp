@@ -3,6 +3,7 @@
 #include "MSKeysM9.h"
 #include "MSKeysM9Core.h"
 #include "MSUI.h"
+#include "MSKeyboard.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <soc/usb_serial_jtag_reg.h>
@@ -55,9 +56,19 @@ void begin() {
   q = xQueueCreate(32, 1);
   xTaskCreatePinnedToCore(task, "mskeys", 3072, nullptr, 2, nullptr, 0);
 }
-void poll() { uint8_t k; for (int i = 0; i < 8 && q && xQueueReceive(q, &k, 0) == pdTRUE; i++) MSUI::keyInput(k); }
 uint8_t address() { return addr; }
 uint8_t lastCode() { return last_code; }
 uint32_t count() { return n_keys; }
+}
+
+// the names the rest of the firmware uses for a keyboard (src/ui/MSKeyboard.h)
+namespace MSKbd {
+using namespace MSKeysM9;
+void poll(uint32_t) { uint8_t k; for (int i = 0; i < 8 && q && xQueueReceive(q, &k, 0) == pdTRUE; i++) MSUI::keyInput(k); }
+bool present() { return addr != 0; }
+const char* busName() { return addr ? "built in" : "none"; }
+uint32_t keyCount() { return n_keys; }
+uint8_t lastKey() { return last_code; }
+void rescan() { }
 }
 #endif

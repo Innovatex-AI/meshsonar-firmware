@@ -2248,8 +2248,13 @@ static void build_info() {
   i_v[I_BOARD] = fact(g, F_FULL, "Board");             i_v[I_FEM] = fact(g, F_FULL, "Amplifier");
   i_v[I_RAM] = fact(g, F_WIDE, "RAM free · largest"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
   i_v[I_FLASH] = fact(g, F_WIDE, "Storage"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
+#ifdef MS_BOARD_M9   // what tells the two hardware versions apart, and what a wrong guess would show
+  i_v[I_TOUCH] = fact(g, F_FULL, "Keyboard");          i_v[I_IMU] = fact(g, F_FULL, "GPS");
+  i_v[I_ROT] = fact(g, F_HALF, "Radio chip");        i_v[I_TEMP] = fact(g, F_HALF, "Chip temp");
+#else
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
   i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temp");
+#endif
   i_v[I_RESTART] = fact(g, F_FULL, "Last restart");    i_v[I_LOOP] = fact(g, F_FULL, "Slowest screen update");
   fact_caption(body, "CONTACTS AND MESSAGES");
   g = fact_grid(body, iw);
@@ -2342,13 +2347,21 @@ static void refresh_info() {
   }
   fact_set(i_v[I_FLASH], fs_txt);
   fact_set(i_v[I_SD], MSSd::stateText());   // worked out when the card is mounted (reading the FAT usage is slow)
+#ifdef MS_BOARD_M9
+  board_facts(b, sizeof(b), 0); fact_set(i_v[I_TOUCH], b);
+  board_facts(b, sizeof(b), 1); fact_set(i_v[I_IMU], b);
+  board_facts(b, sizeof(b), 2); fact_set(i_v[I_ROT], b);
+#else
   static const char* const SENS[] = { "low", "medium", "high" };
   snprintf(b, sizeof(b), "%s", TOUCH.isOk() ? "OK" : "Not found");
   if (TOUCH.isOk()) snprintf(b, sizeof(b), "OK · sensitivity %s", SENS[TOUCH.sensitivity() % 3]);
   fact_set(i_v[I_TOUCH], b);
   fact_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
+#endif
   snprintf(b, sizeof(b), "%.0f %s", MSUnits::metric() ? temperatureRead() : temperatureRead() * 9 / 5 + 32, MSUnits::metric() ? "°C" : "°F"); fact_set(i_v[I_TEMP], b);
+#ifndef MS_BOARD_M9
   snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); fact_set(i_v[I_ROT], b);
+#endif
   // contacts and messages
   snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); fact_set(i_v[I_CONTACTS], b);
   snprintf(b, sizeof(b), "%d", T->messageCount()); fact_set(i_v[I_MSGS], b);
@@ -2684,6 +2697,10 @@ void begin(UITask* task, MSDisplay* display) {
     }
   }
 
+#ifdef MS_BOARD_M9
+  rot = 0; rot_locked = true;
+#endif
+
   settings_load();
   lv_init();
   lv_tick_set_cb(tick_cb);
@@ -2738,6 +2755,7 @@ static void button_double() {
   if (btn_double_action == 1) sleep_screen(true);
   else if (btn_double_action == 2) { T->sendAdvert(); toast("Zero-hop advert", "Sent to nodes in direct range", -1); }
 }
+#ifdef PIN_USER_BTN
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
@@ -2755,6 +2773,7 @@ static void button_poll(uint32_t now) {
   }
   if (btn_tap_pending && !down && now - btn_tap_pending > 350) { btn_tap_pending = 0; if (!lock_active() && !screen_off) button_back(); }
 }
+#endif
 
 #ifdef MS_KEY_NAV
 lv_obj_t* compose_object() { return k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN) ? k_overlay : nullptr; }
@@ -2809,6 +2828,8 @@ bool keyInput(uint8_t c) {
   if (screen_off) { wake(); return true; }
   if (calibrating) return false;
 #ifdef MS_KEY_NAV
+  if (c == K_HELD) c = K_MENU;
+  if (c == K_CLICK) { if (compose_text() && focus_object() == compose_text() && !yn_ov && !pk_ov) return true; c = K_OK; }   // a ball click never sends a text
   { int k = nav_key(c); if (k >= 0) return k; }
 #endif
   if (yn_ov) { if (c == 0x0D) yn_close(true); else if (c == 0x1B) yn_close(false); return true; }
@@ -2872,7 +2893,9 @@ static void touch_watch() {
 
 void loop() {
   uint32_t now = millis();
+#if !defined(MS_BOARD_TDECK) && !defined(MS_BOARD_M9)   // T-Deck: GPIO 0 is the trackball's click (MSKeysTDeck). M9: no button
   MS_PROF("button", button_poll(now));
+#endif
   touch_watch();
   MS_PROF("kbd", MSKbd::poll(now));
 #ifdef MS_KEY_NAV

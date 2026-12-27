@@ -1528,11 +1528,12 @@ static void auto_shift() {
   if (k_mode != 0) return;   // never auto-capitalise a password or a name
   const char* t = lv_textarea_get_text(k_ta);
   size_t n = strlen(t);
+  static size_t caps_len = 0;   // one capital per shift, unless the user touched ABC again after it
+  if (n < caps_len) caps_len = 0;   // that capital is gone (sent or deleted): the next one counts again, else "TIme"
   bool start = sentence_start();
   lv_keyboard_mode_t m = lv_keyboard_get_mode(k_kb);
   if (start && m == LV_KEYBOARD_MODE_TEXT_LOWER) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER);
   else if (!start && m == LV_KEYBOARD_MODE_TEXT_UPPER && n > 0 && t[n - 1] >= 'A' && t[n - 1] <= 'Z') {
-    static size_t caps_len = 0;   // one capital per shift unless the user tapped ABC themselves
     if (n != caps_len) { caps_len = n; lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER); }
   }
 }

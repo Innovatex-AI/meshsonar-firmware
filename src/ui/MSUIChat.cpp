@@ -747,32 +747,45 @@ void chat_console(const char* arg) {   // "chat", "chat older", "chat newer": fo
   else Serial.printf("CHAT %d of %d messages, ids %lu to %lu, %d newer, in order: %s\n", w_n, w_total, (unsigned long)w_first, (unsigned long)w_last, t_newer, w_ordered ? "yes" : "NO");
 }
 
-// "direct · 2 hops · SNR 5.0": the stored route and the newest message heard here; unknown parts are left out
+// "direct · SNR 5.0": the stored route and the newest message heard here; unknown parts are left out. Upright the title
+// bar has room for one of the two next to its buttons: the route gives way to the number
 static void thread_subline(char* sub, size_t n, bool& room) {
   room = false;
   int8_t snr4; uint8_t hops;
   bool rx = thread_last_rx(snr4, hops);
-  int k = 0;
+  char in[16] = "", rt[56] = "", snr[16] = "";
+  int hops_to = 0;
   if (t_kind == 0) {
     ContactInfo* c = the_mesh.lookupContactByPubKey(t_key, 6);
-    if (!c) { k += snprintf(sub + k, n - k, "not in contacts"); }
+    if (!c) snprintf(rt, sizeof(rt), "not in contacts");
     else {
       room = c->type == ADV_TYPE_ROOM;
-      if (room) k += snprintf(sub + k, n - k, "%s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
-      if (c->out_path_len != OUT_PATH_UNKNOWN) {
-        int hp = c->out_path_len & 63;
-        if (hp == 0) k += snprintf(sub + k, n - k, "%sdirect", k ? " · " : "");
-        else k += snprintf(sub + k, n - k, "%svia %d repeater%s", k ? " · " : "", hp, hp == 1 ? "" : "s");
-      } else k += snprintf(sub + k, n - k, "%sno path yet", k ? " · " : "");
+      if (room) snprintf(in, sizeof(in), "%s", MSCmd::loggedIn(t_key) ? "logged in" : "not logged in");
+      int hp = c->out_path_len & 63;
+      if (c->out_path_len != OUT_PATH_UNKNOWN) hops_to = hp;
+      if (c->out_path_len == OUT_PATH_UNKNOWN) snprintf(rt, sizeof(rt), "no path yet");
+      else if (hp == 0) snprintf(rt, sizeof(rt), "direct");
+      else snprintf(rt, sizeof(rt), "via %d repeater%s", hp, hp == 1 ? "" : "s");
     }
   } else {
     ChannelDetails d; char nm[34];
     MSScopes::Mode m = the_mesh.getChannel(t_key[0], d) ? MSScopes::channelScope(d.channel.secret, nm, sizeof(nm)) : MSScopes::CH_DEFAULT;
-    if (m == MSScopes::CH_NAMED) k += snprintf(sub + k, n - k, "channel · scope %s", nm);
-    else if (m == MSScopes::CH_NONE) k += snprintf(sub + k, n - k, "channel · no scope");
-    else if (!rx) k += snprintf(sub + k, n - k, "channel");
+    if (m == MSScopes::CH_NAMED) snprintf(rt, sizeof(rt), "channel · scope %s", nm);
+    else if (m == MSScopes::CH_NONE) snprintf(rt, sizeof(rt), "channel · no scope");
+    else if (!rx) snprintf(rt, sizeof(rt), "channel");
   }
-  if (rx && k < (int)n) snprintf(sub + k, n - k, "%sSNR %.1f", k ? " · " : "", snr4 / 4.0f);
+  const int wide = SW - 46 - 106;   // the title bar without its buttons
+  auto fits = [&](const char* t) { lv_point_t p; lv_text_get_size(&p, t, &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); return p.x <= wide; };
+  if (!strcmp(in, "not logged in") && !fits(in)) snprintf(in, sizeof(in), "no login");
+  if (hops_to > 0 && !fits(rt)) snprintf(rt, sizeof(rt), "%d hop%s", hops_to, hops_to == 1 ? "" : "s");
+  if (rx) snprintf(snr, sizeof(snr), "SNR %.1f", snr4 / 4.0f);
+  // everything; without the route; the login alone (a room), else the SNR alone
+  for (int step = 0; step < 3; step++) {
+    const char* part[3] = { in, step == 0 || (!rx && !in[0]) ? rt : "", step == 2 && in[0] ? "" : snr };
+    sub[0] = 0;
+    for (int i = 0; i < 3; i++) if (part[i][0]) { size_t k = strlen(sub); snprintf(sub + k, n - k, "%s%s", k ? " · " : "", part[i]); }
+    if (fits(sub)) return;
+  }
 }
 
 void refresh_thread() {

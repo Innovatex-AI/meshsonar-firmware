@@ -576,13 +576,19 @@ static void live_build(lv_obj_t* pn) {
   dk_big = box(dk, W, dk_he - DK_HANDLE, NONE);
   lv_obj_set_pos(dk_big, 0, DK_HANDLE);
   lv_obj_remove_flag(dk_big, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(dk_big, LV_OBJ_FLAG_SCROLLABLE);
-  int cw = (W - 8) / 4;
-  static const char* BK[4] = { "heard", "last SNR", "next", "repeaters" };
+  // four columns; the last one is as wide as "repeaters" needs (upright, Large text), the others share the rest
+  lv_point_t rw; lv_text_get_size(&rw, "repeaters", &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  int cw = (W - 8) / 4, lw = cw;
+  if (rw.x + 5 > cw) { lw = rw.x + 5; cw = (W - 8 - lw) / 3; }
+  lv_text_get_size(&rw, "last SNR", &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  const char* BK[4] = { "heard", rw.x > cw - 4 ? "SNR" : "last SNR", "next", "repeaters" };
   for (int i = 0; i < 4; i++) {
-    dk_bv[i] = small_label(dk_big, &ms_font_22c, C_TEXT, "—", cw - 4);
+    int iw = (i == 3 ? lw : cw) - 4;
+    dk_bv[i] = small_label(dk_big, &ms_font_22c, C_TEXT, "—", iw);
+    lv_label_set_long_mode(dk_bv[i], LV_LABEL_LONG_CLIP);   // not DOT: that writes its dots into the text, which is measured below
     lv_obj_set_style_text_align(dk_bv[i], LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(dk_bv[i], 4 + i * cw + 2, 0);
-    dk_bk[i] = small_label(dk_big, &ms_font_11, C_MUTED, BK[i], cw - 4);
+    dk_bk[i] = small_label(dk_big, &ms_font_11, C_MUTED, BK[i], iw);
     lv_obj_set_style_text_align(dk_bk[i], LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(dk_bk[i], 4 + i * cw + 2, lh(&ms_font_22c));
   }
@@ -709,13 +715,17 @@ static void live_tick() {
   lbl_set(dk_bv[2], nv); lbl_color(dk_bv[2], nc);
   lbl_set(dk_bk[2], nk[0] ? nk : "next");
   lbl_set(dk_bv[3], rv); lbl_color(dk_bv[3], on && ne > 0 ? C_AREA_RADIO : C_MUTED);
-  lbl_set(dk_bk[3], listening ? "hearing now" : "repeaters");
+  lbl_set(dk_bk[3], listening ? "hearing" : "repeaters");
   for (int i = 0; i < 4; i++) {   // one size down when a value would not fit ("paused")
     lv_point_t s; lv_text_get_size(&s, lv_label_get_text(dk_bv[i]), &ms_font_22c, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    const lv_font_t* f = s.x <= lv_obj_get_width(dk_bv[i]) ? &ms_font_22c : &ms_font_15b;
+    const lv_font_t* f = &ms_font_22c;
+    if (s.x > lv_obj_get_width(dk_bv[i])) {   // two sizes down in Large text upright ("100%")
+      lv_text_get_size(&s, lv_label_get_text(dk_bv[i]), &ms_font_15b, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+      f = s.x <= lv_obj_get_width(dk_bv[i]) ? &ms_font_15b : &ms_font_13;
+    }
     if (lv_obj_get_style_text_font(dk_bv[i], 0) != f) {
       lv_obj_set_style_text_font(dk_bv[i], f, 0);
-      lv_obj_set_y(dk_bv[i], f == &ms_font_22c ? 0 : (lh(&ms_font_22c) - lh(&ms_font_15b)) / 2);
+      lv_obj_set_y(dk_bv[i], f == &ms_font_22c ? 0 : (lh(&ms_font_22c) - lh(f)) / 2);
     }
   }
   char tw[96] = "";
@@ -737,7 +747,10 @@ static void live_tick() {
         int maxw = lv_obj_get_width(map_host()) - 12 - 34, w = sz.x + 13;   // clear of the map buttons
         lv_obj_set_size(l_place, w < maxw ? w : maxw, lh(&ms_font_11) + 4);
       }
-      lv_obj_remove_flag(l_place, LV_OBJ_FLAG_HIDDEN);
+      // the open dock in Large text leaves a map so low that the chip would lie on the scale: no chip then
+      int room = lv_obj_get_height(map_host()) - map_scale_top();
+      if (room >= 6 + lh(&ms_font_11) + 4) lv_obj_remove_flag(l_place, LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);
     } else lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);
   }
 }
@@ -1177,15 +1190,18 @@ static void rpt_fill() {
     lv_obj_t* r = label(row, &ms_font_11, C_MUTED, rt);
     lv_obj_set_pos(r, w - 8 - rs.x, top + (l13 - l11) / 2);
     int tagw = nm ? 0 : 30;
+    lv_point_t ns; lv_text_get_size(&ns, nm ? nm : rp.hex, &ms_font_13, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     int barw = por ? 0 : (w - 28 - rs.x - 16) * 40 / 100;
-    int nw = w - 26 - rs.x - 14 - tagw - (por ? 0 : barw + 8);
+    int all = w - 26 - rs.x - 14 - tagw;
+    if (!por && ns.x + 2 > all - barw - 8) { barw = all - 8 - (ns.x + 2); if (barw < 24) barw = 0; }   // a long name takes its room from the bar
+    int nw = all - (barw ? barw + 8 : 0);
     if (nw < 30) nw = 30;
     lv_obj_t* nl = small_label(row, &ms_font_13, C_TEXT, nm ? nm : rp.hex, nw);
-    lv_obj_set_pos(nl, 26, top);
-    if (!nm) { lv_point_t ns; lv_text_get_size(&ns, nm ? nm : rp.hex, &ms_font_13, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); new_tag(row, 26 + (ns.x < nw ? ns.x : nw) + 4, top + 1); }
+    lv_obj_set_pos(nl, 26, ns.x > nw ? top + (l13 - l11) / 2 : top);
+    if (ns.x > nw) lv_obj_set_style_text_font(nl, &ms_font_11, 0);   // still too long: smaller letters
+    if (!nm) new_tag(row, 26 + (ns.x < nw ? ns.x : nw) + 4, top + 1);
     if (!por) {
-      lv_obj_t* bar = range_bar(row, barw, rp);
-      lv_obj_set_pos(bar, w - 8 - rs.x - 8 - barw, (rh - 6) / 2);
+      if (barw) lv_obj_set_pos(range_bar(row, barw, rp), w - 8 - rs.x - 8 - barw, (rh - 6) / 2);
     } else {
       int y = 4 + l13 + 4;
       char wv[8], bv[8]; snprintf(wv, sizeof(wv), "%.4g", rp.worst_snr4 / 4.0f); snprintf(bv, sizeof(bv), "%+.4g", rp.best_snr4 / 4.0f);

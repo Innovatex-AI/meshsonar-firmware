@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.23: ThinkNode M9, smaller controls
+- ThinkNode M9: the zoom buttons and other controls are much smaller, so more of the map and of every page fits on the screen.
+  They were sized for a finger, and the M9 is used with keys.
+- ThinkNode M9: the map's icons are easier to see, and "Contacts" is whole in the side menu.
+- Nothing changes for the Heltec V4, the V4-R8 and the LilyGo T-Deck.
+
 ## 2.4.22: V4-R8 touch near the edges
 - Heltec V4-R8: touches near the top landed too low and too far right, and at the lower right a little too far left. This is now
   corrected, by the average of three touch tests on one V4-R8. The middle of the screen is as before. About 12 pixels of error stay:

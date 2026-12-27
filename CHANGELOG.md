@@ -6,11 +6,10 @@
   is changed by itself. 5,000 English words, chosen by how often people use them in short messages, with the words of the mesh.
 - T9: the T9 key next to 1# turns the keyboard into twelve wide keys. One press for each letter; "next word" goes through the
   words that fit, "Spell" types a name letter by letter, and holding a key types its number. The radio keeps your choice.
-- Passwords, names and repeater commands keep the keyboard they had and get no suggestions. Nothing you type is learned or stored.
+- Passwords, names and repeater commands keep the keyboard they had and get no suggestions. The suggestions learn nothing from what you type.
 - Settings > Messages, sounds: Word suggestions, on or off.
 - The radio's own web pages are orange on dark like the rest of MeshSonar.
-- Room for this came from packing: letters kept twice are kept once, the 3,692 town names and the web page are packed, and drawing
-  code no page uses is out. Every town name is still there.
+- Fonts, town names and the web page take less space, which made room for this. Every letter and all 3,692 town names are still there.
 
 ## 2.4.18: a slide is not a hold
 - Keyboard: a finger that started on a quick phrase (Test, Copy, Ack) and slid off it for half a second sent the phrase. Now only a

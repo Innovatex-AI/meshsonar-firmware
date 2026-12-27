@@ -134,7 +134,7 @@ void quick_open() {
   // four toggles
   static const char* const IC[QT_COUNT] = { MSI_POWER, MSI_WIFI, MSI_BLUETOOTH, MSI_ROTATE };
   static const char* const NM[QT_COUNT] = { "Sleep", "Wi-Fi", "BT", "Rotate" };   // short: the 14 px font cut "Screen off" and "Bluetooth" in portrait
-  int cols = w >= 260 ? QT_SHOWN : 2;
+  int cols = w >= 260 ? QT_SHOWN : 2;   // all in one row, or two by two
   int tw = (iw - (cols - 1) * 6) / cols;
   for (int i = 0; i < QT_SHOWN; i++) {
     lv_obj_t* k = box(pn, tw, 52, C_SURF_HST, 10);
@@ -142,9 +142,9 @@ void quick_open() {
     lv_obj_add_event_cb(k, q_tile_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* ic = label(k, &ms_icons_22, C_TEXT, IC[i]);
     static const char* const NM4[QT_COUNT] = { "Sleep", "Wi-Fi", "BT", "Rotate" };   // 4 across: short names
-    lv_obj_t* nm = label(k, &ms_font_11, C_TEXT, cols > 2 ? NM4[i] : NM[i]);
+    lv_obj_t* nm = label(k, &ms_font_11, C_TEXT, cols == QT_SHOWN ? NM4[i] : NM[i]);
     q_state[i] = label(k, &ms_font_11, C_MUTED, "");
-    if (cols > 2) {   // icon on top, name, state
+    if (cols == QT_SHOWN) {   // icon on top, name, state
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
       lv_obj_align(nm, LV_ALIGN_BOTTOM_MID, 0, -2);
       lv_obj_add_flag(q_state[i], LV_OBJ_FLAG_HIDDEN);   // no room: the colour says on / off

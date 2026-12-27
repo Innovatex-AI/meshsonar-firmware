@@ -1,0 +1,35 @@
+# ThinkNode M9
+
+Env `meshsonar_thinknode_m9`, board code in `src/variant/m9/` and `src/board/MSKeysM9.*`. One image for both hardware versions.
+
+## Keys
+| Key | Does |
+|---|---|
+| Arrows | move the orange outline; scroll when nothing is left to stand on; move the map on the map page |
+| OK | presses what is outlined; in a text: sends or saves it |
+| Back | closes what lies on top, then goes back a page |
+| @ (menu key) | what a long press does with touch: a message's menu, changing a home tile; on the map: to its buttons and back |
+| Chat, Home, Map, Location | open that page |
+| Ctrl | quick settings |
+| Del, held | deletes a letter, the whole text |
+| Letters | in a chat: start a message. On the map: + and - zoom, L layers |
+
+A key on a dark screen only lights it. "Delete" and other hold-to-confirm questions want OK three times.
+
+## How it works
+- `src/ui/MSUIFocus.*` (flag `MS_KEY_NAV`) finds what can be pressed on any page by asking LVGL, so pages need no code of their own.
+  OK makes a tap at that spot through the normal touch path. An object that only answers to a long press gets it from OK as well.
+  `KEY_SKIP` on an object makes the arrows pass it by.
+- `src/board/MSKeysM9.*` reads the keyboard chip on its own task every 15 ms; `MSKeysM9Core.h` decides what is one press
+  (test_keys_m9). GPIO 20 is the keyboard's data line and also the ESP32-S3's own USB: that USB block is switched off first. The
+  USB port is a separate CH340K chip on UART0, so flashing, backup and the console do not depend on it, and nothing has to be held.
+- Hardware versions: the keyboard answers at 0x6C on older boards and 0x6D on newer ones; the GPS switch works the other way round on
+  the newer ones. The driver tries the way that fits, then the others, until the GPS talks. Device info shows what was found.
+- Radio: LR1110 through MeshCore's own wrapper. Its firmware is never updated by us. The channel scan has no activity check on this
+  chip (RadioLib always puts that result on the interrupt line); it ends with standby, the mesh frequency and
+  `CustomLR1110::startReceive()`, which sets the interrupt line and clears the flags the way MeshCore does for every receive.
+- Screen, memory card and radio share one SPI bus (`MS_ONE_SPI_BUS`). The battery is not measured while Wi-Fi uses that converter.
+
+## First checks on a radio
+Start and screen, a message each way, every key, GPS on both versions, battery percent, buzzer, sleep and wake, a channel scan
+followed by a message, Bluetooth pairing, an update over Wi-Fi. Settings > Device info shows what the radio found.

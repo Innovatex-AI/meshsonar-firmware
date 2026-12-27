@@ -930,7 +930,7 @@ void refresh_thread() {
   }
   if (t_newer > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Newer messages", window_cb, nullptr);
   if (shown == 0) {
-    lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." : 
+    lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." :
 #ifdef MS_NO_TOUCH
       "No messages yet. Type to write one. The menu key on a message has reply, copy and details."
 #elif defined(MS_KEY_NAV)

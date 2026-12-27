@@ -41,14 +41,18 @@ static void tap(int x, int y, bool hold) { if (tap_state != TAP_NONE) return; ta
 bool focus_busy() { return tap_state != TAP_NONE; }
 
 // ---- what can be pressed
-static bool answers(lv_obj_t* o) {
-  if (!lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) || lv_obj_has_flag(o, KEY_SKIP) || lv_obj_has_state(o, LV_STATE_DISABLED)) return false;
+enum { ANS_NONE, ANS_HOLD, ANS_TAP };      // ANS_HOLD: only a long press does something (a message in a chat)
+static int answer(lv_obj_t* o) {
+  if (!lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) || lv_obj_has_flag(o, KEY_SKIP) || lv_obj_has_state(o, LV_STATE_DISABLED)) return ANS_NONE;
+  int r = ANS_NONE;
   for (uint32_t i = 0; i < lv_obj_get_event_count(o); i++) {
     uint32_t f = lv_obj_get_event_dsc(o, i)->filter & ~(uint32_t)LV_EVENT_PREPROCESS;
-    if (f == LV_EVENT_ALL || f == LV_EVENT_CLICKED || f == LV_EVENT_SHORT_CLICKED || f == LV_EVENT_PRESSED || f == LV_EVENT_VALUE_CHANGED) return true;
+    if (f == LV_EVENT_ALL || f == LV_EVENT_CLICKED || f == LV_EVENT_SHORT_CLICKED || f == LV_EVENT_PRESSED || f == LV_EVENT_VALUE_CHANGED) return ANS_TAP;
+    if (f == LV_EVENT_LONG_PRESSED) r = ANS_HOLD;
   }
-  return false;
+  return r;
 }
+static bool answers(lv_obj_t* o) { return answer(o) != ANS_NONE; }
 static bool shown(lv_obj_t* o) { for (; o; o = lv_obj_get_parent(o)) if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return false; return true; }
 static bool in_view(lv_obj_t* o, lv_area_t& v) { lv_obj_get_coords(o, &v); return shown(o) && lv_obj_area_is_visible(o, &v) && lv_area_get_width(&v) > 2 && lv_area_get_height(&v) > 2; }
 static bool too_big(lv_obj_t* o) { return lv_obj_get_width(o) * lv_obj_get_height(o) > DW * SH * 55 / 100; }
@@ -208,13 +212,15 @@ static void find_place(const Roots& R, const lv_area_t* want) {
 // after a page change, a sheet that came or went, or a list that was made again
 static void settle(const Roots& R) {
   if (R.key != f_root || f_page != cur_page) {
+    static bool wrote = false;            // the writing screen was open
+    bool back = f_page == cur_page && !wrote; wrote = compose_object() && compose_object() == R.key;
     set(nullptr); f_area_ok = false; f_root = R.key; f_page = cur_page;
     for (int i = 0; i < R.n; i++) lv_obj_update_layout(R.r[i]);
     lv_obj_t* first = R.modal ? (compose_object() == R.key ? compose_text() : pick_current()) : nullptr;
     int x, y;
     if (first && in_view(first, f_area)) { set(first); if (!tap_point(first, x, y) && first != compose_text()) set(nullptr); }
     const lv_area_t write = { RAIL + 80, SH - 40, RAIL + 180, SH - 10 };   // a chat: where the next message is written
-    if (!f_obj) find_place(R, R.modal ? nullptr : cur_page == P_THREAD ? &write : f_spot[cur_page].ok ? &f_spot[cur_page].a : nullptr);
+    if (!f_obj) find_place(R, R.modal ? nullptr : cur_page == P_THREAD && !(back && f_spot[cur_page].ok) ? &write : f_spot[cur_page].ok ? &f_spot[cur_page].a : nullptr);
     return;
   }
   if (f_obj && shown(f_obj)) {
@@ -278,6 +284,7 @@ static void press(bool hold) {
   if (hold_key(f_obj)) return;
   keep_place();
   toast_away(x, y);
+  if (answer(f_obj) == ANS_HOLD) { lv_obj_send_event(f_obj, LV_EVENT_LONG_PRESSED, nullptr); return; }   // a message: OK opens its menu too, at once
   tap(x, y, hold);
 }
 // Back: the arrow or the cross of what lies on top, or its backdrop. page: also a page's own arrow.

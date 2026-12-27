@@ -1490,9 +1490,9 @@ static void compose_send() {
   }
   lv_textarea_set_text(k_ta, "");
   person = true;
-  sent_ms = max(millis(), 1UL);
   compose_close();
   lv_refr_now(disp);        // the keyboard goes at once; the text shows when the radio has had its turn
+  sent_ms = max(millis(), 1UL);   // after the drawing, which takes 0.7 s in a long chat
   thread_refresh_soon();
 }
 
@@ -2784,6 +2784,7 @@ void loop() {
   if (thread_due && !finger_down && !kb_open) {
     thread_due = false;
     if (cur_page == P_THREAD) { list_dirty = false; last_list_refresh = now; refresh_page(P_THREAD, true); }
+    if (sent_ms) sent_ms = max(millis(), 1UL);   // this drawing is long too
   }
   if (quiet && list_dirty && is_list_page(cur_page) && now - last_list_refresh > 500) {
     list_dirty = false; last_list_refresh = now;

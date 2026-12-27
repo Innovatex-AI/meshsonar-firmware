@@ -112,8 +112,8 @@ sharing) and battery; eight items; and what a touch does.
 - A touch opens the item: a chat at its first unread message, the map, Discover, GPS, Radio. A touch on the dimmed
   screen does the same; a long one there only lights the screen (`saver_first_touch`). Drive's start and stop asks and
   wants a second touch within 4 s, so a brush in a pocket does neither. The Start buttons on the map and in the quick panel
-  ask the same while the screen was lit by a touch and no button or key was pressed since (`drive_confirm`), and so
-  does the first Send (`send_confirm`). Four letters typed at a person's pace, a confirmed send or drive, the button or a
+  ask the same while the screen was lit by a touch and no button or key was pressed since (`drive_confirm`).
+  Send never asks: one touch sends. Four letters typed at a person's pace, a message sent, a confirmed drive, the button or a
   key count as a person until the screen sleeps. With Button only, touches wait for the button, also when a message lit
   the screen (`touch_waits`). Items take touches inside their own edges only
   (not `pressable()`, whose 44 px area reaches over the neighbours). The clock

@@ -8,6 +8,8 @@
   words that fit, "Spell" types a name letter by letter, and holding a key types its number. The radio keeps your choice.
 - Passwords, names and repeater commands keep the keyboard they had and get no suggestions. The suggestions learn nothing from what you type.
 - Settings > Messages, sounds: Word suggestions, on or off.
+- Send sends with one touch, always. After a touch lit the screen the first Send used to ask for a second one, on T9 nearly every time.
+  Sharing a contact no longer asks either.
 - A text typed on the radio in a long chat arrived but often showed "Not delivered": the radio was busy drawing the chat or writing to
   its flash when the answer came back. Now both wait until the answer is here, or was due, about half a second.
 - The radio's own web pages are orange on dark like the rest of MeshSonar.

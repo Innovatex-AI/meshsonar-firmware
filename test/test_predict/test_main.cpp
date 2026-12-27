@@ -96,9 +96,17 @@ static void test_all() {
   }
 }
 
+void test_next_letters() {
+  float p[26], sum = 0;
+  TEST_ASSERT_TRUE(nextLetters("batter", p)); TEST_ASSERT_TRUE(p['y' - 'a'] > 0.5f);
+  TEST_ASSERT_TRUE(nextLetters("TH", p)); TEST_ASSERT_TRUE(p['e' - 'a'] > p['r' - 'a']); TEST_ASSERT_EQUAL_FLOAT(0, p['q' - 'a']);
+  TEST_ASSERT_TRUE(nextLetters("", p)); for (float v : p) sum += v; TEST_ASSERT_FLOAT_WITHIN(0.001f, 1, sum);
+  TEST_ASSERT_FALSE(nextLetters("zqx", p)); TEST_ASSERT_FALSE(nextLetters("a1", p));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_complete); RUN_TEST(test_capitals); RUN_TEST(test_apostrophe);
-  RUN_TEST(test_digits); RUN_TEST(test_keypad); RUN_TEST(test_all);
+  RUN_TEST(test_digits); RUN_TEST(test_keypad); RUN_TEST(test_all); RUN_TEST(test_next_letters);
   return UNITY_END();
 }

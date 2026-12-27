@@ -633,6 +633,11 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
   test_touch_v4: change it only on purpose, after a run on a real V4.
 - V4-R8 (2.4.22): its panel is off near the edges, most at the top (measured with the touch test on one V4-R8). A fixed correction,
   the same for every radio, takes the steady part out (`src/board/MSTouchEdge.h`).
+  2.4.24 fits it on 90 presses of six runs and covers the middle, the right side and the lower right corner too. The 8 to 10 pixels
+  left differ at every press, so they are met where the press is used: a press up to 14 px beside a button (10 px over the map)
+  counts for the nearest button (`src/ui/MSTapReach.h`; not on the lock screen), and between two letters of a message the one
+  the word goes on with is typed (`MSKeySnap::likely_key`), never when the press is within 3 px of a letter's middle.
+  Console: `reach 0|1` turns both off and on.
 - A touch in the gap between keys or in the edge padding **snaps to the nearest key**; lifting more than 14 px away from
   every key types nothing (the way to cancel a press).
 - **Landscape rows are 41 px** (were 32): the top bar is one 28 px row (close, recipient, quick messages, Send) and the text

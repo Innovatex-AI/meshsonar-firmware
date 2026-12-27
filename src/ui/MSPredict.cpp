@@ -102,6 +102,29 @@ int complete(const char* typed, Word* out, int max) {
   return c;
 }
 
+bool nextLetters(const char* typed, float p[26]) {
+  char key[WORD_MAX]; int n = 0;
+  for (; *typed; typed++) {
+    if (*typed == '\'') continue;
+    if (n >= WORD_MAX - 1 || !digitOf(*typed)) return false;
+    key[n++] = low(*typed);
+  }
+  float sum = 0;
+  for (int i = 0; i < 26; i++) p[i] = 0;
+  auto count = [&](const char* w, uint8_t rank) {
+    int k = 0;
+    for (; k < n && *w; w++) { if (*w == '\'') continue; if (low(*w) != key[k]) return; k++; }
+    while (*w == '\'') w++;
+    if (k < n || !*w) return;
+    float often = 1.0f / (rank + 1);
+    p[low(*w) - 'a'] += often; sum += often;
+  };
+  if (n) each(key[0], count); else for (char c = 'a'; c <= 'z'; c++) each(c, count);
+  if (sum <= 0) return false;
+  for (int i = 0; i < 26; i++) p[i] /= sum;
+  return true;
+}
+
 int fromDigits(const char* digits, Word* out, int max, int* exact) {
   int n = (int)strlen(digits);
   Best best(max);

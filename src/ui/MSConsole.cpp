@@ -134,6 +134,8 @@ static void run(char* cmd) {
     MSUI::taptest_open(); Serial.println("OK ttest");
   } else if (strcmp(cmd, "tfix") == 0) {    // try a correction until the next restart
     MSUI::taptest_fix(arg);
+  } else if (strcmp(cmd, "reach") == 0) {   // reach [0|1]: a press beside a button counts for it (MSTapReach.h)
+    MSUI::reach_console(arg);
   } else if (strcmp(cmd, "twake") == 0) {   // twake [0|1]: start the touch controller anew after the screen slept
     MSUI::touchWake(arg ? atoi(arg) : -1);
 #endif

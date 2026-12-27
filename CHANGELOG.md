@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.24: V4-R8, touch lands on the button you meant
+- Heltec V4-R8: a second touch correction, from 90 presses on a real V4-R8. After the top of the screen (2.4.22) it now also covers
+  the middle, the right side and the lower right corner.
+- Heltec V4-R8: a press just beside a button counts for that button.
+- Heltec V4-R8: in a message, a press between two letters goes to the one the word goes on with. A press on the middle of a letter
+  always types that letter. It follows Settings > Messages, sounds > Word suggestions.
+- Nothing changes for the Heltec V4, the LilyGo T-Deck and the ThinkNode M9.
+- Thanks to Battlehippo for testing touch on the V4-R8 again and again, and to 511 for testing the ThinkNode M9.
+
 ## 2.4.23: ThinkNode M9, smaller controls
 - ThinkNode M9: the zoom buttons and other controls are much smaller, so more of the map and of every page fits on the screen.
   They were sized for a finger, and the M9 is used with keys.

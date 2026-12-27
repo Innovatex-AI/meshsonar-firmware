@@ -33,6 +33,7 @@ namespace MSUI {
 #ifdef MS_TOUCH_SHARES_LCD_RESET
   void taptest_open();                // V4-R8: crosses to press, then how far off each press landed (MSTapTest.h)
   void taptest_fix(const char* arg);
+  void reach_console(const char* arg);
   void touchWake(int on);
 #endif
   MSDisplay* display();

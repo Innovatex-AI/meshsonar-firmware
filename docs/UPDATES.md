@@ -77,9 +77,10 @@ Both choices write the bootloader (0x0), partitions (0x8000), boot_app0 at otada
 `keep_data` is our own change to ESP Web Tools, see `web/flasher/ewt/README.md`.
 
 
-## Pages shared by link (T-Deck, ThinkNode M9)
-A board with `"hidden": True` in `BOARDS` (`tools/release.py`) gets `web/flasher/board.html` as its page. The landing page, menu, sitemap,
-robots.txt and What's new do not name it, and it asks search engines to stay away. `tools/verify_site.py` checks all of that.
+## Test builds (T-Deck, ThinkNode M9)
+A board with `"test": True` in `BOARDS` (`tools/release.py`) has not run on a real radio yet. It gets `web/flasher/board.html` as its page.
+The landing page names it under "Test builds: testers wanted", with a link to that page and no install button. Both pages say that the
+firmware has not run on a real radio, and link to Discord and /support for feedback. `tools/verify_site.py` checks all of that.
 
 The page (`web/flasher/safe/flash.js`, on `esptool/esptool.js`) goes in fixed steps, and each opens the next:
 1. The owner exports contacts, channels and key from their own app.
@@ -98,7 +99,7 @@ A board can have its own release notes, on its page and on the radio: `docs/rele
 Test: `python3 tools/release.py --channel stable --boards tdeck --no-build --map-dir '' --dist /tmp/dist`, then
 `node tools/test_safe_page.js /tmp/dist` (needs Playwright). It runs the page against a made-up ESP32-S3 that speaks the real protocol.
 For a board with a serial chip (ThinkNode M9): `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9`.
-To open a board to everyone, remove `"hidden"` and release again.
+Once a board is proven on a real radio, remove `"test"` and release again: it then gets the same page and install buttons as the Heltecs.
 
 ## Per-board feed and marker (Nov 28 2026, main 290ce91)
 Each board build checks its own feed and only accepts images with its own board id: `MS_FW_BOARD` (marker

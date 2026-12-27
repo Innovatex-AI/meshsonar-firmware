@@ -31,7 +31,7 @@ A key on a dark screen only lights it. "Delete" and other hold-to-confirm questi
 - Screen, memory card and radio share one SPI bus (`MS_ONE_SPI_BUS`). The battery is not measured while Wi-Fi uses that converter.
 
 ## Install page
-`/firmware/thinknode-m9/`, shared by link only (docs/UPDATES.md). Its texts and pictures are the `m9` row in `tools/release.py`; the
+`/firmware/thinknode-m9/`, listed on `/firmware/` as a test build (docs/UPDATES.md, "Test builds"). Its texts and pictures are the `m9` row in `tools/release.py`; the
 pictures come from the simulator (`web/flasher/shots/thinknode-m9`). The radio is reached through its CH340K chip: 921600 baud, 115200
 after two faults, and a restart over RTS at the end. Test with `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9`.
 

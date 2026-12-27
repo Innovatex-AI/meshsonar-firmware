@@ -56,6 +56,8 @@ for b in ["heltec-v4-touch", "heltec-v4-r8-touch"] + HIDDEN:
             hh = hashlib.sha256(c.get(d + f["version"] + "/" + n).content).hexdigest()
             print(("OK  " if hh == h else "BAD ") + f"SHA256SUMS {n}")
             bad += 0 if hh == h else 1
+areas = [r["name"].lower() for r in c.get(base + "maps/index.json").json()["regions"]]
+check(len(areas) == len(set(areas)), f"offline maps: {len(areas)} areas, each with its own name")
 with sync_playwright() as p:
     br = p.chromium.launch()
     for url in (base, base + "heltec-v4-touch/", base + "heltec-v4-r8-touch/"):

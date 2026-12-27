@@ -77,6 +77,23 @@ Both choices write the bootloader (0x0), partitions (0x8000), boot_app0 at otada
 `keep_data` is our own change to ESP Web Tools, see `web/flasher/ewt/README.md`.
 
 
+## Pages shared by link (T-Deck, ThinkNode M9)
+A board with `"hidden": True` in `BOARDS` (`tools/release.py`) gets `web/flasher/board.html` as its page. The landing page, menu, sitemap,
+robots.txt and What's new do not name it, and it asks search engines to stay away. `tools/verify_site.py` checks all of that.
+
+The page (`web/flasher/safe/flash.js`, on `esptool/esptool.js`) goes in fixed steps, and each opens the next:
+1. The owner exports contacts, channels and key from their own app.
+2. Connect: the chip must be an ESP32-S3 with 16 MB. The partition table at 0x8000 says whether storage sits where ours does. A radio that
+   starts several programs from a menu is refused.
+3. Copy all 16 MB, in 1 MB pieces. The chip sends an MD5 with every piece; a piece that differs, or a pulled cable, is read again. The
+   file is saved on the owner's computer, read back and compared. It holds the private key and is never uploaded.
+4. Install the keep-data parts (`stable-update.json`), each compared by MD5. Storage that holds no MeshCore data needs a second yes.
+"Put my old firmware back" writes such a file over the whole flash.
+
+Test: `python3 tools/release.py --channel stable --boards tdeck --no-build --map-dir '' --dist /tmp/dist`, then
+`node tools/test_safe_page.js /tmp/dist` (needs Playwright). It runs the page against a made-up ESP32-S3 that speaks the real protocol.
+To open a board to everyone, remove `"hidden"` and release again.
+
 ## Per-board feed and marker (Nov 28 2026, main 290ce91)
 Each board build checks its own feed and only accepts images with its own board id: `MS_FW_BOARD` (marker
 `MSFW-ID:<board>:<version>;`) and `MS_FW_SLUG` (feed folder `https://meshsonar.com/firmware/<slug>/`), defaults

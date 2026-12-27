@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<script>/* relative links: the address must end in a slash */
+if (!/\/$|\.html$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
+<title>MeshSonar firmware</title>
+<meta name="theme-color" content="#0a0e13">
+<style>
+@font-face{font-family:"IBM Plex Sans";font-weight:400;font-display:swap;src:url(/fonts/ibm-plex-sans-400-latin.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;font-display:swap;src:url(/fonts/ibm-plex-sans-600-latin.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-weight:400;font-display:swap;src:url(/fonts/ibm-plex-mono-400-latin.woff2) format("woff2")}
+:root{--bg:#0a0e13;--surf:#11161d;--surf-hi:#161c24;--line:#222a35;--text:#e3e8ee;--muted:#8d98a6;--accent:#ff7a00;--on-accent:#1a0b00;--danger:#f2545b;--warn:#e8b10c;--good:#2dc26b}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "IBM Plex Sans",-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:920px;margin:0 auto;padding:32px 16px 56px}
+a{color:var(--accent)}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.1;margin:0 0 8px;letter-spacing:-.02em}h1 span{color:var(--accent)}
+h2{font-size:19px;line-height:1.3;margin:0 0 4px}
+p{margin:0 0 12px}.muted{color:var(--muted)}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:13px}
+.hero{display:grid;grid-template-columns:1fr 340px;gap:32px;align-items:center;margin-bottom:28px}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+.facts span{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:3px 11px;background:var(--surf);color:var(--muted)}
+.bezel{background:#000;border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 10px 30px -12px rgba(255,122,0,.25)}
+.bezel img{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:6px;image-rendering:auto}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.step{position:relative;counter-increment:s;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:20px 20px 20px 68px;margin:0 0 14px}
+.step::before{content:counter(s);position:absolute;left:20px;top:18px;width:32px;height:32px;border-radius:50%;border:1px solid var(--accent);color:var(--accent);display:grid;place-items:center;font-weight:600}
+.step.done::before{content:"\2713";background:var(--accent);color:var(--on-accent)}
+.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 20px;min-height:48px;cursor:pointer;background:var(--accent);color:var(--on-accent)}
+.btn.alt{background:var(--surf-hi);color:var(--text);border:1px solid var(--accent)}
+.btn:disabled{background:var(--surf-hi);color:var(--muted);border:1px solid var(--line);cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label.tick{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;cursor:pointer}
+label.tick input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--accent)}
+input[type=file]::file-selector-button{font:inherit;color:var(--text);background:var(--surf);border:1px solid var(--line);border-radius:6px;padding:5px 12px;margin-right:12px;cursor:pointer}
+select,input[type=file]{font:inherit;color:var(--text);background:var(--surf-hi);border:1px solid var(--line);border-radius:8px;padding:9px 10px;max-width:100%}
+.say{margin:12px 0 0;border-left:3px solid var(--line);padding:2px 0 2px 12px}
+.say.good{border-color:var(--good)}.say.warn{border-color:var(--warn)}.say.bad{border-color:var(--danger)}
+.bar{margin:14px 0 0}.bar div{height:8px;border-radius:4px;background:var(--surf-hi);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent)}.bar span{font-size:14px;color:var(--muted)}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:20px;margin:14px 0}
+.unsup{border-color:var(--warn)}
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:30px 0}
+figure{margin:0}figcaption{font-size:14px;color:var(--muted);margin-top:8px}
+summary{cursor:pointer;font-weight:600}
+ul{padding-left:20px;margin:8px 0 0}li{margin:4px 0}
+#log{max-height:260px;overflow:auto;font-size:12px;color:var(--muted);white-space:pre-wrap;word-break:break-all}
+footer{margin-top:28px;font-size:13px;color:var(--muted)}
+@media (max-width:760px){.hero{grid-template-columns:1fr;gap:20px}.strip{grid-template-columns:1fr 1fr}}
+@media (max-width:480px){.step{padding:64px 16px 18px}.step::before{left:16px;top:18px}.btn{width:100%}}
+</style>
+</head>
+<body>
+<main>
+<div class="hero">
+  <div>
+    <h1>MeshSonar <span>firmware</span></h1>
+    <p>For the <b id="name"></b>, built on MeshCore. This page first copies everything on your radio to your computer, so you can put it back.</p>
+    <p class="muted" id="ver">Loading version…</p>
+    <div class="facts" id="facts"></div>
+  </div>
+  <div class="bezel"><img id="hero" alt="MeshSonar's lock screen on the radio" width="320" height="240"></div>
+</div>
+
+<div class="card unsup" id="unsup" hidden><b>Open this page in Chrome or Edge on a computer.</b> Installing uses the USB cable, which phones and other browsers can't reach.</div>
+
+<ol class="steps">
+  <li class="step" id="s-own">
+    <h2>Save your own copy from your MeshCore app</h2>
+    <p class="muted">In the app you use with this radio, export your contacts, channels and private key. It is a second copy, next to the one this page makes.</p>
+    <label class="tick"><input type="checkbox" id="own"> I have saved them, or there is nothing on this radio to keep</label>
+  </li>
+  <li class="step" id="s-connect">
+    <h2>Connect the radio</h2>
+    <p class="muted" id="how"></p>
+    <button class="btn" id="go-connect" type="button">Connect</button>
+    <p class="say" id="say-connect" role="status" hidden></p>
+  </li>
+  <li class="step" id="s-copy">
+    <h2>Copy the radio to your computer</h2>
+    <p class="muted">All 16 MB, in about 4 minutes. Every part is checked. The file stays on your computer.</p>
+    <button class="btn" id="go-copy" type="button">Copy and save</button>
+    <div class="bar" id="bar-copy" role="progressbar" aria-label="Copy" aria-valuemin="0" aria-valuemax="100" hidden><div><i></i></div><span></span></div>
+    <p class="say" id="say-copy" role="status" hidden></p>
+  </li>
+  <li class="step" id="s-install">
+    <h2>Install MeshSonar</h2>
+    <p id="keeps" hidden></p>
+    <p id="area-row" hidden><label for="area" class="muted">Offline map</label><br><select id="area"><option value="">No map for now</option></select></p>
+    <label class="tick" id="yes-row" hidden><input type="checkbox" id="yes"> Start this radio fresh. My old contacts and key are in the copy</label>
+    <button class="btn" id="go-install" type="button">Install</button>
+    <div class="bar" id="bar-install" role="progressbar" aria-label="Install" aria-valuemin="0" aria-valuemax="100" hidden><div><i></i></div><span></span></div>
+    <p class="say" id="say-install" role="status" hidden></p>
+  </li>
+</ol>
+
+<section class="card">
+  <h2>Put my old firmware back</h2>
+  <p class="muted">Choose the copy this page made. The radio goes back to exactly how it was that day, with its old firmware, key and contacts. Messages received since then are not in it.</p>
+  <p><input type="file" id="file" accept=".bin" aria-label="The copy of your radio"></p>
+  <label class="tick"><input type="checkbox" id="back-yes"> This copy is from the radio I am connecting</label>
+  <button class="btn alt" id="go-back" type="button">Put it back</button>
+  <div class="bar" id="bar-back" role="progressbar" aria-label="Putting it back" aria-valuemin="0" aria-valuemax="100" hidden><div><i></i></div><span></span></div>
+  <p class="say" id="say-back" role="status" hidden></p>
+</section>
+
+<div class="strip" id="strip"></div>
+
+<div class="card"><details><summary>What is new in this version</summary><ul id="notes"></ul></details></div>
+<div class="card"><details><summary>After the first start</summary><ul id="after"></ul></details></div>
+<div class="card"><details><summary>Technical log</summary><pre id="log" class="mono"></pre></details></div>
+
+<footer>USB: <a href="https://github.com/espressif/esptool-js">esptool-js</a> 0.8.0 (Apache-2.0), served from this site.
+Source: <a href="https://github.com/Innovatex-AI/meshsonar-firmware">meshsonar-firmware</a> (GPL-3.0).
+Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL).</footer>
+</main>
+<script>
+// Filled in by tools/release.py: this board and the path from this page to /firmware/.
+window.MS = /*MS_BOARD*/{};
+(function () {
+  var b = window.MS.board, $ = function (i) { return document.getElementById(i); };
+  document.title = 'MeshSonar firmware for the ' + b.short;
+  $('name').textContent = b.name; $('how').textContent = b.connect;
+  b.facts.forEach(function (t) { var s = document.createElement('span'); s.textContent = t; $('facts').append(s); });
+  b.after.forEach(function (t) { var s = document.createElement('li'); s.textContent = t; $('after').append(s); });
+  $('hero').src = 'shots/' + b.pictures[0][0];
+  b.pictures.slice(1).forEach(function (p) {
+    var f = document.createElement('figure'), z = document.createElement('div'), i = new Image(320, 240), c = document.createElement('figcaption');
+    z.className = 'bezel'; i.src = 'shots/' + p[0]; i.alt = p[1]; i.loading = 'lazy'; c.textContent = p[1];
+    z.append(i); f.append(z, c); $('strip').append(f);
+  });
+  $('own').addEventListener('change', function () { if (this.checked) $('s-own').dataset.done = '1'; else delete $('s-own').dataset.done; });
+})();
+</script>
+<script type="module" src="../safe/flash.js"></script>
+</body>
+</html>

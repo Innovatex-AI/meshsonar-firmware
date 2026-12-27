@@ -3,7 +3,10 @@
     ~/.venvs/inx/bin/python -I tools/verify_site.py https://meshsonar.com [screenshot.png]
 """
 import hashlib, json, sys, httpx
+from pathlib import Path
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release import BOARDS
 base = sys.argv[1].rstrip("/") + "/firmware/"
 c = httpx.Client(timeout=60, follow_redirects=True)
 bad = 0
@@ -15,8 +18,26 @@ def get(u, want_type=None):
     bad += 0 if ok else 1
     return r
 get(base, "text/html"); get(base + "ewt/install-button.js", "javascript")
-for b in ("heltec-v4-touch", "heltec-v4-r8-touch"):
+HIDDEN = [b["slug"] for b in BOARDS if b.get("hidden")]
+def check(ok, what):
+    global bad
+    print(("OK  " if ok else "BAD ") + what)
+    bad += 0 if ok else 1
+# shared by link only: absent from the landing page, the sitemap, robots.txt and the menu, and never indexed
+if HIDDEN:
+    site = base[:-len("firmware/")]
+    for b in [b for b in BOARDS if b.get("hidden")]:
+        live = c.get(base + b["slug"] + "/").status_code == 200
+        if not live:
+            print("--  not published yet: " + b["slug"]); HIDDEN.remove(b["slug"])
+        for u in (base, site, site + "sitemap.xml", site + "robots.txt", site + "whats-new"):
+            check(b["slug"] not in c.get(u).text, f"{b['slug']} is not named on {u}")
+for b in ["heltec-v4-touch", "heltec-v4-r8-touch"] + HIDDEN:
     d = base + b + "/"
+    t = get(d, "text/html").text
+    if b in HIDDEN:
+        check('content="noindex,nofollow"' in t, f"{b} asks search engines to stay away")
+        get(base + "safe/flash.js", "javascript"); get(base + "esptool/esptool.js", "javascript")
     get(d, "text/html"); get(base + b, "text/html")
     for ch in ("stable", "beta"):
         f = get(d + ch + ".json", "json").json()
@@ -51,6 +72,15 @@ with sync_playwright() as p:
         n_install = sum(1 for m in info["installs"] if m.endswith("-install.json"))
         print(("OK  " if not errs and info["defined"] and n_install >= 1 else "BAD ") + url, json.dumps(info), "console errors:", errs)
         bad += 0 if (not errs and info["defined"] and n_install >= 1) else 1
+    for b in HIDDEN:
+        pg = br.new_page(); errs = []
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(base + b + "/", wait_until="networkidle")
+        pg.check("#own")
+        ver = pg.inner_text("#ver")
+        ready = pg.is_enabled("#go-connect") and not pg.is_enabled("#go-copy") and not pg.is_enabled("#go-install")
+        check(not errs and ready and ver.startswith("MeshSonar "), f"{base}{b}/ {ver}; connect first: {ready}; console errors: {errs}")
     pg = br.new_page(viewport={"width": 1100, "height": 1800}); pg.goto(base, wait_until="networkidle"); pg.wait_for_timeout(500)
     pg.screenshot(path=sys.argv[2] if len(sys.argv) > 2 else "landing.png", full_page=True)
     br.close()

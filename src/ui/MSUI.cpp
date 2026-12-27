@@ -1298,8 +1298,9 @@ static void words_update() {
     lv_obj_remove_flag(k_wbtn[i], LV_OBJ_FLAG_HIDDEN);
     lv_obj_t* l = lv_obj_get_child(k_wbtn[i], 0);
     lv_label_set_text(l, k_words[i]);
-    lv_obj_set_style_bg_color(k_wbtn[i], C(i == pick ? C_ACCENT_CT : C_SURF_HST), 0);
-    lv_obj_set_style_text_color(l, C(i == pick ? C_ON_ACCENT_CT : C_TEXT), 0);
+    bool chosen = pad.active() && i == pick;   // the word that stands in the message; over the letters none does yet
+    lv_obj_set_style_bg_color(k_wbtn[i], C(chosen ? C_ACCENT_CT : C_SURF_HST), 0);
+    lv_obj_set_style_text_color(l, C(chosen ? C_ON_ACCENT_CT : C_TEXT), 0);
   }
   lv_obj_set_style_bg_color(k_wspell, C(pad_spell ? C_ACCENT_CT : C_SURF_HI), 0);
   lv_obj_set_style_text_color(lv_obj_get_child(k_wspell, 0), C(pad_spell ? C_ON_ACCENT_CT : C_MUTED), 0);

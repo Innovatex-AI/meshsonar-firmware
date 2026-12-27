@@ -1,0 +1,1 @@
+Keyboard: sliding off a quick phrase (Test, Copy, Ack) no longer sends it. A touch adds it, a hold sends it.

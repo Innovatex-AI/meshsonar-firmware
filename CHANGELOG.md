@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.18: a slide is not a hold
+- Keyboard: a finger that started on a quick phrase (Test, Copy, Ack) and slid off it for half a second sent the phrase. Now only a
+  touch adds it and only a hold on it sends it.
+
 ## 2.4.17: V4-R8 touch, and plain facts about a repeater
 - V4-R8: a touch counts where your finger lands. The reports of that kit's panel wander while a finger holds still, and since 0.4
   the last one before the lift decided, so a key or a row next to your finger could be picked. No calibration is needed, and it

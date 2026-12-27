@@ -1244,6 +1244,13 @@ static void quick_panel_show(bool on);
 static void quick_cb(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i < 0 || i >= QUICK_N) return;
+  // a finger that slid off the phrase neither touches nor holds it: a slow slide used to send the phrase
+  if (lv_indev_t* in = lv_indev_active()) {
+    lv_point_t p; lv_area_t a;
+    lv_indev_get_point(in, &p);
+    lv_obj_get_click_area((lv_obj_t*) lv_event_get_current_target(e), &a);
+    if (p.x < a.x1 || p.x > a.x2 || p.y < a.y1 || p.y > a.y2) return;
+  }
   char q[64];
   if (!quick_expand(QUICK[i].text, q, sizeof(q))) return;
   const char* cur = lv_textarea_get_text(k_ta);

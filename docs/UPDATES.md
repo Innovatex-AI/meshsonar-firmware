@@ -92,6 +92,7 @@ The page (`web/flasher/safe/flash.js`, on `esptool/esptool.js`) goes in fixed st
 
 Test: `python3 tools/release.py --channel stable --boards tdeck --no-build --map-dir '' --dist /tmp/dist`, then
 `node tools/test_safe_page.js /tmp/dist` (needs Playwright). It runs the page against a made-up ESP32-S3 that speaks the real protocol.
+For a board with a serial chip (ThinkNode M9): `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9 ch340`.
 To open a board to everyone, remove `"hidden"` and release again.
 
 ## Per-board feed and marker (Nov 28 2026, main 290ce91)

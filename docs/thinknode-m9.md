@@ -30,6 +30,11 @@ A key on a dark screen only lights it. "Delete" and other hold-to-confirm questi
   `CustomLR1110::startReceive()`, which sets the interrupt line and clears the flags the way MeshCore does for every receive.
 - Screen, memory card and radio share one SPI bus (`MS_ONE_SPI_BUS`). The battery is not measured while Wi-Fi uses that converter.
 
+## Install page
+`/firmware/thinknode-m9/`, shared by link only (docs/UPDATES.md). Its texts and pictures are the `m9` row in `tools/release.py`; the
+pictures come from the simulator (`web/flasher/shots/thinknode-m9`). The radio is reached through its CH340K chip: 921600 baud, 115200
+after two faults, and a restart over RTS at the end. Test with `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9 ch340`.
+
 ## First checks on a radio
 Start and screen, a message each way, every key, GPS on both versions, battery percent, buzzer, sleep and wake, a channel scan
 followed by a message, Bluetooth pairing, an update over Wi-Fi. Settings > Device info shows what the radio found.

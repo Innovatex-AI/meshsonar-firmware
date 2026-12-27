@@ -1326,8 +1326,10 @@ static void words_update() {
     lv_obj_set_style_bg_color(k_wbtn[i], C(chosen ? C_ACCENT_CT : C_SURF_HST), 0);
     lv_obj_set_style_text_color(l, C(chosen ? C_ON_ACCENT_CT : C_TEXT), 0);
   }
-  if (k_wspell) lv_obj_set_style_bg_color(k_wspell, C(pad_spell ? C_ACCENT_CT : C_SURF_HI), 0);
-  if (k_wspell) lv_obj_set_style_text_color(lv_obj_get_child(k_wspell, 0), C(pad_spell ? C_ON_ACCENT_CT : C_MUTED), 0);
+#ifndef MS_KEY_NAV              // the letters button belongs to the number pad on the screen
+  lv_obj_set_style_bg_color(k_wspell, C(pad_spell ? C_ACCENT_CT : C_SURF_HI), 0);
+  lv_obj_set_style_text_color(lv_obj_get_child(k_wspell, 0), C(pad_spell ? C_ON_ACCENT_CT : C_MUTED), 0);
+#endif
   auto show = [](lv_obj_t* o, bool yes) { if (o) { if (yes) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); } };
   show(k_wrow, on);
   show(k_wspell, pad.active() || pad_spell); show(k_wlist, !pad.active() && !pad_spell);   // one place, always in sight

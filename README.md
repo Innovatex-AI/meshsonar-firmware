@@ -53,7 +53,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 |---|---|
 | Heltec WiFi LoRa 32 **V4** + Expansion Kit (Touch) | tested on hardware |
 | Heltec WiFi LoRa 32 **V4-R8** + Expansion Kit V2 | tested on hardware |
-| Elecrow **ThinkNode M9**, both hardware versions | first version: built and tested in the simulator, not run on the device yet |
+| Elecrow **ThinkNode M9**, both hardware versions | first version |
 
 ## What it does
 

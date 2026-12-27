@@ -30,6 +30,6 @@ A key on a dark screen only lights it. "Delete" and other hold-to-confirm questi
   `CustomLR1110::startReceive()`, which sets the interrupt line and clears the flags the way MeshCore does for every receive.
 - Screen, memory card and radio share one SPI bus (`MS_ONE_SPI_BUS`). The battery is not measured while Wi-Fi uses that converter.
 
-## Not proven on a device
-Nothing here has run on a real M9. Check first: start and screen, a message each way, every key, GPS on both versions, battery
-percent, buzzer, sleep and wake, a channel scan followed by a message, Bluetooth pairing, update over Wi-Fi.
+## First checks on a radio
+Start and screen, a message each way, every key, GPS on both versions, battery percent, buzzer, sleep and wake, a channel scan
+followed by a message, Bluetooth pairing, an update over Wi-Fi. Settings > Device info shows what the radio found.

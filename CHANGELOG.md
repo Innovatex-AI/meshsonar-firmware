@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.17: V4-R8 touch, and plain facts about a repeater
+- V4-R8: a touch counts where your finger lands. The reports of that kit's panel wander while a finger holds still, and since 0.4
+  the last one before the lift decided, so a key or a row next to your finger could be picked. No calibration is needed, and it
+  holds in every rotation. One row of the screen that never answered to a touch answers now.
+- The V4's touch is unchanged, and a test keeps it that way.
+- Contacts, a repeater or a room: "From MeshSonar" shows when it was last heard and by which observer, the packets it passed on, its
+  neighbors, its share of the region's traffic and its battery. It no longer rates the repeater or tells you what to do.
+
 ## 2.4.16: a swipe is not a touch
 - Lock screen: a finger that swiped over an item opened it, and a slow swipe opened its choice. Now only a touch or a hold does.
 

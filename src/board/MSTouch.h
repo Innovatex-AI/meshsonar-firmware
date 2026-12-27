@@ -15,6 +15,9 @@
 #include <Wire.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#ifdef MS_TOUCH_ON_BOARD_I2C
+#include "MSTouchHold.h"
+#endif
 
 struct MSTouchCal {
   uint8_t valid = 0;     // 2 = 0.2.0 affine record, 3 = current record
@@ -56,14 +59,10 @@ class MSTouch {
   uint8_t _sens = 1;            // 0 low, 1 medium, 2 high
   uint8_t _in_run = 0;          // contact reports in a row before a press is reported
   uint32_t _lift_ms = 0;        // when the last press ended
-  static const int HIST = 12;   // about 240 ms of reports
-  struct HPt { int16_t x, y; uint32_t t; } _hist[HIST];
-  int _hn = 0;
-  bool _press_on = false;       // steady(): a press is in progress
-  int _pid = 0, _px = 0, _py = 0;            // its touch id and last accepted raw point
-  int _cid = 0, _cx = 0, _cy = 0, _cand_n = 0;   // a jumped-to place and how many reports agree on it
-  uint32_t _jumps = 0;
-  bool steady(int& nx, int& ny, int id);
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  MSTouchHold _hold;            // Kit V2: a press stays where the finger landed
+  int _raw_id = 0;              // touch id of the last point readRaw() gave
+#endif
 public:
   struct Ev { int16_t x, y; uint8_t down; };
   struct Stats { uint32_t samples, events, dropped, coalesced, max_queued, max_gap_ms, period_ms; };
@@ -91,7 +90,11 @@ public:
   uint8_t address() const { return _addr; }
 
   int readFrame(int pts[2][2], int ids[2]);   // raw points and touch ids in one frame: -1 bad frame, 0 none, 1 or 2
-  uint32_t jumps() const { return _jumps; }   // reports held back as jumps (see steady())
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  uint32_t jumps() const { return _hold.jumps; }   // reports held back (MSTouchHold.h)
+#else
+  uint32_t jumps() const { return 0; }
+#endif
   bool readRaw(int& nx, int& ny);        // controller coordinates of the finger (a stuck contact is taken out)
   bool read(int& x, int& y);             // one sample now: base-frame pixels (0..319, 0..239); use next() once the task runs
   bool startTask(uint32_t period_ms = 20);   // sample in the background (core 1, above the Arduino loop)

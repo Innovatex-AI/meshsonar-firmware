@@ -491,8 +491,8 @@ void refresh_nodes() {
 
 // ------------------------------------------------------------------ contact page
 static uint8_t cd_pub[32]; static bool cd_valid = false;
-static lv_obj_t *cd_check, *cd_check_word, *cd_check_lbl;   // MeshSonar check-up card (repeaters and rooms)
-static uint32_t cd_seen_ck = 0;
+static lv_obj_t *cd_ms, *cd_ms_head, *cd_ms_lbl;   // what MeshSonar knows (repeaters and rooms)
+static uint32_t cd_seen_ms = 0;
 static lv_obj_t *cd_title, *cd_sub, *cd_facts, *cd_actions, *cd_res, *cd_res_lbl, *cd_res_btns, *cd_admin, *cd_admin_grid, *cd_more, *cd_trace_vis;
 enum View { V_NONE, V_LOGIN, V_STATUS, V_TELEMETRY, V_NEIGHBOURS, V_TRACE, V_CONSOLE, V_OWNER };
 static int cd_view = V_NONE;
@@ -515,7 +515,7 @@ void open_contact(const uint8_t* prefix) {
   if (!cd_valid || memcmp(cd_pub, c->id.pub_key, 32) != 0) { cd_view = V_NONE; cd_more_open = cd_admin_open = false; }
   memcpy(cd_pub, c->id.pub_key, 32); cd_valid = true;
   cd_sig = 0;   // rebuild the buttons for this contact
-  if (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_ROOM) MSNetStats::requestCheckup(c->id.pub_key);
+  if (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_ROOM) MSNetStats::requestNodeFacts(c->id.pub_key);
   showPage(P_CONTACT);
 }
 
@@ -682,20 +682,18 @@ void build_contact() {
   cd_trace_vis = trace_vis_create(cd_res, SW - 28);   // the trace as coloured bars per hop (MSUIRfTools.cpp)
   cd_res_btns = box(cd_res, SW - 28, LV_SIZE_CONTENT, NONE);
   flex(cd_res_btns, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  // the website's and app's Check-up card: verdict, headline, what to do (left edge in the verdict colour).
+  // last heard, traffic, neighbors, share and battery from MeshSonar (Wi-Fi), as on the website and in the app.
   // Below the buttons: it arrives seconds after the page opens and must not move them under a finger
-  cd_check = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
-  lv_obj_set_style_pad_all(cd_check, 8, 0);
-  lv_obj_set_style_border_side(cd_check, LV_BORDER_SIDE_LEFT, 0);
-  lv_obj_set_style_border_width(cd_check, 3, 0);
-  flex(cd_check, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  cd_check_word = label(cd_check, &ms_font_11, C_MUTED, "");
-  lv_obj_set_width(cd_check_word, SW - 31);
-  lv_label_set_long_mode(cd_check_word, LV_LABEL_LONG_WRAP);
-  cd_check_lbl = label(cd_check, &ms_font_11, C_TEXT, "");
-  lv_obj_set_width(cd_check_lbl, SW - 31);
-  lv_label_set_long_mode(cd_check_lbl, LV_LABEL_LONG_WRAP);
-  lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
+  cd_ms = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
+  lv_obj_set_style_pad_all(cd_ms, 8, 0);
+  flex(cd_ms, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  cd_ms_head = label(cd_ms, &ms_font_11, C_MUTED, "From MeshSonar");
+  lv_obj_set_width(cd_ms_head, SW - 31);
+  lv_label_set_long_mode(cd_ms_head, LV_LABEL_LONG_WRAP);
+  cd_ms_lbl = label(cd_ms, &ms_font_11, C_TEXT, "");
+  lv_obj_set_width(cd_ms_lbl, SW - 31);
+  lv_label_set_long_mode(cd_ms_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_add_flag(cd_ms, LV_OBJ_FLAG_HIDDEN);
   // admin commands (logged in as admin): sent as CLI, the answers show here and in the command line
   cd_admin = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(cd_admin, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -930,34 +928,23 @@ static uint32_t action_sig(const ContactInfo* c, bool li, bool admin, bool req_o
   return h;
 }
 
-// MeshSonar's check-up of this repeater or room (MSNetStats::checkup), in the same words as the website and the app
-static void refresh_check(const ContactInfo* c) {
+// last heard, traffic, neighbors, share and battery of this repeater or room, as MeshSonar knows them (MSNodeFacts)
+static void refresh_ms(const ContactInfo* c) {
   bool show = c && (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_ROOM);
-  const MSNetStats::Checkup& k = MSNetStats::checkup();
-  cd_seen_ck = k.seq;
-  if (!show || memcmp(k.pub, c->id.pub_key, 32) != 0 || k.state == 0) { lv_obj_add_flag(cd_check, LV_OBJ_FLAG_HIDDEN); return; }
-  lv_obj_clear_flag(cd_check, LV_OBJ_FLAG_HIDDEN);
-  uint32_t col = C_MUTED; const char* word = "Not heard yet";
-  if (!strcmp(k.verdict, "healthy")) { col = C_GOOD; word = "Healthy"; }
-  else if (!strcmp(k.verdict, "attention")) { col = C_BEACON; word = "Needs a look"; }
-  else if (!strcmp(k.verdict, "down")) { col = C_DANGER; word = "Down"; }
-  char w[48], t[560];
-  t[0] = 0;
+  const MSNetStats::NodeFacts& k = MSNetStats::nodeFacts();
+  cd_seen_ms = k.seq;
+  if (!show || memcmp(k.pub, c->id.pub_key, 32) != 0 || k.state == 0) { lv_obj_add_flag(cd_ms, LV_OBJ_FLAG_HIDDEN); return; }
+  lv_obj_clear_flag(cd_ms, LV_OBJ_FLAG_HIDDEN);
+  char t[280];
   switch (k.state) {
-    case 1: snprintf(w, sizeof(w), "Check-up: waiting for Wi-Fi"); col = C_MUTED; break;
-    case 2: snprintf(w, sizeof(w), "Check-up: checking..."); col = C_MUTED; break;
-    case 4: snprintf(w, sizeof(w), "Check-up: not on MeshSonar"); snprintf(t, sizeof(t), "No MeshSonar listener has heard it yet."); col = C_MUTED; break;
-    case 5: snprintf(w, sizeof(w), "Check-up: could not reach MeshSonar"); col = C_MUTED; break;
-    default:
-      if (col == C_MUTED && k.headline[0]) snprintf(w, sizeof(w), "Check-up");   // no verdict, but a finding: "Not heard yet" above a signal value is wrong
-      else snprintf(w, sizeof(w), "Check-up: %s", word);
-      snprintf(t, sizeof(t), "%s%s%s", k.headline, cd_more_open && k.fix[0] ? "\nWhat to do: " : "", cd_more_open ? k.fix : "");   // the advice only when More is open
+    case 1: snprintf(t, sizeof(t), "Waiting for Wi-Fi"); break;
+    case 2: snprintf(t, sizeof(t), "Loading..."); break;
+    case 4: snprintf(t, sizeof(t), "No observer has heard it yet"); break;
+    case 5: snprintf(t, sizeof(t), "Could not reach MeshSonar"); break;
+    default: MSNodeFacts::text(t, sizeof(t), k.f, rtc_clock.getCurrentTime());
   }
-  set_text(cd_check_word, w);
-  lv_obj_set_style_text_color(cd_check_word, C(col), 0);
-  set_text(cd_check_lbl, t);
-  if (t[0]) lv_obj_clear_flag(cd_check_lbl, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(cd_check_lbl, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_set_style_border_color(cd_check, C(col), 0);
+  set_text(cd_ms_lbl, t);
+  lv_obj_set_style_text_color(cd_ms_lbl, C(k.state == 3 ? C_TEXT : C_MUTED), 0);
 }
 
 void refresh_contact() {
@@ -1017,12 +1004,12 @@ void refresh_contact() {
   char heard[24];
   if (strcmp(age, "now") == 0) snprintf(heard, sizeof(heard), "just now"); else snprintf(heard, sizeof(heard), "%s ago", age);
   char snr[48] = "";
-  { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "weak", "fair", "fair", "good" }; snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
+  { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "weak", "fair", "fair", "good" }; if (rpt || room) snprintf(snr, sizeof(snr), "Last SNR %.1f dB\n", s4 / 4.0f); else snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
   int fo = snprintf(facts, sizeof(facts), "Heard %s · %s\n%s%s", heard, path, snr, pos);
   if (cd_more_open) snprintf(facts + fo, sizeof(facts) - fo, "\nKey %02X%02X%02X%02X%02X%02X",
                              c->id.pub_key[0], c->id.pub_key[1], c->id.pub_key[2], c->id.pub_key[3], c->id.pub_key[4], c->id.pub_key[5]);
   set_text(cd_facts, facts);
-  refresh_check(c);
+  refresh_ms(c);
 
   // buttons: request buttons off while a request is queued or on the air (MeshCore keeps one pending)
   bool req_ok = !MSCmd::busy() && !ping_active(cd_pub);
@@ -1387,7 +1374,7 @@ void nodes_loop(uint32_t now) {
   if (cur_page == P_CONTACT && cd_valid) {
     int secs = cd_countdown();
     // refresh as soon as an answer arrives (or a countdown second passes), not only on the 2 s timer
-    if (MSCmd::seq() != cd_seen_seq || T->changeSeq() != cd_seen_tseq || secs != cd_seen_secs || MSNetStats::checkup().seq != cd_seen_ck) { cd_seen_secs = secs; refresh_contact(); }
+    if (MSCmd::seq() != cd_seen_seq || T->changeSeq() != cd_seen_tseq || secs != cd_seen_secs || MSNetStats::nodeFacts().seq != cd_seen_ms) { cd_seen_secs = secs; refresh_contact(); }
   } else if (cur_page == P_DISCOVER) {
     static bool was_running = false;
     bool r = dv_running();

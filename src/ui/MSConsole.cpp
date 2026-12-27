@@ -132,6 +132,10 @@ static void run(char* cmd) {
 #ifdef MS_TOUCH_SHARES_LCD_RESET
   } else if (strcmp(cmd, "ttest") == 0) {   // the touch test, results over USB too
     MSUI::taptest_open(); Serial.println("OK ttest");
+  } else if (strcmp(cmd, "tmode") == 0) {   // tmode [0-3]: +1 the setup write to the touch controller, +2 no correction. Saved
+    MSTouch* t = MSUI::touch();
+    if (arg && *arg >= '0' && *arg <= '3') { t->setMode(*arg - '0', true); t->reset(false); }
+    Serial.printf("OK tmode %u setup=%s\n", t->mode(), t->setupOk() ? "taken" : "off");
   } else if (strcmp(cmd, "tfix") == 0) {    // try a correction until the next restart
     MSUI::taptest_fix(arg);
   } else if (strcmp(cmd, "reach") == 0) {   // reach [0|1]: a press beside a button counts for it (MSTapReach.h)

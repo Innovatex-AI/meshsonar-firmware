@@ -136,6 +136,9 @@ static void conv_cb(lv_event_t* e) {
 }
 
 static void filter_cb(lv_event_t* e) { c_filter = (int)(intptr_t) lv_event_get_user_data(e); refresh_chats(); }
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+static lv_obj_t *c_readall = nullptr, *c_readall_reach = nullptr;
+#endif
 static void readall_cb(lv_event_t* e) { (void)e; T->markAllRead(); refresh_chats(); }
 static void new_cb(lv_event_t* e) { (void)e; showPage(P_NEWCHAT); }
 
@@ -239,6 +242,13 @@ void build_chats() {
   const int bar = KEYSZ(40, 30);
   c_list = scroll_list(p, SW, CH() - top - bar);
   lv_obj_set_pos(c_list, 0, top);
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  // V4-R8: near the upper right corner the panel reads a finger too low, on the first chat. The whole corner belongs to
+  // the button, and both are there only while something is unread (tester, 2026-12-27)
+  c_readall = ra;
+  c_readall_reach = corner_reach(p, ra, top + 14);
+  lv_obj_set_x(c_readall_reach, SW - 58);
+#endif
   // "New message": solid in the Chats blue (v2 look), always reachable under the list
   lv_obj_t* nb = box(p, SW - 16, KEYSZ(32, 24), C_AREA_CHATS, 16);
   lv_obj_set_style_bg_opa(nb, LV_OPA_COVER, 0);
@@ -262,6 +272,11 @@ void refresh_chats() {
     lv_obj_set_style_text_color(lv_obj_get_child(c_chip[i], 0), C(i == c_filter ? C_ON_ACCENT : C_MUTED), 0);
   }
   conv_n = T->conversations(convs, 40, true);
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  bool any = false;
+  for (int i = 0; i < conv_n; i++) any |= convs[i].unread > 0;
+  for (lv_obj_t* o : { c_readall, c_readall_reach }) if (any) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+#endif
   lv_obj_clean(c_list);
   const int lh13 = lv_font_get_line_height(&ms_font_13), lh11 = lv_font_get_line_height(&ms_font_11);
   const int RH = KEYSZ(46, lh13 + lh11 + 7), X0 = KEYSZ(46, 42), PAD = KEYSZ(5, 3);

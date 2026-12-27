@@ -74,6 +74,21 @@ public:
   bool fingerDown() const { return _qlast.down; }
   void setFix(const float* m) { _fix_on = false; if (m) { memcpy(_fix, m, sizeof(_fix)); _fix_on = true; } }   // x = m0*rx + m1*ry + m2, y = m3*rx + m4*ry + m5
   bool fixOn() const { return _fix_on; }
+  // How the controller is used (Kit V2). SETUP: it gets the setup write other drivers for this chip send, after every
+  // reset, because it forgets it then. PLAIN: its places are used without MSTouchEdge's correction. The touch test
+  // measures all four ways on the radio itself and keeps the best (MSTapTest.h).
+  static const uint8_t SETUP = 1, PLAIN = 2;
+  uint8_t mode() const { return _mode; }
+  void setMode(uint8_t m, bool save);     // SETUP takes effect with the next reset of the controller
+  bool setupOk() const { return _setup_ok; }
+  struct Chip { bool ok; uint16_t boot; uint8_t cfg; uint16_t vendor, project; };
+  Chip readChip();                        // what the controller runs. Read only; reset the controller afterwards
+private:
+  uint8_t _mode = 0; bool _setup_ok = false;
+  void setup();
+  bool wr16(uint16_t reg, const uint8_t* d, int n);
+  bool rd16(uint16_t reg, uint8_t* d, int n);
+public:
 #endif
   struct Ev { int16_t x, y; uint8_t down; };
   struct Stats { uint32_t samples, events, dropped, coalesced, max_queued, max_gap_ms, period_ms; };

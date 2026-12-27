@@ -638,6 +638,13 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
   counts for the nearest button (`src/ui/MSTapReach.h`; not on the lock screen), and between two letters of a message the one
   the word goes on with is typed (`MSKeySnap::likely_key`), never when the press is within 3 px of a letter's middle.
   Console: `reach 0|1` turns both off and on.
+- V4-R8 (2.4.25): eight runs (120 presses) with a panel that is 16 to 21 px off each time, and a new fit gains nothing (9.4 against
+  9.6 px), so the cause is looked for in the controller itself. Other drivers for this chip family (LovyanGFX, M5Stack) send it one
+  setup write, 0x5A to 0x5A; MeshSonar and Heltec's library do not. The chip forgets it with every reset, so `MSTouch::setup` sends it after
+  each one. Whether it helps on this panel is not known: the touch test measures it (round 2) and keeps the best of the four ways
+  (setup or not, corrected or not; another way than before must be 2 px better). Saved as `tmode`; console `tmode 0-3`.
+  The last page also names the chip's program and settings version (`Chip 0224.4, panel 05_12`). Heltec published settings
+  version 5 on 2026-12-08; writing it needs its update tool and is not part of this firmware.
 - A touch in the gap between keys or in the edge padding **snaps to the nearest key**; lifting more than 14 px away from
   every key types nothing (the way to cancel a press).
 - **Landscape rows are 41 px** (were 32): the top bar is one 28 px row (close, recipient, quick messages, Send) and the text

@@ -27,7 +27,7 @@ for b in ["heltec-v4-touch", "heltec-v4-r8-touch"] + [t["slug"] for t in TESTS]:
     d = base + b + "/"
     t = get(d, "text/html").text
     if b in [x["slug"] for x in TESTS]:
-        check("noindex" not in t and "Test build: testers wanted" in t and "not run on a real" in t, f"{b} is open to all and says it is a test build")
+        check("noindex" not in t and "Test build: testers wanted" in t and next(x["ran"] for x in TESTS if x["slug"] == b) in t, f"{b} is open to all and says it is a test build")
         get(base + "safe/flash.js", "javascript"); get(base + "esptool/esptool.js", "javascript")
     get(d, "text/html"); get(base + b, "text/html")
     for ch in ("stable", "beta"):

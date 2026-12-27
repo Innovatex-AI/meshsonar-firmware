@@ -126,7 +126,7 @@ Chrome or Edge on a computer.</p>
 
 <section class="card" id="tests" aria-labelledby="tests-h" hidden>
   <h2 id="tests-h">Test builds: testers wanted</h2>
-  <p>MeshSonar for these radios is new and has <b>not run on a real one yet</b>. It may not start, and parts of it may not work.
+  <p>MeshSonar for these radios is new. It may not start on yours, and parts of it may not work.
   Got one? Try it and tell us what works and what doesn't.</p>
   <p class="muted">The install page first copies everything on your radio to your computer. With that copy it can put your old firmware back.</p>
   <div class="tests" id="testlist"></div>
@@ -400,7 +400,7 @@ var MS = /*MS_CONFIG*/{"base":"./","only":false,"boards":[],"tests":[]};
     MS.tests.forEach(function (t) {
       var d = el('div'), dir = esc(MS.base + t.slug + '/');
       d.innerHTML = '<div class="bezel"><img src="' + dir + 'shots/home.png" width="640" height="480" loading="lazy" alt="MeshSonar\'s lock screen for the ' + esc(t.short) + '"></div>' +
-        '<span class="tag">Test build</span><h3>' + esc(t.name) + '</h3><p class="muted">' + esc(t.facts.join(' · ')) + '</p>' +
+        '<span class="tag">Test build</span><h3>' + esc(t.name) + '</h3><p class="muted">' + esc(t.facts.join(' · ')) + '</p><p>' + esc(t.ran) + '</p>' +
         '<a class="btn btn-update" href="' + dir + '">Test it on a ' + esc(t.short) + '</a>';
       document.getElementById('testlist').appendChild(d);
     });

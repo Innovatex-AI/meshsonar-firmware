@@ -7,6 +7,7 @@
 - The V4's touch is unchanged, and a test keeps it that way.
 - Contacts, a repeater or a room: "From MeshSonar" shows when it was last heard and by which observer, the packets it passed on, its
   neighbors, its share of the region's traffic and its battery. It no longer rates the repeater or tells you what to do.
+- Lock screen: a swipe that started on the clock or between two items went back to the last page. Now only a touch does.
 
 ## 2.4.16: a swipe is not a touch
 - Lock screen: a finger that swiped over an item opened it, and a slow swipe opened its choice. Now only a touch or a hold does.

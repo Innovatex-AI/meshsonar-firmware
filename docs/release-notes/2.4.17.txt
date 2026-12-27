@@ -1,2 +1,3 @@
 V4-R8: a touch counts where your finger lands, on the keyboard and in lists, in every rotation. No calibration.
 A repeater's page shows plain facts from MeshSonar: last heard, packets passed on, neighbors, share of traffic, battery.
+Lock screen: a swipe over the clock no longer leaves it.

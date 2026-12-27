@@ -7,7 +7,7 @@
 Touch firmware for the **Heltec WiFi LoRa 32 V4 + Expansion Kit (Touch)** and the **V4-R8 + Expansion Kit V2**,
 built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1.19.0, MIT).
 
-[**Install from your browser**](https://meshsonar.com/firmware/) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com) · [Phone app](https://github.com/Innovatex-AI/meshsonar)
+[**Install from your browser**](https://meshsonar.com/firmware/) · [**User guide**](https://meshsonar.com/guide) · [Changelog](CHANGELOG.md) · [Features](docs/FEATURES.md) · [MeshSonar](https://meshsonar.com) · [Phone app](https://github.com/Innovatex-AI/meshsonar)
 
 <img src="docs/screens.png" width="100%" alt="MeshSonar firmware screens: lock screen, chats, offline map, the paths of one message in color, repeaters, received packets, tools and the quick panel">
 
@@ -15,7 +15,7 @@ built on **unmodified [MeshCore](https://github.com/meshcore-dev/MeshCore)** (v1
 
 ---
 
-MeshSonar is free, open-source MeshCore firmware with a touchscreen for the Heltec V4, with an offline street map on the radio
+MeshSonar is free, open-source MeshCore firmware for the Heltec V4 with its touchscreen, with an offline street map on the radio
 and drives that map coverage without a phone. It turns the Heltec touch kit into an **offline MeshCore companion** and a **MeshSonar observer** at the
 same time. Read and send messages, administer repeaters, watch the packets around you and map coverage, all from the
 touch screen. The mesh side is stock MeshCore, so it talks to every other MeshCore node exactly as normal, and the
@@ -28,6 +28,7 @@ Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were
 - **Lock screen that says something**: a big clock, your newest messages and channels, Drive with start and stop, repeaters
   nearby, position and radio. Touch an item to go there. Tiles or a list, and you choose what shows.
 - **Every path of a message**: each one alone on the map or all together, each in its own color, with the repeaters by name.
+- **Word suggestions and a T9 keypad**: the words that fit stand over the keyboard as you type.
 - **Emoji, reactions and accented letters** in messages, names and channels.
 - **The radio and the phone show the same chats** with the MeshSonar app: in order, with the time they were sent, and read
   on one is read on the other. Messages sent from any MeshCore app also show on the radio.
@@ -35,7 +36,22 @@ Made for the community, free and open source (GPL-3.0; versions up to 0.3.1 were
 - **The app changes the radio's settings over Bluetooth**, and the radio remembers 8 phones, tablets or computers.
 - **Steady**: no more pauses when Wi-Fi comes back, and settings that stay after a restart.
 
+- **LilyGo T-Deck, T-Deck Plus and Elecrow ThinkNode M9**: first test builds. Testers are welcome.
+
 Full list: [CHANGELOG.md](CHANGELOG.md).
+
+<table>
+<tr>
+<td width="50%"><a href="docs/images/at-a-glance.jpg"><img src="docs/images/at-a-glance.jpg" alt="Lock screen, quick settings, tools, a new message, people and nodes"></a></td>
+<td width="50%"><a href="docs/images/typing.jpg"><img src="docs/images/typing.jpg" alt="Word suggestions, the keyboard, the T9 keypad, emoji and repeater commands"></a></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/images/map-and-drive.jpg"><img src="docs/images/map-and-drive.jpg" alt="Offline map, a drive with its numbers, map layers, repeaters heard and past drives"></a></td>
+<td width="50%"><a href="docs/images/repeaters.jpg"><img src="docs/images/repeaters.jpg" alt="Repeater figures, its page, commands, and its path on the map"></a></td>
+</tr>
+</table>
+
+<sub>People, messages, repeater names and coverage in the pictures are made up.</sub>
 
 ## Install
 
@@ -43,6 +59,8 @@ Full list: [CHANGELOG.md](CHANGELOG.md).
 2. Plug the radio in with a USB-C **data** cable and press **Install and keep my data** (a radio running
    MeshCore or MeshSonar) or **Erase and install** (a new radio, or to start over).
 3. Wait for "Installation complete" (about a minute) and press RST. The touch screen needs no calibration.
+
+New to it? The [user guide](https://meshsonar.com/guide) walks through the radio, the offline map and every setting, with pictures.
 
 Every US MeshSonar region has an offline street map: pick your area on the flasher page and press **Write map** (installing writes it too),
 or download it on the radio over Wi-Fi (Settings > Device > Updates > Offline map: the radio suggests your region, two taps). With no
@@ -53,7 +71,10 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 |---|---|
 | Heltec WiFi LoRa 32 **V4** + Expansion Kit (Touch) | tested on hardware |
 | Heltec WiFi LoRa 32 **V4-R8** + Expansion Kit V2 | tested on hardware |
-| Elecrow **ThinkNode M9**, both hardware versions | first version |
+| LilyGo **T-Deck** and **T-Deck Plus** | first version, test build |
+| Elecrow **ThinkNode M9**, both hardware versions | first version, test build |
+
+<a href="docs/images/v4-r8.jpg"><img src="docs/images/v4-r8.jpg" width="100%" alt="MeshSonar on the Heltec V4-R8: map and coverage, lock screen, word suggestions, a drive, message paths, Discover and settings"></a>
 
 ## What it does
 
@@ -70,6 +91,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 
 **Nodes and repeater admin**
 - Contacts, repeaters and rooms with search, filters and distance
+- "From MeshSonar": when a repeater was last heard, packets passed on, neighbors and battery
 - Log in, Status, Telemetry, Neighbours, Trace, Command line, Reset path
 - Repeater ping: how well it hears you, battery, uptime, round trip
 
@@ -138,6 +160,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 
 | File | What |
 |---|---|
+| [User guide](https://meshsonar.com/guide) | how to use the radio and the app, with pictures |
 | `CHANGELOG.md` | what changed in each version |
 | `docs/FEATURES.md` | every feature, how it works, limits |
 | `docs/UPDATES.md` | over-the-air updates, web flasher, release process, per-board feeds, base map |

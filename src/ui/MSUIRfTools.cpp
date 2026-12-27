@@ -232,11 +232,20 @@ static void sc_refresh() {
   if (l >= 0) { snprintf(b, sizeof(b), "%.2f MHz at %.1f dBm (peak %.1f)", MSRf::bandFreq(band, l), c[l].avg10 / 10.0f, c[l].peak10 / 10.0f); lbl_set(sc_busy, b); } else lbl_set(sc_busy, "-");
   snprintf(b, sizeof(b), "%lu · %s", (unsigned long)MSRfTools::scanSweeps(),
            c ? (MSRfTools::scanCadOn() ? "LoRa check on" : "RSSI only (SF too slow)") : (MSRf::cadPractical(T->prefs()->sf, T->prefs()->bw) ? "LoRa check on" : "RSSI only (SF too slow)"));
+#ifdef USE_LR1110   // no activity check on this radio chip (MSRfTools.cpp)
+  snprintf(b, sizeof(b), "%lu", (unsigned long)MSRfTools::scanSweeps());
+  lbl_set(sc_sweeps, b);
+  lbl_set(sc_info, "Bars: average signal per channel (taller = louder). Grey tick: the loudest moment. Amber dot: the start of a "
+                   "LoRa packet was heard at your spreading factor and bandwidth. The scan steps the radio off your mesh "
+                   "frequency for a moment per channel and back, so it never sends anything, and it stops after 60 s or when "
+                   "you leave this page.");
+#else
   lbl_set(sc_sweeps, b);
   lbl_set(sc_info, "Bars: average signal per channel (taller = louder). Grey tick: the loudest moment. Amber dot: LoRa heard "
                    "at your spreading factor and bandwidth (a CAD check, or a preamble). The scan steps the radio off your mesh "
                    "frequency for a moment per channel and back, so it never sends anything, and it stops after 60 s or when "
                    "you leave this page. At SF11-12 the LoRa check is too slow for a scan step: RSSI only.");
+#endif
 }
 
 // ------------------------------------------------------------------ Hear me

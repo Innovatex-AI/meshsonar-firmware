@@ -67,7 +67,7 @@ BOARDS = [
         "note": "Built for the R8's display, GPS and sound. From version 0.3.1, update once over USB.",
     },
     {
-        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "test": True,
+        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "test": True, "ran": "It has not run on a real T-Deck yet.",
         "usb": 0x303A, "names": ["t-deck", "tdeck", "t_deck"],   # its USB vendor id, and what firmware for it calls it
         "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck", "keys": "touch, keyboard, trackball",
         "facts": ["T-Deck", "T-Deck Plus", "MeshCore v1.19.0", "Not for the T-Deck Pro, Max or V2"],
@@ -87,7 +87,7 @@ BOARDS = [
                      ["tools.png", "Radio tools"], ["packets.png", "Every packet it hears"], ["signs.png", "Signs the keyboard lacks"]],
     },
     {
-        "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "test": True,
+        "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "test": True, "ran": "It runs on one real ThinkNode M9 so far.",
         "usb": 0x1A86, "names": ["thinknode"],
         "name": "Elecrow ThinkNode M9", "short": "ThinkNode M9", "keys": "keyboard",
         "facts": ["ThinkNode M9", "Both hardware versions", "MeshCore v1.19.0"],
@@ -109,7 +109,7 @@ BOARDS = [
     },
 ]
 
-# Boards with "test" have not run on a real radio yet. Their page (web/flasher/board.html) says so, copies the whole radio
+# Boards with "test" are test builds. "ran" says on both pages what real radio it has run on: keep it true. Their page (web/flasher/board.html) copies the whole radio
 # before it installs, and asks for feedback. The landing page names them in its own part, "Test builds", without an install
 # button: they are installed from their own page only. tools/verify_site.py checks that.
 # Once a board is proven, remove "test": it then gets the same page as the Heltecs.
@@ -238,7 +238,7 @@ def write_json(p: Path, obj: dict) -> None:
 
 
 def page(template: str, base: str, only: bool, boards: list[dict], shots: list[str]) -> str:
-    tests = [] if only else [{k: b[k] for k in ("slug", "name", "short", "facts")} for b in BOARDS if b.get("test")]
+    tests = [] if only else [{k: b[k] for k in ("slug", "name", "short", "ran", "facts")} for b in BOARDS if b.get("test")]
     cfg = {"base": base, "only": only,
            "boards": [{k: b[k] for k in ("slug", "name", "hw", "note")} for b in boards],
            "tests": tests, "shots": shots}
@@ -250,7 +250,7 @@ def page(template: str, base: str, only: bool, boards: list[dict], shots: list[s
 
 
 def test_page(template: str, b: dict) -> str:
-    keys = ("usb", "names", "slug", "name", "short", "keys", "facts", "connect", "missing", "start", "after", "pictures")
+    keys = ("usb", "names", "slug", "name", "short", "ran", "keys", "facts", "connect", "missing", "start", "after", "pictures")
     cfg = json.dumps({"base": "../", "board": {k: b[k] for k in keys}}).replace("</", "<\\/")
     if template.count("/*MS_BOARD*/{}") != 1:
         die("web/flasher/board.html changed; update test_page() in release.py")

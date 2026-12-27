@@ -78,9 +78,9 @@ Both choices write the bootloader (0x0), partitions (0x8000), boot_app0 at otada
 
 
 ## Test builds (T-Deck, ThinkNode M9)
-A board with `"test": True` in `BOARDS` (`tools/release.py`) has not run on a real radio yet. It gets `web/flasher/board.html` as its page.
-The landing page names it under "Test builds: testers wanted", with a link to that page and no install button. Both pages say that the
-firmware has not run on a real radio, and link to Discord and /support for feedback. `tools/verify_site.py` checks all of that.
+A board with `"test": True` in `BOARDS` (`tools/release.py`) is a test build. It gets `web/flasher/board.html` as its page.
+The landing page names it under "Test builds: testers wanted", with a link to that page and no install button. Both pages show `"ran"`, the
+sentence that says which real radio it has run on (keep it true), and link to Discord and /support for feedback. `tools/verify_site.py` checks all of that.
 
 The page (`web/flasher/safe/flash.js`, on `esptool/esptool.js`) goes in fixed steps, and each opens the next:
 1. The owner exports contacts, channels and key from their own app.

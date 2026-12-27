@@ -2729,7 +2729,9 @@ static void touch_watch() {
 
 void loop() {
   uint32_t now = millis();
+#ifndef MS_BOARD_TDECK   // there GPIO 0 is the trackball's click: MSKeysTDeck reads it
   MS_PROF("button", button_poll(now));
+#endif
   touch_watch();
   MS_PROF("kbd", MSKbd::poll(now));
   MS_PROF("notify", notify_loop(now));

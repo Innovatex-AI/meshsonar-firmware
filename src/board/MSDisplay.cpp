@@ -19,7 +19,7 @@ ColorVal UIColor::corp_blue     = 0x3F19;   // #3EE0CF
 #ifndef PIN_TFT_MISO
   #define PIN_TFT_MISO -1   // V4 kit: write-only bus. Kit V2 (V4-R8): MISO 45, shared with the microSD card
 #endif
-#ifdef MS_HAS_SD
+#if defined(MS_HAS_SD) || defined(MS_ONE_SPI_BUS)
   #define MS_TFT_BUS_SHARED true
 #else
   #define MS_TFT_BUS_SHARED false
@@ -29,10 +29,49 @@ ColorVal UIColor::corp_blue     = 0x3F19;   // #3EE0CF
 // is HSPI = SPI3 on the ESP32-S3. The display was on SPI3_HOST too, which works on the V4 kit (the display has no MISO)
 // but on the Kit V2 its MISO (GPIO45, shared with the microSD) took the bus's one MISO input, so every read from the
 // SX1262 returned FF and the radio heard nothing (Greg's V4-R8, 2026-11-28).
+// MS_ONE_SPI_BUS (T-Deck, ThinkNode M9): screen, card and radio are on the same wires, so all three use SPI2 through
+// Arduino's global SPI. LovyanGFX starts exactly that object for SPI2 and takes its lock around every transfer
+// (platforms/esp32/common.cpp, "SPI.begin"), so no transfer can run into another. No DMA: it would hold the bus.
+#ifdef MS_LIGHT_AW9364
+// Screen light through an AW9364: 16 steps, set by counting pulses. After power-on or 3 ms low the first rising edge
+// gives full light, and each further pulse goes one step down (16 down to 1, then 16 again).
+struct MSLightSteps : public lgfx::ILight {
+  uint8_t at = 0;   // 0 = off, 1..16
+  bool init(uint8_t b) override { pinMode(PIN_TFT_LEDA_CTL, OUTPUT); digitalWrite(PIN_TFT_LEDA_CTL, LOW); delay(3); at = 0; setBrightness(b); return true; }
+  void setBrightness(uint8_t b) override {
+    uint8_t want = b ? 1 + (b * 15 + 127) / 255 : 0;
+    if (want == at) return;
+    if (!want) { digitalWrite(PIN_TFT_LEDA_CTL, LOW); delay(3); at = 0; return; }
+    if (!at) { digitalWrite(PIN_TFT_LEDA_CTL, HIGH); delayMicroseconds(30); at = 16; }
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    for (int n = (at + 16 - want) % 16; n > 0; n--) {   // a pulse stretched by an interrupt would switch the light off
+      portENTER_CRITICAL(&mux);
+      digitalWrite(PIN_TFT_LEDA_CTL, LOW); delayMicroseconds(2); digitalWrite(PIN_TFT_LEDA_CTL, HIGH);
+      portEXIT_CRITICAL(&mux);
+      delayMicroseconds(2);
+    }
+    at = want;
+  }
+};
+#endif
+#ifdef MS_BOARD_TDECK
+struct MSPanelST7789 : public lgfx::Panel_ST7789 {   // this panel needs gamma curve 1 (Meshtastic's device-ui found it)
+  const uint8_t* getInitCommands(uint8_t n) const override {
+    static const uint8_t gamma[] = { 0x26, 1, 0x01, 0xFF, 0xFF };
+    return n == 1 ? gamma : Panel_ST7789::getInitCommands(n);
+  }
+};
+#else
+typedef lgfx::Panel_ST7789 MSPanelST7789;
+#endif
 struct MSPanel : public lgfx::LGFX_Device {
-  lgfx::Panel_ST7789 panel;
+  MSPanelST7789 panel;
   lgfx::Bus_SPI bus;
+#ifdef MS_LIGHT_AW9364
+  MSLightSteps light;
+#else
   lgfx::Light_PWM light;
+#endif
 
   MSPanel() {
     {
@@ -45,7 +84,12 @@ struct MSPanel : public lgfx::LGFX_Device {
       cfg.pin_mosi = PIN_TFT_SDA;
       cfg.pin_miso = PIN_TFT_MISO;
       cfg.pin_dc = PIN_TFT_DC;
+#ifdef MS_ONE_SPI_BUS
+      cfg.use_lock = true;
+      cfg.dma_channel = 0;
+#else
       cfg.dma_channel = SPI_DMA_CH_AUTO;
+#endif
       bus.config(cfg);
       panel.setBus(&bus);
     }
@@ -66,6 +110,7 @@ struct MSPanel : public lgfx::LGFX_Device {
       cfg.bus_shared = MS_TFT_BUS_SHARED;
       panel.config(cfg);
     }
+#ifndef MS_LIGHT_AW9364
     {
       auto cfg = light.config();
       cfg.pin_bl = PIN_TFT_LEDA_CTL;
@@ -75,6 +120,9 @@ struct MSPanel : public lgfx::LGFX_Device {
       light.config(cfg);
       panel.setLight(&light);
     }
+#else
+    panel.setLight(&light);
+#endif
     setPanel(&panel);
   }
 };
@@ -153,5 +201,9 @@ void MSDisplay::pushPixels(int x, int y, int w, int h, const uint16_t* px) {
   _panel->writePixels(px, w * h, true);   // LVGL RGB565 is little-endian; the panel wants big-endian
   _panel->endWrite();
 }
+
+#ifdef MS_BOARD_TDECK
+void MSDisplay::invertColors(bool on) { if (_panel) _panel->invertDisplay(on); }
+#endif
 
 void MSDisplay::waitIdle() { if (_panel) _panel->waitDMA(); }

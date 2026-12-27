@@ -16,6 +16,9 @@
 #include "MSRfMath.h"
 #include "MSRfTools.h"
 #include <esp_heap_caps.h>
+#ifndef MS_RADIO_CHIP
+  #define MS_RADIO_CHIP "SX1262"   // the ThinkNode M9 has an LR1110
+#endif
 
 namespace MSUI {
 
@@ -380,7 +383,7 @@ static void lb_build() {
   button(rt_body, SW - 12, 34, C_SURF_HI, C_ACCENT, LV_SYMBOL_REFRESH "  Back to this radio's settings", lb_step, (void*)14);
   note(rt_body, "Range: a repeater 15 m up and you at 1.5 m in a suburban area (Okumura-Hata), keeping 10 dB in reserve "
                 "for fading. Line of sight cannot pass the radio horizon for those heights. Hills, buildings and trees cut "
-                "range; height adds it. Sensitivity is the SX1262's (-174 dBm/Hz + bandwidth + 6 dB noise figure + the SF's "
+                "range; height adds it. Sensitivity is the " MS_RADIO_CHIP "'s (-174 dBm/Hz + bandwidth + 6 dB noise figure + the SF's "
                 "decode limit). Each 6 dB more roughly doubles the range.");
 }
 

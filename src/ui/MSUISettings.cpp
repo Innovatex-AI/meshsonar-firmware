@@ -325,7 +325,7 @@ void lock_show() {
 // ------------------------------------------------------------------ settings page
 #ifdef MS_HW_CHECK
 static const int ST_N = 49;   // 46 Invert colors, 47 Reverse trackball (T-Deck), 48 Hardware check
-#elif defined(MS_TOUCH_ON_BOARD_I2C)
+#elif defined(MS_TOUCH_SHARES_LCD_RESET)
 static const int ST_N = 50;   // 49 Touch test (V4-R8)
 #else
 static const int ST_N = 46;   // setting ids are 0 to ST_N - 1
@@ -563,7 +563,7 @@ static void st_cb(lv_event_t* e) {
 #ifdef MS_HW_CHECK
     case 48: hwcheck_open(); return;
 #endif
-#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
     case 49: taptest_open(); return;
 #endif
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
@@ -877,7 +877,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
 #ifndef MS_BOARD_M9
       section(body, "TOUCH AND KEYS");
       row(body, 28, "Touch sensitivity");
-#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
       row(body, 49, "Touch test");
 #endif
 #ifdef MS_BOARD_TDECK
@@ -1072,7 +1072,7 @@ void refresh_settings() {
 #ifdef MS_HW_CHECK
   sv(48, LV_SYMBOL_RIGHT);
 #endif
-#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
   sv(49, LV_SYMBOL_RIGHT);
 #endif
   for (int i = 0; i < ST_N; i++) fit_row(i);

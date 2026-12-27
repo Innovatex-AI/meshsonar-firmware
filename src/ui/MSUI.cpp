@@ -2753,12 +2753,12 @@ int rotation() { return rot; }
 bool rotationLocked() { return rot_locked; }
 
 // pick an orientation from gravity; flat on a table keeps the current one
-#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
 bool taptest_on();
 #endif
 static void imu_poll() {
   if (!IMU.isOk() || rot_locked || calibrating || screen_off) return;
-#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
   if (taptest_on()) return;
 #endif
   uint32_t now = millis();
@@ -2842,7 +2842,7 @@ void begin(UITask* task, MSDisplay* display) {
   // no first-boot touch calibration: the mapping is fixed (MSTouch::map)
 }
 
-#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
 #include "MSTapTest.h"
 #endif
 

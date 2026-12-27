@@ -129,7 +129,7 @@ static void run(char* cmd) {
                   st.period_ms ? "on" : "off", (unsigned long)st.period_ms, (unsigned long)st.samples, (unsigned long)st.events,
                   (unsigned long)st.max_queued, (unsigned long)st.coalesced, (unsigned long)st.dropped, (unsigned long)st.max_gap_ms,
                   (unsigned long)MSUI::touch()->stuckEvents());
-#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
   } else if (strcmp(cmd, "ttest") == 0) {   // the touch test, results over USB too
     MSUI::taptest_open(); Serial.println("OK ttest");
   } else if (strcmp(cmd, "tfix") == 0) {    // try a correction until the next restart

@@ -1,4 +1,4 @@
-#if defined(MS_DATA_GUARD) || !defined(ARDUINO)   // !ARDUINO: the host tests. In a V4 build this file would change the link order
+#if defined(MS_DATA_GUARD) || !defined(ARDUINO)   // nothing of it goes into a V4 or R8; the tests on a computer use it
 #include "MSGuardCore.h"
 #include <stdlib.h>
 #include <string.h>

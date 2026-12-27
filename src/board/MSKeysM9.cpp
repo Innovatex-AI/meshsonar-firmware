@@ -4,6 +4,7 @@
 #include "MSKeysM9Core.h"
 #include "MSUI.h"
 #include "MSKeyboard.h"
+#include "MSGuard.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include <soc/usb_serial_jtag_reg.h>
@@ -60,6 +61,9 @@ uint8_t address() { return addr; }
 uint8_t lastCode() { return last_code; }
 uint32_t count() { return n_keys; }
 }
+
+// the data guard's questions, before the UI runs (MSGuard.h)
+uint8_t msGuardKey() { uint8_t k; return MSKeysM9::q && xQueueReceive(MSKeysM9::q, &k, 0) == pdTRUE ? k : 0; }
 
 // the names the rest of the firmware uses for a keyboard (src/ui/MSKeyboard.h)
 namespace MSKbd {

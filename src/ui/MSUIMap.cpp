@@ -1241,7 +1241,11 @@ static void opts_fill() {
     else if (np > 0) snprintf(sub, sizeof(sub), "%d points, last drive", np);
     else snprintf(sub, sizeof(sub), "Route and pings");
     row(8, LV_SYMBOL_SHUFFLE, opt.trail, "Drive trail", sub);
+#ifdef MS_NO_TOUCH
+    row(5, LV_SYMBOL_LOOP, opt.follow, "Follow me", "Until you move the map");
+#else
     row(5, LV_SYMBOL_LOOP, opt.follow, "Follow me", "Until you drag the map");
+#endif
     lv_obj_move_to_index(lk, -1);   // last on this page, first on the other
     return;
   }

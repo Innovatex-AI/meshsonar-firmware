@@ -51,6 +51,12 @@ export function contents(img) {
   return { other, blank, inNvs, key: inNvs || (!other && has(img, a, z, '/identity/_main.id')), people: !other && has(img, a, z, '/contacts3') };
 }
 
+// The other radio whose firmware a copy holds, '' = none. Heltec's V4 has the same chip, storage and layout.
+export function otherRadio(img, names) {
+  const t = new TextDecoder('latin1').decode(img.subarray(0, STORE.off)).toLowerCase();
+  return !names.some((n) => t.includes(n)) && ['heltec v4', 'heltec_v4'].some((n) => t.includes(n)) ? 'Heltec V4' : '';
+}
+
 export function fileFault(b) {
   if (b.length !== FLASH) return 'This is not a full copy of a radio: it has ' + b.length.toLocaleString() + ' bytes, a copy has 16,777,216.';
   if (b[0] !== 0xe9 || b[TABLE] !== 0xaa || b[TABLE + 1] !== 0x50) return 'This file does not hold a radio\'s firmware.';
@@ -88,8 +94,10 @@ async function connect() {
   slow = false;
   await dial();
   const chip = loader.chip.CHIP_NAME, size = await loader.detectFlashSize();
+  if (port.getInfo().usbVendorId !== MS.board.usb) throw new Stop('This is not a ' + MS.board.short + ': it has another USB chip. Nothing was changed.');
   if (chip !== 'ESP32-S3') throw new Stop('This is not a ' + MS.board.short + ': its chip is ' + chip + '. Nothing was changed.');
   if (size !== '16MB') throw new Stop('This radio has ' + (size || 'an unknown amount of') + ' storage, a ' + MS.board.short + ' has 16MB. Nothing was changed.');
+  if (await loader.chip.getPsramCap(loader) === 2) throw new Stop('This is not a ' + MS.board.short + ': it has 2 MB of memory, a ' + MS.board.short + ' has 8 MB. Nothing was changed.');
   const mac = String(await loader.chip.readMac(loader)).toUpperCase();
   return { mac, layout: layout(await loader.readFlash(TABLE, 0x1000)) };
 }
@@ -117,6 +125,7 @@ async function readPiece(at, tick) {
 // ---- the page
 
 let radio = null, copy = null, saved = false, state = null, busy = false, feed = null;
+let half = '';   // address of the radio whose installation stopped before the end
 
 function say(id, text, kind) { const e = $(id); e.textContent = text; e.className = 'say' + (kind ? ' ' + kind : ''); e.hidden = !text; }
 function bar(id, part, text) {
@@ -154,13 +163,20 @@ async function run(where, job) {
 }
 
 $('go-connect').onclick = () => run('say-connect', async () => {
+  if (half) {   // finish it with the copy made before: the radio holds half an installation now
+    say('say-connect', 'Connecting…');
+    const r = await connect();
+    if (r.mac === half) { radio = r; say('say-connect', 'The same radio. Your copy is safe: go on with step 4.', 'good'); say('say-install', ''); return; }
+    await hangUp();
+    throw new Stop('This is another radio. Connect the one whose installation stopped, or reload this page to start over.');
+  }
   radio = copy = state = null; saved = false; $('yes').checked = false;
   ['s-connect', 's-copy', 's-install'].forEach((s) => done(s, false));
   say('say-copy', ''); say('say-install', ''); say('say-connect', 'Connecting…');
   radio = await connect();
   const l = radio.layout;
   if (l === 'launcher') { say('say-connect', 'This radio starts several programs from a menu. MeshSonar needs the whole radio, so this page stops here. Nothing was changed.', 'bad'); return; }
-  if (l === 'none') { say('say-connect', 'This page could not read how the radio\'s storage is divided. Nothing was changed.', 'bad'); return; }
+  if (l === 'none') { say('say-connect', 'This page could not read how the radio\'s storage is divided. If an installation stopped halfway, use "Put my old firmware back" below.', 'bad'); return; }
   done('s-connect', true);
   say('say-connect', MS.board.short + ' found. ' + (l === 'same' ? 'Its storage is laid out the way MeshSonar needs, so a MeshCore identity and contacts can stay.'
     : 'Its storage is laid out differently, so contacts can\'t be carried over. The copy in the next step can bring them back.'), l === 'same' ? 'good' : 'warn');
@@ -183,6 +199,8 @@ $('go-copy').onclick = () => run('say-copy', async () => {
     if (bad) { bar('bar-copy', null); throw new Stop('The copy is not complete. Press the button to copy again. Nothing was changed.'); }
     copy = img;
   }
+  const what = otherRadio(copy, MS.board.names);
+  if (what) { copy = radio = null; bar('bar-copy', null); done('s-connect', false); await hangUp(); throw new Stop('The firmware on this radio is for a ' + what + ', not a ' + MS.board.short + '. This page stops here. Nothing was changed.'); }
   say('say-copy', 'Saving the file…');
   try {
     if (handle) {
@@ -246,6 +264,7 @@ $('go-install').onclick = () => run('say-install', async () => {
   for (const p of m.builds[0].parts) parts.push({ address: p.offset, data: await get(new URL(p.path, dir), p.path.endsWith(feed.url.split('/').pop()) ? feed.sha256 : '') });
   const r = regions.find((x) => x.slug === $('area').value);
   if (r) parts.push({ address: maps.offset, data: await get(new URL(MS.base + 'maps/' + r.file, location.href), r.sha256) });
+  half = radio.mac;
   say('say-install', 'Installing. Leave the cable in and this page open.');
   if (state.clear) {
     // Storage another firmware left behind: cleared, on the owner's second yes, with the copy already on their computer.
@@ -256,7 +275,7 @@ $('go-install').onclick = () => run('say-install', async () => {
     }
   }
   await write(parts, 'bar-install');
-  bar('bar-install', null); done('s-install', true);
+  half = ''; bar('bar-install', null); done('s-install', true);
   await restart();
   say('say-install', 'MeshSonar ' + feed.version + ' is installed. ' + MS.board.start, 'good');
 });
@@ -264,6 +283,8 @@ $('go-install').onclick = () => run('say-install', async () => {
 $('go-back').onclick = () => run('say-back', async () => {
   const img = new Uint8Array(await $('file').files[0].arrayBuffer()), bad = fileFault(img);
   if (bad) throw new Stop(bad + ' Nothing was changed.');
+  const what = otherRadio(img, MS.board.names);
+  if (what) throw new Stop('This file is from a ' + what + ', not a ' + MS.board.short + '. Nothing was changed.');
   say('say-back', 'Connecting…');
   await connect();
   say('say-back', 'Putting the copy back. Leave the cable in and this page open.');
@@ -272,7 +293,7 @@ $('go-back').onclick = () => run('say-back', async () => {
   await write(parts, 'bar-back');
   bar('bar-back', null);
   await restart();
-  $('back-yes').checked = false;
+  half = ''; $('back-yes').checked = false;
   say('say-back', 'The radio is back to the day of the copy. ' + MS.board.start, 'good');
 });
 

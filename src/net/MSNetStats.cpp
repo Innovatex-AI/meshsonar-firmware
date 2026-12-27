@@ -36,18 +36,18 @@ static char* sbuf = nullptr;          // summary body (PSRAM)
 static const int SBUF = 16384;
 static char* rbuf = nullptr;          // read chunk (PSRAM)
 
-static Checkup ck = {};               // shown
-static Checkup* ckw = nullptr;        // the task's copy (PSRAM)
-static volatile bool ck_want = false, ck_mode = false;
-const Checkup& checkup() { return ck; }
-void requestCheckup(const uint8_t* pub32) {
+static NodeFacts nf = {};               // shown
+static NodeFacts* nfw = nullptr;        // the task's copy (PSRAM)
+static volatile bool nf_want = false, nf_mode = false;
+const NodeFacts& nodeFacts() { return nf; }
+void requestNodeFacts(const uint8_t* pub32) {
   uint32_t t = rtc_clock.getCurrentTime();
-  bool same = memcmp(ck.pub, pub32, 32) == 0;
-  if (same && (ck.state == 2 || (ck.state == 3 && t > ck.at && t - ck.at < 120))) return;
-  if (!same) { memset(&ck, 0, sizeof(ck) - sizeof(ck.seq)); memcpy(ck.pub, pub32, 32); }
-  ck.state = MSWifi::connected() ? 2 : 1;
-  ck.seq++;
-  ck_want = true;
+  bool same = memcmp(nf.pub, pub32, 32) == 0;
+  if (same && (nf.state == 2 || (nf.state == 3 && t > nf.at && t - nf.at < 120))) return;
+  if (!same) { memset(&nf, 0, sizeof(nf) - sizeof(nf.seq)); memcpy(nf.pub, pub32, 32); }
+  nf.state = MSWifi::connected() ? 2 : 1;
+  nf.seq++;
+  nf_want = true;
 }
 
 const Data& data() { return cur; }
@@ -318,48 +318,8 @@ static bool fetch_summary() {
 }
 
 // ------------------------------------------------------------------ /v1/nodes/<key>/checkup
-// the end of the object or array that starts at p ('{' or '['), or nullptr
-static const char* group_end(const char* p, const char* to) {
-  int depth = 0; bool str = false, esc = false;
-  for (const char* q = p; q < to; q++) {
-    char ch = *q;
-    if (str) { if (esc) esc = false; else if (ch == '\\') esc = true; else if (ch == '"') str = false; continue; }
-    if (ch == '"') str = true;
-    else if (ch == '{' || ch == '[') depth++;
-    else if (ch == '}' || ch == ']') { if (--depth == 0) return q + 1; }
-  }
-  return nullptr;
-}
-// a JSON string value at the top level of the object [from, to) into out (UTF-8, escapes undone); false when absent/null
-static bool str_in(const char* from, const char* to, const char* key, char* out, size_t n) {
-  const char *a, *b;
-  out[0] = 0;
-  if (!span(from, to, key, &a, &b) || *a != '"') return false;
-  size_t o = 0;
-  for (const char* q = a + 1; q < to && *q != '"' && o + 4 < n; q++) {
-    if (*q != '\\') { out[o++] = *q; continue; }
-    if (++q >= to) break;
-    switch (*q) {
-      case 'n': out[o++] = ' '; break;
-      case 't': out[o++] = ' '; break;
-      case 'u': {
-        if (q + 4 >= to) { q = to; break; }
-        char h[5] = { q[1], q[2], q[3], q[4], 0 }; q += 4;
-        unsigned cp = (unsigned) strtoul(h, nullptr, 16);
-        if (cp < 0x80) out[o++] = (char) cp;
-        else if (cp < 0x800) { out[o++] = (char)(0xC0 | (cp >> 6)); out[o++] = (char)(0x80 | (cp & 0x3F)); }
-        else if (cp < 0xD800 || cp > 0xDFFF) { out[o++] = (char)(0xE0 | (cp >> 12)); out[o++] = (char)(0x80 | ((cp >> 6) & 0x3F)); out[o++] = (char)(0x80 | (cp & 0x3F)); }
-        break;
-      }
-      default: out[o++] = *q;   // \" \\ \/
-    }
-  }
-  out[o] = 0;
-  return true;
-}
-
-static bool fetch_checkup() {
-  Checkup& w = *ckw;
+static bool fetch_facts() {
+  NodeFacts& w = *nfw;
   if (!sbuf) { w.state = 5; return false; }
   char hex[65];
   for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", w.pub[i]);
@@ -371,26 +331,7 @@ static bool fetch_checkup() {
   int st = http_get(url, body_chunk, &b);
   if (st == 404) { w.state = 4; return true; }
   if (st != 200 || b.over) { w.state = 5; return false; }
-  const char* end = sbuf + b.len;
-  const char *d0, *d1;
-  if (!span(sbuf, end, "data", &d0, &d1) || *d0 != '{') { w.state = 5; return false; }
-  str_in(d0, d1, "verdict", w.verdict, sizeof(w.verdict));
-  str_in(d0, d1, "headline", w.headline, sizeof(w.headline));
-  w.fix[0] = 0;
-  // findings come worst first: the first bad or warn one that says what to do
-  const char *f0, *f1;
-  if (span(d0, d1, "findings", &f0, &f1) && *f0 == '[') {
-    const char* fe = group_end(f0, d1);
-    for (const char* q = f0 + 1; fe && q < fe && !w.fix[0]; ) {
-      while (q < fe && *q != '{') q++;
-      if (q >= fe) break;
-      const char* oe = group_end(q, fe);
-      if (!oe) break;
-      char sev[8];
-      if (str_in(q, oe, "severity", sev, sizeof(sev)) && (!strcmp(sev, "bad") || !strcmp(sev, "warn"))) str_in(q, oe, "fix", w.fix, sizeof(w.fix));
-      q = oe;
-    }
-  }
+  if (!MSNodeFacts::parse(sbuf, sbuf + b.len, w.f)) { w.state = 5; return false; }
   w.at = rtc_clock.getCurrentTime();
   w.state = 3;
   return true;
@@ -404,7 +345,7 @@ static void fetch_task(void*) {
   // the region list is also read when the radio's saved copy (MSRegions) is missing or a day old
   uint32_t t = rtc_clock.getCurrentTime();
   bool table_old = MSRegions::count() == 0 || (t > 1700000000 && t - MSRegions::savedAt() > 86400);
-  if (ck_mode) ok = fetch_checkup();
+  if (nf_mode) ok = fetch_facts();
   else {
     if (need_region || !work.slug[0] || table_old) { ok = resolve_region(); if (ok) need_region = false; }
     if (ok) ok = fetch_summary();
@@ -427,10 +368,10 @@ void loop() {
     bool trusted = cur.slug[0] && !need_region && (manual[0] ? man_ok : !region_by_code);
     MSUplink::setRegion(cur.code, cur.bbox, trusted, manual[0] != 0);
   }
-  if (task_done && ck_mode) {
-    task_done = false; task_running = false; done_ms = now; ck_mode = false;
-    if (memcmp(ckw->pub, ck.pub, 32) == 0) { uint32_t sq = ck.seq; ck = *ckw; ck.seq = sq + 1; }
-    Serial.printf("NETSTATS checkup %s state=%u stack_free=%u\n", ck.verdict, (unsigned) ck.state, (unsigned) task_hw);
+  if (task_done && nf_mode) {
+    task_done = false; task_running = false; done_ms = now; nf_mode = false;
+    if (memcmp(nfw->pub, nf.pub, 32) == 0) { uint32_t sq = nf.seq; nf = *nfw; nf.seq = sq + 1; }
+    Serial.printf("NETSTATS facts state=%u stack_free=%u\n", (unsigned) nf.state, (unsigned) task_hw);
   }
   if (task_done) {
     task_done = false; task_running = false; done_ms = now;
@@ -450,23 +391,23 @@ void loop() {
   if (task_running) return;
   if (!MSWifi::connected()) {
     wifi_since = 0; if (!cur.fetched_at) snprintf(state, sizeof(state), "Waiting for Wi-Fi");
-    if (ck_want && ck.state == 2) { ck.state = 1; ck.seq++; }
+    if (nf_want && nf.state == 2) { nf.state = 1; nf.seq++; }
     return;
   }
-  // a check-up the owner is looking at goes before the hourly figures
-  if (ck_want && !(done_ms && now - done_ms < 5000)) {
-    if (!ckw) ckw = (Checkup*) heap_caps_calloc(1, sizeof(Checkup), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  // the repeater on the screen goes before the hourly figures
+  if (nf_want && !(done_ms && now - done_ms < 5000)) {
+    if (!nfw) nfw = (NodeFacts*) heap_caps_calloc(1, sizeof(NodeFacts), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!sbuf) sbuf = (char*) heap_caps_malloc(SBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!rbuf) rbuf = (char*) heap_caps_malloc(1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (ckw && sbuf && rbuf && !MSUplink::makeRoom(STACK + 1536) && MSUplink::roomComing()) return;   // RAM on its way: next pass
-    if (!ckw || !sbuf || !rbuf || !MSUplink::makeRoom(STACK + 1536)) { ck_want = false; ck.state = 5; ck.seq++; return; }
-    ck_want = false;
-    *ckw = ck; ckw->state = 2;
-    if (ck.state != 2) { ck.state = 2; ck.seq++; }
-    ck_mode = true; task_running = true;
+    if (nfw && sbuf && rbuf && !MSUplink::makeRoom(STACK + 1536) && MSUplink::roomComing()) return;   // RAM on its way: next pass
+    if (!nfw || !sbuf || !rbuf || !MSUplink::makeRoom(STACK + 1536)) { nf_want = false; nf.state = 5; nf.seq++; return; }
+    nf_want = false;
+    *nfw = nf; nfw->state = 2;
+    if (nf.state != 2) { nf.state = 2; nf.seq++; }
+    nf_mode = true; task_running = true;
     MSUplink::jobStart();
     if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 0, nullptr, 0) != pdPASS) {
-      MSUplink::jobEnd(); task_running = false; ck_mode = false; ck.state = 5; ck.seq++;
+      MSUplink::jobEnd(); task_running = false; nf_mode = false; nf.state = 5; nf.seq++;
     }
     return;
   }

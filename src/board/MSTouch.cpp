@@ -33,6 +33,9 @@ void MSTouch::reset(bool pulse) {
   delay(60);
   _stuck = false; _was_down = false; _down_reads = 0; _bad_run = 0; _last_contact = 0; _sx = _sy = -100;
   _anchor_reads = _anchor_hits = 0;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  _hold.end();
+#endif
   if (_mx) xSemaphoreGive(_mx);
 }
 
@@ -108,6 +111,9 @@ int MSTouch::readFrame(int pts[2][2], int ids[2]) {
   if (buf[2] == 0xFF) return -1;                                                     // bus read error
   int points = buf[2] & 0x07;
   if (points > 2) return -1;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  if (!ck)   // a frame with a right checksum is whole: 255 is then a real place, one row of the screen that did not answer
+#endif
   for (int i = 3; i <= 6 && points; i++) if (buf[i] == 0xFF) return -1;             // torn read
   _frame_bad = false;
   if (points == 0) return 0;
@@ -133,7 +139,7 @@ bool MSTouch::readRaw(int& nx, int& ny) {
   int pts[2][2], ids[2] = { 0, 0 };
   if (_anchor_reads < 60000) _anchor_reads++;
   int n = readFrame(pts, ids);
-  if (n <= 0) { if (n == 0) _press_on = false; return false; }
+  if (n <= 0) return false;
   uint32_t now = millis();
   auto near_anchor = [&](int i) { return abs(pts[i][0] - _sx) <= STUCK_TOL && abs(pts[i][1] - _sy) <= STUCK_TOL; };
   bool same = near_anchor(0) && now - _last_contact < 2000;
@@ -156,27 +162,9 @@ bool MSTouch::readRaw(int& nx, int& ny) {
     if (pick < 0) return false;         // only the stuck contact: no finger
   }
   nx = pts[pick][0]; ny = pts[pick][1];
-  return true;
-}
-
-// Greg's V4-R8 panel (2026-11-28, bare glass): during a held press the reported point jumps 40-75 raw units between
-// reports 20 ms apart, toward two fixed spots near one edge, often with the touch id changing from 0 to 1. A finger
-// moves 5-15 units per report even in a fast drag. So within one press: the touch id of the first report is kept,
-// and a report that jumps more than JUMP from the last accepted one (or has another id) is held at the last position
-// until 3 reports in a row agree on the new place.
-bool MSTouch::steady(int& nx, int& ny, int id) {
-  static const int JUMP = 30;
-  if (!_press_on) {
-    _press_on = true; _pid = id; _px = nx; _py = ny; _cand_n = 0;
-    return true;
-  }
-  bool jump = id != _pid || abs(nx - _px) > JUMP || abs(ny - _py) > JUMP;
-  if (!jump) { _px = nx; _py = ny; _cand_n = 0; return true; }
-  if (_cand_n > 0 && abs(nx - _cx) <= JUMP / 2 && abs(ny - _cy) <= JUMP / 2 && id == _cid) _cand_n++;
-  else { _cx = nx; _cy = ny; _cid = id; _cand_n = 1; }
-  _jumps++;
-  if (_cand_n >= 3) { _px = nx; _py = ny; _pid = id; _cand_n = 0; return true; }   // it really moved there
-  nx = _px; ny = _py;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  _raw_id = ids[pick];
+#endif
   return true;
 }
 
@@ -194,7 +182,8 @@ void MSTouch::map(float rx, float ry, int& x, int& y) const {
 // which Andy found good on Greg's V4-R8, 2026-11-28): every report is used as it comes, a report every 20 ms, no
 // smoothing, no dead zone, no delay. MeshSonar's earlier low-pass filter, dead zone, lift delay and jump hold made the
 // point trail behind the finger and keep moving after a lift; they are gone. The only additions kept are the
-// calibration, the stuck-contact recovery (a screen protector, see readRaw) and these sensitivity steps:
+// stuck-contact recovery (a screen protector, see readRaw), on Kit V2 the press that stays where it landed
+// (MSTouchHold.h), and these sensitivity steps:
 //                              Low   Medium  High
 //   reports to make a press     2      1      1
 //   broken reports bridged      1      1      0
@@ -217,11 +206,17 @@ bool MSTouch::read(int& x, int& y) {
     // sampling) end the press, as wadamesh does on the same panel.
     if (!_frame_bad && _was_down && _up_run < 1) { _up_run++; x = _ox; y = _oy; return true; }
     if (_was_down) _lift_ms = millis();
+#ifdef MS_TOUCH_ON_BOARD_I2C
+    _hold.end();
+#endif
     _was_down = false; _bad_run = 0; _in_run = 0; _up_run = 0;
     if (_stuck && millis() - _last_contact > 2000) _stuck = false;   // gone for 2 s: no longer stuck
     return false;
   }
   _bad_run = 0; _up_run = 0;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  _hold.report(nx, ny, _raw_id);   // Kit V2: the press stays where the finger landed (MSTouchHold.h)
+#endif
   if (!_was_down) {
     if (millis() - _lift_ms < SENS_REPRESS[s]) return false;           // bounce right after a lift
     if (++_in_run < SENS_IN[s]) return false;                           // not enough reports yet for a press

@@ -618,6 +618,9 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
 ### Keyboard accuracy (src/ui/MSKeySnap.h, MSUI.cpp compose)
 - Every key types on **lift**: the highlight and popover follow the finger, and the key under the finger when it comes up
   is typed (LVGL used to type on touch-down and drop the key when the finger slid).
+- V4-R8 (2.4.17): that panel's reports wander while a finger holds still, so a press stays where it landed until the finger
+  has moved 12 px, and one far report is ignored (`src/board/MSTouchHold.h`, test_touch_r8). The V4's touch is locked by
+  test_touch_v4: change it only on purpose, after a run on a real V4.
 - A touch in the gap between keys or in the edge padding **snaps to the nearest key**; lifting more than 14 px away from
   every key types nothing (the way to cancel a press).
 - **Landscape rows are 41 px** (were 32): the top bar is one 28 px row (close, recipient, quick messages, Send) and the text

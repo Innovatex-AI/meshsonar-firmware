@@ -355,7 +355,8 @@ void build_home() {
   lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
   h_body = box(p, DW, SH, NONE);
   lv_obj_add_flag(h_body, LV_OBJ_FLAG_CLICKABLE);   // the clock: back to the page you came from
-  lv_obj_add_event_cb(h_body, [](lv_event_t*) { nav_back(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(h_body, note_down, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(h_body, [](lv_event_t*) { if (!swiped()) nav_back(); }, LV_EVENT_CLICKED, nullptr);   // a swipe is no touch here either
   int lc = lh(clock_font()), l11 = lh(&ms_font_11), l13 = lh(&ms_font_13);
   h_time_y = 6; h_top = h_time_y + lc;
   h_time = label(h_body, clock_font(), C_TEXT, ""); lv_obj_set_pos(h_time, 8, h_time_y);

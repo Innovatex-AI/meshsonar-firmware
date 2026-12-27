@@ -5,6 +5,7 @@
 // every 15 minutes while Wi-Fi is up; the last values are kept in NVS ("msnet") and shown with their age when offline.
 #pragma once
 #include <Arduino.h>
+#include "MSNodeFacts.h"
 
 namespace MSNetStats {
   struct Data {
@@ -30,18 +31,15 @@ namespace MSNetStats {
   const char* stateText();                      // "Updated", "Waiting for Wi-Fi", "Can't reach MeshSonar"...
   bool busy();
 
-  // MeshSonar's repeater check-up for one repeater or room (GET /v1/nodes/<key>/checkup?region=<slug>, the website's
-  // Check-up card and the app's): one verdict, one plain headline and what to do about the worst finding. Asked when
-  // its contact page opens (Wi-Fi permitting), kept for that one node only.
-  struct Checkup {
+  // What MeshSonar knows about one repeater or room (MSNodeFacts.h): plain facts, no verdict. Asked when its
+  // contact page opens (Wi-Fi permitting), kept for that one node only.
+  struct NodeFacts {
     uint8_t pub[32];
-    uint8_t state;            // 0 none, 1 waiting for Wi-Fi, 2 checking, 3 done, 4 not on MeshSonar, 5 failed
-    char verdict[12];         // healthy | attention | down | unknown
-    char headline[112];
-    char fix[420];            // what to do about the worst finding ("" when nothing needs doing)
+    uint8_t state;            // 0 none, 1 waiting for Wi-Fi, 2 loading, 3 done, 4 not on MeshSonar, 5 failed
+    MSNodeFacts::Facts f;
     uint32_t at;              // RTC (UTC) of the answer
     uint32_t seq;             // bumps on every change (the contact page redraws)
   };
-  void requestCheckup(const uint8_t* pub32);  // ask now (again if older than 2 minutes)
-  const Checkup& checkup();
+  void requestNodeFacts(const uint8_t* pub32);  // ask now (again if older than 2 minutes)
+  const NodeFacts& nodeFacts();
 }

@@ -290,7 +290,7 @@ void lock_show();
 extern uint16_t batt_empty_mv, batt_full_mv;   // battery % scale (calibration)
 int  batt_percent(int mv);
 extern bool screensaver_on;                    // dim clock screen instead of turning the screen off
-extern uint8_t btn_double_action;              // IO button double tap: 0 none, 1 screen off, 2 send advert
+extern uint8_t btn_double_action;              // IO button double tap: 0 none, 1 screen off, 2 send advert, 3 turn the screen
 extern bool wake_button_only;                  // Wake the screen with: Button only (touches on a dark screen do nothing)
 extern bool font_large;
 void thread_refresh_soon();                    // redraws the open chat once the radio has had its turn (MSUI.cpp)

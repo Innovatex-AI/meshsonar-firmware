@@ -66,7 +66,7 @@
   changeable when the board's front end has no controllable LNA (`loRaFEMControl.isLnaCanControl()`).
 
 ### IO button
-- Tap = back, hold 1 s = Home (unchanged). Settings > Screen > Press the button twice: Nothing / Screen off / Zero-hop advert. With an action
+- Tap = back, hold 1 s = Home (unchanged). Settings > Screen > Press the button twice: Nothing / Screen off / Zero-hop advert / Turn the screen (a quarter turn each time, and it stays). With an action
   set, a single tap waits 350 ms for a second one.
 - Settings > Screen > Wake the screen with: Touch or button (default) / Button only (NVS `msui/wakebtn`). With Button only a
   touch on a dark screen does nothing (on the lock screen it lights "Press the button to wake"), and one press of the button wakes it. A new message still

@@ -200,7 +200,7 @@ void settings_load() {
     if (p.getBytesLength("lhash") == 8) p.getBytes("lhash", lock_hash, 8);
     batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", MS_BATT_FULL_MV);
     screensaver_on = p.getBool("saver", false);
-    btn_double_action = p.getUChar("btn2", 0) % 3;
+    btn_double_action = p.getUChar("btn2", 0) & 3;
     wake_button_only = p.getBool("wakebtn", false);
     font_large = p.getBool("fontl", false);
     clock_24 = p.getBool("c24", false);
@@ -325,6 +325,8 @@ void lock_show() {
 // ------------------------------------------------------------------ settings page
 #ifdef MS_HW_CHECK
 static const int ST_N = 49;   // 46 Invert colors, 47 Reverse trackball (T-Deck), 48 Hardware check
+#elif defined(MS_TOUCH_ON_BOARD_I2C)
+static const int ST_N = 50;   // 49 Touch test (V4-R8)
 #else
 static const int ST_N = 46;   // setting ids are 0 to ST_N - 1
 #endif
@@ -551,7 +553,7 @@ static void st_cb(lv_event_t* e) {
       toast("Path hash size", m == 0 ? "1 byte: works with every repeater" : m == 1 ? "2 bytes: fewer mix-ups; needs repeaters on MeshCore 1.14+" : "3 bytes: fewest mix-ups; needs repeaters on MeshCore 1.14+", -1);
       break;
     }
-    case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
+    case 26: btn_double_action = (btn_double_action + 1) & 3; save_settings(); break;
     case 45: word_row_on = !word_row_on; save_settings(); break;
     case 43: wake_button_only = !wake_button_only; person_sure(); save_settings(); break;
 #ifdef MS_BOARD_TDECK
@@ -560,6 +562,9 @@ static void st_cb(lv_event_t* e) {
 #endif
 #ifdef MS_HW_CHECK
     case 48: hwcheck_open(); return;
+#endif
+#ifdef MS_TOUCH_ON_BOARD_I2C
+    case 49: taptest_open(); return;
 #endif
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
@@ -872,6 +877,9 @@ static void st_build_cat(lv_obj_t* body, int cat) {
 #ifndef MS_BOARD_M9
       section(body, "TOUCH AND KEYS");
       row(body, 28, "Touch sensitivity");
+#ifdef MS_TOUCH_ON_BOARD_I2C
+      row(body, 49, "Touch test");
+#endif
 #ifdef MS_BOARD_TDECK
       row(body, 47, "Reverse trackball", true);
 #else
@@ -1042,8 +1050,8 @@ void refresh_settings() {
   sv(24, p->rx_boosted_gain ? "On" : "Off");
   sv(25, fem_adjustable() ? (fem_on() ? "On" : "Off") : "Fixed");
   { static const char* const HS[3] = { "1 byte", "2 bytes", "3 bytes" }; sv(29, HS[p->path_hash_mode % 3]); }
-  static const char* DBL[3] = { "Nothing", "Screen off", "Zero-hop advert" };
-  sv(26, DBL[btn_double_action % 3]);
+  static const char* DBL[4] = { "Nothing", "Screen off", "Zero-hop advert", "Turn the screen" };
+  sv(26, DBL[btn_double_action & 3]);
   sv(43, wake_button_only ? "Button only" : "Touch or button");
   sv(27, MSKbd::present() ? "Connected" : "Not found");
   sv(28, MSTouch::sensitivityName(touch()->sensitivity()));
@@ -1063,6 +1071,9 @@ void refresh_settings() {
 #endif
 #ifdef MS_HW_CHECK
   sv(48, LV_SYMBOL_RIGHT);
+#endif
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  sv(49, LV_SYMBOL_RIGHT);
 #endif
   for (int i = 0; i < ST_N; i++) fit_row(i);
   st_tile_values();

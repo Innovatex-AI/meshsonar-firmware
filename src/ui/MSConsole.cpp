@@ -129,6 +129,14 @@ static void run(char* cmd) {
                   st.period_ms ? "on" : "off", (unsigned long)st.period_ms, (unsigned long)st.samples, (unsigned long)st.events,
                   (unsigned long)st.max_queued, (unsigned long)st.coalesced, (unsigned long)st.dropped, (unsigned long)st.max_gap_ms,
                   (unsigned long)MSUI::touch()->stuckEvents());
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  } else if (strcmp(cmd, "ttest") == 0) {   // the touch test, results over USB too
+    MSUI::taptest_open(); Serial.println("OK ttest");
+  } else if (strcmp(cmd, "tfix") == 0) {    // try a correction until the next restart
+    MSUI::taptest_fix(arg);
+  } else if (strcmp(cmd, "twake") == 0) {   // twake [0|1]: start the touch controller anew after the screen slept
+    MSUI::touchWake(arg ? atoi(arg) : -1);
+#endif
 #ifdef MS_HW_CHECK
   } else if (strcmp(cmd, "hwcheck") == 0) {   // hwcheck [open]: what every part of the radio answers
     if (arg && strcmp(arg, "open") == 0) MSUI::hwcheck_open(); else MSUI::hwcheck_print();

@@ -30,6 +30,11 @@ namespace MSUI {
   void showPage(Page p);
   bool pageByName(const char* name);
   MSTouch* touch();
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  void taptest_open();                // V4-R8: crosses to press, then how far off each press landed (MSTapTest.h)
+  void taptest_fix(const char* arg);
+  void touchWake(int on);
+#endif
   MSDisplay* display();
   MSImu* imu();
   void screenshot();          // writes the current frame to Serial

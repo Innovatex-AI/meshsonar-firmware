@@ -483,12 +483,39 @@ static void saver_hide() {
   if (cur_page == P_HOME) nav_back();
 }
 
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+// V4-R8: after the screen slept, touches can land further from the finger than before (seen by others on this kit: its
+// touch controller took its zero while the panel was dark). The controller starts anew with each wake, and only with no
+// finger on the glass: a finger there would become part of the new zero. A touch that wakes the screen therefore lights
+// it when it lifts; held longer than HELD_MS the screen lights at once and the new start follows the lift.
+static const uint32_t HELD_MS = 600;
+static uint32_t wake_held = 0; static bool fresh_due = false;
+static uint8_t wake_fresh = 1;   // console "twake 0": wake as before 2.4.21, to compare on a radio
+static void touch_fresh() {
+  uint32_t t0 = millis();
+  fresh_due = false; wake_held = 0;
+  D->waitIdle();
+  D->turnOnFresh();
+  TOUCH.reset(false);
+  lv_obj_invalidate(lv_screen_active());
+  lv_obj_invalidate(lv_layer_top());
+  Serial.printf("TOUCH new start after the screen was off (%lu ms)\n", (unsigned long)(millis() - t0));
+}
+static void screen_on() {
+  if (!wake_fresh) { D->turnOn(); return; }
+  if (TOUCH.fingerDown()) { D->turnOn(); fresh_due = true; } else touch_fresh();
+}
+void touchWake(int on) { if (on >= 0) wake_fresh = on ? 1 : 0; Serial.printf("OK twake %u\n", wake_fresh); }
+#else
+static void screen_on() { D->turnOn(); }
+#endif
+
 static void wake() {
   last_activity = millis();
   if (screen_off) {
     screen_off = false;
     setCpuFrequencyMhz(240);
-    if (ss_on) saver_hide(); else D->turnOn();
+    if (ss_on) saver_hide(); else screen_on();
     lock_show();
     lv_obj_invalidate(lv_screen_active());
   }
@@ -597,6 +624,12 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     bool was_off = screen_off;
     if (!finger_down && !was_off) first_touch = false;   // a new contact
     if (was_off && ss_on && !wake_button_only && !lock_active()) { saver_light(true); was_off = false; }
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+    if (was_off && !ss_on && !wake_button_only && wake_fresh) {   // dark: it lights when the finger lifts
+      if (!wake_held) wake_held = max(millis(), 1UL);
+      if (millis() - wake_held < HELD_MS) { wake_swallow = true; finger_down = false; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return; }
+    }
+#endif
     if (!was_off || !wake_button_only) { wake(); last_person_ms = millis() | 1; }   // Button only: a brush over a dark screen or the dim clock does nothing
     // a quick second touch on Send would land on what stands there now that the keyboard is gone: it is ignored
     if (!finger_down && sent_ms && millis() - sent_ms < 600 && abs(x - touch_x) < 60 && abs(y - touch_y) < 60) wake_swallow = true;
@@ -609,6 +642,13 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     finger_down = true;
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
   } else {
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+    if (!TOUCH.fingerDown()) {
+      if (wake_held && screen_off) { wake(); last_person_ms = millis() | 1; }
+      else if (fresh_due && !screen_off) touch_fresh();
+      wake_held = 0;
+    }
+#endif
     wake_swallow = false;
     finger_down = false;
     data->point.x = x; data->point.y = y;
@@ -2713,8 +2753,14 @@ int rotation() { return rot; }
 bool rotationLocked() { return rot_locked; }
 
 // pick an orientation from gravity; flat on a table keeps the current one
+#ifdef MS_TOUCH_ON_BOARD_I2C
+bool taptest_on();
+#endif
 static void imu_poll() {
   if (!IMU.isOk() || rot_locked || calibrating || screen_off) return;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  if (taptest_on()) return;
+#endif
   uint32_t now = millis();
   if (now < imu_next) return;
   imu_next = now + 100;
@@ -2796,6 +2842,10 @@ void begin(UITask* task, MSDisplay* display) {
   // no first-boot touch calibration: the mapping is fixed (MSTouch::map)
 }
 
+#ifdef MS_TOUCH_ON_BOARD_I2C
+#include "MSTapTest.h"
+#endif
+
 // IO button (GPIO 0): tap = back (the back stack), hold 1 s = Chats. A press on a dark screen only wakes it.
 static void button_back() { nav_back(); }
 // double tap (Settings > Screen > Press the button twice): when an action is set, a single tap waits 350 ms for a second one
@@ -2803,6 +2853,9 @@ static uint32_t btn_tap_pending = 0;
 static void button_double() {
   if (btn_double_action == 1) sleep_screen(true);
   else if (btn_double_action == 2) { T->sendAdvert(); toast("Zero-hop advert", "Sent to nodes in direct range", -1); }
+#if !defined(MS_BOARD_TDECK) && !defined(MS_BOARD_M9)
+  else if (btn_double_action == 3) setRotation((rotation() + 1) % 4, true);   // a quarter turn, and it stays so
+#endif
 }
 #ifdef PIN_USER_BTN
 static void button_poll(uint32_t now) {

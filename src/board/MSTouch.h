@@ -64,6 +64,17 @@ class MSTouch {
   int _raw_id = 0;              // touch id of the last point readRaw() gave
 #endif
 public:
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  struct Tap { int16_t fx, fy, lx, ly, x0, y0, x1, y1; uint16_t reports; };   // the last press as the controller sent it: first and last report, outer limits
+private:
+  Tap _tap = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+  float _fix[6]; bool _fix_on = false;   // a correction being tried (console "tfix"), gone after a restart
+public:
+  Tap lastTap() const { return _tap; }
+  bool fingerDown() const { return _qlast.down; }
+  void setFix(const float* m) { _fix_on = false; if (m) { memcpy(_fix, m, sizeof(_fix)); _fix_on = true; } }   // x = m0*rx + m1*ry + m2, y = m3*rx + m4*ry + m5
+  bool fixOn() const { return _fix_on; }
+#endif
   struct Ev { int16_t x, y; uint8_t down; };
   struct Stats { uint32_t samples, events, dropped, coalesced, max_queued, max_gap_ms, period_ms; };
 private:

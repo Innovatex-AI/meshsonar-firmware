@@ -160,6 +160,18 @@ void MSDisplay::reinit() {
   if (_isOn) _panel->setBrightness(_brightness); else { _panel->setBrightness(0); _panel->sleep(); }
 }
 
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+void MSDisplay::turnOnFresh() {
+  if (_panel == nullptr) { begin(); return; }
+  _isOn = false;
+  reinit();
+  _panel->wakeup();
+  _panel->fillScreen(0);
+  _panel->setBrightness(_brightness);
+  _isOn = true;
+}
+#endif
+
 void MSDisplay::turnOn() {
   if (_panel == nullptr) { begin(); return; }
   _panel->wakeup();

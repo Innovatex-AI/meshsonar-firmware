@@ -29,17 +29,17 @@ void test_time() {
   ago(a, sizeof(a), NOW, NOW - 4 * 86400); TEST_ASSERT_EQUAL_STRING("4 days ago", a);
 }
 void test_all_facts() {
-  TEST_ASSERT_EQUAL_STRING("Last heard 4 min ago by OH.FRA.EASTON\nPassed on 400 packets in 24 h, 5,764 in 7 days\nNeighbors: 18\n"
+  TEST_ASSERT_EQUAL_STRING("Last heard 4 min ago by OH.FRA.EASTON\nPassed on 400 packets in 24 hours\nPassed on 5,764 packets in 7 days\nNeighbors: 18\n"
                            "Share of region traffic: 5.7%, 10th of 100\nBattery 3.90 V, 23 h ago",
     T("{\"lastHeardAt\":\"2026-12-26T23:56:00.000Z\",\"lastHeardBy\":\"OH.FRA.EASTON\",\"relayed24h\":400,\"relayed7d\":5764,\"neighbours\":18,"
       "\"strongestNeighbour\":{\"name\":\"X\",\"snrDb\":5.5},\"days\":[[\"2026-12-20\",1,2,3]],\"regionShare24h\":0.0572,\"regionRank\":10,\"regionRankOf\":100,"
       "\"batteryMv\":3897,\"batteryAt\":\"2026-12-26T00:59:00.000Z\"}").c_str());
 }
 void test_missing_values_have_no_line() {   // the answer before the server sends the share, and one with nothing known
-  TEST_ASSERT_EQUAL_STRING("Last heard 4 days ago\nPassed on 1 packet in 24 h, 55 in 7 days\nBattery: no reading",
+  TEST_ASSERT_EQUAL_STRING("Last heard 4 days ago\nPassed on 1 packet in 24 hours\nPassed on 55 packets in 7 days\nBattery: no reading",
     T("{\"lastHeardAt\":\"2026-12-22T20:51:00.000Z\",\"relayed24h\":1,\"relayed7d\":55,\"neighbours\":null,\"batteryMv\":null,\"batteryAt\":null}").c_str());
   TEST_ASSERT_EQUAL_STRING("Not heard yet\nBattery: no reading", T("{}").c_str());
-  TEST_ASSERT_EQUAL_STRING("Not heard yet\nPassed on 0 packets in 24 h\nNeighbors: none seen in 7 days\nShare of region traffic: 0%\nBattery: no reading",
+  TEST_ASSERT_EQUAL_STRING("Not heard yet\nPassed on 0 packets in 24 hours\nNeighbors: none seen in 7 days\nShare of region traffic: 0%\nBattery: no reading",
     T("{\"lastHeardAt\":null,\"relayed24h\":0,\"relayed7d\":null,\"neighbours\":0,\"regionShare24h\":0}").c_str());
 }
 void test_share() {

@@ -66,8 +66,9 @@ void text(char* out, size_t n, const Facts& f, uint32_t now) {
     if (f.by[0]) o += snprintf(out + o, n - o, " by %s", f.by);
   } else o = snprintf(out, n, "Not heard yet");
   if (f.relayed24h >= 0) {
-    number(b, sizeof(b), f.relayed24h); o += snprintf(out + o, n - o, "\nPassed on %s packet%s in 24 h", b, f.relayed24h == 1 ? "" : "s");
-    if (f.relayed7d >= 0) { number(b, sizeof(b), f.relayed7d); o += snprintf(out + o, n - o, ", %s in 7 days", b); }
+    number(b, sizeof(b), f.relayed24h); o += snprintf(out + o, n - o, "\nPassed on %s packet%s in 24 hours", b, f.relayed24h == 1 ? "" : "s");
+    // a line of its own: after the comma of "5,764" a full line would break in the middle of the number
+    if (f.relayed7d >= 0) { number(b, sizeof(b), f.relayed7d); o += snprintf(out + o, n - o, "\nPassed on %s packet%s in 7 days", b, f.relayed7d == 1 ? "" : "s"); }
   }
   if (f.neighbours == 0) o += snprintf(out + o, n - o, "\nNeighbors: none seen in 7 days");
   else if (f.neighbours > 0) o += snprintf(out + o, n - o, "\nNeighbors: %d", (int)f.neighbours);

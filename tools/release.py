@@ -82,8 +82,9 @@ BOARDS = [
                   "Roll the ball to move, click it to open, hold it for more. Touch works everywhere too.",
                   "Settings > Device > Hardware check shows what the radio found: touch, keyboard, trackball, GPS, card and radio.",
                   "On Wi-Fi the radio updates itself from Settings > Device > Updates."],
-        "pictures": [["home.png", "Lock screen"], ["write.png", "Words come up as you type"], ["nodes.png", "Repeaters and rooms"],
-                     ["tools.png", "Radio tools"], ["signs.png", "Signs the keyboard lacks"]],
+        "pictures": [["home.png", "Lock screen"], ["write.png", "Words come up as you type"], ["map.png", "Offline map and drives"],
+                     ["nodes.png", "Repeaters and rooms"], ["paths.png", "Every path a message took"], ["chats.png", "Chats"],
+                     ["tools.png", "Radio tools"], ["packets.png", "Every packet it hears"], ["signs.png", "Signs the keyboard lacks"]],
     },
     {
         "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "hidden": True,

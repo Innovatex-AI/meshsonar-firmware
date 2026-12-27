@@ -1459,6 +1459,7 @@ static void ta_changed_cb(lv_event_t* e) {
   if (k_mode == 3) { command_help(); return; }
   if (!k_trimming) compose_bytes_update();
   if (pad.active() || pad_spell || pad_key_last) pad_done();   // changed by something else: a phrase, another keyboard
+  if (k_mode == 0) pad_case_show();
   words_update();
 }
 // a tap in the text moves the cursor: to another word

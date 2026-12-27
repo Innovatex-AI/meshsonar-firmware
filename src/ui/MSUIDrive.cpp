@@ -620,21 +620,24 @@ static void live_build(lv_obj_t* pn) {
 // the collapsed row: value + key pairs from the left, keys dropped (last first) when they do not all fit
 static void dk_row_layout(int avail) {
   int wv[3], wk[3];
+  const lv_font_t* vf = &ms_font_15b;
+  auto measure = [&]() { for (int i = 0; i < 3; i++) { lv_point_t s; lv_text_get_size(&s, lv_label_get_text(dk_v[i]), vf, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); wv[i] = s.x; } };
+  measure();
   for (int i = 0; i < 3; i++) {
     lv_point_t s;
-    lv_text_get_size(&s, lv_label_get_text(dk_v[i]), &ms_font_15b, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); wv[i] = s.x;
     lv_text_get_size(&s, lv_label_get_text(dk_k[i]), &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); wk[i] = s.x;
   }
   bool key[3] = { true, true, true };
   auto total = [&]() { int t = 0; for (int i = 0; i < 3; i++) t += wv[i] + (key[i] && wk[i] ? 3 + wk[i] : 0) + (i ? 10 : 0); return t; };
   for (int d = 2; d >= 0 && total() > avail; d--) key[d] = false;
-  int x = 8, by = (28 - lh(&ms_font_15b)) / 2;
+  if (total() > avail) { vf = &ms_font_13; measure(); }   // large letters, upright: three wide values
+  int x = 8, by = (28 - lh(vf)) / 2;
   for (int i = 0; i < 3; i++) {
     int w = wv[i]; if (x + w > avail + 8) w = avail + 8 - x; if (w < 8) w = 8;
-    lv_obj_set_size(dk_v[i], w, lh(&ms_font_15b)); lv_label_set_long_mode(dk_v[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(dk_v[i], vf, 0); lv_obj_set_size(dk_v[i], w, lh(vf)); lv_label_set_long_mode(dk_v[i], LV_LABEL_LONG_CLIP);   // not DOT: it writes "..." into the text, and the next, wider value is measured from that
     lv_obj_set_pos(dk_v[i], x, by);
     x += w + 3;
-    if (key[i] && wk[i]) { lv_obj_remove_flag(dk_k[i], LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(dk_k[i], x, by + lh(&ms_font_15b) - lh(&ms_font_11) - 1); x += wk[i]; }
+    if (key[i] && wk[i]) { lv_obj_remove_flag(dk_k[i], LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(dk_k[i], x, by + lh(vf) - lh(&ms_font_11) - 1); x += wk[i]; }
     else lv_obj_add_flag(dk_k[i], LV_OBJ_FLAG_HIDDEN);
     x += 7;
   }

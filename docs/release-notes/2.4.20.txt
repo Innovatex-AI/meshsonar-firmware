@@ -1,0 +1,1 @@
+Drive: the small strip under the map shows its numbers (heard, last ping, next) instead of dots.

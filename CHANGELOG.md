@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 2.4.18: a slide is not a hold
 - Keyboard: a finger that started on a quick phrase (Test, Copy, Ack) and slid off it for half a second sent the phrase. Now only a
   touch adds it and only a hold on it sends it.
 

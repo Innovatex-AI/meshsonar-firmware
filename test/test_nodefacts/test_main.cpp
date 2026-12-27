@@ -42,6 +42,12 @@ void test_missing_values_have_no_line() {   // the answer before the server send
   TEST_ASSERT_EQUAL_STRING("Not heard yet\nPassed on 0 packets in 24 hours\nNeighbors: none seen in 7 days\nShare of region traffic: 0%\nBattery: no reading",
     T("{\"lastHeardAt\":null,\"relayed24h\":0,\"relayed7d\":null,\"neighbours\":0,\"regionShare24h\":0}").c_str());
 }
+void test_neighbors_not_seen_lately_are_left_out() {   // the same number as the website and the app
+  TEST_ASSERT_TRUE(T("{\"neighbours\":18,\"neighboursNotSeen2d\":2}").find("Neighbors: 16\n") != std::string::npos);
+  TEST_ASSERT_TRUE(T("{\"neighbours\":18,\"neighboursNotSeen2d\":null}").find("Neighbors: 18\n") != std::string::npos);
+  TEST_ASSERT_TRUE(T("{\"neighbours\":3,\"neighboursNotSeen2d\":3}").find("Neighbors: none seen in 2 days\n") != std::string::npos);
+  TEST_ASSERT_TRUE(T("{\"neighbours\":null,\"neighboursNotSeen2d\":3}").find("Neighbors") == std::string::npos);
+}
 void test_share() {
   TEST_ASSERT_TRUE(T("{\"regionShare24h\":0.0002,\"regionRank\":3,\"regionRankOf\":113}").find("under 0.1%, 3rd of 113") != std::string::npos);
   TEST_ASSERT_TRUE(T("{\"regionShare24h\":0.34,\"regionRank\":112,\"regionRankOf\":113}").find("traffic: 34%, 112th of 113") != std::string::npos);

@@ -29,6 +29,10 @@ bool parse(const char* body, const char* end, Facts& f) {
   f.relayed7d = (int32_t) MSJson::getNum(o, end, "relayed7d", -1);
   MSJson::getStr(o, end, "lastHeardBy", f.by, sizeof(f.by));
   f.neighbours = (int32_t) MSJson::getNum(o, end, "neighbours", -1);
+  f.neighbours_quiet = f.neighbours > 0 ? (int32_t) MSJson::getNum(o, end, "neighboursNotSeen2d", 0) : 0;
+  if (f.neighbours_quiet < 0) f.neighbours_quiet = 0;
+  if (f.neighbours_quiet > f.neighbours && f.neighbours > 0) f.neighbours_quiet = f.neighbours;
+  if (f.neighbours > 0) f.neighbours -= f.neighbours_quiet;
   f.share24h = (float) MSJson::getNum(o, end, "regionShare24h", -1);
   f.rank = (int32_t) MSJson::getNum(o, end, "regionRank", 0);
   f.rank_of = (int32_t) MSJson::getNum(o, end, "regionRankOf", 0);
@@ -70,7 +74,7 @@ void text(char* out, size_t n, const Facts& f, uint32_t now) {
     // a line of its own: after the comma of "5,764" a full line would break in the middle of the number
     if (f.relayed7d >= 0) { number(b, sizeof(b), f.relayed7d); o += snprintf(out + o, n - o, "\nPassed on %s packet%s in 7 days", b, f.relayed7d == 1 ? "" : "s"); }
   }
-  if (f.neighbours == 0) o += snprintf(out + o, n - o, "\nNeighbors: none seen in 7 days");
+  if (f.neighbours == 0) o += snprintf(out + o, n - o, "\nNeighbors: none seen in %d days", f.neighbours_quiet ? 2 : 7);
   else if (f.neighbours > 0) o += snprintf(out + o, n - o, "\nNeighbors: %d", (int)f.neighbours);
   if (f.share24h >= 0) {
     float p = f.share24h * 100;

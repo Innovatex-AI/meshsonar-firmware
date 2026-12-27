@@ -18,25 +18,16 @@ def get(u, want_type=None):
     bad += 0 if ok else 1
     return r
 get(base, "text/html"); get(base + "ewt/install-button.js", "javascript")
-HIDDEN = [b["slug"] for b in BOARDS if b.get("hidden")]
+TESTS = [b for b in BOARDS if b.get("test")]
 def check(ok, what):
     global bad
     print(("OK  " if ok else "BAD ") + what)
     bad += 0 if ok else 1
-# shared by link only: absent from the landing page, the sitemap, robots.txt and the menu, and never indexed
-if HIDDEN:
-    site = base[:-len("firmware/")]
-    for b in [b for b in BOARDS if b.get("hidden")]:
-        live = c.get(base + b["slug"] + "/").status_code == 200
-        if not live:
-            print("--  not published yet: " + b["slug"]); HIDDEN.remove(b["slug"])
-        for u in (base, site, site + "sitemap.xml", site + "robots.txt", site + "whats-new"):
-            check(b["slug"] not in c.get(u).text, f"{b['slug']} is not named on {u}")
-for b in ["heltec-v4-touch", "heltec-v4-r8-touch"] + HIDDEN:
+for b in ["heltec-v4-touch", "heltec-v4-r8-touch"] + [t["slug"] for t in TESTS]:
     d = base + b + "/"
     t = get(d, "text/html").text
-    if b in HIDDEN:
-        check('content="noindex,nofollow"' in t, f"{b} asks search engines to stay away")
+    if b in [x["slug"] for x in TESTS]:
+        check("noindex" not in t and "Test build: testers wanted" in t and "not run on a real" in t, f"{b} is open to all and says it is a test build")
         get(base + "safe/flash.js", "javascript"); get(base + "esptool/esptool.js", "javascript")
     get(d, "text/html"); get(base + b, "text/html")
     for ch in ("stable", "beta"):
@@ -75,7 +66,14 @@ with sync_playwright() as p:
         n_install = sum(1 for t in info["buttons"] if t.startswith("Erase and install"))
         print(("OK  " if not errs and info["defined"] and n_install >= 1 else "BAD ") + url, json.dumps(info), "console errors:", errs)
         bad += 0 if (not errs and info["defined"] and n_install >= 1) else 1
-    for b in HIDDEN:
+    # boards nobody has tried yet: named on the landing page as test builds, never with an install button there
+    pg = br.new_page(); pg.goto(base, wait_until="networkidle")
+    names = pg.eval_on_selector_all("#testlist h3", "a => a.map(e => e.textContent)")
+    links = pg.eval_on_selector_all("#testlist a", "a => a.map(e => e.href)")
+    boards = pg.eval_on_selector_all("#boards .card", "a => a.map(e => e.id)")
+    check(names == [t["name"] for t in TESTS] and links == [base + t["slug"] + "/" for t in TESTS], f"test builds on the landing page: {names}")
+    check(not set(boards) & {t["slug"] for t in TESTS}, f"install buttons on the landing page only for {boards}")
+    for b in [t["slug"] for t in TESTS]:
         pg = br.new_page(); errs = []
         pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
         pg.on("pageerror", lambda e: errs.append(str(e)))

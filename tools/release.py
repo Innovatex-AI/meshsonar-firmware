@@ -67,9 +67,9 @@ BOARDS = [
         "note": "Built for the R8's display, GPS and sound. From version 0.3.1, update once over USB.",
     },
     {
-        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "hidden": True,
+        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "test": True,
         "usb": 0x303A, "names": ["t-deck", "tdeck", "t_deck"],   # its USB vendor id, and what firmware for it calls it
-        "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck",
+        "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck", "keys": "touch, keyboard, trackball",
         "facts": ["T-Deck", "T-Deck Plus", "MeshCore v1.19.0", "Not for the T-Deck Pro, Max or V2"],
         "connect": "Slide the power switch on and plug in a USB-C data cable. Hold the trackball down, press and release the "
                    "reset button on the side, then let go of the ball: the screen stays dark. Press Connect and choose "
@@ -87,9 +87,9 @@ BOARDS = [
                      ["tools.png", "Radio tools"], ["packets.png", "Every packet it hears"], ["signs.png", "Signs the keyboard lacks"]],
     },
     {
-        "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "hidden": True,
+        "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "test": True,
         "usb": 0x1A86, "names": ["thinknode"],
-        "name": "Elecrow ThinkNode M9", "short": "ThinkNode M9",
+        "name": "Elecrow ThinkNode M9", "short": "ThinkNode M9", "keys": "keyboard",
         "facts": ["ThinkNode M9", "Both hardware versions", "MeshCore v1.19.0"],
         "connect": "Slide the power switch on and plug in a USB-C data cable. There is no button to hold, and the memory card can "
                    "stay in. Press Connect and choose \"USB Serial\" or \"CH340\" in the list.",
@@ -109,9 +109,10 @@ BOARDS = [
     },
 ]
 
-# Boards with "hidden" are shared by link only: their page (web/flasher/board.html) copies the whole radio before it
-# installs, asks search engines to stay away, and nothing on the site links to it. tools/verify_site.py checks that.
-# Remove "hidden" to list a board on /firmware/; it then gets the same page as the Heltecs.
+# Boards with "test" have not run on a real radio yet. Their page (web/flasher/board.html) says so, copies the whole radio
+# before it installs, and asks for feedback. The landing page names them in its own part, "Test builds", without an install
+# button: they are installed from their own page only. tools/verify_site.py checks that.
+# Once a board is proven, remove "test": it then gets the same page as the Heltecs.
 
 # ESP32-S3 flash map (partitions_meshsonar_16MB.csv): bootloader 0x0, table 0x8000; otadata and the app come from the table
 OFF_BOOTLOADER, OFF_PARTITIONS = 0x0, 0x8000
@@ -237,21 +238,22 @@ def write_json(p: Path, obj: dict) -> None:
 
 
 def page(template: str, base: str, only: bool, boards: list[dict], shots: list[str]) -> str:
+    tests = [] if only else [{k: b[k] for k in ("slug", "name", "short", "facts")} for b in BOARDS if b.get("test")]
     cfg = {"base": base, "only": only,
            "boards": [{k: b[k] for k in ("slug", "name", "hw", "note")} for b in boards],
-           "shots": shots}
-    out = template.replace('/*MS_CONFIG*/{"base":"./","only":false,"boards":[]}', json.dumps(cfg))
+           "tests": tests, "shots": shots}
+    out = template.replace('/*MS_CONFIG*/{"base":"./","only":false,"boards":[],"tests":[]}', json.dumps(cfg))
     out = out.replace("/*MS_EWT*/", base)
     if "/*MS_" in out:
         die("web/flasher/index.html placeholders changed; update page() in release.py")
     return out
 
 
-def hidden_page(template: str, b: dict) -> str:
-    keys = ("usb", "names", "slug", "name", "short", "facts", "connect", "missing", "start", "after", "pictures")
+def test_page(template: str, b: dict) -> str:
+    keys = ("usb", "names", "slug", "name", "short", "keys", "facts", "connect", "missing", "start", "after", "pictures")
     cfg = json.dumps({"base": "../", "board": {k: b[k] for k in keys}}).replace("</", "<\\/")
-    if template.count("/*MS_BOARD*/{}") != 1 or "noindex,nofollow" not in template:
-        die("web/flasher/board.html changed; update hidden_page() in release.py")
+    if template.count("/*MS_BOARD*/{}") != 1:
+        die("web/flasher/board.html changed; update test_page() in release.py")
     return template.replace("/*MS_BOARD*/{}", cfg)
 
 
@@ -433,13 +435,13 @@ def main() -> None:
     template = (web / "index.html").read_text()
     shots = shot_files(web)
     names = [p.name for p in shots]
-    (out_root / "index.html").write_text(page(template, "", False, [b for b in BOARDS if not b.get("hidden")], names))
+    (out_root / "index.html").write_text(page(template, "", False, [b for b in BOARDS if not b.get("test")], names))
     for b in chosen:                               # a board that is not in this release keeps its live page and files
         (out_root / b["slug"]).mkdir(parents=True, exist_ok=True)
-        own = (hidden_page((web / "board.html").read_text(), b) if b.get("hidden") else page(template, "../", True, [b], names))
+        own = (test_page((web / "board.html").read_text(), b) if b.get("test") else page(template, "../", True, [b], names))
         (out_root / b["slug"] / "index.html").write_text(own)
         pics = web / "shots" / b["slug"]
-        if b.get("hidden"):
+        if b.get("test"):
             missing = [p[0] for p in b["pictures"] if not (pics / p[0]).exists()]
             if missing:
                 die(f"{pics}: no {', '.join(missing)}")

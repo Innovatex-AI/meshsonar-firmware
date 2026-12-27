@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.20: the drive strip shows its numbers
+- Drive: the closed strip under the map showed "..." in place of its numbers (heard, last ping, next). With large letters upright the third
+  number no longer runs out of the line.
+
 ## 2.4.19: word suggestions and a T9 keypad
 - Messages: while you type a word, the words that fit it stand over the keyboard (upright under the text, sideways in the top bar).
   A touch puts the word in with a space after it, and a period, comma or question mark takes that space back. Nothing you typed

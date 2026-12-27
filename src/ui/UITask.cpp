@@ -742,6 +742,7 @@ void UITask::onACKRecv(uint32_t ack_crc) {
   for (int i = _msg_count - 1; i >= 0; i--) {
     MSMessage* m = (MSMessage*) message(i);
     if (m->kind == MK_DM_OUT && m->ack == ack_crc && m->status != MS_DELIVERED) {
+      if (!(m->flags & MSF_VIA_APP)) MSUI::textAnswered();
       m->status = MS_DELIVERED;
       m->timeout_ms = millis() - m->sent_ms;   // round trip for the bubble
       persistUpdate(*m);
@@ -799,6 +800,7 @@ bool UITask::sendAttempt(MSMessage* m) {
   if (plan == MSRetry::P_RESET_FLOOD) the_mesh.resetPathTo(*c);   // 4 tries on the stored route failed: forget it and flood
   uint32_t expected_ack = 0, est_timeout = 0;
   int rc = the_mesh.sendMessage(*c, msWireTs(m), m->attempt, m->text, expected_ack, est_timeout);
+  if (rc != MSG_SEND_FAILED) MSUI::textSent();
   m->ack = expected_ack;
   m->sent_ms = millis();
   if (rc == MSG_SEND_FAILED) { m->status = MS_FAILED; m->timeout_ms = 0; }
@@ -1164,6 +1166,7 @@ bool UITask::sendChannel(int channel_idx, const char* text) {
   utf8_copy(m->text, text, sizeof(m->text));
   m->ts = m->sender_ts = rtc_clock.getCurrentTimeUnique();
   bool ok = send_group(d, m->ts, _prefs->node_name, m->text);
+  if (ok) MSUI::textSent();
   m->status = ok ? MS_SENT_FLOOD : MS_FAILED;
   m->sent_ms = millis();
   if (MSMsgX* x = xFor(m->id)) { x->route = 1; _x_dirty_ms = millis() | 1; }

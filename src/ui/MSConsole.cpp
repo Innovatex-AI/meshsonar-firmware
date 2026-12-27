@@ -269,6 +269,8 @@ static void run(char* cmd) {
     MSBoard::secPrint();
   } else if (strcmp(cmd, "chat") == 0) {   // chat: which messages the open chat shows; chat older|newer: its buttons
     MSUI::chat_console(arg);
+  } else if (strcmp(cmd, "sendwait") == 0) {   // what waits for the answer to a text: 1 drawing, 2 flash writes, 3 both; for measuring
+    MSUI::sendWait(arg && *arg ? atoi(arg) : -1);
   } else if (strcmp(cmd, "loopreset") == 0) {
     MSBoard::loopResetStats(); Serial.println("OK");
   } else if (strcmp(cmd, "inbox") == 0) {   // inbox: messages waiting for an app; inbox test N: N test messages; inbox save

@@ -348,7 +348,7 @@ static void login_cb(lv_event_t* e) { (void)e; promptText("Room password (blank 
 static void resend_cb(lv_event_t* e) {
   uint32_t id = (uint32_t)(uintptr_t) lv_event_get_user_data(e);
   T->resend(id);
-  refresh_thread();
+  thread_refresh_soon();
 }
 
 // leaving a channel or deleting a chat: hold to confirm (it used to ask to type "leave" / "delete")
@@ -557,7 +557,7 @@ static void menu_btn(lv_event_t* e) {
   } else if (act == 1) {
     compose_open_with(t_name, msg_shown(m));
   } else if (act == 2) {
-    T->resend(m->id); refresh_thread();
+    T->resend(m->id); thread_refresh_soon();
   } else if (act == 4) {
     del_id = m->id;
     bool flying = (m->kind == MK_DM_OUT) && (m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT);

@@ -61,6 +61,7 @@
 // Drawing INTO these formats is not needed: the screen and its snapshots are RGB565, layers are ARGB8888. Pictures IN
 // them still show (the QR code is a 1-bit picture).
 #define LV_DRAW_SW_SUPPORT_RGB888 0
+#define LV_DRAW_SW_SUPPORT_XRGB8888 0   // off with RGB888: its code calls the RGB888 functions
 #define LV_DRAW_SW_SUPPORT_RGB565A8 0
 #define LV_DRAW_SW_SUPPORT_L8 0
 #define LV_DRAW_SW_SUPPORT_AL88 0

@@ -11,6 +11,12 @@
 
 using namespace MSGuardCore;
 
+#if MS_BOARD_M9
+#define GUARD_OK "OK"      // the key's name on the radio
+#else
+#define GUARD_OK "Enter"
+#endif
+
 namespace MSGuard {
 
 static const char ID_FILE[] = "/identity/_main.id";
@@ -43,7 +49,7 @@ static int ask(const char* title, const char* const* lines, const char* w0, cons
   draw(title, lines, typed);
   uint32_t said = 0;
   for (;;) {
-    if (!said || millis() - said > 10000) { said = millis() | 1; Serial.printf("GUARD waiting: %s. Type %s%s%s and Enter\n", title, w0, w1 ? " or " : "", w1 ? w1 : ""); }
+    if (!said || millis() - said > 10000) { said = millis() | 1; Serial.printf("GUARD waiting: %s. Type %s%s%s and " GUARD_OK "\n", title, w0, w1 ? " or " : "", w1 ? w1 : ""); }
     int c = Serial.available() ? Serial.read() : msGuardKey();
     if (c <= 0) { delay(15); continue; }
     if (c == '\n') c = 0x0D;
@@ -120,7 +126,7 @@ static void storage_step() {
   if (s == STORE_STOP) {
     static const char* const L[] = { "MeshSonar can't read the data on this radio.", "Nothing was changed.", "",
                                      "To keep it, switch the radio off and put your", "backup back with the install page.", "",
-                                     "To start fresh, type ERASE and press Enter.", nullptr };
+                                     "To start fresh, type ERASE and press " GUARD_OK ".", nullptr };
     ask("Data from other firmware", L, "ERASE");
     note("Storage: erased by the owner");
   } else note("Storage: new, prepared");
@@ -185,7 +191,7 @@ void run() {
     }
     case ID_ASK_NEW: {
       static const char* const L[] = { "This radio has contacts or settings, but the key", "that makes it yours is missing.", "",
-                                       "Switch it off to keep everything as it is, or", "type NEW and press Enter for a new key. Your", "contacts will see a new radio.", nullptr };
+                                       "Switch it off to keep everything as it is, or", "type NEW and press " GUARD_OK " for a new key. Your", "contacts will see a new radio.", nullptr };
       ask("Key not found", L, "NEW");
       note("Identity: new, chosen by the owner");
       break;

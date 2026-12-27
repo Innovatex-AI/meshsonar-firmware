@@ -66,7 +66,29 @@ BOARDS = [
         "hw": "Heltec WiFi LoRa 32 V4-R8 (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM) in the Expansion Kit V2 (2.8\" touch, microSD, GNSS, buzzer).",
         "note": "Built for the R8's display, GPS and sound. From version 0.3.1, update once over USB.",
     },
+    {
+        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "hidden": True,
+        "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck",
+        "facts": ["T-Deck", "T-Deck Plus", "MeshCore v1.19.0", "Not for the T-Deck Pro, Max or V2"],
+        "connect": "Slide the power switch on and plug in a USB-C data cable. Hold the trackball down, press and release the "
+                   "reset button on the side, then let go of the ball: the screen stays dark. Press Connect and choose "
+                   "\"USB JTAG/serial debug unit\" in the list.",
+        "missing": "Hold the trackball down, press and release reset, let go of the ball, and press the button again. "
+                   "If the radio is not in the list, use another cable: some only charge.",
+        "start": "Press the reset button on the side to start it.",
+        "after": ["Pair your phone over Bluetooth. The PIN is 000000 until you change it in Settings > Phone and Wi-Fi. If the "
+                  "phone knew this radio before, forget it in the phone's Bluetooth settings first.",
+                  "Roll the ball to move, click it to open, hold it for more. Touch works everywhere too.",
+                  "Settings > Device > Hardware check shows what the radio found: touch, keyboard, trackball, GPS, card and radio.",
+                  "On Wi-Fi the radio updates itself from Settings > Device > Updates."],
+        "pictures": [["home.png", "Lock screen"], ["write.png", "Words come up as you type"], ["nodes.png", "Repeaters and rooms"],
+                     ["tools.png", "Radio tools"], ["signs.png", "Signs the keyboard lacks"]],
+    },
 ]
+
+# Boards with "hidden" are shared by link only: their page (web/flasher/board.html) copies the whole radio before it
+# installs, asks search engines to stay away, and nothing on the site links to it. tools/verify_site.py checks that.
+# Remove "hidden" to list a board on /firmware/; it then gets the same page as the Heltecs.
 
 # ESP32-S3 flash map (partitions_meshsonar_16MB.csv): bootloader 0x0, table 0x8000; otadata and the app come from the table
 OFF_BOOTLOADER, OFF_PARTITIONS = 0x0, 0x8000
@@ -200,6 +222,14 @@ def page(template: str, base: str, only: bool, boards: list[dict], shots: list[s
     if "/*MS_" in out:
         die("web/flasher/index.html placeholders changed; update page() in release.py")
     return out
+
+
+def hidden_page(template: str, b: dict) -> str:
+    keys = ("slug", "name", "short", "facts", "connect", "missing", "start", "after", "pictures")
+    cfg = json.dumps({"base": "../", "board": {k: b[k] for k in keys}}).replace("</", "<\\/")
+    if template.count("/*MS_BOARD*/{}") != 1 or "noindex,nofollow" not in template:
+        die("web/flasher/board.html changed; update hidden_page() in release.py")
+    return template.replace("/*MS_BOARD*/{}", cfg)
 
 
 def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Path, released: str) -> None:
@@ -379,16 +409,25 @@ def main() -> None:
     template = (web / "index.html").read_text()
     shots = shot_files(web)
     names = [p.name for p in shots]
-    (out_root / "index.html").write_text(page(template, "", False, BOARDS, names))
+    (out_root / "index.html").write_text(page(template, "", False, [b for b in BOARDS if not b.get("hidden")], names))
     for b in chosen:                               # a board that is not in this release keeps its live page and files
         (out_root / b["slug"]).mkdir(parents=True, exist_ok=True)
-        (out_root / b["slug"] / "index.html").write_text(page(template, "../", True, [b], names))
+        own = (hidden_page((web / "board.html").read_text(), b) if b.get("hidden") else page(template, "../", True, [b], names))
+        (out_root / b["slug"] / "index.html").write_text(own)
+        pics = web / "shots" / b["slug"]
+        if b.get("hidden"):
+            missing = [p[0] for p in b["pictures"] if not (pics / p[0]).exists()]
+            if missing:
+                die(f"{pics}: no {', '.join(missing)}")
+            shutil.copytree(pics, out_root / b["slug"] / "shots", dirs_exist_ok=True)
         stale = out_root / b["slug"] / "ewt"      # the first release kept a copy per board
         if stale.exists():
             shutil.rmtree(stale)
-    if (out_root / "ewt").exists():
-        shutil.rmtree(out_root / "ewt")
-    shutil.copytree(web / "ewt", out_root / "ewt")
+    tools = ["ewt", "esptool", "safe"]             # served once for all boards
+    for t in tools:
+        if (out_root / t).exists():
+            shutil.rmtree(out_root / t)
+        shutil.copytree(web / t, out_root / t)
     if (out_root / "shots").exists():
         shutil.rmtree(out_root / "shots")
     if shots:
@@ -410,7 +449,7 @@ def main() -> None:
                 if src == out_root and item.name == "maps":
                     continue                        # map packs live on the server, not in the site repo (Andy, Nov 29 2026)
                 if item.is_dir():
-                    if item.name in ("ewt", "shots") or re.match(r"^\d+\.\d+\.\d+", item.name):
+                    if item.name in ("ewt", "esptool", "safe", "shots") or re.match(r"^\d+\.\d+\.\d+", item.name):
                         if d.exists():
                             shutil.rmtree(d)        # the current copy of ewt/ or of this version folder
                         shutil.copytree(item, d)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.20: numbers and names are no longer cut off
+- Drive: the closed strip under the map showed "..." in place of its numbers (heard, last ping, next). With large letters upright the third
+  number no longer runs out of the line.
+- Drive, open strip: "repeaters" is whole upright and in Large text (it was "repeat..."), and so are the numbers over the words.
+- Drive, map: in Large text sideways the town name no longer lies on the map's scale; it is left out while the strip is open there.
+- Drive, Repeaters: a long name takes its room from the signal bar beside it, and gets smaller letters before it is cut.
+- Chats: upright, the line under a name shows the whole SNR ("SNR 8.2", it was "direct · SNR ..."). The route still stands with every
+  message, and in the bar when the radio lies sideways.
+
 ## 2.4.19: word suggestions and a T9 keypad
 - Messages: while you type a word, the words that fit it stand over the keyboard (upright under the text, sideways in the top bar).
   A touch puts the word in with a space after it, and a period, comma or question mark takes that space back. Nothing you typed

@@ -65,6 +65,8 @@ static volatile uint32_t inj_until = 0;
 static int inj_x2 = -1, inj_y2 = -1; static uint32_t inj_start = 0, inj_len = 1;
 static bool touch_log = false;
 static bool finger_down = false;
+static uint32_t sent_ms = 0;           // a message went out by a touch on Send at that time (0: a while ago)
+static int touch_x = 0, touch_y = 0;   // where the last touch that counted landed
 static uint32_t last_touch_ms = 0;
 static uint32_t last_person_ms = 0;   // last touch, key or button press that did something (MSPresence.h)
 
@@ -448,19 +450,14 @@ bool saver_dim() { return ss_on; }
 // a touch on the dimmed lock screen lights it and counts as a touch there (a tile opens, beside the tiles: back)
 static bool first_touch = false;
 // A pocket lights the screen by touch and goes on touching. Until something shows that a person is there (the button, a
-// key, four letters typed at a person's pace, or one message or drive confirmed), the first Send and Start drive ask for
-// a second touch within 4 s. Asleep again, it starts over. The lock screen's own Start and Stop always ask.
+// key, four letters typed at a person's pace, a message sent or a drive confirmed), Start drive asks for a second touch
+// within 4 s. Asleep again, it starts over. The lock screen's own Start and Stop always ask. Send never asks: one touch
+// sends (Andy, 2026-12-27).
 static bool person = true; static uint32_t drive_ask = 0;
 static void person_typing() {
   static uint32_t last = 0; static int n = 0; uint32_t now = millis();
   n = now - last < 1000 ? n + 1 : 0; last = now;
   if (n >= 3) person = true;
-}
-bool send_confirm(uint32_t what, const char* touch) {   // what: the button or contact touched, so that the second touch is on the same one
-  static uint32_t until = 0, on = 0;
-  if (person || (until && (int32_t)(until - millis()) > 0 && on == what)) { until = 0; person = true; return true; }
-  until = (millis() + 4000) | 1; on = what; toast("Send it?", touch, -1);
-  return false;
 }
 bool drive_asking() { if (drive_ask && (int32_t)(drive_ask - millis()) <= 0) drive_ask = 0; return drive_ask; }
 bool drive_confirm(bool always) {
@@ -583,11 +580,14 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     if (!finger_down && !was_off) first_touch = false;   // a new contact
     if (was_off && ss_on && !wake_button_only && !lock_active()) { saver_light(true); was_off = false; }
     if (!was_off || !wake_button_only) { wake(); last_person_ms = millis() | 1; }   // Button only: a brush over a dark screen or the dim clock does nothing
+    // a quick second touch on Send would land on what stands there now that the keyboard is gone: it is ignored
+    if (!finger_down && sent_ms && millis() - sent_ms < 600 && abs(x - touch_x) < 60 && abs(y - touch_y) < 60) wake_swallow = true;
     // a tap on a dark screen only wakes it: the whole contact is ignored, not only its first read (before, a finger
     // held past one read pressed whatever was under it once the screen lit)
     if (was_off) wake_swallow = true;
     if (was_off && wake_button_only && ss_on) home_wake_hint();
     if (wake_swallow) { finger_down = false; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return; }
+    if (!finger_down) { touch_x = x; touch_y = y; }
     finger_down = true;
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
   } else {
@@ -1376,6 +1376,7 @@ static void word_cb(lv_event_t* e) {
 static void pad_press(const char* key) {
   using MSPredict::Keypad;
   bool typed = key[0] && key[1] == '\n';               // "2\nabc": a digit key
+  person_typing();
   int at = (int)lv_textarea_get_cursor_pos(k_ta);
   if ((pad.active() || pad_spell || pad_key_last) && at != pad_end) pad_done();
   bool held = millis() - kb_down_ms >= PAD_HOLD_MS && !pad.active() && !pad_spell;
@@ -1481,7 +1482,6 @@ static void compose_send() {
     if (k_done) k_done(buf);
     return;
   }
-  if (txt && *txt && !send_confirm(1, "Touch Send again")) return;
   if (txt && *txt && !thread_send_text(txt)) {
     // refused at once (the contact or channel is gone, or the radio's queue is full): keep the text, say so
     toast("Not sent", "Your radio could not take it. The text is kept: try Send again.", -1);
@@ -1489,6 +1489,8 @@ static void compose_send() {
     return;
   }
   lv_textarea_set_text(k_ta, "");
+  person = true;
+  sent_ms = max(millis(), 1UL);
   compose_close();
   lv_refr_now(disp);        // the keyboard goes at once; the text shows when the radio has had its turn
   thread_refresh_soon();
@@ -2464,7 +2466,7 @@ static const uint32_t SEND_WAIT_MS = 2500;       // the longest the screen waits
 static uint32_t rf_text_ms = 0, rf_sending_ms = 0, rf_listen_ms = 0, rf_pass_ms = 0, rf_longest = 0, rf_wrote = 0;
 static uint8_t rf_mode = 3;                      // console "sendwait N", for measuring: 1 = drawing waits, 2 = the flash waits
 static void rf_hold(uint32_t ms) { if (rf_mode & 2) MSFs::hold(ms); }
-void textSent() { rf_text_ms = rf_pass_ms = millis() | 1; rf_listen_ms = rf_longest = 0; rf_wrote = MSFs::wroteMs(); rf_hold(1500); }
+void textSent() { rf_text_ms = rf_pass_ms = max(millis(), 1UL); rf_listen_ms = rf_longest = 0; rf_wrote = MSFs::wroteMs(); rf_hold(1500); }
 static void text_line(const char* how) {
   uint32_t now = millis();
   Serial.printf("SEND %s %lu ms after the text (radio listening since %lu ms); longest pass %lu ms, flash %lu ms, wait %u\n", how, (unsigned long)(now - rf_text_ms),
@@ -2474,21 +2476,24 @@ static void text_line(const char* how) {
 void textAnswered() { if (rf_text_ms) text_line("answered"); }
 void sendWait(int mode) { if (mode >= 0) rf_mode = mode & 3; Serial.printf("OK sendwait %u\n", rf_mode); }
 static bool radio_first() {
-  uint32_t now = millis();
+  uint32_t now = max(millis(), 1UL);   // never 0, and never ahead of the clock: the differences below are unsigned
+  if (sent_ms && now - sent_ms > 3000) sent_ms = 0;
   if (rf_text_ms) { if (now - rf_pass_ms > rf_longest) rf_longest = now - rf_pass_ms; rf_pass_ms = now; }
   if (!radio_driver.isInRecvMode()) {
-    if (!rf_sending_ms) rf_sending_ms = now | 1;
+    if (!rf_sending_ms) rf_sending_ms = now;
     if (now - rf_sending_ms >= SEND_WAIT_MS) return false;
     rf_hold(400);
+    if (sent_ms && rf_text_ms) sent_ms = now;   // touches are read after the wait
     return rf_mode & 1;
   }
-  if (rf_sending_ms) { if (rf_text_ms) rf_listen_ms = now | 1; rf_sending_ms = 0; }   // of the newest packet: another one of ours may go first
+  if (rf_sending_ms) { if (rf_text_ms) rf_listen_ms = now; rf_sending_ms = 0; }   // of the newest packet: another one of ours may go first
   if (!rf_text_ms) return false;
   uint32_t due = 500 + 2 * radio_driver.getEstAirtimeFor(12);   // the answer: 0.2 s of delay, a short packet, some slack
   if (due > 1500) due = 1500;
   if (now - rf_text_ms >= 6000 || (rf_listen_ms && now - rf_listen_ms >= due)) { text_line("no answer"); return false; }
   if (!rf_listen_ms) return false;               // not on the air yet (on a busy channel MeshCore waits up to 4 s)
   rf_hold(400);
+  if (sent_ms) sent_ms = now;
   return rf_mode & 1;
 }
 static bool thread_due = false;

@@ -330,7 +330,6 @@ void home_wake_hint();            // lights "Press the button to wake" for a mom
 extern bool lock_list, lock_text;   // lock screen as rows / with message text
 void lock_changed();              // after changing them: saved and drawn again
 bool home_shows(int kind, const uint8_t* key);   // that chat has an item on the lock screen now
-bool send_confirm(uint32_t what, const char* touch);   // the same for sending; asks by itself with that line
 void person_sure();
 bool touch_waits();               // Button only, and the button was not pressed yet
 bool drive_confirm(bool always);   // may this touch start the drive now, or is it the first of two

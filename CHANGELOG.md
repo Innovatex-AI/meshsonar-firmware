@@ -10,6 +10,7 @@
 - Settings > Messages, sounds: Word suggestions, on or off.
 - Send sends with one touch, always. After a touch lit the screen the first Send used to ask for a second one, on T9 nearly every time.
   Sharing a contact no longer asks either.
+- Full keyboard: from the second message on, the second letter could come out as a capital too ("TIme"). One capital, then small letters.
 - A text typed on the radio in a long chat arrived but often showed "Not delivered": the radio was busy drawing the chat or writing to
   its flash when the answer came back. Now both wait until the answer is here, or was due, about half a second.
 - The radio's own web pages are orange on dark like the rest of MeshSonar.

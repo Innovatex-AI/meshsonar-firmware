@@ -33,7 +33,7 @@ A key on a dark screen only lights it. "Delete" and other hold-to-confirm questi
 ## Install page
 `/firmware/thinknode-m9/`, shared by link only (docs/UPDATES.md). Its texts and pictures are the `m9` row in `tools/release.py`; the
 pictures come from the simulator (`web/flasher/shots/thinknode-m9`). The radio is reached through its CH340K chip: 921600 baud, 115200
-after two faults, and a restart over RTS at the end. Test with `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9 ch340`.
+after two faults, and a restart over RTS at the end. Test with `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9`.
 
 ## First checks on a radio
 Start and screen, a message each way, every key, GPS on both versions, battery percent, buzzer, sleep and wake, a channel scan

@@ -83,18 +83,20 @@ robots.txt and What's new do not name it, and it asks search engines to stay awa
 
 The page (`web/flasher/safe/flash.js`, on `esptool/esptool.js`) goes in fixed steps, and each opens the next:
 1. The owner exports contacts, channels and key from their own app.
-2. Connect: the chip must be an ESP32-S3 with 16 MB. The partition table at 0x8000 says whether storage sits where ours does. A radio that
+2. Connect: the USB chip must be this board's, the chip an ESP32-S3 with 16 MB and 8 MB of memory (a Heltec V4 has 2). A V4-R8 has the
+   same parts; the page refuses it after the copy, by the names in its firmware. The partition table at 0x8000 says whether storage sits where ours does. A radio that
    starts several programs from a menu is refused.
 3. Copy all 16 MB, in 1 MB pieces. The chip sends an MD5 with every piece; a piece that differs, or a pulled cable, is read again. The
    file is saved on the owner's computer, read back and compared. It holds the private key and is never uploaded.
-4. Install the keep-data parts (`stable-update.json`), each compared by MD5. Storage that holds no MeshCore data needs a second yes.
+4. Install the keep-data parts (`stable-update.json`), each compared by MD5. Storage that holds no MeshCore data needs a second yes. If the
+   power goes in the middle, the same radio can be connected again and goes on here with the copy made before.
 "Put my old firmware back" writes such a file over the whole flash.
 
 A board can have its own release notes, on its page and on the radio: `docs/release-notes/<version>-<slug>.txt`.
 
 Test: `python3 tools/release.py --channel stable --boards tdeck --no-build --map-dir '' --dist /tmp/dist`, then
 `node tools/test_safe_page.js /tmp/dist` (needs Playwright). It runs the page against a made-up ESP32-S3 that speaks the real protocol.
-For a board with a serial chip (ThinkNode M9): `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9 ch340`.
+For a board with a serial chip (ThinkNode M9): `node tools/test_safe_page.js /tmp/dist /tmp/pictures thinknode-m9`.
 To open a board to everyone, remove `"hidden"` and release again.
 
 ## Per-board feed and marker (Nov 28 2026, main 290ce91)

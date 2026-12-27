@@ -68,6 +68,7 @@ BOARDS = [
     },
     {
         "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "hidden": True,
+        "usb": 0x303A, "names": ["t-deck", "tdeck", "t_deck"],   # its USB vendor id, and what firmware for it calls it
         "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck",
         "facts": ["T-Deck", "T-Deck Plus", "MeshCore v1.19.0", "Not for the T-Deck Pro, Max or V2"],
         "connect": "Slide the power switch on and plug in a USB-C data cable. Hold the trackball down, press and release the "
@@ -86,6 +87,7 @@ BOARDS = [
     },
     {
         "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "hidden": True,
+        "usb": 0x1A86, "names": ["thinknode"],
         "name": "Elecrow ThinkNode M9", "short": "ThinkNode M9",
         "facts": ["ThinkNode M9", "Both hardware versions", "MeshCore v1.19.0"],
         "connect": "Slide the power switch on and plug in a USB-C data cable. There is no button to hold, and the memory card can "
@@ -245,7 +247,7 @@ def page(template: str, base: str, only: bool, boards: list[dict], shots: list[s
 
 
 def hidden_page(template: str, b: dict) -> str:
-    keys = ("slug", "name", "short", "facts", "connect", "missing", "start", "after", "pictures")
+    keys = ("usb", "names", "slug", "name", "short", "facts", "connect", "missing", "start", "after", "pictures")
     cfg = json.dumps({"base": "../", "board": {k: b[k] for k in keys}}).replace("</", "<\\/")
     if template.count("/*MS_BOARD*/{}") != 1 or "noindex,nofollow" not in template:
         die("web/flasher/board.html changed; update hidden_page() in release.py")

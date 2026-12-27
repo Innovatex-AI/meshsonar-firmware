@@ -1,9 +1,5 @@
 # Changelog
 
-## 2.4.20: the drive strip shows its numbers
-- Drive: the closed strip under the map showed "..." in place of its numbers (heard, last ping, next). With large letters upright the third
-  number no longer runs out of the line.
-
 ## LilyGo T-Deck and T-Deck Plus, first version (2.4.20)
 - One download for both. Touch, keyboard, trackball, speaker and GPS (Plus) work together; the ball reaches every button.
 - Your identity, contacts and channels stay when the radio ran MeshCore. Storage the radio can't read is never erased without your word.
@@ -16,6 +12,10 @@
   what a long press opens on a touch screen. Letters start a message in a chat. On the map the arrows move the map.
 - The word suggestions of 2.4.19 stand over the text: Down goes to them, OK takes one.
 - Nothing changes for the Heltec V4 and V4-R8.
+
+## 2.4.20: the drive strip shows its numbers
+- Drive: the closed strip under the map showed "..." in place of its numbers (heard, last ping, next). With large letters upright the third
+  number no longer runs out of the line.
 
 ## 2.4.19: word suggestions and a T9 keypad
 - Messages: while you type a word, the words that fit it stand over the keyboard (upright under the text, sideways in the top bar).

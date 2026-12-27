@@ -2,11 +2,12 @@
 // speaks the real USB protocol: 16 MB of flash, dropped bytes, a cable pulled out, every storage layout.
 //
 //   python3 tools/release.py --channel stable --boards tdeck --no-build --map-dir '' --dist /tmp/dist
-//   node tools/test_safe_page.js /tmp/dist [picture folder] [board slug] [ch340]
-// With ch340 the radio has a serial chip in between (ThinkNode M9): closing the port does not reset it, and only RTS without
+//   node tools/test_safe_page.js /tmp/dist [picture folder] [board slug]
+// A board whose page names a CH340 has a serial chip in between (ThinkNode M9): closing the port does not reset it, and only RTS without
 // DTR does; the page then changes to 921600 baud.
 const http = require('http'), fs = require('fs'), path = require('path'), { chromium } = require('playwright');
-const root = process.argv[2], pics = process.argv[3], slug = process.argv[4] || 'lilygo-tdeck', serial = process.argv[5] === 'ch340';
+const root = process.argv[2], pics = process.argv[3], slug = process.argv[4] || 'lilygo-tdeck';
+let serial = false;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((q, r) => {
   let f = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname));
@@ -39,10 +40,10 @@ function fakeRadio(serial) {
   }
   const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
   const le = (...w) => { const d = new DataView(new ArrayBuffer(w.length * 4)); w.forEach((x, i) => d.setUint32(i * 4, x >>> 0, true)); return new Uint8Array(d.buffer); };
-  const sim = window.sim = { flash: new Uint8Array(0x1000000).fill(0xff), chipId: 9, flashId: 0x1840ef, fault: {}, writes: 0, erased: [], resets: 0, opens: 0 };
+  const sim = window.sim = { flash: new Uint8Array(0x1000000).fill(0xff), chipId: 9, flashId: 0x1840ef, psram: 1, usb: window.simUsb, fault: {}, writes: 0, erased: [], resets: 0, opens: 0 };
   class Port extends EventTarget {
     constructor() { super(); this.connected = true; }
-    getInfo() { return serial ? { usbVendorId: 0x1a86, usbProductId: 0x7523 } : { usbVendorId: 0x303a, usbProductId: 0x1001 }; }
+    getInfo() { return { usbVendorId: sim.usb, usbProductId: 0x1001 }; }
     async open(o) {
       if (this.readable) throw new DOMException('open', 'InvalidStateError');
       sim.opens++; this.frame = []; this.esc = false; this.wait = null;
@@ -87,7 +88,7 @@ function fakeRadio(serial) {
       if (op === 0x14) { const s = new Uint8Array(20); s.set(le(sim.chipId, 0), 12); return this.reply(op, 0, s); }
       if (op === 0x0a) {
         const a = u32(d, 0); let v = this.regs[a] || 0;
-        if (a === 0x60007044) v = 0x4d3c2b1a; else if (a === 0x60007048) v = 0x7cdf;
+        if (a === 0x60007044) v = 0x4d3c2b1a; else if (a === 0x60007048) v = 0x7cdf; else if (a === 0x60007054) v = sim.psram << 3;
         else if (a === 0x60002058) v = sim.flashId; else if (a === 0x60002000) v = 0; else if (a === 0x3fcef14c) v = 4;
         return this.reply(op, v);
       }
@@ -103,7 +104,7 @@ function fakeRadio(serial) {
         this.z.got.push(d.slice(16, 16 + u32(d, 0)));
         if (this.z.got.length === this.z.blocks) {
           const raw = new Uint8Array(await new Response(new Blob(this.z.got).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-          if (sim.fault.pullWrite) { sim.fault.pullWrite = 0; sim.flash.set(raw.subarray(0, 4096), this.z.at); return this.drop(); }
+          if (sim.fault.pullWrite) { sim.fault.pullWrite--; sim.flash.set(raw.subarray(0, 4096), this.z.at); return this.drop(); }
           if (sim.fault.badWrite) { sim.fault.badWrite = 0; raw[100] ^= 4; }
           sim.flash.set(raw, this.z.at); sim.writes++;
         }
@@ -131,6 +132,7 @@ function fakeRadio(serial) {
     f.fill(0x5a, 0x9000, 0x9100);
     if (kind === 'meshcore') { text(0xc90100, '/identity/_main.id'); text(0xc92000, '/contacts3'); f.fill(0xc0, 0xc93000, 0xc94000); f.fill(0xdb, 0xca0000, 0xca0800); }
     if (kind === 'nvskey') { text(0x9200, 'mc_id'); text(0xc90100, '/contacts3'); }
+    if (kind === 'heltec') text(0x20000, 'Heltec V4 R8 TFT');
     if (kind === 'little') text(0xc90008, 'littlefs');
     if (kind === 'other') text(0x410100, '/contacts3');
     sim.before = f.slice(); sim.writes = 0; sim.erased = []; sim.fault = {}; sim.file = null;
@@ -143,6 +145,8 @@ function fakeRadio(serial) {
   const url = `http://127.0.0.1:${server.address().port}/firmware/${slug}/`;
   const br = await chromium.launch(), errs = []; let failed = 0;
   const ok = (c, t) => { console.log((c ? 'PASS  ' : 'FAIL  ') + t); if (!c) failed++; };
+  const usb = +/"usb": (\d+)/.exec(fs.readFileSync(path.join(root, 'firmware', slug, 'index.html'), 'utf8'))[1];
+  serial = usb === 0x1a86;
   const parts = JSON.parse(fs.readFileSync(path.join(root, 'firmware', slug, 'stable-update.json'))).builds[0].parts
     .map((p) => ({ at: p.offset, b64: fs.readFileSync(path.join(root, 'firmware', slug, p.path)).toString('base64') }));
   // Every story has its own page and its own radio, so they run side by side.
@@ -150,6 +154,8 @@ function fakeRadio(serial) {
     const pg = await br.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
     pg.on('pageerror', (e) => errs.push(String(e)));
     pg.on('console', (m) => { if (m.type() === 'error' && !/fonts|404/.test(m.text())) errs.push(m.text()); });
+    pg.on('crash', () => { console.log('FAIL  the page crashed'); process.exit(1); });
+    await pg.addInitScript((u) => { window.simUsb = u; }, usb);
     await pg.addInitScript(fakeRadio, serial);
     const open = async (kind, set) => { await pg.goto(url, { waitUntil: 'networkidle' }); await pg.evaluate(([k, s]) => { sim.make(k); Object.assign(sim, s || {}); }, [kind, set]); };
     const on = (s) => pg.isEnabled(s), txt = (s) => pg.innerText(s);
@@ -170,6 +176,8 @@ function fakeRadio(serial) {
     await pg.check('#yes'); await press('#go-install', '#say-install', 'is installed');
     ok(await installed() && await pg.evaluate((n) => sim.erased.length === n && sim.flash.subarray(0xc90000, 0xff0000).every((x) => x === 0xff), erased), kind + ': installed, old storage cleared');
   });
+  process.exitCode = 1;   // until every story has ended
+  br.on('disconnected', () => { console.log('the browser is gone'); process.exit(1); });
   await Promise.all([
     story(async ({ pg, open, on, txt, press, shot, connect, installed, kept }) => {
       await open('meshcore');
@@ -223,13 +231,30 @@ function fakeRadio(serial) {
       ok(!(await on('#go-copy')) && !(await on('#go-install')), 'several programs on the radio: ' + t);
       await open('meshcore', { flashId: 0x1740ef }); t = await connect('storage, a'); ok(!(await on('#go-copy')), '8 MB radio: ' + t);
       await open('meshcore', { chipId: 5 }); t = await connect('chip is|did not answer'); ok(!(await on('#go-copy')), 'another chip: ' + t);
+      await open('meshcore', { psram: 2 }); t = await connect('2 MB of memory'); ok(!(await on('#go-copy')), 'a Heltec V4: ' + t);
+      await open('meshcore', { usb: 0x10c4 }); t = await connect('another USB chip'); ok(!(await on('#go-copy')), 'another USB chip: ' + t);
       await open('meshcore', { none: true }); t = await connect('No radio'); ok(true, t);
 
       await pg.setViewportSize({ width: 390, height: 844 }); await open('meshcore'); await shot('7-phone');
       ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
     }),
+    story(async ({ pg, open, on, press, connect }) => {   // the same memory as ours: only its firmware tells
+      await open('heltec'); await connect('found');
+      const t = await press('#go-copy', '#say-copy', 'Heltec|Saved as');
+      ok(/for a Heltec V4/.test(t) && !(await on('#go-install')) && !(await on('#go-copy')) && await pg.evaluate(() => sim.writes === 0), 'a Heltec V4-R8: ' + t);
+    }),
+    story(async ({ pg, open, on, txt, press, connect, installed, kept }) => {   // the power goes, and stays off, in the middle
+      await open('meshcore'); await connect('found'); await press('#go-copy', '#say-copy', 'Saved as');
+      await pg.evaluate(() => { sim.fault = { pullWrite: 4 }; });
+      let t = await press('#go-install', '#say-install', 'is installed|stopped');
+      ok(/stopped before the end/.test(t) && !(await installed()), 'power cut while installing: ' + t);
+      t = await press('#go-connect', '#say-connect', 'The same radio|another radio|did not answer');
+      ok(/The same radio/.test(t) && await on('#go-install'), 'connected again: ' + t);
+      t = await press('#go-install', '#say-install', 'is installed');
+      ok(await installed() && await kept(0x9000, 0xe000) && await kept(0xc90000, 0xff0000), 'the second try finishes it, storage untouched: ' + t);
+    }),
   ]);
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   console.log(failed ? failed + ' FAILED' : 'all passed');
-  await br.close(); server.close(); process.exit(failed ? 1 : 0);
+  br.removeAllListeners('disconnected'); await br.close(); server.close(); process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

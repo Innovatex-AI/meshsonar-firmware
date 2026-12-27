@@ -1391,8 +1391,8 @@ static void pad_press(const char* key) {
     k_space_at = -1;
   } else if (typed && key[0] >= '2' && key[0] <= '9') {
     if (!pad.active()) pad.setCase(pad_case);
-    int old = (int)strlen(pad.text());
-    if (pad.press(key[0]) && !word_swap(old, pad.text(), false)) pad.back();
+    int old = (int)strlen(pad.text()), was = pad.picked();
+    if (pad.press(key[0]) && !word_swap(old, pad.text(), false)) { pad.back(); pad.choose(was); }   // the field still holds that word
     k_space_at = -1;
   } else if (key[0] == '1' && typed) {
     static const char P[] = ".,?!'-:1";

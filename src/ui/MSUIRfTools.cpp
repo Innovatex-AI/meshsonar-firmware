@@ -284,7 +284,7 @@ static void hm_refresh() {
   int sf = T->prefs()->sf;
   uint32_t ds = T->discoveryStartedMs();
   if (run) snprintf(b, sizeof(b), "Asking repeaters in direct range... %lu s", (unsigned long)((HM_LISTEN_MS - (millis() - ds) + 999) / 1000));
-  else if (!ds) snprintf(b, sizeof(b), "Tap Test now: it sends one short request (zero hop) and listens 8 s.");
+  else if (!ds) snprintf(b, sizeof(b), MS_TAP " Test now: it sends one short request (zero hop) and listens 8 s.");
   else if (k) {
     int o = snprintf(b, sizeof(b), "%d repeater%s answered", k, k == 1 ? "" : "s");
     if (others) snprintf(b + o, sizeof(b) - o, " · %d other node%s too", others, others == 1 ? "" : "s");

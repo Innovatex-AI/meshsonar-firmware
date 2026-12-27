@@ -149,7 +149,7 @@ static void say(int id, Say& o) {
           SUB2(portrait() ? "No GPS" : "No GPS fix");
         }
       }
-      if (drive_asking()) { BIG(ds == MSDrive::IDLE ? "Start?" : "Stop?"); SUB("Touch again"); SUB2("Again"); o.col = C_TEXT; }
+      if (drive_asking()) { BIG(ds == MSDrive::IDLE ? "Start?" : "Stop?"); SUB(MS_TOUCH " again"); SUB2("Again"); o.col = C_TEXT; }
       if (!drive_asking() && ds != MSDrive::IDLE && st.pings) { snprintf(town, sizeof(town), "%u%%", (unsigned)st.heard_pct); o.big2 = town; }
       break; }
     case LT_DISC: {
@@ -455,9 +455,18 @@ static void refresh_tile(Tile& t) {
 static void refresh_hint() {
   bool lit = hint_until && (int32_t)(hint_until - millis()) > 0;
   if (!lit) hint_until = 0;
+#ifdef MS_KEY_NAV
+  const char* what = "OK opens, the menu key changes, Back goes back";
+#else
   const char* what = "Touch to open, hold to change, clock to go back";
+#endif
   if (touch_waits()) what = "Press the button to wake";
-  else if (!lbl_fits(h_hint, &ms_font_11, what)) what = "Touch: open. Hold: change";
+  else if (!lbl_fits(h_hint, &ms_font_11, what)) what =
+#ifdef MS_KEY_NAV
+    "OK: open. Menu key: change";
+#else
+    "Touch: open. Hold: change";
+#endif
   lbl_set(h_hint, what);
   lbl_color(h_hint, lit ? C_ACCENT : C_MUTED);
 }

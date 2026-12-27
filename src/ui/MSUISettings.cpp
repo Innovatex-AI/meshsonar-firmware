@@ -456,7 +456,7 @@ static void st_cb(lv_event_t* e) {
     }
     case 31: scope_pick_default(); return;   // MSUIScope.cpp: None, known regions, type one, find regions nearby
     case 35: T->setAutoRetry(!T->autoRetry()); save_settings();
-      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (tap it to resend)", -1);
+      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (" MS_TAP_L " it to resend)", -1);
       break;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
     case 10: n.telemetry_mode_loc = next_mode(p->telemetry_mode_loc); send_other(&n); break;
@@ -803,7 +803,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 2:   // Messages, sounds
       row(body, 35, "Auto-retry DMs", true); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
       row(body, 45, "Word suggestions", true);
-      note(body, "To silence one chat, open it and tap the bell.");
+      note(body, "To silence one chat, open it and " MS_TAP_L " the bell.");
       break;
     case 3:   // Screen
       row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
@@ -932,7 +932,7 @@ void refresh_settings() {
   svf(0, "%d %%", brightness_pct());
   sv(1, TIMEOUT_NAMES[ti]);
   { static const char* const RN[4] = { "Landscape", "Portrait", "Landscape, flipped", "Portrait, flipped" };
-    if (!imu()->isOk()) svf(2, "%s · tap to turn", RN[rotation() & 3]);
+    if (!imu()->isOk()) svf(2, "%s · " MS_TAP_L " to turn", RN[rotation() & 3]);
     else sv(2, rotationLocked() ? "Locked" : "Auto"); }
   sv(3, TZ_NAMES[tz_idx]);
   sv(4, lock_set ? "On" : "Off");
@@ -957,7 +957,7 @@ void refresh_settings() {
     if (region_refreshing()) sv(33, "Updating...");
     else {
       uint32_t f = MSMapNet::overlayFetchedAt(), t = rtc_clock.getCurrentTime();
-      if (!f) sv(33, MSWifi::connected() ? "Not yet · tap" : "Not yet · needs Wi-Fi");
+      if (!f) sv(33, MSWifi::connected() ? "Not yet · " MS_TAP_L : "Not yet · needs Wi-Fi");
       else {
         uint32_t a = t > f ? t - f : 0; char ago[24];
         if (a < 120) snprintf(ago, sizeof(ago), "just now");

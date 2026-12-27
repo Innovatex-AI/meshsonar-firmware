@@ -535,7 +535,7 @@ void refresh_rfmon() {
   else {
     lv_obj_remove_flag(rf_empty, LV_OBJ_FLAG_HIDDEN);
     if (n == 0) lbl_set(rf_empty, MSUplink::captureOn() ? "Nothing heard yet. Packets show here as they arrive." : "Nothing heard yet. Packets show here as they arrive (turn on logging in MeshSonar if this stays empty).");
-    else { snprintf(b, sizeof(b), "No %s packets among the last %d heard. Tap All to see every packet.", G_NAME[rf_filter], n); lbl_set(rf_empty, b); }
+    else { snprintf(b, sizeof(b), "No %s packets among the last %d heard. " MS_TAP " All to see every packet.", G_NAME[rf_filter], n); lbl_set(rf_empty, b); }
   }
 }
 
@@ -673,7 +673,7 @@ void radio_try_loop(uint32_t now) {
   uint32_t left = (rt_deadline - now + 999) / 1000;
   if (rt_lbl && left != rt_last_s) {
     rt_last_s = left;
-    lv_label_set_text_fmt(rt_lbl, "Now on %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm. If nodes still hear you, tap Keep. Going back to %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm in %lu s.",
+    lv_label_set_text_fmt(rt_lbl, "Now on %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm. If nodes still hear you, " MS_TAP_L " Keep. Going back to %.3f MHz, %g kHz, SF%d, 4/%d, %d dBm in %lu s.",
                           rt_new.freq, rt_new.bw, rt_new.sf, rt_new.cr, rt_new.tx, rt_prev.freq, rt_prev.bw, rt_prev.sf, rt_prev.cr, rt_prev.tx, (unsigned long)left);
   }
 }
@@ -773,7 +773,7 @@ void build_radio() {
   lv_obj_set_width(rd_tx_note, SW - 12); lv_label_set_long_mode(rd_tx_note, LV_LABEL_LONG_WRAP);
   lv_obj_t* ap = button(body, SW - 12, 38, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_SAVE "  Save radio settings", apply_cb, nullptr);
   (void)ap;
-  rd_note = label(body, &ms_font_11, C_MUTED, "Tap the frequency to type it. After Save, confirm within 60 s or the old settings come back. Everyone you talk to needs the same frequency, bandwidth, SF and CR.");
+  rd_note = label(body, &ms_font_11, C_MUTED, MS_TAP " the frequency to type it. After Save, confirm within 60 s or the old settings come back. Everyone you talk to needs the same frequency, bandwidth, SF and CR.");
   lv_obj_set_width(rd_note, SW - 12);
   lv_label_set_long_mode(rd_note, LV_LABEL_LONG_WRAP);
   rd_vals = nullptr;

@@ -18,6 +18,17 @@ LV_FONT_DECLARE(ms_font_22c);
 LV_FONT_DECLARE(ms_font_52c);
 LV_FONT_DECLARE(ms_font_64c);
 
+// what a person does to press something: a radio with keys has no tap
+#ifdef MS_KEY_NAV
+#define MS_TAP "Select"
+#define MS_TAP_L "select"
+#define MS_TOUCH "Press"
+#else
+#define MS_TAP "Tap"
+#define MS_TAP_L "tap"
+#define MS_TOUCH "Touch"
+#endif
+
 namespace MSCliCore { struct Offer; }
 namespace MSCliCore { struct Offer; }
 namespace MSUI {

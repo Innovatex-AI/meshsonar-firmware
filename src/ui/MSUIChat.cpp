@@ -184,7 +184,7 @@ static void out_state(const MSMessage* m, const char*& icon, uint32_t& col, char
       if (m->timeout_ms) snprintf(txt, n, "Delivered · %s · %.1f s", clk, m->timeout_ms / 1000.0f);
       else snprintf(txt, n, "Delivered · %s", clk);
       break;
-    case MS_FAILED: icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "Not delivered · tap to resend"); break;
+    case MS_FAILED: icon = MSI_ALERT; col = C_DANGER; snprintf(txt, n, "Not delivered · " MS_TAP_L " to resend"); break;
     case MS_SENDING: icon = MSI_REFRESH; snprintf(txt, n, "Sending · %s", clk); break;
     default: {   // out, waiting for the ACK: the first try, or MSRetry working through its tries
       MSRetry::Cycle cy = MSRetry::unpack(m->flags);
@@ -322,7 +322,7 @@ void refresh_chats() {
     shown++;
   }
   if (shown == 0) {
-    lv_obj_t* l = label(c_list, &ms_font_13, C_MUTED, c_filter == 1 ? "No unread messages." : c_filter == 2 ? "Nothing waiting for your reply." : "No chats yet. Tap New message to write to a contact or join a channel.");
+    lv_obj_t* l = label(c_list, &ms_font_13, C_MUTED, c_filter == 1 ? "No unread messages." : c_filter == 2 ? "Nothing waiting for your reply." : "No chats yet. " MS_TAP " New message to write to a contact or join a channel.");
     lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
   }
 }
@@ -930,7 +930,13 @@ void refresh_thread() {
   }
   if (t_newer > 0) button(t_list, RW, 32, C_SURF_HI, C_ACCENT, "Newer messages", window_cb, nullptr);
   if (shown == 0) {
-    lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." : "No messages yet. Tap Message to write one. Hold a message later for reply, copy and details.");
+    lv_obj_t* l = label(t_list, &ms_font_13, C_MUTED, need_login ? "Log in to read and post in this room." : 
+#ifdef MS_KEY_NAV
+      "No messages yet. Type to write one. The menu key on a message has reply, copy and details."
+#else
+      "No messages yet. Tap Message to write one. Hold a message later for reply, copy and details."
+#endif
+      );
     lv_obj_set_width(l, RW); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   }
   lv_obj_update_layout(t_list);

@@ -26,7 +26,7 @@ static void addf(const char* k, const char* fmt, ...) {
 static void rows(MSHwRow add) {
   add_cb = add;
   add("Firmware", MS_MODEL_NAME " " MS_FW_VERSION);
-  addf("Radio", MS_RADIO_CHIP ", %u packets heard, noise %d dBm", (unsigned)radio_driver.getPacketsRecv(), (int)radio_driver.getNoiseFloor());
+  addf("Radio", MS_RADIO_CHIP ", %u packets heard, noise floor %d", (unsigned)radio_driver.getPacketsRecv(), (int)radio_driver.getNoiseFloor());
   MSTouch* t = touch();
   if (t->isOk()) addf("Touch", "found at 0x%02X, last at %d, %d", t->address(), t->lastRawX(), t->lastRawY());
 #ifndef MS_NO_TOUCH

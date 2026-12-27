@@ -23,6 +23,8 @@ void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE 
 #include <SHA256.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <time.h>
+#include "MSUIHwCheck.h"
+#include "MSKeysTDeck.h"
 
 LV_FONT_DECLARE(ms_font_11_l);   // Large text set (Settings > Text size), global like the other fonts
 LV_FONT_DECLARE(ms_font_13_l);
@@ -34,7 +36,10 @@ uint32_t screen_timeout_ms = 120000;
 bool channel_banners = true;
 bool word_row_on = true;
 bool kb_t9 = false;
-uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
+#ifndef MS_BATT_FULL_MV
+#define MS_BATT_FULL_MV 4150
+#endif
+uint16_t batt_empty_mv = 3300, batt_full_mv = MS_BATT_FULL_MV;
 bool screensaver_on = false;
 uint8_t btn_double_action = 0;
 bool wake_button_only = false;
@@ -58,7 +63,6 @@ static_assert(sizeof(TZ_RULES) == sizeof(TZ_NAMES) && sizeof(TZ_SHOW) == TZ_N, "
 
 // ------------------------------------------------------------------ stored settings
 #ifdef MS_BOARD_TDECK
-#include "MSKeysTDeck.h"
 static bool screen_inverted = false;   // some T-Deck screens show a negative
 #endif
 static void save_settings() {
@@ -194,7 +198,7 @@ void settings_load() {
     tz_idx = p.getUChar("tz", 0) % TZ_N;
     lock_set = p.getBool("lset", false);
     if (p.getBytesLength("lhash") == 8) p.getBytes("lhash", lock_hash, 8);
-    batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", 4150);
+    batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", MS_BATT_FULL_MV);
     screensaver_on = p.getBool("saver", false);
     btn_double_action = p.getUChar("btn2", 0) % 3;
     wake_button_only = p.getBool("wakebtn", false);
@@ -321,7 +325,6 @@ void lock_show() {
 // ------------------------------------------------------------------ settings page
 #ifdef MS_HW_CHECK
 static const int ST_N = 49;   // 46 Invert colors, 47 Reverse trackball (T-Deck), 48 Hardware check
-#include "MSUIHwCheck.h"
 #else
 static const int ST_N = 46;   // setting ids are 0 to ST_N - 1
 #endif
@@ -472,7 +475,7 @@ static void st_cb(lv_event_t* e) {
     }
     case 31: scope_pick_default(); return;   // MSUIScope.cpp: None, known regions, type one, find regions nearby
     case 35: T->setAutoRetry(!T->autoRetry()); save_settings();
-      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (tap it to resend)", -1);
+      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (" MS_TAP_L " it to resend)", -1);
       break;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
     case 10: n.telemetry_mode_loc = next_mode(p->telemetry_mode_loc); send_other(&n); break;
@@ -826,16 +829,16 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 2:   // Messages, sounds
       row(body, 35, "Auto-retry DMs", true); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
       row(body, 45, "Word suggestions", true);
-      note(body, "To silence one chat, open it and tap the bell.");
+      note(body, "To silence one chat, open it and " MS_TAP_L " the bell.");
       break;
     case 3:   // Screen
       row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
       row(body, 1, "Screen turns off after"); row(body, 19, "Lock screen"); row(body, 44, "Messages on the lock screen", true);
-#ifndef MS_BOARD_TDECK   // the keyboard fixes the screen's direction, and any key or touch wakes it
+#if defined(MS_BOARD_TDECK)      // the keyboard fixes the screen's direction, and any key or touch wakes it
+      row(body, 46, "Invert colors", true);
+#elif !defined(MS_BOARD_M9)   // no touch, no button, and the keys fix which way up it is held
       row(body, 43, "Wake the screen with"); row(body, 26, "Press the button twice");
       row(body, 2, "Rotation");
-#else
-      row(body, 46, "Invert colors", true);
 #endif
       row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
       break;
@@ -859,19 +862,21 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       section(body, "RADIO");
       row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)", true);
       row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain");
-#ifndef MS_BOARD_TDECK
+#if !defined(MS_BOARD_M9) && !defined(MS_BOARD_TDECK)
       row(body, 25, "Front-end amplifier", true);
 #endif
       section(body, "WHO GETS MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "BATTERY SCALE");
       row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
+#ifndef MS_BOARD_M9
       section(body, "TOUCH AND KEYS");
       row(body, 28, "Touch sensitivity");
 #ifdef MS_BOARD_TDECK
       row(body, 47, "Reverse trackball", true);
 #else
       row(body, 27, "CardKB keyboard");
+#endif
 #endif
       break;
   }
@@ -961,7 +966,11 @@ static void st_tile_values() {
   lbl_set(st_tv[4], b);
   // Device: firmware version and battery
   snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv[5], b);
+#ifdef MS_BOARD_M9
+  lbl_set(st_tv[6], "Telemetry, battery");
+#else
   lbl_set(st_tv[6], "Telemetry, touch");
+#endif
 }
 
 void refresh_settings() {
@@ -971,7 +980,7 @@ void refresh_settings() {
   svf(0, "%d %%", brightness_pct());
   sv(1, TIMEOUT_NAMES[ti]);
   { static const char* const RN[4] = { "Landscape", "Portrait", "Landscape, flipped", "Portrait, flipped" };
-    if (!imu()->isOk()) svf(2, "%s · tap to turn", RN[rotation() & 3]);
+    if (!imu()->isOk()) svf(2, "%s · " MS_TAP_L " to turn", RN[rotation() & 3]);
     else sv(2, rotationLocked() ? "Locked" : "Auto"); }
   sv(3, TZ_NAMES[tz_idx]);
   sv(4, lock_set ? "On" : "Off");
@@ -996,7 +1005,7 @@ void refresh_settings() {
     if (region_refreshing()) sv(33, "Updating...");
     else {
       uint32_t f = MSMapNet::overlayFetchedAt(), t = rtc_clock.getCurrentTime();
-      if (!f) sv(33, MSWifi::connected() ? "Not yet · tap" : "Not yet · needs Wi-Fi");
+      if (!f) sv(33, MSWifi::connected() ? "Not yet · " MS_TAP_L : "Not yet · needs Wi-Fi");
       else {
         uint32_t a = t > f ? t - f : 0; char ago[24];
         if (a < 120) snprintf(ago, sizeof(ago), "just now");

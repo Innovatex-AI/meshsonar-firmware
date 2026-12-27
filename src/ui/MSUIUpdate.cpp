@@ -395,7 +395,7 @@ void refresh_update(bool lists) {
     bool stale = strncmp(r, "Updated to MeshSonar ", 21) == 0 && strncmp(r + 21, MS_FW_VERSION, strlen(MS_FW_VERSION)) != 0;
     if (!stale) line = r;
   }
-  if (!line[0]) line = wifi ? "Tap Check now to look for a newer version." : "Connect to Wi-Fi (Settings > Phone and Wi-Fi) to check for updates.";
+  if (!line[0]) line = wifi ? MS_TAP " Check now to look for a newer version." : "Connect to Wi-Fi (Settings > Phone and Wi-Fi) to check for updates.";
   lv_label_set_text(u_status, line);
 
   show(u_restart, s == MSOta::READY);

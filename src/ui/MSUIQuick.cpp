@@ -13,6 +13,11 @@ namespace MSUI {
 
 static lv_obj_t *q_ov = nullptr, *q_bright_lbl = nullptr;
 enum { QT_SCREEN, QT_WIFI, QT_BLE, QT_ROT, QT_COUNT };
+#ifdef MS_BOARD_M9
+static const int QT_SHOWN = QT_ROT;     // the keys fix which way up it is held
+#else
+static const int QT_SHOWN = QT_COUNT;
+#endif
 static lv_obj_t *q_tile[QT_COUNT], *q_state[QT_COUNT];
 
 bool quick_is_open() { return q_ov != nullptr; }
@@ -28,7 +33,7 @@ static void q_refresh() {
   lbl_set(q_state[QT_BLE], !T->bleOn() ? "Off" : T->appConnected() ? "Connected" : "On");
   bool imu_ok = imu() && imu()->isOk();
   lbl_set(q_state[QT_ROT], !imu_ok ? (rotation() & 1 ? "Portrait" : "Landscape") : rotationLocked() ? "Locked" : "Auto");
-  for (int i = 0; i < QT_COUNT; i++) {
+  for (int i = 0; i < QT_SHOWN; i++) {
     lv_obj_set_style_bg_color(q_tile[i], C(on[i] ? C_ACCENT_CT : C_SURF_HST), 0);
     lv_obj_set_style_text_color(lv_obj_get_child(q_tile[i], 0), C(on[i] ? C_ON_ACCENT_CT : C_TEXT), 0);
     lv_obj_set_style_text_color(lv_obj_get_child(q_tile[i], 1), C(on[i] ? C_ON_ACCENT_CT : C_TEXT), 0);
@@ -129,17 +134,17 @@ void quick_open() {
   // four toggles
   static const char* const IC[QT_COUNT] = { MSI_POWER, MSI_WIFI, MSI_BLUETOOTH, MSI_ROTATE };
   static const char* const NM[QT_COUNT] = { "Sleep", "Wi-Fi", "BT", "Rotate" };   // short: the 14 px font cut "Screen off" and "Bluetooth" in portrait
-  int cols = w >= 260 ? 4 : 2;
+  int cols = w >= 260 ? QT_SHOWN : 2;
   int tw = (iw - (cols - 1) * 6) / cols;
-  for (int i = 0; i < QT_COUNT; i++) {
+  for (int i = 0; i < QT_SHOWN; i++) {
     lv_obj_t* k = box(pn, tw, 52, C_SURF_HST, 10);
     pressable(k);
     lv_obj_add_event_cb(k, q_tile_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* ic = label(k, &ms_icons_22, C_TEXT, IC[i]);
     static const char* const NM4[QT_COUNT] = { "Sleep", "Wi-Fi", "BT", "Rotate" };   // 4 across: short names
-    lv_obj_t* nm = label(k, &ms_font_11, C_TEXT, cols == 4 ? NM4[i] : NM[i]);
+    lv_obj_t* nm = label(k, &ms_font_11, C_TEXT, cols > 2 ? NM4[i] : NM[i]);
     q_state[i] = label(k, &ms_font_11, C_MUTED, "");
-    if (cols == 4) {   // icon on top, name, state
+    if (cols > 2) {   // icon on top, name, state
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
       lv_obj_align(nm, LV_ALIGN_BOTTOM_MID, 0, -2);
       lv_obj_add_flag(q_state[i], LV_OBJ_FLAG_HIDDEN);   // no room: the colour says on / off
@@ -162,7 +167,7 @@ void quick_open() {
   lv_obj_set_style_text_font(lv_obj_get_child(wn, 0), &ms_font_13, 0);
   bool drv = MSDrive::state() != MSDrive::IDLE;
   lv_obj_t* db = button(br2, iw - 6 - bw2, 40, drv ? C_DANGER : C_GOOD, C_ON_ACCENT, drv ? LV_SYMBOL_STOP " Stop drive" : LV_SYMBOL_PLAY " Start drive", [](lv_event_t*) {
-    if (MSDrive::state() == MSDrive::IDLE && !drive_confirm(false)) { toast("Start a drive?", "Touch Start drive again", -1); return; }
+    if (MSDrive::state() == MSDrive::IDLE && !drive_confirm(false)) { toast("Start a drive?", MS_TOUCH " Start drive again", -1); return; }
     quick_close();
     if (MSDrive::state() != MSDrive::IDLE) MSDrive::stop();
     else if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1);

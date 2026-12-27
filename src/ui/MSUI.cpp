@@ -1,6 +1,7 @@
 // MeshSonar touch UI (LVGL 9). Screens follow the MeshSonar Firmware mockups. Works in all four orientations:
 // LVGL rotates the frame in software and maps touches through the same rotation, so touch always follows the UI.
 #include "MSUIPriv.h"
+#include "MSUIFocus.h"
 #include "MSReact.h"
 #include "MSPresence.h"
 #include "MSUnits.h"
@@ -174,6 +175,9 @@ lv_obj_t* corner_reach(lv_obj_t* parent, lv_obj_t* b, int h) {
   lv_obj_t* a = box(parent, 58, h, NONE);
   lv_obj_add_flag(a, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_IGNORE_LAYOUT));
   lv_obj_set_pos(a, 0, 0);
+#ifdef MS_KEY_NAV
+  lv_obj_add_flag(a, KEY_SKIP);   // the arrows stand on the button itself
+#endif
   lv_obj_add_event_cb(a, [](lv_event_t* e) {
     lv_obj_t* t = (lv_obj_t*) lv_event_get_user_data(e);
     switch (lv_event_get_code(e)) {
@@ -554,6 +558,14 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     return;
   }
   if (inj_x >= 0) { inj_x = -1; data->state = LV_INDEV_STATE_RELEASED; return; }
+#ifdef MS_KEY_NAV
+  { int kx, ky; bool kd;
+    if (focus_pointer(kx, ky, kd)) {   // OK or the menu key: a finger on the outlined thing
+      int bx, by; ui_to_base(kx, ky, bx, by);
+      data->point.x = bx; data->point.y = by; data->state = kd ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+      return;
+    } }
+#endif
 
   // the sampling task queued every change since the last read (MSTouch::startTask); hand them to LVGL in order, all
   // in this one read, so a tap made while the loop was busy still arrives as a press and a release
@@ -578,6 +590,9 @@ static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
     wake_swallow = true; data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_RELEASED; return;
   }
   if (down) {
+#ifdef MS_KEY_NAV
+    focus_touch();
+#endif
     last_touch_ms = millis();
     bool was_off = screen_off;
     if (!finger_down && !was_off) first_touch = false;   // a new contact
@@ -803,6 +818,14 @@ static void toast_cb(lv_event_t* e) {
   if (toast_kind >= 0) open_thread(toast_kind, toast_key, toast_name);
 }
 
+#ifdef MS_KEY_NAV
+lv_obj_t* toast_object() { return toast_obj; }
+void toast_away(int x, int y) {   // OK presses what the outline is on, not a banner that lies over it
+  if (!toast_obj || lv_obj_has_flag(toast_obj, LV_OBJ_FLAG_HIDDEN)) return;
+  lv_area_t a; lv_obj_get_coords(toast_obj, &a);
+  if (x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2) { lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); toast_until = 0; }
+}
+#endif
 // the lock screen opens while a banner is up for a chat it shows itself: the banner would only cover the clock
 static void toast_drop_shown() {
   if (!toast_obj || !toast_until || toast_kind < 0 || !home_shows(toast_kind, toast_key)) return;
@@ -1309,11 +1332,12 @@ static void words_update() {
     lv_obj_set_style_bg_color(k_wbtn[i], C(chosen ? C_ACCENT_CT : C_SURF_HST), 0);
     lv_obj_set_style_text_color(l, C(chosen ? C_ON_ACCENT_CT : C_TEXT), 0);
   }
-  lv_obj_set_style_bg_color(k_wspell, C(pad_spell ? C_ACCENT_CT : C_SURF_HI), 0);
-  lv_obj_set_style_text_color(lv_obj_get_child(k_wspell, 0), C(pad_spell ? C_ON_ACCENT_CT : C_MUTED), 0);
+  if (k_wspell) lv_obj_set_style_bg_color(k_wspell, C(pad_spell ? C_ACCENT_CT : C_SURF_HI), 0);
+  if (k_wspell) lv_obj_set_style_text_color(lv_obj_get_child(k_wspell, 0), C(pad_spell ? C_ON_ACCENT_CT : C_MUTED), 0);
   auto show = [](lv_obj_t* o, bool yes) { if (o) { if (yes) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); } };
   show(k_wrow, on);
   show(k_wspell, pad.active() || pad_spell); show(k_wlist, !pad.active() && !pad_spell);   // one place, always in sight
+#ifndef MS_KEY_NAV              // with keys the words have a line of their own
   if (portrait()) show(k_qrow, !on);
   else {
     show(k_to, !on); show(k_qbtn, !on);
@@ -1321,6 +1345,7 @@ static void words_update() {
     lv_obj_set_width(k_wrow, DW - 48 - 72 - (left ? 28 : 0));
     lv_obj_set_x(k_left, on ? DW - 72 - 26 : DW - 142);
   }
+#endif
   if (on) lv_obj_scroll_to_x(k_wrow, 0, LV_ANIM_OFF);
 }
 
@@ -1577,16 +1602,46 @@ static void quick_fill() {
 }
 static void quick_panel_show(bool on) {
   if (!k_qpanel) return;
+#ifdef MS_KEY_NAV
+  on = k_mode == 0;   // always in sight under a message, never over a password or a name
+#endif
   if (on) { lv_obj_remove_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(k_qpanel); }
   else lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN);
 }
 
+#ifdef MS_BOARD_TDECK
+// The signs the T-Deck's keyboard doesn't have, in two rows at the bottom: always there for passwords and names, behind
+// the "#%" button while a message is written.
+static lv_obj_t *k_sym = nullptr, *k_symb = nullptr;
+static void sym_show(bool on) {
+  if (!k_sym) return;
+  if (on) { lv_obj_remove_flag(k_sym, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(k_sym); } else lv_obj_add_flag(k_sym, LV_OBJ_FLAG_HIDDEN);
+}
+static void sym_cb(lv_event_t* e) { keyInput((uint8_t)(intptr_t)lv_event_get_user_data(e)); }
+static void build_sym(int bar_h) {
+  static const char SYM[] = "%&<=>[]{}^~|\\`";
+  const int n = sizeof(SYM) - 1, per = n / 2, gap = 4, w = (DW - gap) / per - gap, h = 34;
+  k_sym = box(k_overlay, DW, 2 * (h + gap) + 4 * gap, C_BG);
+  lv_obj_align(k_sym, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_add_flag(k_sym, LV_OBJ_FLAG_CLICKABLE);
+  for (int i = 0; i < n; i++) {
+    char t[2] = { SYM[i], 0 };
+    lv_obj_t* b = button(k_sym, w, h, C_SURF_HST, C_TEXT, t, sym_cb, (void*)(intptr_t)(uint8_t)SYM[i]);
+    lv_obj_set_pos(b, gap + (i % per) * (w + gap), 4 * gap + (i / per) * (h + gap));
+  }
+  k_symb = button(k_overlay, 44, bar_h, C_SURF_HI, C_TEXT, "#%", [](lv_event_t*) { sym_show(lv_obj_has_flag(k_sym, LV_OBJ_FLAG_HIDDEN)); }, nullptr);
+  lv_obj_set_pos(k_symb, DW - 68 - 48, 2);   // the place of a password's eye
+}
+#endif
 static void compose_cancel_cb(lv_event_t* e) { (void)e; compose_close(); if (k_mode != 0) { k_mode = 0; lv_textarea_set_text(k_ta, ""); } }
 static void compose_send_cb(lv_event_t* e) { (void)e; compose_send(); }
 
 // Where the question, the text field and the keyboard go. A message or password: the field under a one-line title.
 // A question (k_mode 2) is shown whole, wrapped: held upright under the buttons, sideways between them. When it needs more
 // room than there is, the keyboard gives it.
+#ifdef MS_KEY_NAV
+static const int KEY_TA_H = 58;   // the field of a message on a radio with keys: three lines
+#endif
 static void prompt_layout() {
   if (!k_kb) return;
   bool por = portrait();
@@ -1621,6 +1676,9 @@ static void prompt_layout() {
   lv_obj_set_height(k_ta, ta_h);
   lv_obj_set_height(k_kb, SH - ky);
   lv_obj_align(k_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+#ifdef MS_KEY_NAV
+  if (k_mode == 0) lv_obj_set_height(k_ta, KEY_TA_H);
+#endif
 }
 
 static void compose_open(lv_event_t* e) {
@@ -1657,6 +1715,10 @@ static void compose_open(lv_event_t* e) {
   prompt_layout();
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Password" : (k_mode == 3 ? "Command" : k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
+#ifdef MS_BOARD_TDECK
+  sym_show(k_mode != 0);
+  if (k_mode != 0) lv_obj_add_flag(k_symb, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_symb, LV_OBJ_FLAG_HIDDEN);
+#endif
   compose_bytes_update();
   if (k_mode == 3) command_help();
   if (k_qrow) { if (k_mode != 3 && (k_mode != 0 || !portrait())) lv_obj_add_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_qrow, LV_OBJ_FLAG_HIDDEN); }
@@ -1710,6 +1772,10 @@ void askYesNo(const char* title, const char* text, const char* yes, const char* 
 
 // A full-screen list to pick one row (title, rows, current row highlighted). cb(index) or cb(-1) on Back.
 static lv_obj_t* pk_ov = nullptr; static void (*pk_cb)(int) = nullptr;
+#ifdef MS_KEY_NAV
+static lv_obj_t* pk_now = nullptr;   // the row that is set now: the outline starts there
+lv_obj_t* pick_current() { return pk_ov ? pk_now : nullptr; }
+#endif
 static void pick_close(int idx) {
   if (pk_ov) { lv_obj_delete(pk_ov); pk_ov = nullptr; }
   void (*cb)(int) = pk_cb; pk_cb = nullptr;
@@ -1731,15 +1797,25 @@ void pickList(const char* title, const char* const* rows, int n, int current, vo
   lv_obj_set_pos(list, 0, 38);
   lv_obj_set_style_pad_all(list, 6, 0);
   lv_obj_set_style_pad_row(list, 4, 0);
+#ifdef MS_KEY_NAV
+  pk_now = nullptr;
+#endif
   for (int i = 0; i < n; i++) {
     lv_obj_t* r = card(list, DW - 12, 38);
     pressable(r);
+#ifdef MS_KEY_NAV
+    if (i == current || !i) pk_now = r;
+#endif
     lv_obj_add_event_cb(r, [](lv_event_t* e) { if (!dialog_locked()) pick_close((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* l = label(r, &ms_font_13, i == current ? C_ACCENT : C_TEXT, i == current ? (String(LV_SYMBOL_OK "  ") + rows[i]).c_str() : rows[i]);
     lv_obj_set_width(l, DW - 32); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
   }
   corner_reach(pk_ov, hb);
+#ifdef MS_KEY_NAV
+  lv_obj_update_layout(pk_ov);
+  if (pk_now) lv_obj_scroll_to_view(pk_now, LV_ANIM_OFF);
+#endif
 }
 
 // Hold to confirm (0.4 Phase 7): for actions that destroy something (delete a chat, remove a contact, forget a network,
@@ -1753,6 +1829,34 @@ static void hold_close() {
   if (hd_ov) { lv_obj_delete(hd_ov); hd_ov = nullptr; }
   hd_fill = hd_btn = nullptr;
 }
+#ifdef MS_KEY_NAV
+// Hold to confirm with keys: OK three times, each within 3 seconds of the last; the bar fills a third each time. An arrow,
+// Back or a pause starts again.
+static const int HOLD_PRESSES = 3; static const uint32_t HOLD_KEY_MS = 3000;
+#ifdef MS_NO_TOUCH
+#define HOLD_KEY_TEXT "Press OK"
+#else
+#define HOLD_KEY_TEXT "Hold, or click"   // a finger holds, the trackball clicks
+#endif
+static int hk_n = 0; static uint32_t hk_at = 0;
+static void hold_key_text() {
+  if (!hd_btn) return;
+  char t[60]; int left = HOLD_PRESSES - hk_n;
+  snprintf(t, sizeof(t), hk_n ? "%d more time%s" : HOLD_KEY_TEXT " %d time%s", left, left == 1 ? "" : "s");   // the title says what it does
+  lv_label_set_text(lv_obj_get_child(hd_btn, 1), t);
+  if (hd_fill) lv_obj_set_width(hd_fill, lv_obj_get_width(hd_btn) * hk_n / HOLD_PRESSES);
+}
+static void hold_fire(void*);
+static void hold_key_reset() { if (hk_n && !hd_firing) { hk_n = 0; hold_key_text(); } }
+static void hold_key_loop() { if (hk_n && (!hd_ov || focus_object() != hd_btn || millis() - hk_at > HOLD_KEY_MS)) hold_key_reset(); }
+bool hold_key(lv_obj_t* o) {
+  if (!hd_btn || o != hd_btn) return false;
+  if (dialog_locked() || hd_firing) return true;
+  hk_n++; hk_at = millis(); hold_key_text();
+  if (hk_n >= HOLD_PRESSES) { hd_firing = true; hk_n = 0; lv_async_call(hold_fire, nullptr); }
+  return true;
+}
+#endif
 // The screen goes dark: an open list, question or hold-to-confirm closes unanswered, so the touch that lights it cannot answer.
 static void questions_close() {
   if (yn_ov && !yn_until) yn_close(false);   // one with its own time limit (an app that asks) waits for that
@@ -1818,7 +1922,12 @@ void askHold(const char* title, const char* text, const char* action, void (*cb)
   hd_fill = box(hd_btn, 0, LV_PCT(100), C_DANGER);
   lv_obj_set_style_bg_opa(hd_fill, LV_OPA_50, 0);
   lv_obj_align(hd_fill, LV_ALIGN_LEFT_MID, 0, 0);
+#ifdef MS_KEY_NAV
+  char lb[40]; hk_n = 0; (void)action;
+  snprintf(lb, sizeof(lb), HOLD_KEY_TEXT " %d times", HOLD_PRESSES);
+#else
   char lb[40]; snprintf(lb, sizeof(lb), "Hold to %s", action ? action : "confirm");
+#endif
   lv_obj_t* l = label(hd_btn, &ms_font_13, C_TEXT, lb);
   lv_obj_set_width(l, bw - 8); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
@@ -2058,10 +2167,28 @@ static void build_compose() {
   kb_lx = kb_ly = -1;
 
   // the full quick-message list, over the keyboard
+#ifdef MS_KEY_NAV
+  // The radio has its own keys: none are drawn. A message gets a taller field, its words under it and the quick phrases
+  // in the rest of the screen.
+  lv_obj_add_flag(k_kb, LV_OBJ_FLAG_HIDDEN);
+  if (k_qbtn) { lv_obj_delete(k_qbtn); k_qbtn = nullptr; }
+  if (k_wlist) { lv_obj_delete(k_wlist); k_wlist = nullptr; }
+#ifdef MS_BOARD_TDECK
+  build_sym(bar_h);
+#endif
+  lv_obj_delete(k_wspell); k_wspell = nullptr;
+  lv_obj_set_size(k_wrow, DW, 30); lv_obj_set_pos(k_wrow, 0, ta_y + KEY_TA_H + 3); lv_obj_set_style_pad_hor(k_wrow, 4, 0);
+  ky = ta_y + KEY_TA_H + 36;
+#endif
   k_qpanel = box(k_overlay, DW, SH - ky, C_BG);
   lv_obj_set_pos(k_qpanel, 0, ky);
   lv_obj_add_flag(k_qpanel, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED, "Tap adds it. Hold sends it now.");
+  lv_obj_t* hint = label(k_qpanel, &ms_font_11, C_MUTED,
+#ifdef MS_NO_TOUCH
+                         "OK adds one. Menu key: send it now.");
+#else
+                         "Tap adds it. Hold sends it now.");
+#endif
   lv_obj_set_pos(hint, 6, 2);
   lv_obj_t* list = box(k_qpanel, DW, SH - ky - 18, NONE);
   lv_obj_set_pos(list, 0, 18);
@@ -2164,8 +2291,13 @@ static void build_info() {
   i_v[I_BOARD] = fact(g, F_FULL, "Board");             i_v[I_FEM] = fact(g, F_FULL, "Amplifier");
   i_v[I_RAM] = fact(g, F_WIDE, "RAM free · largest"); i_v[I_PSRAM] = fact(g, F_WIDE, "PSRAM free");
   i_v[I_FLASH] = fact(g, F_WIDE, "Storage"); i_v[I_SD] = fact(g, F_WIDE, "SD card");
+#ifdef MS_BOARD_M9   // what tells the two hardware versions apart, and what a wrong guess would show
+  i_v[I_TOUCH] = fact(g, F_FULL, "Keyboard");          i_v[I_IMU] = fact(g, F_FULL, "GPS");
+  i_v[I_ROT] = fact(g, F_HALF, "Radio chip");        i_v[I_TEMP] = fact(g, F_HALF, "Chip temp");
+#else
   i_v[I_TOUCH] = fact(g, F_HALF, "Touch");             i_v[I_IMU] = fact(g, F_HALF, "Motion sensor");
   i_v[I_ROT] = fact(g, F_HALF, "Rotation");          i_v[I_TEMP] = fact(g, F_HALF, "Chip temp");
+#endif
   i_v[I_RESTART] = fact(g, F_FULL, "Last restart");    i_v[I_LOOP] = fact(g, F_FULL, "Slowest screen update");
   fact_caption(body, "CONTACTS AND MESSAGES");
   g = fact_grid(body, iw);
@@ -2262,13 +2394,21 @@ static void refresh_info() {
   }
   fact_set(i_v[I_FLASH], fs_txt);
   fact_set(i_v[I_SD], MSSd::stateText());   // worked out when the card is mounted (reading the FAT usage is slow)
+#ifdef MS_BOARD_M9
+  board_facts(b, sizeof(b), 0); fact_set(i_v[I_TOUCH], b);
+  board_facts(b, sizeof(b), 1); fact_set(i_v[I_IMU], b);
+  board_facts(b, sizeof(b), 2); fact_set(i_v[I_ROT], b);
+#else
   static const char* const SENS[] = { "low", "medium", "high" };
   snprintf(b, sizeof(b), "%s", TOUCH.isOk() ? "OK" : "Not found");
   if (TOUCH.isOk()) snprintf(b, sizeof(b), "OK · sensitivity %s", SENS[TOUCH.sensitivity() % 3]);
   fact_set(i_v[I_TOUCH], b);
   fact_set(i_v[I_IMU], IMU.isOk() ? "DA217 found" : "Not found");
+#endif
   snprintf(b, sizeof(b), "%.0f %s", MSUnits::metric() ? temperatureRead() : temperatureRead() * 9 / 5 + 32, MSUnits::metric() ? "°C" : "°F"); fact_set(i_v[I_TEMP], b);
+#ifndef MS_BOARD_M9
   snprintf(b, sizeof(b), "%d° · %s", rot * 90, rot_locked ? "locked" : "auto"); fact_set(i_v[I_ROT], b);
+#endif
   // contacts and messages
   snprintf(b, sizeof(b), "%d of %d", the_mesh.getNumContacts(), MAX_CONTACTS); fact_set(i_v[I_CONTACTS], b);
   snprintf(b, sizeof(b), "%d", T->messageCount()); fact_set(i_v[I_MSGS], b);
@@ -2385,7 +2525,7 @@ static void refresh_sonar() {
     int pi = MSBrokers::slotPreset(i);
     lv_label_set_text_fmt(s_brk_lbl[i], "Also share with%s: %s", MSBrokers::slots() > 1 ? (i ? " (2)" : " (1)") : "",
                           pi < 0 ? "Off" : MSBrokers::preset(pi).label);
-    lv_label_set_text(s_brk_sub[i], pi < 0 ? "Tap to pick one" : MSBrokers::slotState(i));
+    lv_label_set_text(s_brk_sub[i], pi < 0 ? MS_TAP " to pick one" : MSBrokers::slotState(i));
     lv_obj_set_style_text_color(s_brk_sub[i], C(MSBrokers::slotConnected(i) ? C_GOOD : C_MUTED), 0);
   }
   bool on[3] = { MSUplink::captureOn(), MSUplink::shareOn(), MSUplink::wardriveOn() };
@@ -2518,6 +2658,9 @@ static void build_ui() {
   settings_keep();
   reach_n = 0; building = true;
   scr = lv_screen_active();
+#ifdef MS_KEY_NAV
+  focus_restart();
+#endif
   lv_obj_clean(scr);
   DW = lv_display_get_horizontal_resolution(disp);
   SH = lv_display_get_vertical_resolution(disp);
@@ -2601,6 +2744,10 @@ void begin(UITask* task, MSDisplay* display) {
     }
   }
 
+#if defined(MS_BOARD_M9) || defined(MS_BOARD_TDECK)   // the keys fix which way up it is held
+  rot = 0; rot_locked = true;
+#endif
+
   settings_load();
   lv_init();
   lv_tick_set_cb(tick_cb);
@@ -2655,6 +2802,7 @@ static void button_double() {
   if (btn_double_action == 1) sleep_screen(true);
   else if (btn_double_action == 2) { T->sendAdvert(); toast("Zero-hop advert", "Sent to nodes in direct range", -1); }
 }
+#ifdef PIN_USER_BTN
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
@@ -2672,6 +2820,53 @@ static void button_poll(uint32_t now) {
   }
   if (btn_tap_pending && !down && now - btn_tap_pending > 350) { btn_tap_pending = 0; if (!lock_active() && !screen_off) button_back(); }
 }
+#endif
+
+#ifdef MS_KEY_NAV
+lv_obj_t* compose_object() { return k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN) ? k_overlay : nullptr; }
+lv_obj_t* compose_text() { return compose_object() ? k_ta : nullptr; }
+lv_obj_t* nav_object() { return nav; }
+// The keys of a radio without touch. 1 or 0: done or not known; -1: the text field and the dialogs below take it.
+static int nav_key(uint8_t c) {
+  if (lock_active()) return -1;                                     // digits, Del and OK
+  lv_obj_t* ta = compose_text();
+  bool sheet = yn_ov || pk_ov || hd_ov || quick_is_open();
+  hold_key_loop();
+  switch (c) {
+    case K_LEFT: case K_RIGHT:
+      if (ta && !sheet && (!focus_object() || focus_object() == ta)) return -1;   // the cursor
+      if (map_key(c)) return 1;
+      return focus_key(c);
+    case K_UP: case K_DOWN: case K_MENU:
+      if (map_key(c)) return 1;
+      return focus_key(c);
+    case K_OK:
+      if (ta && !sheet && (!focus_object() || focus_object() == ta)) return -1;   // send
+      if (map_key(c)) return 1;
+      return focus_key(c);
+    case K_BACK:
+      if (hd_ov && !hd_firing) { hd_cb = nullptr; hold_close(); return 1; }
+      if (yn_ov || pk_ov) return -1;
+      if (map_key(c)) return 1;
+      return ta && !quick_is_open() ? -1 : (sheet_back(true) || (nav_back(), true));
+    case K_CLEAR: if (ta) lv_textarea_set_text(k_ta, ""); return 1;
+    case K_HOME: case K_CHATS: case K_MAP: case K_PLACE: case K_QUICK: {
+      if (yn_ov || hd_ov) return 1;                                 // a question is answered first
+      if (pk_ov) pick_close(-1);
+      if (c == K_QUICK) { if (quick_is_open()) quick_close(); else quick_open(); return 1; }
+      quick_close(); for (int i = 0; i < 4 && sheet_back(false); i++) {}
+      if (compose_object()) compose_cancel_cb(nullptr);
+      if (c == K_PLACE && cur_page == P_MAP && map_key('c')) return 1;
+      showPage(c == K_HOME ? P_HOME : c == K_CHATS ? P_CHATS : c == K_MAP ? P_MAP : P_GPS);
+      return 1;
+    }
+  }
+  if (sheet) return 1;                                              // letters never reach the page under a question
+  if (ta && focus_object() && focus_object() != ta) focus_set(ta);  // typing goes on in the text
+  if (!ta && map_key(c)) return 1;
+  return -1;
+}
+#endif
 
 // hardware keyboard (CardKB codes: Enter 0x0D, Esc 0x1B, Backspace 0x08, Delete 0x7F, arrows 0xB4 left 0xB5 up
 // 0xB6 down 0xB7 right). Typing into the compose / prompt field; Enter = send or OK, Esc = cancel (or back).
@@ -2679,6 +2874,11 @@ bool keyInput(uint8_t c) {
   last_activity = millis(); last_person_ms = last_activity | 1; person = true;
   if (screen_off) { wake(); return true; }
   if (calibrating) return false;
+#ifdef MS_KEY_NAV
+  if (c == K_HELD) c = K_MENU;
+  if (c == K_CLICK) { if (compose_text() && focus_object() == compose_text() && !yn_ov && !pk_ov) return true; c = K_OK; }   // a ball click never sends a text
+  { int k = nav_key(c); if (k >= 0) return k; }
+#endif
   if (yn_ov) { if (c == 0x0D) yn_close(true); else if (c == 0x1B) yn_close(false); return true; }
   if (lock_active()) return lock_key(c);
   if (pk_ov) { if (c == 0x1B) pick_close(-1); return true; }
@@ -2740,11 +2940,15 @@ static void touch_watch() {
 
 void loop() {
   uint32_t now = millis();
-#ifndef MS_BOARD_TDECK   // there GPIO 0 is the trackball's click: MSKeysTDeck reads it
+#if !defined(MS_BOARD_TDECK) && !defined(MS_BOARD_M9)   // T-Deck: GPIO 0 is the trackball's click (MSKeysTDeck). M9: no button
   MS_PROF("button", button_poll(now));
 #endif
   touch_watch();
   MS_PROF("kbd", MSKbd::poll(now));
+#ifdef MS_KEY_NAV
+  hold_key_loop();
+  if (!screen_off) MS_PROF("focus", focus_loop());
+#endif
   MS_PROF("notify", notify_loop(now));
   MS_PROF("clock", clock_watch(now));
   if (rebuild_pending) {   // font size or theme changed: rebuild every screen (never from inside an LVGL event)

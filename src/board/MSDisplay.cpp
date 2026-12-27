@@ -114,7 +114,11 @@ struct MSPanel : public lgfx::LGFX_Device {
     {
       auto cfg = light.config();
       cfg.pin_bl = PIN_TFT_LEDA_CTL;
+#ifdef MS_TFT_LIGHT_INVERT
+      cfg.invert = true;    // ThinkNode M9: LOW is on
+#else
       cfg.invert = false;
+#endif
       cfg.freq = 44100;   // as Meshtastic's LGFX_HELTEC_V4_TFT
       cfg.pwm_channel = 7;
       light.config(cfg);

@@ -452,7 +452,7 @@ static void rebuild(bool on, bool conn, bool joining, int n_saved, const MSWifi:
       strlcpy(w_saved[i], si[i].ssid, sizeof(w_saved[i]));
       const char* sub; uint32_t col = C_MUTED;
       if (si[i].err) { sub = MSWifi::errText(si[i].err); col = C_DANGER; }
-      else if (si[i].inRange) sub = MSWifi::userDisconnected() ? "Saved · tap to connect" : "Saved";
+      else if (si[i].inRange) sub = MSWifi::userDisconnected() ? "Saved · " MS_TAP_L " to connect" : "Saved";
       else sub = si[i].hidden ? "Hidden network" : "Out of range";
       net_row(w_dyn, si[i].ssid, si[i].inRange ? bars_of(si[i].rssi) : 0, si[i].secure, sub, col, !si[i].inRange && !si[i].hidden,
               saved_cb, (void*)(intptr_t)i);

@@ -211,6 +211,7 @@ int  map_things(lv_area_t* out, int max);        // buttons, chips, scale and yo
 int map_fit(const float* nx, const float* ny, int n, int r, bool look = false);   // all of them in the free part of the map, dots of radius r
 void map_redraw();
 void map_bottom_changed();
+int map_scale_top();   // top edge of the scale's text, counted from the bottom of the map
 void map_paths_changed();                        // the paths came or went: the rest of the map's marks go or come back
 void drive_dock_show(bool on);                   // the drive controls at the foot of the map; off also turns to the Live tab
 void build_contact(); void refresh_contact();

@@ -1662,6 +1662,8 @@ static bool update_link() {
 
 lv_obj_t* map_host() { return m_host; }
 void map_opts_open() { opts_show(); }
+// top edge of the scale's text, counted from the bottom of the map
+int map_scale_top() { return 25 + drive_bar_height() + 8 + lv_font_get_line_height(&ms_font_11); }
 // the Drive dock at the bottom of the map changed height: attribution, scale bar and the node card stay above it
 void map_bottom_changed() {
   int b = drive_bar_height();

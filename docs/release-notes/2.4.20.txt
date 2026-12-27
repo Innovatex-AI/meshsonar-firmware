@@ -1,1 +1,2 @@
 Drive: the small strip under the map shows its numbers (heard, last ping, next) instead of dots.
+Drive and Chats: words, names and signal numbers that were cut off upright or in large letters now show whole, and the town name no longer covers the map's scale.

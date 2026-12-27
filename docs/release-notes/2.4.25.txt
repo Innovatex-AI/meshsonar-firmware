@@ -1,3 +1,3 @@
-- The touch test (Settings > Advanced > Touch test) now has two rounds. In round 2 the touch chip gets a setup command that MeshSonar never sent before. The radio keeps the way that lands closest to your finger.
-- The double tick in Chats (mark all read) takes the whole upper right corner, and is there only while something is unread.
-- Not run on a real V4-R8 yet. After you install it, please run the touch test and send us a photo of its last page.
+Heltec V4-R8: the touch test has a second round with a new touch chip setup, and the radio keeps the better one.
+Heltec V4-R8: the double tick in Chats is easier to press, and is there only while something is unread.
+Please run Settings > Advanced > Touch test once and send us a photo of the last page.

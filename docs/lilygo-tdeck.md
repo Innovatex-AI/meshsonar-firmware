@@ -14,7 +14,7 @@ Heltecs; `src/board/MSTouch.cpp` stays the V4's and R8's alone).
 | #% next to Send | signs the keyboard lacks: % & < = > [ ] { } ^ ~ \| \\ ` |
 | Touch | everything, as on the other radios |
 
-Settings > Screen: **Invert colors** (some panels come reversed) and **Reverse trackball**. Settings > Device > **Hardware check**
+Settings > Screen > **Invert colors** (some panels come reversed). Settings > Advanced > **Reverse trackball**. Settings > Device > **Hardware check**
 shows what the radio found and counts keys, ball steps and packets.
 
 ## How it works

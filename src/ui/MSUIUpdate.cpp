@@ -160,7 +160,7 @@ static void build_maps_card(lv_obj_t* l, int W) {
   m_cur = label(c, &ms_font_13, C_MUTED, "");
   lv_obj_set_width(m_cur, W - 18);
   lv_label_set_long_mode(m_cur, LV_LABEL_LONG_WRAP);
-  m_get = button(c, W - 18, 40, C_ACCENT, C_ON_ACCENT, "", map_get_cb, nullptr);
+  m_get = button(c, W - 18, KEYSZ(40, 28), C_ACCENT, C_ON_ACCENT, "", map_get_cb, nullptr);
   lv_obj_t* gl = lv_obj_get_child(m_get, 0);
   if (gl) { lv_obj_set_width(gl, W - 34); lv_label_set_long_mode(gl, LV_LABEL_LONG_DOT); lv_obj_set_style_text_align(gl, LV_TEXT_ALIGN_CENTER, 0); }
   m_why = label(c, &ms_font_11, C_MUTED, "");
@@ -177,15 +177,15 @@ static void build_maps_card(lv_obj_t* l, int W) {
   m_status = label(c, &ms_font_13, C_TEXT, "");
   lv_obj_set_width(m_status, W - 18);
   lv_label_set_long_mode(m_status, LV_LABEL_LONG_WRAP);
-  m_other = button(c, W - 18, 34, C_SURF_HI, C_TEXT, "Other areas", map_other_cb, nullptr);
+  m_other = button(c, W - 18, KEYSZ(34, 26), C_SURF_HI, C_TEXT, "Other areas", map_other_cb, nullptr);
   m_list = box(c, W - 18, LV_SIZE_CONTENT, NONE);
   flex(m_list, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  m_pager = box(c, W - 18, 34, NONE);
-  m_prev = button(m_pager, 60, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, map_page_cb, nullptr);
+  m_pager = box(c, W - 18, KEYSZ(34, 26), NONE);
+  m_prev = button(m_pager, 60, KEYSZ(34, 26), C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, map_page_cb, nullptr);
   lv_obj_align(m_prev, LV_ALIGN_LEFT_MID, 0, 0);
   m_page = label(m_pager, &ms_font_13, C_MUTED, "");
   lv_obj_align(m_page, LV_ALIGN_CENTER, 0, 0);
-  m_next = button(m_pager, 60, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_RIGHT, map_page_cb, (void*)1);
+  m_next = button(m_pager, 60, KEYSZ(34, 26), C_SURF_HI, C_TEXT, LV_SYMBOL_RIGHT, map_page_cb, (void*)1);
   lv_obj_align(m_next, LV_ALIGN_RIGHT_MID, 0, 0);
 #ifdef MS_BOARD_M9
   #define MAPS_CARD false   // the M9's card is taped in, and some came with a Windows virus: it stays in the radio
@@ -264,7 +264,7 @@ static void refresh_maps() {
     if (d == 0) snprintf(t, sizeof(t), "%s · here · %.1f MB", x->name, x->size / 1048576.0);
     else if (d > 0) { char ds[16]; fmt_dist_m(ds, sizeof(ds), d * 1000.0); snprintf(t, sizeof(t), "%s · %s · %.1f MB", x->name, ds, x->size / 1048576.0); }
     else snprintf(t, sizeof(t), "%s · %.1f MB", x->name, x->size / 1048576.0);
-    lv_obj_t* b = button(m_list, lv_obj_get_width(m_pager) > 0 ? lv_obj_get_width(m_pager) : SW - 34, 34, i == m_pick ? C_ACCENT_CT : C_SURF_HI,
+    lv_obj_t* b = button(m_list, lv_obj_get_width(m_pager) > 0 ? lv_obj_get_width(m_pager) : SW - 34, KEYSZ(34, 26), i == m_pick ? C_ACCENT_CT : C_SURF_HI,
                          C_TEXT, t, map_pick_cb, (void*)(intptr_t)i);
     lv_obj_t* bl = lv_obj_get_child(b, 0);
     if (bl) { lv_obj_set_width(bl, lv_obj_get_width(b) - 12); lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT); }
@@ -290,21 +290,21 @@ void build_update() {
   lv_label_set_long_mode(u_this, LV_LABEL_LONG_WRAP);
 
   // channel
-  lv_obj_t* row = box(l, W, 36, NONE);
+  lv_obj_t* row = box(l, W, KEYSZ(36, 28), NONE);
   lv_obj_t* cl = label(row, &ms_font_13, C_MUTED, "Channel");
   lv_obj_align(cl, LV_ALIGN_LEFT_MID, 0, 0);
   int bw = (W - 70 - 6) / 2;
-  u_stable = button(row, bw, 34, C_SURF_HI, C_TEXT, "Stable", chan_cb, nullptr);
+  u_stable = button(row, bw, KEYSZ(34, 26), C_SURF_HI, C_TEXT, "Stable", chan_cb, nullptr);
   lv_obj_align(u_stable, LV_ALIGN_LEFT_MID, 70, 0);
-  u_beta = button(row, bw, 34, C_SURF_HI, C_TEXT, "Beta", chan_cb, (void*)1);
+  u_beta = button(row, bw, KEYSZ(34, 26), C_SURF_HI, C_TEXT, "Beta", chan_cb, (void*)1);
   lv_obj_align(u_beta, LV_ALIGN_RIGHT_MID, 0, 0);
 
   // check now + daily check
-  lv_obj_t* row2 = box(l, W, 40, NONE);
+  lv_obj_t* row2 = box(l, W, KEYSZ(40, 28), NONE);
   int cw = (W - 6) * 3 / 5;
-  u_check = button(row2, cw, 40, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_REFRESH "  Check now", check_cb, nullptr);
+  u_check = button(row2, cw, KEYSZ(40, 28), C_ACCENT, C_ON_ACCENT, LV_SYMBOL_REFRESH "  Check now", check_cb, nullptr);
   lv_obj_align(u_check, LV_ALIGN_LEFT_MID, 0, 0);
-  u_auto = button(row2, W - 6 - cw, 40, C_SURF_HI, C_TEXT, "Daily: on", auto_cb, nullptr);
+  u_auto = button(row2, W - 6 - cw, KEYSZ(40, 28), C_SURF_HI, C_TEXT, "Daily: on", auto_cb, nullptr);
   lv_obj_align(u_auto, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_add_flag(u_auto, LV_OBJ_FLAG_HIDDEN);   // no daily check any more
 
@@ -325,7 +325,7 @@ void build_update() {
   lv_label_set_long_mode(u_status, LV_LABEL_LONG_WRAP);
 
   // restart (installed, waiting)
-  u_restart = button(l, W, 40, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_POWER "  Restart to finish", restart_cb, nullptr);
+  u_restart = button(l, W, KEYSZ(40, 28), C_ACCENT, C_ON_ACCENT, LV_SYMBOL_POWER "  Restart to finish", restart_cb, nullptr);
 
   // the offer
   u_offer = card(l, W, LV_SIZE_CONTENT);
@@ -337,7 +337,7 @@ void build_update() {
   u_offer_notes = label(u_offer, &ms_font_13, C_MUTED, "");
   lv_obj_set_width(u_offer_notes, W - 18);
   lv_label_set_long_mode(u_offer_notes, LV_LABEL_LONG_WRAP);
-  u_install = button(u_offer, W - 18, 40, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_DOWNLOAD "  Install", install_cb, nullptr);
+  u_install = button(u_offer, W - 18, KEYSZ(40, 28), C_ACCENT, C_ON_ACCENT, LV_SYMBOL_DOWNLOAD "  Install", install_cb, nullptr);
 
   // offline map for the owner's area
   build_maps_card(l, W);

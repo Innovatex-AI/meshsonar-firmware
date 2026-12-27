@@ -101,18 +101,19 @@ void build_cmdline() {
   lv_obj_t* p = pages[P_CMD] = make_page(true);
   header(p, "", [](lv_event_t*) { nav_back(); }, nullptr, &cl_title, &cl_sub);
   int w = (SW - 18) / 2;
+  const int by = KEYSZ(44, 32), ly = KEYSZ(72, 64);   // the command bar, and where the list starts
   static const char* TABS[2] = { "Log", "Commands" };
   for (int i = 0; i < 2; i++) {
-    cl_tab[i] = button(p, w, 28, C_SURF_HI, C_TEXT, TABS[i], tab_cb, (void*)(intptr_t)i);
-    lv_obj_set_pos(cl_tab[i], 6 + i * (w + 6), 39);
+    cl_tab[i] = button(p, w, KEYSZ(28, 23), C_SURF_HI, C_TEXT, TABS[i], tab_cb, (void*)(intptr_t)i);
+    lv_obj_set_pos(cl_tab[i], 6 + i * (w + 6), KEYSZ(39, 38));
   }
-  cl_list = scroll_list(p, SW, FH() - 72 - 44);
-  lv_obj_set_pos(cl_list, 0, 72);
-  cl_bar = box(p, SW, 44, C_SURF);
+  cl_list = scroll_list(p, SW, FH() - ly - by);
+  lv_obj_set_pos(cl_list, 0, ly);
+  cl_bar = box(p, SW, by, C_SURF);
   lv_obj_set_style_border_side(cl_bar, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_color(cl_bar, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(cl_bar, 1, 0);
-  lv_obj_set_pos(cl_bar, 0, FH() - 44);
+  lv_obj_set_pos(cl_bar, 0, FH() - by);
 }
 
 static lv_obj_t* wrapped(lv_obj_t* parent, const lv_font_t* f, uint32_t col, const char* t, int w) {
@@ -152,7 +153,7 @@ static void draw_all() {
     int n = 0; for (int i = 0; i < MSCliCore::CMD_N; i++) if (MSCliCore::CMDS[i].group == g && (MSCliCore::CMDS[i].types & kind)) n++;
     if (!n) continue;
     bool open = g == cl_group;
-    lv_obj_t* h = box(cl_list, W, 36, open ? C_ACCENT_CT : C_SURF_HI, 8);
+    lv_obj_t* h = box(cl_list, W, KEYSZ(36, 28), open ? C_ACCENT_CT : C_SURF_HI, 8);
     pressable(h);
     lv_obj_set_style_bg_color(h, C(open ? C_ACCENT_CT : C_SURF_HI), 0);
     lv_obj_add_event_cb(h, group_cb, LV_EVENT_CLICKED, (void*)(intptr_t)g);
@@ -178,8 +179,8 @@ static void draw_all() {
       flex(words, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
       wrapped(words, &ms_font_13, C_TEXT, c.what, W - bx - 5);
       wrapped(words, &ms_font_11, C_MUTED, c.name, W - bx - 5);
-      if (get) button(r, bw, 32, C_SURF_HI, C_TEXT, action ? "Send" : "Get", get_cb, (void*)(intptr_t)i);
-      if (set) button(r, bw, 32, C_SURF_HI, C_ACCENT, c.form == MSCliCore::ARGS ? "Type" : "Set", set_cb, (void*)(intptr_t)i);
+      if (get) button(r, bw, KEYSZ(32, 24), C_SURF_HI, C_TEXT, action ? "Send" : "Get", get_cb, (void*)(intptr_t)i);
+      if (set) button(r, bw, KEYSZ(32, 24), C_SURF_HI, C_ACCENT, c.form == MSCliCore::ARGS ? "Type" : "Set", set_cb, (void*)(intptr_t)i);
     }
   }
 }
@@ -201,11 +202,11 @@ void refresh_cmdline() {
   lv_obj_clean(cl_bar);
   int lw = login && !adm ? 76 : 0;
   if (c) {
-    lv_obj_t* f = button(cl_bar, SW - 12 - (lw ? lw + 6 : 0), 34, C_SURF_HI, C_MUTED, "Command", field_cb, nullptr);
+    lv_obj_t* f = button(cl_bar, SW - 12 - (lw ? lw + 6 : 0), KEYSZ(34, 24), C_SURF_HI, C_MUTED, "Command", field_cb, nullptr);
     lv_obj_set_style_radius(f, 17, 0);
     lv_obj_align(lv_obj_get_child(f, 0), LV_ALIGN_LEFT_MID, 12, 0);
     lv_obj_align(f, LV_ALIGN_LEFT_MID, 6, 0);
-    if (lw) { lv_obj_t* l = button(cl_bar, lw, 34, C_ACCENT, C_ON_ACCENT, "Log in", login_cb, nullptr); lv_obj_set_style_radius(l, 17, 0); lv_obj_align(l, LV_ALIGN_RIGHT_MID, -6, 0); }
+    if (lw) { lv_obj_t* l = button(cl_bar, lw, KEYSZ(34, 24), C_ACCENT, C_ON_ACCENT, "Log in", login_cb, nullptr); lv_obj_set_style_radius(l, 17, 0); lv_obj_align(l, LV_ALIGN_RIGHT_MID, -6, 0); }
   }
   // the log follows the newest line; the list stays where it was scrolled
   static bool was_all = false;

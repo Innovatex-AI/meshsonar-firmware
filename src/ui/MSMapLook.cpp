@@ -36,7 +36,11 @@ static const uint32_t HASH = 0xFF7A00, HALO = 0x0B0F14;
 static const float SIZES[SIZE_COUNT] = { 0.85f, 1.0f, 1.25f, 1.5f };
 // the site's sprite points to this screen's pixels at size M: a Beacon pin is 32 px tall, a hexagon 25 px across (checked in an
 // LVGL 9.2.2 render of this file: at 0.6 the tower glyph lost its waves on a 2.8" screen)
+#ifdef MS_NO_TOUCH   // nobody has to hit a pin with a finger: smaller ones leave more of the map to see
+static const float BASE = 0.55f;
+#else
 static const float BASE = 0.7f;
+#endif
 
 Look look = { BEACON, SIZE_M, SHOW_BOTH, STYLE_PILL, FONT_PLEX_SANS, INK_WHITE, SIZE_M };
 
@@ -283,6 +287,9 @@ void drawSymbol(lv_layer_t* L, int x, int y, uint8_t role, uint8_t status, uint8
 // ---- names
 static const lv_font_t* name_font() {
   uint8_t s = look.name > SIZE_L ? SIZE_L : look.name;
+#ifdef MS_NO_TOUCH
+  if (s != SIZE_S) s = s == SIZE_L ? SIZE_M : SIZE_S;   // one step smaller, as the pins are
+#endif
   switch (look.font) {
     case FONT_PLEX_MONO: return s == SIZE_S ? &ms_plex_mono_11 : s == SIZE_M ? &ms_plex_mono_13 : &ms_plex_mono_15;
     case FONT_STANDARD: return s == SIZE_S ? &ms_font_11 : s == SIZE_M ? &ms_font_13 : &ms_font_15b;

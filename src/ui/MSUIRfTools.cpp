@@ -160,7 +160,7 @@ static void sc_build() {
   lv_obj_set_style_pad_all(sc_banner, 6, 0);
   sc_banner_lbl = label(sc_banner, &ms_font_13, C_TEXT, "");
   lv_obj_set_width(sc_banner_lbl, SW - 28); lv_label_set_long_mode(sc_banner_lbl, LV_LABEL_LONG_WRAP);
-  sc_btn = button(rt_body, SW - 12, 40, C_ACCENT, C_ON_ACCENT, "", sc_toggle, nullptr);
+  sc_btn = button(rt_body, SW - 12, KEYSZ(40, 28), C_ACCENT, C_ON_ACCENT, "", sc_toggle, nullptr);
   sc_btn_lbl = lv_obj_get_child(sc_btn, 0);
   sc_chart = card(rt_body, SW - 12, SC_H);
   lv_obj_t* ax = box(rt_body, SW - 12, lv_font_get_line_height(&ms_font_11), NONE);
@@ -280,7 +280,7 @@ static void hm_start() {
 static void hm_go(lv_event_t* e) { (void)e; hm_start(); refresh_page(P_RFTOOLS, true); }
 
 static void hm_build() {
-  hm_btn = button(rt_body, SW - 12, 40, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_REFRESH "  Test now", hm_go, nullptr);
+  hm_btn = button(rt_body, SW - 12, KEYSZ(40, 28), C_ACCENT, C_ON_ACCENT, LV_SYMBOL_REFRESH "  Test now", hm_go, nullptr);
   hm_status = label(rt_body, &ms_font_13, C_TEXT, "");
   lv_obj_set_width(hm_status, SW - 12); lv_label_set_long_mode(hm_status, LV_LABEL_LONG_WRAP);
   hm_list = box(rt_body, SW - 12, LV_SIZE_CONTENT, NONE);
@@ -366,12 +366,12 @@ static void lb_step(lv_event_t* e) {
 }
 static lv_obj_t* lb_stepper(const char* cap, int minus_id) {
   bool narrow = SW < 300;
-  lv_obj_t* r = box(rt_body, SW - 12, narrow ? 48 : 36, NONE);
+  lv_obj_t* r = box(rt_body, SW - 12, narrow ? KEYSZ(48, 40) : KEYSZ(36, 28), NONE);
   lv_obj_t* l = label(r, narrow ? &ms_font_11 : &ms_font_13, C_MUTED, cap);
   if (narrow) lv_obj_align(l, LV_ALIGN_TOP_LEFT, 4, 0); else lv_obj_align(l, LV_ALIGN_LEFT_MID, 4, 0);
-  lv_obj_t* m = button(r, 40, 32, C_SURF_HI, C_TEXT, LV_SYMBOL_MINUS, lb_step, (void*)(intptr_t)minus_id);
-  lv_obj_align(m, LV_ALIGN_RIGHT_MID, -50, 0);
-  lv_obj_t* p = button(r, 40, 32, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, lb_step, (void*)(intptr_t)(minus_id + 1));
+  lv_obj_t* m = button(r, KEYSZ(40, 32), KEYSZ(32, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_MINUS, lb_step, (void*)(intptr_t)minus_id);
+  lv_obj_align(m, LV_ALIGN_RIGHT_MID, KEYSZ(-50, -42), 0);
+  lv_obj_t* p = button(r, KEYSZ(40, 32), KEYSZ(32, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, lb_step, (void*)(intptr_t)(minus_id + 1));
   lv_obj_align(p, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_t* v = label(r, &ms_font_15b, C_TEXT, "");
   if (narrow) lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 4, -2); else lv_obj_align(v, LV_ALIGN_RIGHT_MID, -98, 0);
@@ -393,7 +393,7 @@ static void lb_build() {
   lb_v_loss = lb_stepper("Cable and other losses", 6);
   lb_v_sf = lb_stepper("Spreading factor", 10);
   lb_v_bw = lb_stepper("Bandwidth", 12);
-  button(rt_body, SW - 12, 34, C_SURF_HI, C_ACCENT, LV_SYMBOL_REFRESH "  Back to this radio's settings", lb_step, (void*)14);
+  button(rt_body, SW - 12, KEYSZ(34, 26), C_SURF_HI, C_ACCENT, LV_SYMBOL_REFRESH "  Back to this radio's settings", lb_step, (void*)14);
   note(rt_body, "Range: a repeater 15 m up and you at 1.5 m in a suburban area (Okumura-Hata), keeping 10 dB in reserve "
                 "for fading. Line of sight cannot pass the radio horizon for those heights. Hills, buildings and trees cut "
                 "range; height adds it. Sensitivity is the " MS_RADIO_CHIP "'s (-174 dBm/Hz + bandwidth + 6 dB noise figure + the SF's "

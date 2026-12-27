@@ -173,26 +173,27 @@ static lv_obj_t* node_item(lv_obj_t* list, const NodeItem& it) {
   // a list in both orientations (Andy, 2026-12-06: the boxes were too big; "this page prob should be a list"); the
   // landscape cards below stay for the Heard view and other callers that ask for them
   if (true) {
-    int h = l13 + l11 + 12; if (h < 40) h = 40;
+    int h = l13 + l11 + KEYSZ(12, 6); if (h < KEYSZ(40, 36)) h = KEYSZ(40, 36);
+    const int pad = KEYSZ(5, 3);
     lv_obj_t* r = box(list, SW, h, NONE);
     pressable(r);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(r, C(C_SURF_HI), 0);
     lv_obj_set_style_border_width(r, 1, 0);
-    lv_obj_t* b = icon_badge(r, type_icon(it.type), col, 28);
+    lv_obj_t* b = icon_badge(r, type_icon(it.type), col, KEYSZ(28, 26));
     lv_obj_align(b, LV_ALIGN_LEFT_MID, 8, 0);
     int x = 44, tw = SW - x - 50;
-    if (it.fav) { lv_obj_t* st = label(r, &ms_icons_14, C_BEACON, MSI_STAR); lv_obj_set_pos(st, x, 5 + (l13 - 14) / 2); }
+    if (it.fav) { lv_obj_t* st = label(r, &ms_icons_14, C_BEACON, MSI_STAR); lv_obj_set_pos(st, x, pad + (l13 - 14) / 2); }
     lv_obj_t* t = label(r, &ms_font_13, it.contact ? C_TEXT : C_MUTED, it.name);
     lv_obj_set_size(t, tw - (it.fav ? 17 : 0), l13); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(t, x + (it.fav ? 17 : 0), 5);
+    lv_obj_set_pos(t, x + (it.fav ? 17 : 0), pad);
     lv_obj_t* s = label(r, &ms_font_11, C_MUTED, it.info);
     lv_obj_set_size(s, tw, l11); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(s, x, h - 6 - l11);
+    lv_obj_set_pos(s, x, h - pad - 1 - l11);
     lv_obj_t* g = sig_bars(r, lvl);
-    lv_obj_align(g, LV_ALIGN_TOP_RIGHT, -10, 6);
+    lv_obj_align(g, LV_ALIGN_TOP_RIGHT, -10, KEYSZ(6, 3));
     lv_obj_t* a = label(r, &ms_font_11, age_color(it.heard), age);
-    lv_obj_align(a, LV_ALIGN_BOTTOM_RIGHT, -9, -6);
+    lv_obj_align(a, LV_ALIGN_BOTTOM_RIGHT, -9, KEYSZ(-6, -2));
     return r;
   }
   int w = (SW - 12 - 6) / 2, h = dash_top() + l15 + 2 * l11 + 12;
@@ -260,7 +261,7 @@ static void disc_cb(lv_event_t* e) { (void)e; open_discover(P_NODES); }
 static void nodes_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }   // Nodes is opened from Tools or Home: back to that tab
 
 static lv_obj_t* pill(lv_obj_t* parent, const char* txt, lv_event_cb_t cb, void* ud) {
-  lv_obj_t* b = button(parent, LV_SIZE_CONTENT, 28, C_SURF_HI, C_MUTED, txt, cb, ud);
+  lv_obj_t* b = button(parent, LV_SIZE_CONTENT, KEYSZ(28, 22), C_SURF_HI, C_MUTED, txt, cb, ud);
   lv_obj_set_style_pad_hor(b, 10, 0);
   lv_obj_set_style_radius(b, 14, 0);
   lv_obj_set_ext_click_area(b, 6);   // 40 px touch target
@@ -271,21 +272,22 @@ static lv_obj_t* pill(lv_obj_t* parent, const char* txt, lv_event_cb_t cb, void*
 void build_nodes() {
   lv_obj_t* p = pages[P_NODES] = make_page(false);
   // v2 Contacts header (40 px): [People | Nodes] segment, live count (when there is room), search, discover
-  lv_obj_t* h = box(p, SW, 40, C_BG);
+  const int top = KEYSZ(40, 30), bh = KEYSZ(34, 24), fh = KEYSZ(36, 28);   // header, its buttons, filter row
+  lv_obj_t* h = box(p, SW, top, C_BG);
   (void)nodes_back;   // Contacts is a tab: no back arrow
-  lv_obj_t* db = button(h, 40, 34, C_AREA_NODES, C_ON_ACCENT, nullptr, disc_cb, nullptr);   // the tab's purple
+  lv_obj_t* db = button(h, 40, bh, C_AREA_NODES, C_ON_ACCENT, nullptr, disc_cb, nullptr);   // the tab's purple
   lv_obj_center(label(db, &ms_icons_22, C_ON_ACCENT, MSI_DISCOVER));
   lv_obj_align(db, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_ext_click_area(db, 3);
-  lv_obj_t* sb = button(h, 40, 34, C_SURF_HI, C_TEXT, nullptr, search_cb, nullptr);
+  lv_obj_t* sb = button(h, 40, bh, C_SURF_HI, C_TEXT, nullptr, search_cb, nullptr);
   lv_obj_center(label(sb, &ms_font_13, C_TEXT, "Find"));
   lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -48, 0);
   lv_obj_set_ext_click_area(sb, 3);
   int segw = SW >= 260 ? 172 : 140;
-  lv_obj_t* seg = box(h, segw, 34, C_SURF_HI, 17);
+  lv_obj_t* seg = box(h, segw, bh, C_SURF_HI, 17);
   lv_obj_align(seg, LV_ALIGN_LEFT_MID, 6, 0);
   for (int i = 0; i < 2; i++) {
-    lv_obj_t* b = button(seg, segw / 2 - 2, 30, C_SURF_HI, C_MUTED, i ? "Nodes" : "People", seg_cb, (void*)(intptr_t)i);
+    lv_obj_t* b = button(seg, segw / 2 - 2, bh - 4, C_SURF_HI, C_MUTED, i ? "Nodes" : "People", seg_cb, (void*)(intptr_t)i);
     lv_obj_set_style_radius(b, 15, 0);
     lv_obj_set_pos(b, 2 + i * (segw / 2 - 2), 2);
     lv_obj_set_ext_click_area(b, 4);
@@ -297,8 +299,8 @@ void build_nodes() {
   if (SW - 6 - segw - 92 < 44) lv_obj_add_flag(n_live, LV_OBJ_FLAG_HIDDEN);   // portrait: no room beside the segment
   n_title = nullptr;
   // filter pills (scroll sideways), then the sort pill
-  lv_obj_t* row = box(p, SW, 36, NONE);
-  lv_obj_set_pos(row, 0, 40);
+  lv_obj_t* row = box(p, SW, fh, NONE);
+  lv_obj_set_pos(row, 0, top);
   lv_obj_set_style_pad_hor(row, 6, 0);
   flex(row, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -315,13 +317,13 @@ void build_nodes() {
   lv_obj_set_style_border_color(n_sortb, C(C_SURF_HST), 0);
   lv_obj_set_style_border_width(n_sortb, 1, 0);
   lv_obj_add_flag(n_chip[2], LV_OBJ_FLAG_HIDDEN);   // "People" is the segment now
-  n_list = scroll_list(p, SW, CH() - 76);
-  lv_obj_set_pos(n_list, 0, 76);
+  n_list = scroll_list(p, SW, CH() - top - fh);
+  lv_obj_set_pos(n_list, 0, top + fh);
   if (!portrait()) {   // cards two across
     lv_obj_set_flex_flow(n_list, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_all(n_list, 6, 0);
     lv_obj_set_style_pad_top(n_list, 0, 0);
-    lv_obj_set_style_pad_row(n_list, 6, 0);
+    lv_obj_set_style_pad_row(n_list, KEYSZ(6, 1), 0);
     lv_obj_set_style_pad_column(n_list, 6, 0);
   }
   if (!n_cache) n_cache = (ContactInfo*) heap_caps_calloc(MAX_CONTACTS, sizeof(ContactInfo), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -709,7 +711,7 @@ void build_contact() {
 static lv_obj_t* add_btn(lv_obj_t* parent, int id, const char* txt, bool primary, bool enabled, int cols = 0) {
   if (!cols) cols = portrait() || font_large ? 2 : 3;
   int w = (SW - 12 - (cols - 1) * 5) / cols;
-  lv_obj_t* b = button(parent, w, 32, primary ? C_ACCENT : C_SURF_HI, primary ? C_ON_ACCENT : C_TEXT, txt, action_cb, (void*)(intptr_t)id);
+  lv_obj_t* b = button(parent, w, KEYSZ(32, 25), primary ? C_ACCENT : C_SURF_HI, primary ? C_ON_ACCENT : C_TEXT, txt, action_cb, (void*)(intptr_t)id);
   // three across beside the nav rail is 83 px: a text that does not fit loses its icon, then gets the small font
   lv_obj_t* l = lv_obj_get_child(b, 0);
   if (lv_text_get_width(txt, strlen(txt), &ms_font_13, 0) > w - 8 && (uint8_t)txt[0] >= 0x80) {
@@ -1094,7 +1096,7 @@ void refresh_contact() {
   if (rsig != cd_res_sig) {
     cd_res_sig = rsig;
     lv_obj_clean(cd_res_btns);
-    if (more) button(cd_res_btns, 96, 28, C_SURF_HI, C_TEXT, LV_SYMBOL_DOWN " More", action_cb, (void*)(intptr_t)A_NB_MORE);
+    if (more) button(cd_res_btns, 96, KEYSZ(28, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_DOWN " More", action_cb, (void*)(intptr_t)A_NB_MORE);
   }
   if (more) lv_obj_remove_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN);
 }
@@ -1188,7 +1190,7 @@ static void dv_again(lv_event_t* e) { (void)e; discover_ack_new(); dv_begin(); r
 void build_discover() {
   lv_obj_t* p = pages[P_DISCOVER] = make_page(true);
   lv_obj_t* h = header(p, "Discover", dv_back, nullptr, nullptr, &dv_status);
-  lv_obj_t* b = button(h, 76, 28, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_LOOP " Scan", dv_again, nullptr);
+  lv_obj_t* b = button(h, 76, KEYSZ(28, 24), C_ACCENT, C_ON_ACCENT, LV_SYMBOL_LOOP " Scan", dv_again, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_width(lv_obj_get_child(h, 1), SW - 130);
   lv_obj_set_width(dv_status, SW - 134); lv_label_set_long_mode(dv_status, LV_LABEL_LONG_DOT);

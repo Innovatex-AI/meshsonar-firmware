@@ -64,9 +64,9 @@ static void adv_open() {
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   label(c, &ms_font_13, C_TEXT, "Send an advert");
   int bw = SW - 56;
-  button(c, bw, 38, C_ACCENT, C_ON_ACCENT, "Zero-hop (direct range)", adv_pick, (void*)1);
-  button(c, bw, 38, C_SURF_HST, C_TEXT, "Flood (whole mesh)", adv_pick, (void*)2);
-  button(c, bw, 34, C_SURF_HST, C_MUTED, "Cancel", adv_pick, (void*)0);
+  button(c, bw, KEYSZ(38, 28), C_ACCENT, C_ON_ACCENT, "Zero-hop (direct range)", adv_pick, (void*)1);
+  button(c, bw, KEYSZ(38, 28), C_SURF_HST, C_TEXT, "Flood (whole mesh)", adv_pick, (void*)2);
+  button(c, bw, KEYSZ(34, 26), C_SURF_HST, C_MUTED, "Cancel", adv_pick, (void*)0);
 }
 
 static void show_stats() {   // Radio stats: ask the radio, open Tools and bring the stats card into view
@@ -173,16 +173,17 @@ static void tools_mode_cb(lv_event_t*) {
 void build_tools() {
   { Preferences p; if (p.begin("msui", true)) { tl_list = p.getBool("tlist", false); p.end(); } }
   lv_obj_t* p = pages[P_TOOLS] = make_page(false);
-  lv_obj_t* h = box(p, SW, 40, C_BG);
+  const int top = KEYSZ(40, 30);
+  lv_obj_t* h = box(p, SW, top, C_BG);
   lv_obj_t* t = label(h, &ms_font_15b, C_TEXT, "Tools");
   lv_obj_align(t, LV_ALIGN_LEFT_MID, 10, 0);
-  lv_obj_t* mb = button(h, 76, 34, C_SURF_HI, C_TEXT, "", tools_mode_cb, nullptr);
+  lv_obj_t* mb = button(h, KEYSZ(76, 60), KEYSZ(34, 24), C_SURF_HI, C_TEXT, "", tools_mode_cb, nullptr);
   lv_obj_align(mb, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_set_ext_click_area(mb, 3);
   tl_mode_lbl = lv_obj_get_child(mb, 0);
   lv_obj_set_style_text_font(tl_mode_lbl, &ms_font_13, 0);
-  tl_body = scroll_list(p, SW, CH() - 40);
-  lv_obj_set_pos(tl_body, 0, 40);
+  tl_body = scroll_list(p, SW, CH() - top);
+  lv_obj_set_pos(tl_body, 0, top);
   lv_obj_set_style_pad_all(tl_body, 6, 0);
   lv_obj_set_style_pad_top(tl_body, 0, 0);
   lv_obj_set_style_pad_row(tl_body, 6, 0);
@@ -321,7 +322,7 @@ static void pa_show() {
   lv_obj_t* hd = box(pnl, LV_PCT(100), 30, NONE);
   int type = (p.raw[0] >> 2) & 15, route = p.raw[0] & 3;
   lv_obj_t* tl = label(hd, &ms_font_13, C_ACCENT, PA_TYPE[type]); lv_obj_align(tl, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* cb = button(hd, 40, 30, C_SURF_HST, C_TEXT, LV_SYMBOL_CLOSE, [](lv_event_t*) { pa_close(); }, nullptr);
+  lv_obj_t* cb = button(hd, KEYSZ(40, 32), KEYSZ(30, 24), C_SURF_HST, C_TEXT, LV_SYMBOL_CLOSE, [](lv_event_t*) { pa_close(); }, nullptr);
   lv_obj_align(cb, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_t* c = box(pnl, LV_PCT(100), SH - 12 - 16 - 36, NONE);
   lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
@@ -416,11 +417,11 @@ void build_rfmon() {
   lv_obj_t* p = pages[P_RFMON] = make_page(true);
   lv_obj_t* h = header(p, "Rx log", rf_back, nullptr, nullptr, &rf_sub);   // the app's name for it (2.1.0)
   lv_obj_set_width(rf_sub, SW - 100); lv_label_set_long_mode(rf_sub, LV_LABEL_LONG_DOT);
-  lv_obj_t* b = button(h, 40, 28, C_SURF_HI, C_TEXT, rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE, rf_pause, nullptr);
+  lv_obj_t* b = button(h, KEYSZ(40, 32), KEYSZ(28, 24), C_SURF_HI, C_TEXT, rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE, rf_pause, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   int l11 = lv_font_get_line_height(&ms_font_11), l13 = lv_font_get_line_height(&ms_font_13);
   // filter chips, scrolling sideways when they do not fit
-  int chh = l11 + 14, bar = chh + 8;
+  int chh = l11 + KEYSZ(14, 7), bar = chh + KEYSZ(8, 6);
   lv_obj_t* chips = box(p, SW, bar, C_BG);
   lv_obj_set_pos(chips, 0, 34);
   lv_obj_set_style_pad_hor(chips, 6, 0);
@@ -621,11 +622,11 @@ static void rt_dialog() {
   label(c, &ms_font_15b, C_TEXT, "Keep these radio settings?");
   rt_lbl = label(c, &ms_font_13, C_MUTED, "");
   lv_obj_set_width(rt_lbl, SW - 64); lv_label_set_long_mode(rt_lbl, LV_LABEL_LONG_WRAP);
-  lv_obj_t* row = box(c, SW - 64, 38, NONE);
+  lv_obj_t* row = box(c, SW - 64, KEYSZ(38, 28), NONE);
   int bw = (SW - 72) / 2;
-  lv_obj_t* nb = button(row, bw, 36, C_SURF_HST, C_TEXT, "Revert", rt_btn, nullptr);
+  lv_obj_t* nb = button(row, bw, KEYSZ(36, 26), C_SURF_HST, C_TEXT, "Revert", rt_btn, nullptr);
   lv_obj_align(nb, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* yb = button(row, bw, 36, C_ACCENT, C_ON_ACCENT, "Keep", rt_btn, (void*)1);
+  lv_obj_t* yb = button(row, bw, KEYSZ(36, 26), C_ACCENT, C_ON_ACCENT, "Keep", rt_btn, (void*)1);
   lv_obj_align(yb, LV_ALIGN_RIGHT_MID, 0, 0);
   rt_last_s = 0xFFFF;
 }
@@ -726,16 +727,16 @@ static void rename_cb(lv_event_t* e) { (void)e; promptText("Node name (what othe
 // on its own small line above the value (they overlapped: "Frequen910.525").
 static lv_obj_t* stepper(lv_obj_t* parent, const char* cap, int minus_id, int plus_id) {
   bool narrow = SW < 300;
-  lv_obj_t* r = box(parent, SW - 12, narrow ? 48 : 36, NONE);
+  lv_obj_t* r = box(parent, SW - 12, narrow ? KEYSZ(48, 40) : KEYSZ(36, 28), NONE);
   lv_obj_t* l = label(r, narrow ? &ms_font_11 : &ms_font_13, C_MUTED, cap);
-  if (narrow) { lv_obj_align(l, LV_ALIGN_TOP_LEFT, 4, 5); }
+  if (narrow) { lv_obj_align(l, LV_ALIGN_TOP_LEFT, 4, KEYSZ(5, 2)); }
   else lv_obj_align(l, LV_ALIGN_LEFT_MID, 4, 0);
-  lv_obj_t* m = button(r, 40, 32, C_SURF_HI, C_TEXT, LV_SYMBOL_MINUS, step_cb, (void*)(intptr_t)minus_id);
-  lv_obj_align(m, LV_ALIGN_RIGHT_MID, -50, 0);
-  lv_obj_t* p = button(r, 40, 32, C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, step_cb, (void*)(intptr_t)plus_id);
+  lv_obj_t* m = button(r, KEYSZ(40, 32), KEYSZ(32, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_MINUS, step_cb, (void*)(intptr_t)minus_id);
+  lv_obj_align(m, LV_ALIGN_RIGHT_MID, KEYSZ(-50, -42), 0);
+  lv_obj_t* p = button(r, KEYSZ(40, 32), KEYSZ(32, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_PLUS, step_cb, (void*)(intptr_t)plus_id);
   lv_obj_align(p, LV_ALIGN_RIGHT_MID, -4, 0);
   lv_obj_t* v = label(r, &ms_font_15b, C_TEXT, "");
-  if (narrow) lv_obj_align(v, LV_ALIGN_TOP_LEFT, 4, 4 + lv_font_get_line_height(&ms_font_11));   // right under its name
+  if (narrow) lv_obj_align(v, LV_ALIGN_TOP_LEFT, 4, KEYSZ(4, 1) + lv_font_get_line_height(&ms_font_11));   // right under its name
   else lv_obj_align(v, LV_ALIGN_RIGHT_MID, -98, 0);
   return v;
 }
@@ -749,7 +750,7 @@ void build_radio() {
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 4, 0);
-  lv_obj_t* nr = card(body, SW - 12, 40);
+  lv_obj_t* nr = card(body, SW - 12, KEYSZ(40, 30));
   pressable(nr);
   lv_obj_add_event_cb(nr, rename_cb, LV_EVENT_CLICKED, nullptr);
   v_name = label(nr, &ms_font_13, C_TEXT, "");
@@ -761,7 +762,7 @@ void build_radio() {
   lv_label_set_long_mode(lv_obj_get_child(pr, 0), LV_LABEL_LONG_WRAP);   // wraps to two lines in portrait, never cut
   lv_obj_set_width(lv_obj_get_child(pr, 0), SW - 24);
   lv_obj_set_style_text_align(lv_obj_get_child(pr, 0), LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_height(pr, LV_SIZE_CONTENT); lv_obj_set_style_pad_ver(pr, 8, 0); lv_obj_center(lv_obj_get_child(pr, 0));
+  lv_obj_set_height(pr, LV_SIZE_CONTENT); lv_obj_set_style_pad_ver(pr, KEYSZ(8, 5), 0); lv_obj_center(lv_obj_get_child(pr, 0));
   v_freq = stepper(body, "Frequency", 0, 1);
   lv_obj_add_flag(v_freq, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(v_freq, 12);   // 21 px tall: tap area 45
   lv_obj_add_event_cb(v_freq, step_cb, LV_EVENT_CLICKED, (void*)11);
@@ -771,7 +772,7 @@ void build_radio() {
   v_tx = stepper(body, "TX power", 8, 9);
   rd_tx_note = label(body, &ms_font_11, C_MUTED, "");   // MSBoard::txAdvice: what the last few dB cost on this front end
   lv_obj_set_width(rd_tx_note, SW - 12); lv_label_set_long_mode(rd_tx_note, LV_LABEL_LONG_WRAP);
-  lv_obj_t* ap = button(body, SW - 12, 38, C_ACCENT, C_ON_ACCENT, LV_SYMBOL_SAVE "  Save radio settings", apply_cb, nullptr);
+  lv_obj_t* ap = button(body, SW - 12, KEYSZ(38, 28), C_ACCENT, C_ON_ACCENT, LV_SYMBOL_SAVE "  Save radio settings", apply_cb, nullptr);
   (void)ap;
   rd_note = label(body, &ms_font_11, C_MUTED, MS_TAP " the frequency to type it. After Save, confirm within 60 s or the old settings come back. Everyone you talk to needs the same frequency, bandwidth, SF and CR.");
   lv_obj_set_width(rd_note, SW - 12);

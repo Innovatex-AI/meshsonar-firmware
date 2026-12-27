@@ -616,7 +616,7 @@ static void row(lv_obj_t* body, int id, const char* title, bool is_switch = fals
   st_row[id] = r; st_two[id] = -1; st_sw[id] = nullptr;
   if (is_switch) {
     lv_obj_t* sw = lv_switch_create(r);
-    lv_obj_set_size(sw, 44, 24);
+    lv_obj_set_size(sw, KEYSZ(44, 36), KEYSZ(24, 20));
     lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -10, 0);
     lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);   // taps go to the row (st_cb), which changes the setting
     lv_obj_set_style_bg_color(sw, C(C_SURF_HST), LV_PART_MAIN);
@@ -633,7 +633,7 @@ static void row(lv_obj_t* body, int id, const char* title, bool is_switch = fals
     int tw = rw() - 20 - 44 - 10;
     lv_obj_set_width(st_ttl[id], tw); lv_label_set_long_mode(st_ttl[id], LV_LABEL_LONG_WRAP);
     lv_point_t sz; lv_text_get_size(&sz, title, &ms_font_13, 0, 0, tw, LV_TEXT_FLAG_NONE);
-    int h = sz.y + 16; if (h < st_rh1) h = st_rh1;
+    int h = sz.y + KEYSZ(16, 14); if (h < st_rh1) h = st_rh1;
     lv_obj_set_height(r, h);
     st_two[id] = 0;
   }
@@ -782,7 +782,8 @@ static void st_hdr_cb(lv_event_t* e) {
 static void st_list(lv_obj_t* body) {
   st_open_load();
   int l11 = lv_font_get_line_height(&ms_font_11), l15 = lv_font_get_line_height(&ms_font_15b);
-  int h = 8 + l15 + l11 + 8; if (h < 48) h = 48;
+  const int pad = KEYSZ(8, 4);
+  int h = pad + l15 + l11 + pad; if (h < KEYSZ(48, 40)) h = KEYSZ(48, 40);
   const lv_font_t* nf = &ms_font_15b;   // one size for all of them: the smaller one when a name does not fit
   for (const StCat& c : CATS) if (lv_text_get_width(c.title, strlen(c.title), &ms_font_15b, 0) > SW - 12 - 42 - 28) nf = &ms_font_13;
   for (int i = 0; i < NCATS; i++) {
@@ -795,10 +796,10 @@ static void st_list(lv_obj_t* body) {
     lv_obj_t* nm = label(r, &ms_font_15b, C_TEXT, CATS[i].title);
     lv_obj_set_size(nm, SW - 12 - 42 - 28, l15); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);   // one line, up to the arrow
     lv_obj_set_style_text_font(nm, nf, 0);
-    lv_obj_set_pos(nm, 42, 8);
+    lv_obj_set_pos(nm, 42, pad);
     lv_obj_t* v = label(r, &ms_font_11, C_MUTED, "");
     lv_obj_set_size(v, SW - 12 - 42 - 28, l11); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
-    lv_obj_set_pos(v, 42, 8 + l15);
+    lv_obj_set_pos(v, 42, pad + l15);
     st_tv[i] = v;
     lv_obj_t* ch = label(r, &ms_font_13, st_open[i] ? C_ACCENT : C_MUTED, st_open[i] ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT);
     lv_obj_align(ch, LV_ALIGN_RIGHT_MID, -12, 0);
@@ -808,7 +809,7 @@ static void st_list(lv_obj_t* body) {
 static void st_fill() {
   if (st_back_btn) { if (st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
   // the title moves left when there is no back arrow (it stayed indented where the hidden arrow was)
-  if (st_title) lv_obj_align(lv_obj_get_parent(st_title), LV_ALIGN_LEFT_MID, st_cat < 0 ? 10 : 46, 0);
+  if (st_title) lv_obj_align(lv_obj_get_parent(st_title), LV_ALIGN_LEFT_MID, st_cat < 0 ? 10 : KEYSZ(46, 38), 0);
   for (int i = 0; i < ST_N; i++) { st_row[i] = st_ttl[i] = st_val[i] = st_sw[i] = nullptr; st_two[i] = -1; }
   for (int i = 0; i < NCATS; i++) st_tv[i] = nullptr;
   st_about = nullptr; st_grp = nullptr;
@@ -916,8 +917,8 @@ void settings_restore() {
 
 void build_settings() {
   int l13 = lv_font_get_line_height(&ms_font_13);
-  st_rh1 = l13 + 16 < 44 ? 44 : l13 + 16;
-  st_rh2 = 2 * l13 + 14 < 46 ? 46 : 2 * l13 + 14;
+  st_rh1 = KEYSZ(l13 + 16 < 44 ? 44 : l13 + 16, l13 + 14);
+  st_rh2 = KEYSZ(2 * l13 + 14 < 46 ? 46 : 2 * l13 + 14, 2 * l13 + 8);
   lv_obj_t* p = pages[P_SETTINGS] = make_page(false);   // v2: a tab (the bar stays)
   lv_obj_t* hd = header(p, "Settings", st_back, nullptr, &st_title, nullptr);
   st_back_btn = lv_obj_get_child(hd, 0);
@@ -1113,7 +1114,7 @@ void build_gps() {
   lv_obj_set_pos(body, 0, 34);
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 4, 0);
-  int iw = SW - 12, bw = (iw - 4) / 2, bh = lv_font_get_line_height(&ms_font_13) + 14;
+  int iw = SW - 12, bw = (iw - 4) / 2, bh = lv_font_get_line_height(&ms_font_13) + KEYSZ(14, 9);
   // the two actions, compact, side by side (labels say what a tap does now)
   lv_obj_t* br = box(body, iw, bh, NONE);
   flex(br, LV_FLEX_FLOW_ROW, 4);

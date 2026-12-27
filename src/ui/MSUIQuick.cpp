@@ -110,11 +110,11 @@ void quick_open() {
   // adverts: two wide buttons
   int hw = (iw - 6) / 2;
   // two lines ("Advert" over "zero hop" / "flood"): one line was cut at 14 px in both orientations (uiaudit)
-  lv_obj_t* a1 = button(pn, hw, 48, C_ACCENT, C_ON_ACCENT, "Zero-hop\nadvert", q_advert, nullptr);
-  lv_obj_t* a2 = button(pn, iw - 6 - hw, 48, C_SURF_HST, C_TEXT, "Flood\nadvert", q_advert, (void*)1);
+  lv_obj_t* a1 = button(pn, hw, KEYSZ(48, 24), C_ACCENT, C_ON_ACCENT, KEYSZ("Zero-hop\nadvert", "Zero-hop advert"), q_advert, nullptr);
+  lv_obj_t* a2 = button(pn, iw - 6 - hw, KEYSZ(48, 24), C_SURF_HST, C_TEXT, KEYSZ("Flood\nadvert", "Flood advert"), q_advert, (void*)1);
   for (lv_obj_t* a : { a1, a2 }) { lv_obj_t* l = lv_obj_get_child(a, 0); lv_obj_set_style_text_font(l, &ms_font_11, 0); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(l); }
   // brightness: icon, slider, percent (the slider's knob row is 40 px tall)
-  lv_obj_t* br = box(pn, iw, 40, NONE);
+  lv_obj_t* br = box(pn, iw, KEYSZ(40, 28), NONE);
   lv_obj_t* bi = label(br, &ms_icons_22, C_TEXT, MSI_BRIGHT);
   lv_obj_align(bi, LV_ALIGN_LEFT_MID, 4, 0);
   q_bright_lbl = label(br, &ms_font_13, C_MUTED, "");
@@ -129,7 +129,7 @@ void quick_open() {
   lv_obj_set_style_bg_color(sl, C(C_SURF_HST), LV_PART_MAIN);
   lv_obj_set_style_bg_color(sl, C(C_ACCENT), LV_PART_INDICATOR);
   lv_obj_set_style_bg_color(sl, C(C_ACCENT), LV_PART_KNOB);
-  lv_obj_set_style_pad_all(sl, 7, LV_PART_KNOB);
+  lv_obj_set_style_pad_all(sl, KEYSZ(7, 3), LV_PART_KNOB);
   lv_obj_add_event_cb(sl, q_bright_cb, LV_EVENT_VALUE_CHANGED, nullptr);
   // four toggles
   static const char* const IC[QT_COUNT] = { MSI_POWER, MSI_WIFI, MSI_BLUETOOTH, MSI_ROTATE };
@@ -137,7 +137,7 @@ void quick_open() {
   int cols = w >= 260 ? QT_SHOWN : 2;   // all in one row, or two by two
   int tw = (iw - (cols - 1) * 6) / cols;
   for (int i = 0; i < QT_SHOWN; i++) {
-    lv_obj_t* k = box(pn, tw, 52, C_SURF_HST, 10);
+    lv_obj_t* k = box(pn, tw, KEYSZ(52, 42), C_SURF_HST, 10);
     pressable(k);
     lv_obj_add_event_cb(k, q_tile_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_t* ic = label(k, &ms_icons_22, C_TEXT, IC[i]);
@@ -160,13 +160,13 @@ void quick_open() {
   // Wi-Fi networks (the Wi-Fi page)
   // Wi-Fi networks and a drive button side by side (2.1.0: start or stop a drive without leaving the page you are on)
   int bw2 = (iw - 6) / 2;
-  lv_obj_t* br2 = box(pn, iw, 40, NONE);
+  lv_obj_t* br2 = box(pn, iw, KEYSZ(40, 26), NONE);
   flex(br2, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  lv_obj_t* wn = button(br2, bw2, 40, C_SURF_HI, C_TEXT, "Networks", [](lv_event_t*) {
+  lv_obj_t* wn = button(br2, bw2, KEYSZ(40, 26), C_SURF_HI, C_TEXT, "Networks", [](lv_event_t*) {
     quick_close(); settings_return = -1; if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); }, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(wn, 0), &ms_font_13, 0);
   bool drv = MSDrive::state() != MSDrive::IDLE;
-  lv_obj_t* db = button(br2, iw - 6 - bw2, 40, drv ? C_DANGER : C_GOOD, C_ON_ACCENT, drv ? LV_SYMBOL_STOP " Stop drive" : LV_SYMBOL_PLAY " Start drive", [](lv_event_t*) {
+  lv_obj_t* db = button(br2, iw - 6 - bw2, KEYSZ(40, 26), drv ? C_DANGER : C_GOOD, C_ON_ACCENT, drv ? LV_SYMBOL_STOP " Stop drive" : LV_SYMBOL_PLAY " Start drive", [](lv_event_t*) {
     if (MSDrive::state() == MSDrive::IDLE && !drive_confirm(false)) { toast("Start a drive?", MS_TOUCH " Start drive again", -1); return; }
     quick_close();
     if (MSDrive::state() != MSDrive::IDLE) MSDrive::stop();

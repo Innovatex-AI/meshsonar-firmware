@@ -1,0 +1,2 @@
+ThinkNode M9: the zoom buttons and other controls are much smaller, so more of the map and of every page fits on the screen.
+ThinkNode M9: the map's icons are easier to see, and Contacts is whole in the side menu.

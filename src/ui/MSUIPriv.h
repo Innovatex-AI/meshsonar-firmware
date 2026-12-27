@@ -29,6 +29,15 @@ LV_FONT_DECLARE(ms_font_64c);
 #define MS_TOUCH "Touch"
 #endif
 
+// A size in pixels: the first for a finger, the second for a radio with only keys. A control under a finger has to be 40 px
+// or more; one that the arrows stand on only has to be read, and on a 320 x 240 screen big ones leave no room for the page
+// (first M9 tester, 2026-12-27: "zoom buttons and such are way too big").
+#ifdef MS_NO_TOUCH
+#define KEYSZ(touch, keys) (keys)
+#else
+#define KEYSZ(touch, keys) (touch)
+#endif
+
 namespace MSCliCore { struct Offer; }
 namespace MSCliCore { struct Offer; }
 namespace MSUI {
@@ -56,7 +65,7 @@ static const uint32_t NONE = 0xFFFFFFFF;
 extern UITask* T;
 extern MSDisplay* D;
 extern int SW, SH;   // SW = content width (landscape: the display width minus the nav rail)
-extern int DW, RAIL; // display width; nav rail width (48 in landscape, 0 in portrait)
+extern int DW, RAIL; // display width; nav rail width (48 in landscape, 50 on a radio with only keys, 0 in portrait)
 const int NAV_H = 40; // portrait bottom bar height
 inline int CH() { return SH - 18 - (RAIL ? 0 : NAV_H); }   // page height with the nav (rail: full height)
 inline int FH() { return SH - 18; }        // full page height

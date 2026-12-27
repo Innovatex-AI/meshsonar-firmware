@@ -39,6 +39,9 @@
 #include <math.h>
 
 
+#ifdef MS_NO_TOUCH
+LV_FONT_DECLARE(ms_plex_sans_11);
+#endif
 namespace MSUI {
 
 UITask* T = nullptr;
@@ -284,7 +287,7 @@ bool tiles_as_rows = false;
 lv_obj_t* tile(lv_obj_t* grid, int w, const char* icon, const char* name, lv_event_cb_t cb, void* ud,
                lv_obj_t** status_out, const lv_font_t* icon_font, uint32_t icon_color) {
   if (tiles_as_rows) {   // list view: icon, name and status in a 44 px row
-    lv_obj_t* t = card(grid, w, 44);
+    lv_obj_t* t = card(grid, w, KEYSZ(44, 30));
     pressable(t);
     lv_obj_add_flag(t, LV_OBJ_FLAG_USER_1);
     if (cb) lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, ud);
@@ -769,13 +772,13 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   lv_obj_set_style_border_side(h, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_set_style_border_color(h, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(h, 1, 0);
-  lv_obj_t* b = button(h, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, back_cb, back_ud);
+  lv_obj_t* b = button(h, KEYSZ(44, 32), KEYSZ(34, 28), C_SURF, C_TEXT, LV_SYMBOL_LEFT, back_cb, back_ud);
   lv_obj_align(b, LV_ALIGN_LEFT_MID, 0, 0);
   if (building) reach_later(page, b);
   // title and subtitle from the top edge (17 + 15 px at the v2 fonts fill the 33 px above the border; centred, the
   // subtitle's lower edge was cut by the bar, uiaudit 2026-12-06). A header with no subtitle centres the title.
-  lv_obj_t* col = box(h, SW - 52, 33, NONE);
-  lv_obj_align(col, LV_ALIGN_TOP_LEFT, 46, 0);
+  lv_obj_t* col = box(h, SW - KEYSZ(52, 44), 33, NONE);
+  lv_obj_align(col, LV_ALIGN_TOP_LEFT, KEYSZ(46, 38), 0);
   flex(col, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
   lv_obj_t* t = label(col, &ms_font_15b, C_TEXT, title);
   lv_obj_t* s = label(col, &ms_font_11, C_MUTED, "");
@@ -803,12 +806,13 @@ lv_obj_t* scroll_list(lv_obj_t* parent, int w, int h) {
 }
 
 lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t tag_fg, const char* title, const char* sub, const char* right) {
-  lv_obj_t* r = box(list, SW, 44, NONE);
+  const int rh = KEYSZ(44, lv_font_get_line_height(&ms_font_13) + lv_font_get_line_height(&ms_font_11) + 7);
+  lv_obj_t* r = box(list, SW, rh, NONE);
   pressable(r);
   lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_set_style_border_color(r, C(C_SURF_HI), 0);
   lv_obj_set_style_border_width(r, 1, 0);
-  lv_obj_t* tg = box(r, 32, 32, tag_bg, 7);
+  lv_obj_t* tg = box(r, KEYSZ(32, 28), KEYSZ(32, 28), tag_bg, 7);
   lv_obj_align(tg, LV_ALIGN_LEFT_MID, 6, 0);
   lv_obj_t* tl = label(tg, &ms_font_11, tag_fg, tag); lv_obj_center(tl);
   // the value on the right takes the room it needs beside the title; the line under them has the whole width
@@ -816,16 +820,16 @@ lv_obj_t* list_row(lv_obj_t* list, const char* tag, uint32_t tag_bg, uint32_t ta
   int tw = SW - 46 - rw;
   lv_obj_t* t = label(r, &ms_font_13, C_TEXT, title);
   lv_obj_set_size(t, tw, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);   // one line: dots, never wrap
-  lv_obj_align(t, LV_ALIGN_TOP_LEFT, 46, 4);
+  lv_obj_align(t, LV_ALIGN_TOP_LEFT, 46, KEYSZ(4, 3));
   lv_obj_t* s = label(r, &ms_font_11, C_MUTED, sub);
   // a line too long for the row wraps and the row grows with it: nothing is cut
   int lh11 = lv_font_get_line_height(&ms_font_11);
   lv_point_t sz; lv_text_get_size(&sz, sub ? sub : "", &ms_font_11, 0, 0, SW - 46 - 8, LV_TEXT_FLAG_NONE);
-  if (sz.y > lh11) { lv_obj_set_height(r, 44 + sz.y - lh11); lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP); }
+  if (sz.y > lh11) { lv_obj_set_height(r, rh + sz.y - lh11); lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP); }
   else lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
   lv_obj_set_size(s, SW - 46 - 8, sz.y > lh11 ? sz.y : lh11);
-  lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 46, -4);
-  if (right) { lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right); lv_obj_align(rl, LV_ALIGN_TOP_RIGHT, -8, 6); }
+  lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 46, KEYSZ(-4, -3));
+  if (right) { lv_obj_t* rl = label(r, &ms_font_11, C_MUTED, right); lv_obj_align(rl, LV_ALIGN_TOP_RIGHT, -8, KEYSZ(6, 4)); }
   return r;
 }
 
@@ -930,6 +934,14 @@ void onIncoming(const MSMessage* m) {
 // a tab label in its 48 px item: tighter letters when the name is wide ("Contacts", "Settings" at the larger fonts)
 static void nav_label_fit(lv_obj_t* l, int w) {
   const char* t = lv_label_get_text(l);
+#ifdef MS_NO_TOUCH   // "Contacts" whole, no letters pushed together: the narrower face, at its own spacing
+  lv_obj_set_style_text_font(l, &ms_plex_sans_11, 0);
+  lv_obj_set_style_text_letter_space(l, 0, 0);
+  lv_obj_set_width(l, w);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+  return;
+#endif
   for (int ls = 0; ls >= -2; ls--) {
     lv_obj_set_style_text_letter_space(l, ls, 0);
     if (lv_text_get_width(t, strlen(t), font11_normal(), ls) <= w - 2) break;
@@ -1635,7 +1647,7 @@ static void quick_fill() {
     for (int i = 0; i < QUICK_N; i++) {
       if (QUICK[i].group != g || !quick_expand(QUICK[i].text, q, sizeof(q))) continue;
       // sized to the phrase (a fixed grid wrapped and clipped the longer ones), at least a comfortable tap width
-      lv_obj_t* b = button(list, LV_SIZE_CONTENT, 32, C_SURF_HI, C_TEXT, q, quick_cb, (void*)(intptr_t)i);
+      lv_obj_t* b = button(list, LV_SIZE_CONTENT, KEYSZ(32, 24), C_SURF_HI, C_TEXT, q, quick_cb, (void*)(intptr_t)i);
       lv_obj_add_event_cb(b, quick_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
       lv_obj_set_style_min_width(b, g == QG_EMOJI ? 42 : bw / 2, 0);
       lv_obj_set_style_pad_hor(b, g == QG_EMOJI ? 4 : 12, 0);
@@ -1687,7 +1699,7 @@ static const int KEY_TA_H = 58;   // the field of a message on a radio with keys
 static void prompt_layout() {
   if (!k_kb) return;
   bool por = portrait();
-  int ta_y = por ? 36 : 32, ta_h = por ? 52 : 28, ky = k_ky;
+  int ta_y = por ? 36 : KEYSZ(32, 28), ta_h = por ? 52 : 28, ky = k_ky;
   const lv_font_t* f = &ms_font_11;
   if (k_mode == 2) {
     int x = por ? 8 : 50, y = por ? 38 : 2, w = por ? DW - 16 : DW - 50 - 74;
@@ -1731,7 +1743,7 @@ static void compose_open(lv_event_t* e) {
   else lv_label_set_text_fmt(k_to, "To %s", k_toname);
   bool clk_warn = (k_mode == 0 && !clock_set()) || (k_mode == 1 && k_note[0]);   // the message would carry a 1970/2024 time stamp
   lv_obj_set_style_text_color(k_to, C(k_mode == 1 && k_note_err ? C_DANGER : (clk_warn && k_mode == 0 ? C_BEACON : C_MUTED)), 0);
-  lv_obj_set_pos(k_to, 50, portrait() ? (clk_warn ? 3 : 10) : (clk_warn ? 2 : 9));
+  lv_obj_set_pos(k_to, 50, portrait() ? (clk_warn ? 3 : 10) : (clk_warn ? 2 : KEYSZ(9, 6)));
   // a password is hidden while typed (the eye shows it); the last key shows for a moment
   lv_textarea_set_password_mode(k_ta, k_mode == 1 && !k_reveal);
   if (k_eye) {
@@ -1741,7 +1753,7 @@ static void compose_open(lv_event_t* e) {
   int to_w = DW - 50 - (k_mode == 1 || !portrait() ? 116 : 72);
   if (k_mode == 0 && k_left) {   // room for the bytes-left count between the recipient and the buttons
     to_w -= 30;
-    lv_obj_set_pos(k_left, 50 + to_w + 2, portrait() ? 11 : 9);
+    lv_obj_set_pos(k_left, 50 + to_w + 2, portrait() ? 11 : KEYSZ(9, 6));
   }
   lv_obj_set_width(k_to, to_w);
   lv_textarea_set_one_line(k_ta, k_mode != 0);   // a message takes new lines; a password or name is one line
@@ -1804,11 +1816,11 @@ void askYesNo(const char* title, const char* text, const char* yes, const char* 
   label(c, &ms_font_15b, C_TEXT, title);
   lv_obj_t* t = label(c, &ms_font_13, C_MUTED, text);
   lv_obj_set_width(t, SW - 64); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-  lv_obj_t* row = box(c, SW - 64, 38, NONE);
+  lv_obj_t* row = box(c, SW - 64, KEYSZ(38, 28), NONE);
   int bw = (SW - 72) / 2;
-  lv_obj_t* nb = button(row, bw, 36, C_SURF_HST, C_TEXT, no, yn_btn, nullptr);   // the safe answer: left
+  lv_obj_t* nb = button(row, bw, KEYSZ(36, 26), C_SURF_HST, C_TEXT, no, yn_btn, nullptr);   // the safe answer: left
   lv_obj_align(nb, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* yb = button(row, bw, 36, C_ACCENT, C_ON_ACCENT, yes, yn_btn, (void*)1);
+  lv_obj_t* yb = button(row, bw, KEYSZ(36, 26), C_ACCENT, C_ON_ACCENT, yes, yn_btn, (void*)1);
   lv_obj_align(yb, LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
@@ -1830,20 +1842,20 @@ void pickList(const char* title, const char* const* rows, int n, int current, vo
   dialog_opened();
   pk_ov = box(lv_layer_top(), DW, SH, C_BG);
   lv_obj_add_flag(pk_ov, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* hb = button(pk_ov, 44, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { if (!dialog_locked()) pick_close(-1); }, nullptr);
+  lv_obj_t* hb = button(pk_ov, KEYSZ(44, 32), KEYSZ(30, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { if (!dialog_locked()) pick_close(-1); }, nullptr);
   lv_obj_set_pos(hb, 4, 3);
   lv_obj_t* t = label(pk_ov, &ms_font_15b, C_TEXT, title);
   lv_obj_set_width(t, DW - 60); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(t, 54, 8);
-  lv_obj_t* list = scroll_list(pk_ov, DW, SH - 38);
-  lv_obj_set_pos(list, 0, 38);
+  lv_obj_set_pos(t, KEYSZ(54, 44), KEYSZ(8, 6));
+  lv_obj_t* list = scroll_list(pk_ov, DW, SH - KEYSZ(38, 30));
+  lv_obj_set_pos(list, 0, KEYSZ(38, 30));
   lv_obj_set_style_pad_all(list, 6, 0);
   lv_obj_set_style_pad_row(list, 4, 0);
 #ifdef MS_KEY_NAV
   pk_now = nullptr;
 #endif
   for (int i = 0; i < n; i++) {
-    lv_obj_t* r = card(list, DW - 12, 38);
+    lv_obj_t* r = card(list, DW - 12, KEYSZ(38, 28));
     pressable(r);
 #ifdef MS_KEY_NAV
     if (i == current || !i) pk_now = r;
@@ -1949,7 +1961,7 @@ void askHold(const char* title, const char* text, const char* action, void (*cb)
   label(c, &ms_font_15b, C_TEXT, title);
   lv_obj_t* t = label(c, &ms_font_13, C_MUTED, text);
   lv_obj_set_width(t, SW - 64); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-  int bh = portrait() ? 46 : 38;   // portrait buttons are narrow: the label takes two lines
+  int bh = KEYSZ(portrait() ? 46 : 38, 2 * lv_font_get_line_height(&ms_font_13) + 2);   // portrait buttons are narrow: the label takes two lines
   lv_obj_t* row = box(c, SW - 64, bh + 2, NONE);
   int bw = (SW - 72) / 2;
   lv_obj_t* nb = button(row, bw, bh, C_SURF_HST, C_TEXT, "Cancel", [](lv_event_t*) { if (!dialog_locked() && !hd_firing) { hd_cb = nullptr; hold_close(); } }, nullptr);
@@ -2094,14 +2106,14 @@ static void build_compose() {
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_CLICKABLE);
   k_kb = nullptr; k_qrow = nullptr; k_wrow = nullptr; k_qpanel = nullptr; k_send = nullptr; k_qbtn = nullptr; k_eye = nullptr;
   bool por = portrait();
-  int bar_h = por ? 30 : 28;
+  int bar_h = por ? 30 : KEYSZ(28, 24);
 
   // top bar: close, recipient, (landscape: quick messages), send
   lv_obj_t* close = button(k_overlay, 40, bar_h, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, compose_cancel_cb, nullptr);
   lv_obj_set_pos(close, 4, por ? 3 : 2);
   reach_later(k_overlay, close);
   k_to = label(k_overlay, &ms_font_11, C_MUTED, "To");
-  lv_obj_set_pos(k_to, 50, 10);
+  lv_obj_set_pos(k_to, 50, KEYSZ(10, 6));
   lv_obj_set_width(k_to, DW - 50 - (por ? 72 : 116));
   lv_label_set_long_mode(k_to, LV_LABEL_LONG_DOT);
   k_send = button(k_overlay, 64, bar_h, C_ACCENT, C_ON_ACCENT, "Send", compose_send_cb, nullptr);
@@ -2121,7 +2133,7 @@ static void build_compose() {
   lv_obj_set_pos(k_eye, DW - 116, por ? 3 : 2);
   lv_obj_add_flag(k_eye, LV_OBJ_FLAG_HIDDEN);
 
-  int ta_y = por ? 36 : 32, ta_h = por ? 52 : 28;
+  int ta_y = por ? 36 : KEYSZ(32, 28), ta_h = por ? 52 : 28;
   k_ta = lv_textarea_create(k_overlay);
   lv_obj_set_pos(k_ta, 4, ta_y);
   lv_obj_set_size(k_ta, DW - 8, ta_h);
@@ -2159,7 +2171,7 @@ static void build_compose() {
     k_wlist = button(k_wrow, 34, 28, C_SURF_HI, C_TEXT, LV_SYMBOL_LIST, quick_more_cb, nullptr);
   } else k_wlist = nullptr;
   for (int i = -1; i < 6; i++) {
-    lv_obj_t* b = button(k_wrow, LV_SIZE_CONTENT, 28, C_SURF_HST, C_TEXT, i < 0 ? "Spell" : "", word_cb, (void*)(intptr_t)i);
+    lv_obj_t* b = button(k_wrow, LV_SIZE_CONTENT, KEYSZ(28, 24), C_SURF_HST, C_TEXT, i < 0 ? "Spell" : "", word_cb, (void*)(intptr_t)i);
     lv_obj_set_style_min_width(b, 52, 0);
     lv_obj_set_style_pad_hor(b, 9, 0);
     if (i < 0) k_wspell = b; else k_wbtn[i] = b;
@@ -2289,7 +2301,7 @@ static void fold_cb(lv_event_t* e) {
   lv_label_set_text(l, t);
 }
 static lv_obj_t* fold(lv_obj_t* body, int w, const char* closed_text, int gap) {
-  lv_obj_t* b = button(body, w, 34, C_SURF_HI, C_TEXT, closed_text, nullptr, nullptr);
+  lv_obj_t* b = button(body, w, KEYSZ(34, 26), C_SURF_HI, C_TEXT, closed_text, nullptr, nullptr);
   lv_obj_t* in = box(body, w, LV_SIZE_CONTENT, NONE);
   flex(in, LV_FLEX_FLOW_COLUMN, gap, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_add_flag(in, LV_OBJ_FLAG_HIDDEN);
@@ -2314,7 +2326,7 @@ static void build_info() {
   i_v[I_NAME] = fact(g, F_WIDE, "Name");               i_v[I_KEY] = fact(g, F_WIDE, "Public key");
   i_v[I_FW] = fact(g, F_HALF, "Firmware");   i_v[I_CORE] = fact(g, F_HALF, "MeshCore");
   i_v[I_BATT] = fact(g, F_HALF, "Battery");            i_v[I_UP] = fact(g, F_HALF, "Uptime");
-  button(body, iw, 34, C_SURF_HST, C_TEXT, "Sensors and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
+  button(body, iw, KEYSZ(34, 26), C_SURF_HST, C_TEXT, "Sensors and 24 h chart", [](lv_event_t*) { showPage(P_SENSORS); }, nullptr);
   body = fold(body, iw, LV_SYMBOL_RIGHT " Technical", 4);
   fact_caption(body, "RADIO");
   g = fact_grid(body, iw);
@@ -2525,7 +2537,7 @@ static void build_sonar() {
     s_stat[i] = label(t, &ms_font_15b, C_TEXT, "0"); lv_obj_align(s_stat[i], LV_ALIGN_BOTTOM_LEFT, 7, -2);
   }
   for (int i = 0; i < 3; i++) {
-    lv_obj_t* c = card(i == 1 ? top : adv, SW - 12, 42);
+    lv_obj_t* c = card(i == 1 ? top : adv, SW - 12, KEYSZ(42, 38));
     pressable(c);
     lv_obj_add_event_cb(c, sonar_toggle, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     s_sw_lbl[i] = label(c, &ms_font_13, C_TEXT, titles[i]);
@@ -2541,7 +2553,7 @@ static void build_sonar() {
   }
   // extra observer brokers (MSBrokers): Off until picked; live packets + status, same region as MeshSonar
   for (int i = 0; i < MSBrokers::slots(); i++) {
-    lv_obj_t* c = card(adv, SW - 12, 42);
+    lv_obj_t* c = card(adv, SW - 12, KEYSZ(42, 38));
     pressable(c);
     lv_obj_add_event_cb(c, [](lv_event_t* e) {
       static int slot; slot = (int)(intptr_t)lv_event_get_user_data(e);
@@ -2706,7 +2718,7 @@ static void build_ui() {
   lv_obj_clean(scr);
   DW = lv_display_get_horizontal_resolution(disp);
   SH = lv_display_get_vertical_resolution(disp);
-  RAIL = DW > SH ? 48 : 0;   // landscape: nav rail on the left (v2: 48 px, 5 items)
+  RAIL = DW > SH ? KEYSZ(48, 50) : 0;   // landscape: nav rail on the left (v2: 48 px, 5 items)
   SW = DW - RAIL;
   lv_obj_set_style_bg_color(scr, C(C_BG), 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);

@@ -134,7 +134,7 @@ static void world_to_ll(double wx, double wy, int z, double& lat, double& lon) {
 }
 static inline double world_n() { return 256.0 * (double)(1 << mz); }
 static inline double view_left() { return mcx - MW / 2.0; }
-static const int MB = 44, MB_GAP = 8;   // map buttons, see map_align_buttons()
+static const int MB = KEYSZ(44, 24), MB_GAP = KEYSZ(8, 4);   // map buttons, see map_align_buttons()
 static int map_btns() { return paths_on() ? 2 : 3; }   // paths on the map: no "locate me", they are what is looked at
 static bool map_btn_row() { return map_btns() * (MB + MB_GAP) - MB_GAP > MH - drive_bar_height() - 10; }
 // Where the map's centre lies on the glass, from the top. Sideways the buttons lie in a row that covers the middle, so
@@ -254,12 +254,19 @@ static void map_place_buttons() {
     if (!m_btn[i]) continue;
     if (i == 3) { lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }   // options: the Drive header gear (Drive settings > Map layers)
     lv_obj_set_size(m_btn[i], MB, MB);
-    lv_obj_set_style_radius(m_btn[i], 10, 0);
+    lv_obj_set_style_radius(m_btn[i], KEYSZ(10, 6), 0);
     lv_obj_set_ext_click_area(m_btn[i], MB_GAP / 2);
     lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_COVER, 0);   // solid orange with a dark icon: they stand out over any map
+#ifdef MS_NO_TOUCH   // small, and the thin icon was hard to see on the orange: bright on graphite
+    lv_obj_set_style_bg_color(m_btn[i], C(C_SURF), 0);
+    lv_obj_set_style_border_color(m_btn[i], C(C_OUTLINE_V), 0);
+    lv_obj_set_style_border_width(m_btn[i], 1, 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(m_btn[i], 0), C(C_TEXT), 0);
+#else
     lv_obj_set_style_bg_color(m_btn[i], C(C_ACCENT), 0);
     lv_obj_set_style_border_width(m_btn[i], 0, 0);
     lv_obj_set_style_text_color(lv_obj_get_child(m_btn[i], 0), C(C_ON_ACCENT), 0);
+#endif
   }
   map_align_buttons();
 }
@@ -290,7 +297,7 @@ static void map_update_scale() {
   double m_per_px = 40075016.686 * cos(lat * M_PI / 180.0) / world_n();
   // the radio's units (Settings > Display > Distances): feet then miles, or metres then km
   char t[16];
-  float best_m = MSUnits::scaleStep(m_per_px, 90, t, sizeof(t));
+  float best_m = MSUnits::scaleStep(m_per_px, KEYSZ(90, 60), t, sizeof(t));
   int m = (int)lroundf(best_m * 10) + (MSUnits::metric() ? 1 : 0);   // an id for the step (and the unit)
   int px = (int)lround(best_m / m_per_px);
   if (px < 4) px = 4;
@@ -302,6 +309,10 @@ static void map_update_scale() {
 }
 static void style_follow_btn() {
   if (!m_btn[2]) return;
+#ifdef MS_NO_TOUCH   // graphite like the other two; its icon is green while the map follows you
+  lv_obj_set_style_text_color(lv_obj_get_child(m_btn[2], 0), C(opt.follow ? C_GOOD : C_TEXT), 0);
+  return;
+#endif
   // orange like the other map buttons; green while it follows you (Andy: "map buttons need to be colored to stand out")
   lv_obj_set_style_bg_color(m_btn[2], C(opt.follow ? C_GOOD : C_ACCENT), 0);
   lv_obj_set_style_border_width(m_btn[2], 0, 0);
@@ -1070,7 +1081,7 @@ static void card_show(int kind, int idx) {
   if (sy < 28) sy = 28;
   lv_obj_t* s = label(m_card, &ms_font_11, C_MUTED, sub);
   lv_obj_set_width(s, W - 20); lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP); lv_obj_set_pos(s, 10, sy);
-  lv_obj_t* x = button(m_card, 34, 30, C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, card_btn_cb, (void*)0);
+  lv_obj_t* x = button(m_card, KEYSZ(34, 28), KEYSZ(30, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, card_btn_cb, (void*)0);
   lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -4, 4);
   // buttons share the card width (3 fit in portrait at 240 px); the card grows with the text, never past the map
   int nb = (can_open ? 1 : 0) + (can_msg ? 1 : 0) + (can_tr ? 1 : 0) + (can_clear ? 1 : 0);
@@ -1079,7 +1090,7 @@ static void card_show(int kind, int idx) {
   bool narrow = bw < 90;   // no room for the icons
   int bx = 10;
   auto add_btn = [&](int id, const char* txt, bool primary) {
-    lv_obj_t* b = button(m_card, bw, 32, primary ? C_ACCENT : C_SURF_HI, primary ? C_ON_ACCENT : C_TEXT, txt, card_btn_cb, (void*)(intptr_t)id);
+    lv_obj_t* b = button(m_card, bw, KEYSZ(32, 24), primary ? C_ACCENT : C_SURF_HI, primary ? C_ON_ACCENT : C_TEXT, txt, card_btn_cb, (void*)(intptr_t)id);
     lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, bx, -6); bx += bw + 6;
   };
   if (can_open) add_btn(1, "Open", false);
@@ -1087,7 +1098,7 @@ static void card_show(int kind, int idx) {
   if (can_msg) add_btn(2, narrow ? "Message" : LV_SYMBOL_ENVELOPE " Message", true);
   if (can_clear) add_btn(4, narrow ? "Clear" : LV_SYMBOL_CLOSE " Clear pin", false);
   lv_point_t ts; lv_text_get_size(&ts, sub, &ms_font_11, 0, 0, W - 20, LV_TEXT_FLAG_NONE);   // wrapped height (the card is still hidden)
-  int h = sy + ts.y + 6 + (nb ? 32 + 8 : 0);
+  int h = sy + ts.y + 6 + (nb ? KEYSZ(32, 24) + 8 : 0);
   if (h < 64) h = 64;
   if (h > MH - 12 - drive_bar_height()) h = MH - 12 - drive_bar_height();
   lv_obj_set_height(m_card, h);
@@ -1441,7 +1452,7 @@ void build_map() {
   m_opts = box(p, SW, CH(), C_BG);
   lv_obj_add_flag(m_opts, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* hdr = box(m_opts, SW, 34, C_SURF);
-  lv_obj_t* hb = button(hdr, 44, 34, C_SURF, C_TEXT, LV_SYMBOL_LEFT, opts_close, nullptr);
+  lv_obj_t* hb = button(hdr, KEYSZ(44, 32), KEYSZ(34, 28), C_SURF, C_TEXT, LV_SYMBOL_LEFT, opts_close, nullptr);
   lv_obj_align(hb, LV_ALIGN_LEFT_MID, 0, 0);
   reach_later(m_opts, hb);
   lv_obj_t* ht = label(hdr, &ms_font_15b, C_TEXT, "Map layers"); lv_obj_align(ht, LV_ALIGN_LEFT_MID, 50, 0);
@@ -1487,8 +1498,8 @@ static void make_marker(int node, double nx, double ny) {
   lv_obj_add_flag(mk.o, LV_OBJ_FLAG_EVENT_BUBBLE);   // drags that start on a marker still pan the map
   lv_obj_add_event_cb(mk.o, mark_cb, LV_EVENT_CLICKED, (void*)(intptr_t)node);
   if (node < 0) {   // you
-    lv_obj_t* d = box(mk.o, 18, 18, C_ACCENT, 9);
-    lv_obj_set_style_border_color(d, C(C_TEXT), 0); lv_obj_set_style_border_width(d, 3, 0);
+    lv_obj_t* d = box(mk.o, KEYSZ(18, 14), KEYSZ(18, 14), C_ACCENT, 9);
+    lv_obj_set_style_border_color(d, C(C_TEXT), 0); lv_obj_set_style_border_width(d, KEYSZ(3, 2), 0);
     lv_obj_center(d);
     return;
   }

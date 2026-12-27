@@ -278,11 +278,11 @@ void paths_build() {
   if (!pv_on || !V || !host || !page) return;
   drive_dock_show(false);
   pv_below = lv_obj_get_index(host); lv_obj_move_foreground(host);   // above the page's title and tabs, where the map now reaches
-  const int BAR = 38;   // one row: Back and the numbers. The map gets the rest of the page.
+  const int BAR = KEYSZ(38, 30);   // one row: Back and the numbers. The map gets the rest of the page.
   map_set_viewport(0, BAR, SW, CH() - BAR);
   pv_bar = box(page, SW, BAR, C_BG);
   lv_obj_add_flag(pv_bar, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* b = button(pv_bar, 44, BAR, C_BG, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { paths_close(); }, nullptr);
+  lv_obj_t* b = button(pv_bar, KEYSZ(44, 32), BAR, C_BG, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { paths_close(); }, nullptr);
   lv_obj_set_pos(b, 0, 0);
   pv_all = box(pv_bar, 52, BAR, NONE); lv_obj_set_pos(pv_all, 46, 0); lv_obj_remove_flag(pv_all, LV_OBJ_FLAG_SCROLLABLE);
   pv_chips = box(pv_bar, SW - 46, BAR, NONE); lv_obj_set_pos(pv_chips, 46, 0);

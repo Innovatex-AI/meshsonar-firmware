@@ -143,7 +143,7 @@ static lv_obj_t* wrap_label(lv_obj_t* parent, const lv_font_t* f, uint32_t color
 }
 
 static void action_row(lv_obj_t* body, int id, const char* title, uint32_t color) {
-  lv_obj_t* r = card(body, SW - 12, 38);
+  lv_obj_t* r = card(body, SW - 12, KEYSZ(38, 30));
   pressable(r);
   lv_obj_add_event_cb(r, act_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   lv_obj_t* l = label(r, &ms_font_13, color, title);

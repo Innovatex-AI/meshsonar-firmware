@@ -163,7 +163,7 @@ bool card_render(lv_obj_t* b, const MSMessage* m, bool mine, int bw) {
     bool have = the_mesh.lookupContactByPubKey(c.pub, 32) != nullptr;
     bool self = memcmp(c.pub, the_mesh.self_id.pub_key, 32) == 0;
     if (!self) {
-      lv_obj_t* btn = button(b, bw - 16 < 150 ? bw - 16 : 150, 32, have ? C_SURF_HST : C_ACCENT, have ? C_TEXT : C_ON_ACCENT,
+      lv_obj_t* btn = button(b, bw - 16 < 150 ? bw - 16 : 150, KEYSZ(32, 24), have ? C_SURF_HST : C_ACCENT, have ? C_TEXT : C_ON_ACCENT,
                              have ? LV_SYMBOL_RIGHT " Open contact" : LV_SYMBOL_PLUS " Add contact", card_btn_cb, (void*)(uintptr_t)m->id);
       (void)btn;
     }

@@ -1,3 +1,4 @@
+#if defined(MS_DATA_GUARD) || !defined(ARDUINO)   // nothing of it goes into a V4 or R8; the tests on a computer use it
 #include "MSGuardCore.h"
 #include <stdlib.h>
 #include <string.h>
@@ -54,3 +55,4 @@ size_t trimContacts(uint8_t* recs, size_t n, size_t max) {
 }
 
 }  // namespace MSGuardCore
+#endif

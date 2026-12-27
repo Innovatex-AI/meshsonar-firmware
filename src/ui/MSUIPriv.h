@@ -281,6 +281,9 @@ extern bool screensaver_on;                    // dim clock screen instead of tu
 extern uint8_t btn_double_action;              // IO button double tap: 0 none, 1 screen off, 2 send advert
 extern bool wake_button_only;                  // Wake the screen with: Button only (touches on a dark screen do nothing)
 extern bool font_large;
+void thread_refresh_soon();                    // redraws the open chat once the radio has had its turn (MSUI.cpp)
+extern bool word_row_on;                       // words over the keyboard while a message is typed
+extern bool kb_t9;                             // messages are typed on the T9 keypad (kept when it changes)
 extern bool clock_24;                          // 24-hour (true) or 12-hour clock
 void settings_save_now();                      // writes the display settings (console "font save")
 void fonts_apply(bool large);                  // swaps the ms_font_11/13/15b glyph sets (rebuild the UI after)
@@ -327,7 +330,6 @@ void home_wake_hint();            // lights "Press the button to wake" for a mom
 extern bool lock_list, lock_text;   // lock screen as rows / with message text
 void lock_changed();              // after changing them: saved and drawn again
 bool home_shows(int kind, const uint8_t* key);   // that chat has an item on the lock screen now
-bool send_confirm(uint32_t what, const char* touch);   // the same for sending; asks by itself with that line
 void person_sure();
 bool touch_waits();               // Button only, and the button was not pressed yet
 bool drive_confirm(bool always);   // may this touch start the drive now, or is it the first of two

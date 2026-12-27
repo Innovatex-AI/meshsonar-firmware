@@ -359,7 +359,8 @@ static void place_labels_pick() {
     bool in_unl = false;
     for (int u = 0; u < m_unl_n && !in_unl; u++) in_unl = px >= m_unl[u].x1 && px <= m_unl[u].x2 && py >= m_unl[u].y1 && py <= m_unl[u].y2;
     if (!in_unl) continue;
-    lv_point_t sz; lv_text_get_size(&sz, MSPlaces::name(i), &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    char nm[48];
+    lv_point_t sz; lv_text_get_size(&sz, MSPlaces::name(i, nm, sizeof(nm)), &ms_font_11, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     int w = sz.x + 6;
     MSPlaceLabels::Box bx = { px - w / 2, py - lh / 2, px - w / 2 + w, py - lh / 2 + lh };
     if (bx.y2 > H - drive_bar_height()) continue;
@@ -397,7 +398,8 @@ static void draw_places(lv_layer_t* layer, const lv_area_t& clip, const lv_area_
     if (!hits(a, clip)) continue;
     lv_draw_rect(layer, &r, &a);
     lv_area_t ta = a; ta.y1 += 1;
-    t.text = MSPlaces::name(p.idx);
+    char nm[48];
+    t.text = MSPlaces::name(p.idx, nm, sizeof(nm)); t.text_local = 1;   // LVGL keeps its own copy until it draws
     lv_draw_label(layer, &t, &ta);
   }
 }

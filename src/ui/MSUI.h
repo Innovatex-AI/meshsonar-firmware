@@ -18,6 +18,9 @@ namespace MSUI {
   void onIncoming(const MSMessage* m);   // new message: banner, wake the screen
   bool clockTrusted();                   // set by GPS, internet, the phone or by hand (not restored or guessed)
   void clockSetByApp();                  // a phone app set the time and the radio took it
+  void textSent();                      // a text of ours went to the radio: its answer goes before drawing and flash writes
+  void sendWait(int mode);              // console: 0 to 3, -1 = show (MSUI.cpp)
+  void textAnswered();                  // its answer is here
   void onDelivery(bool delivered);       // a DM of ours was delivered (ACK) or finally failed: sound / flash
   bool keyInput(uint8_t key);            // hardware keyboard key (CardKB codes); true when used
 

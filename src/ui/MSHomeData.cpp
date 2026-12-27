@@ -1,5 +1,5 @@
 #include "MSHomeData.h"
-#include "MSPlacesData.h"
+#include "MSPlaceNames.h"
 #include <helpers/SensorManager.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <MeshCore.h>
@@ -101,7 +101,7 @@ namespace MSPlaces {
 int count() { return MS_PLACES_COUNT; }
 const int16_t* lats() { return MS_PLACE_LAT; }
 const int16_t* lons() { return MS_PLACE_LON; }
-const char* name(int i) { return MS_PLACE_NAMES + MS_PLACE_NAME[i]; }
+const char* name(int i, char* out, size_t n) { return MSPlaceNames::get(i, out, n); }
 
 bool nearest(double lat, double lon, const char** name, const char** state, float* km) {
   if (MS_PLACES_COUNT == 0) return false;
@@ -114,7 +114,8 @@ bool nearest(double lat, double lon, const char** name, const char** state, floa
     if (d < best) { best = d; bi = i; }
   }
   if (bi < 0) return false;
-  if (name) *name = MS_PLACE_NAMES + MS_PLACE_NAME[bi];
+  static char nm[48];   // the packed name, unpacked: valid until the next call (screen task only)
+  if (name) *name = MSPlaceNames::get(bi, nm, sizeof(nm));
   if (state) *state = MS_PLACE_STATE[MS_PLACE_ST[bi]];
   if (km) *km = (float)(sqrt(best) * 111.2);
   return true;

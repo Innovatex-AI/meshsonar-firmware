@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.4.19: word suggestions and a T9 keypad
+- Messages: while you type a word, the words that fit it stand over the keyboard (upright under the text, sideways in the top bar).
+  A touch puts the word in with a space after it, and a period, comma or question mark takes that space back. Nothing you typed
+  is changed by itself. 5,000 English words, chosen by how often people use them in short messages, with the words of the mesh.
+- T9: the T9 key next to 1# turns the keyboard into twelve wide keys. One press for each letter; "next word" goes through the
+  words that fit, "Spell" types a name letter by letter, and holding a key types its number. The radio keeps your choice.
+- Passwords, names and repeater commands keep the keyboard they had and get no suggestions. Nothing you type is learned or stored.
+- Settings > Messages, sounds: Word suggestions, on or off.
+- Send sends with one touch, always. After a touch lit the screen the first Send used to ask for a second one, on T9 nearly every time.
+  Sharing a contact no longer asks either.
+- Full keyboard: from the second message on, the second letter could come out as a capital too ("TIme"). One capital, then small letters.
+- A text typed on the radio in a long chat arrived but often showed "Not delivered": the radio was busy drawing the chat or writing to
+  its flash when the answer came back. Now both wait until the answer is here, or was due, about half a second.
+- The radio's own web pages are orange on dark like the rest of MeshSonar.
+- Room for this came from packing: letters kept twice are kept once, the 3,692 town names and the web page are packed, and drawing
+  code no page uses is out. Every town name is still there.
+
 ## 2.4.18: a slide is not a hold
 - Keyboard: a finger that started on a quick phrase (Test, Copy, Ack) and slid off it for half a second sent the phrase. Now only a
   touch adds it and only a hold on it sends it.

@@ -7,6 +7,7 @@
 #include "UITask.h"
 #include "MyMesh.h"
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 
 namespace MSUI {
 namespace {
@@ -20,7 +21,8 @@ uint32_t s_next = 0;
 lv_obj_t* s_bar = nullptr;     // top-layer banner
 lv_obj_t* s_bar_lbl = nullptr;
 lv_obj_t* s_tile_st = nullptr;
-char s_names[40][34];
+typedef char ChName[34];
+ChName* s_names = nullptr;     // 40 channel names, in PSRAM, made when the list is first opened (internal memory is scarce)
 const char* s_rows[40];
 int s_row_ch[40];
 
@@ -112,7 +114,8 @@ void pick_done(int i) {
 
 void pick_target(bool then_send) {
   int n = 0, cur = -1;
-  for (int i = 0; i < 40 && n < 40; i++) {
+  if (!s_names) s_names = (ChName*) heap_caps_malloc(40 * sizeof(ChName), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  for (int i = 0; s_names && i < 40 && n < 40; i++) {
     if (!ch_name(i, s_names[n], sizeof(s_names[n]))) continue;
     if (i == s_ch) cur = n;
     s_rows[n] = s_names[n]; s_row_ch[n] = i; n++;

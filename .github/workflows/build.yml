@@ -33,6 +33,11 @@ jobs:
         run: |
           pip install pillow httpx mapbox-vector-tile
           python test/fixtures/make_msmp_fixture.py --check
+      - name: Generated tables match their sources
+        run: |
+          python tools/webpage_gen.py --check
+          python tools/places_gen.py --check src/ui/MSPlacesData.h
+          python tools/words_gen.py --check src/ui/MSWordsData.h
 
   native-tests:
     runs-on: ubuntu-latest

@@ -65,7 +65,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 - Unread counts, filters (Unread, Not replied, Direct, Channels), per-chat mute
 - Join `#hashtag` channels by name, add private ones by key
 - Delivery you can see: retries, flood fallback, "heard N repeats", tap to resend
-- Full keyboard (or a CardKB), quick replies, `@[name]` replies, contact cards
+- Full keyboard with word suggestions, a T9 keypad (or a CardKB), quick replies, `@[name]` replies, contact cards
 
 **Nodes and repeater admin**
 - Contacts, repeaters and rooms with search, filters and distance

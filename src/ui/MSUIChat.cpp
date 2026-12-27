@@ -43,11 +43,18 @@ static int w_total = 0, w_n = 0; static uint32_t w_first = 0, w_last = 0; static
 // One draft per chat (before 2.3 one shared field: text left in one chat turned up in the next). Kept in RAM until sent;
 // the 12 most recently used chats keep theirs.
 struct ThreadDraft { uint8_t kind; uint8_t key[6]; char text[164]; uint32_t used; };
-static ThreadDraft t_drafts[12];
+static const int T_DRAFTS = 12;
+static ThreadDraft* t_drafts = nullptr;   // in PSRAM: 2 KB of internal memory is what a network job waits for
 static uint32_t t_draft_clock = 0;
 static ThreadDraft* draft_slot(bool create) {
+  if (!t_drafts) {
+    if (!create) return nullptr;
+    t_drafts = (ThreadDraft*) heap_caps_calloc(T_DRAFTS, sizeof(ThreadDraft), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!t_drafts) return nullptr;
+  }
   ThreadDraft* oldest = &t_drafts[0];
-  for (auto& d : t_drafts) {
+  for (int i = 0; i < T_DRAFTS; i++) {
+    ThreadDraft& d = t_drafts[i];
     if (d.used && d.kind == t_kind && (t_kind == 1 ? d.key[0] == t_key[0] : memcmp(d.key, t_key, 6) == 0)) return &d;
     if (d.used < oldest->used) oldest = &d;
   }
@@ -341,7 +348,7 @@ static void login_cb(lv_event_t* e) { (void)e; promptText("Room password (blank 
 static void resend_cb(lv_event_t* e) {
   uint32_t id = (uint32_t)(uintptr_t) lv_event_get_user_data(e);
   T->resend(id);
-  refresh_thread();
+  thread_refresh_soon();
 }
 
 // leaving a channel or deleting a chat: hold to confirm (it used to ask to type "leave" / "delete")
@@ -550,7 +557,7 @@ static void menu_btn(lv_event_t* e) {
   } else if (act == 1) {
     compose_open_with(t_name, msg_shown(m));
   } else if (act == 2) {
-    T->resend(m->id); refresh_thread();
+    T->resend(m->id); thread_refresh_soon();
   } else if (act == 4) {
     del_id = m->id;
     bool flying = (m->kind == MK_DM_OUT) && (m->status == MS_SENT_FLOOD || m->status == MS_SENT_DIRECT);

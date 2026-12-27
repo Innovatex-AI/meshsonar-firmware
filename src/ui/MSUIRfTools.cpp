@@ -194,7 +194,11 @@ static void sc_refresh() {
     lbl_color(rt_sub, restored || MSRfTools::lastStop() == MSRfTools::ST_NONE ? C_MUTED : C_DANGER);
   }
   if (run) lbl_color(rt_sub, C_DANGER);
+#ifdef MS_KEY_NAV   // the long text is cut at both ends
+  lbl_set(sc_btn_lbl, run ? LV_SYMBOL_STOP "  Stop scan" : LV_SYMBOL_PLAY "  Start scan (60 s, mesh waits)");
+#else
   lbl_set(sc_btn_lbl, run ? LV_SYMBOL_STOP "  Stop scan" : LV_SYMBOL_PLAY "  Start scan (pauses the mesh up to 60 s)");
+#endif
   set_bg(sc_btn, run ? C_DANGER : C_ACCENT);
   MSRf::Band band = MSRfTools::scanBand();
   if (!band.n) band = MSRf::scanBand(T->prefs()->freq);

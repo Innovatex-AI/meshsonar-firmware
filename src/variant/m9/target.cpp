@@ -5,9 +5,8 @@
 #include "MSKeysM9.h"
 #include <SPI.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
-#ifdef MS_DATA_GUARD
 #include "MSGuard.h"
-#endif
+#include "../../ui/MSUIHwCheck.h"
 
 M9Board board;
 RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, SPI);   // started once, in board.begin()
@@ -35,6 +34,16 @@ void board_facts(char* out, size_t n, int which) {
     else snprintf(out, n, "Found · %s wiring · %s", WAY[gps_driver.way()], gps_driver.isActive() ? "on" : "off");
   } else if (chip_fw) snprintf(out, n, "LR1110 %d.%d", chip_fw >> 8, chip_fw & 255);
   else snprintf(out, n, "LR1110");
+}
+
+void msHwRows(MSHwRow add) {   // Settings > Device > Hardware check
+  char b[80];
+  board_facts(b, sizeof(b), 2); add("Radio chip", b);
+  uint8_t a = MSKeysM9::address();
+  if (a) { snprintf(b, sizeof(b), "%s, keyboard at %02X, last code %02X", a == 0x6D ? "newer" : "older", a, MSKeysM9::lastCode()); add("Version", b); }
+  else add("Version", "keyboard not found");
+  board_facts(b, sizeof(b), 1); add("GPS switch", b);
+  add("USB", !board.isExternalPowered() ? "not plugged in" : board.chargeDone() ? "plugged in, charged" : "plugged in, charging");
 }
 
 // The switch between antenna, receiver and the two transmitters hangs on the chip's DIO5 and DIO6. Without this table the
@@ -78,9 +87,7 @@ bool radio_init() {
   radio.calibrate(RADIOLIB_LR11X0_CALIBRATE_ALL);
   radio.calibrateImageRejection(LORA_FREQ - 4.0f, LORA_FREQ + 4.0f);
   radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
-#ifdef MS_DATA_GUARD
   MSGuard::run();   // looks at what another firmware left before MeshCore opens the storage
-#endif
   return true;
 }
 

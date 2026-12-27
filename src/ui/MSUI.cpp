@@ -1287,7 +1287,7 @@ static void words_update() {
   bool on = false;
   if (pad.active()) {
     on = true; pick = pad.picked(); k_word_n = pad.count();
-    for (int i = 0; i < k_word_n; i++) strcpy(k_words[i], pad.word(i));
+    for (int i = 0; i < k_word_n; i++) strcpy(k_words[i], pad.found(i));
   } else if (word_row_on) {
     MSPredict::Word w;
     if (word_here(w)) { k_word_n = MSPredict::complete(w, k_words, 6); on = portrait() || k_word_n > 0; }

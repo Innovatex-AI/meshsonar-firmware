@@ -39,7 +39,7 @@ class Keypad {
   const char* text();                  // what stands in the message now
   int count() const { return _count; }
   int picked() const { return _pick; }
-  const char* word(int i);             // found word i, with the capitals asked for
+  const char* found(int i);            // found word i, with the capitals asked for
 
  private:
   void search();
@@ -48,7 +48,7 @@ class Keypad {
   char _letters[WORD_MAX] = "";        // shown while no word fits: the letters that did fit, then the first of each key
   int _n = 0, _count = 0, _exact = 0, _pick = 0;
   Case _case = LOWER;
-  Word _found[SHOWN], _text;
+  Word _words[SHOWN], _text;
 };
 
 }  // namespace MSPredict

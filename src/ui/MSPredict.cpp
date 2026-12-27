@@ -123,9 +123,9 @@ void Keypad::clear() { _n = _count = _exact = _pick = 0; _digits[0] = _letters[0
 
 void Keypad::search() {
   _pick = 0;
-  _count = _n ? fromDigits(_digits, _found, SHOWN, &_exact) : 0;
+  _count = _n ? fromDigits(_digits, _words, SHOWN, &_exact) : 0;
   if (_count) {   // the letters that fit so far, without apostrophes: the first _n of the best word
-    const char* p = _found[0]; int k = 0;
+    const char* p = _words[0]; int k = 0;
     for (; *p && k < _n; p++) if (*p != '\'') _letters[k++] = low(*p);
     _letters[k] = 0;
   }
@@ -153,14 +153,14 @@ void Keypad::caps(Word w) const {
   else if (_case == FIRST && !hasUpper(w)) w[0] = up(w[0]);
 }
 
-const char* Keypad::word(int i) {
+const char* Keypad::found(int i) {
   if (i < 0 || i >= _count) return "";
-  strcpy(_text, _found[i]); caps(_text);
+  strcpy(_text, _words[i]); caps(_text);
   return _text;
 }
 
 const char* Keypad::text() {
-  if (_n && _count && (_pick > 0 || _exact > 0)) return word(_pick);
+  if (_n && _count && (_pick > 0 || _exact > 0)) return found(_pick);
   strcpy(_text, _letters);   // no word of this length: as many letters as keys pressed
   caps(_text);
   return _text;

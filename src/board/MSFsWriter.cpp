@@ -30,7 +30,8 @@ static volatile bool s_hurry = false;                    // a restart is waiting
 // mesh stand still. So the writer rests between its steps, long enough for a full pass of the main loop.
 static volatile uint32_t s_hold_until = 0;               // hold(): 0 = no hold
 static bool held() { uint32_t u = s_hold_until; return u && !s_hurry && (int32_t)(u - millis()) > 0; }
-static void wait_held() { for (uint32_t t0 = millis(); held() && millis() - t0 < 2500;) vTaskDelay(pdMS_TO_TICKS(10)); }
+static uint32_t s_waited = 0;                            // ms the job at hand waited: not its own time
+static void wait_held() { uint32_t t0 = millis(); while (held() && s_waited + (millis() - t0) < 2500) vTaskDelay(pdMS_TO_TICKS(10)); s_waited += millis() - t0; }
 static void rest() { if (!s_hurry) vTaskDelay(pdMS_TO_TICKS(25)); wait_held(); }
 
 // Written in 1 KB pieces with a rest between them: SPIFFS holds one lock per call, so a 12 KB contact list in one call
@@ -48,7 +49,7 @@ static bool write_chunked(File& f, const uint8_t* d, size_t n) {
 
 static volatile uint32_t s_wrote = 0;                    // ms the jobs took so far
 static void run(const Job& j) {
-  uint32_t t0 = millis();
+  uint32_t t0 = millis(), w0 = s_waited;
   if (j.op == OP_APPEND) {
     File f = SPIFFS.open(j.path, FILE_APPEND);
     if (f) { write_chunked(f, j.data, j.n); f.close(); }
@@ -66,7 +67,7 @@ static void run(const Job& j) {
     SPIFFS.remove(j.path2);
     SPIFFS.rename(j.path, j.path2);
   }
-  uint32_t d = millis() - t0;
+  uint32_t d = millis() - t0 - (s_waited - w0);
   if (d > s_slowest) s_slowest = d;
   s_wrote += d;
 }
@@ -98,7 +99,7 @@ static void task(void*) {
   for (;;) {
     if (xQueueReceive(q, &j, pdMS_TO_TICKS(more ? 200 : 20000)) != pdTRUE) { more = idle_step(); continue; }
     {
-      wait_held();
+      s_waited = 0; wait_held();
       run(j);
       if (j.data) heap_caps_free(j.data);
       if (s_pending) s_pending--;

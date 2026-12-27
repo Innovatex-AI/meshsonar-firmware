@@ -1490,6 +1490,7 @@ static void compose_send() {
   }
   lv_textarea_set_text(k_ta, "");
   compose_close();
+  lv_refr_now(disp);        // the keyboard goes at once; the text shows when the radio has had its turn
   thread_refresh_soon();
 }
 
@@ -2481,12 +2482,12 @@ static bool radio_first() {
     rf_hold(400);
     return rf_mode & 1;
   }
-  if (rf_sending_ms) { if (rf_text_ms && !rf_listen_ms) rf_listen_ms = now | 1; rf_sending_ms = 0; }
+  if (rf_sending_ms) { if (rf_text_ms) rf_listen_ms = now | 1; rf_sending_ms = 0; }   // of the newest packet: another one of ours may go first
   if (!rf_text_ms) return false;
   uint32_t due = 500 + 2 * radio_driver.getEstAirtimeFor(12);   // the answer: 0.2 s of delay, a short packet, some slack
   if (due > 1500) due = 1500;
-  if (rf_listen_ms ? now - rf_listen_ms >= due : now - rf_text_ms >= 3000) { text_line("no answer"); return false; }
-  if (!rf_listen_ms) return false;               // not on the air yet (the channel is busy)
+  if (now - rf_text_ms >= 6000 || (rf_listen_ms && now - rf_listen_ms >= due)) { text_line("no answer"); return false; }
+  if (!rf_listen_ms) return false;               // not on the air yet (on a busy channel MeshCore waits up to 4 s)
   rf_hold(400);
   return rf_mode & 1;
 }

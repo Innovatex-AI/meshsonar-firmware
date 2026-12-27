@@ -64,6 +64,7 @@ static volatile uint32_t inj_until = 0;
 static int inj_x2 = -1, inj_y2 = -1; static uint32_t inj_start = 0, inj_len = 1;
 static bool touch_log = false;
 static bool finger_down = false;
+static const uint32_t DRAW_WAIT_MS = 2500;       // the longest the screen waits for the end of a packet we send
 static uint32_t last_touch_ms = 0;
 static uint32_t last_person_ms = 0;   // last touch, key or button press that did something (MSPresence.h)
 
@@ -2730,6 +2731,16 @@ void loop() {
   MS_PROF("radiotry", radio_try_loop(now));                             // Radio page: 60 s keep-or-revert after Save (MSUITools.cpp)
   MS_PROF("maploop", map_loop(now));                                   // map pack reload, downloads, pulses, follow (MSUIMap.cpp)
   if (!calibrating && now - last_status > 1000) { last_status = now; update_status(); MSBoard::subAdd("status", millis() - now); }
+
+  // While the radio sends, nothing is drawn: MeshCore puts it back on receive in the next pass of the main loop. A long
+  // chat takes up to 0.7 s to draw; the other side's answer comes 0.2 s after our packet and was missed ("Not delivered"
+  // under a text that had arrived). At the end of a packet the radio listens by itself, whatever is drawn.
+  static uint32_t sending_ms = 0;
+  if (radio_driver.isInRecvMode()) sending_ms = 0;
+  else {
+    if (!sending_ms) sending_ms = millis() | 1;
+    if (millis() - sending_ms < DRAW_WAIT_MS) return;
+  }
 
   // never rebuild lists under a finger, or right after a touch (that is what cancels taps and scrolls)
   bool quiet = !finger_down && now - last_touch_ms > 1500 && !kb_open && !calibrating;

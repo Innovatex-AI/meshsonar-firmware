@@ -8,6 +8,8 @@
   words that fit, "Spell" types a name letter by letter, and holding a key types its number. The radio keeps your choice.
 - Passwords, names and repeater commands keep the keyboard they had and get no suggestions. Nothing you type is learned or stored.
 - Settings > Messages, sounds: Word suggestions, on or off.
+- A text typed on the radio in a long chat arrived but showed "Not delivered": the radio was still drawing the chat when the answer
+  came back. The screen now waits until the radio listens again.
 - The radio's own web pages are orange on dark like the rest of MeshSonar.
 - Room for this came from packing: letters kept twice are kept once, the 3,692 town names and the web page are packed, and drawing
   code no page uses is out. Every town name is still there.

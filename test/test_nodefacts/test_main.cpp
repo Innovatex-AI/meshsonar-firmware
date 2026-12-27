@@ -65,6 +65,6 @@ void test_longest_text_fits() {
 }
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(test_time); RUN_TEST(test_all_facts); RUN_TEST(test_missing_values_have_no_line); RUN_TEST(test_share); RUN_TEST(test_bad_answers); RUN_TEST(test_longest_text_fits);
+  RUN_TEST(test_time); RUN_TEST(test_all_facts); RUN_TEST(test_missing_values_have_no_line); RUN_TEST(test_neighbors_not_seen_lately_are_left_out); RUN_TEST(test_share); RUN_TEST(test_bad_answers); RUN_TEST(test_longest_text_fits);
   return UNITY_END();
 }

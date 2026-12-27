@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.22: V4-R8 touch near the edges
+- Heltec V4-R8: touches near the top landed too low and too far right, and at the lower right a little too far left. This is now
+  corrected, by the average of three touch tests on one V4-R8. The middle of the screen is as before. About 12 pixels of error stay:
+  they differ from one press to the next.
+- The touch test's result also shows what the panel itself reported, at the first contact and with the finger held.
+- Nothing changes for the Heltec V4.
+
 ## 2.4.21: V4-R8 touch, and the button can turn the screen
 - Heltec V4-R8: the touch controller starts anew each time the screen comes back on, with no finger on the glass. A touch on the dark
   screen lights it when the finger lifts.

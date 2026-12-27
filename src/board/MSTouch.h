@@ -65,9 +65,9 @@ class MSTouch {
 #endif
 public:
 #ifdef MS_TOUCH_ON_BOARD_I2C
-  struct Tap { int16_t fx, fy, lx, ly, x0, y0, x1, y1; uint16_t reports; };   // the last press as the controller sent it: first and last report, outer limits
+  struct Tap { int16_t fx, fy, lx, ly, x0, y0, x1, y1; uint16_t reports; int32_t sx, sy, held; };   // the last press as the controller sent it: first and last report, outer limits, sum of the reports from the 4th on
 private:
-  Tap _tap = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+  Tap _tap = {};
   float _fix[6]; bool _fix_on = false;   // a correction being tried (console "tfix"), gone after a restart
 public:
   Tap lastTap() const { return _tap; }

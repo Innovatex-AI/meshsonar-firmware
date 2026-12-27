@@ -66,7 +66,7 @@ static void tt_open(lv_event_t*) {
 
 static void tt_result() {
   lv_obj_delete(tt_h); lv_obj_delete(tt_v);
-  float sum = 0; int worst = 0;
+  float sum = 0, sum1 = 0, sumh = 0; int worst = 0;   // sum1, sumh: the controller's own place, first report and finger held
   static int t[TT_N][2]; static float r[TT_N][2];
   for (int i = 0; i < TT_N; i++) {
     int x, y; tt_target(i, x, y);
@@ -79,12 +79,19 @@ static void tt_result() {
     lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
     ui_to_base(x, y, t[i][0], t[i][1]);
     r[i][0] = tt_raw[i].fx; r[i][1] = tt_raw[i].fy;
+    const MSTouch::Tap& w = tt_raw[i];                    // base frame: x = 319 - raw y, y = raw x
+    float hx = w.held ? (float)w.sx / w.held : w.fx, hy = w.held ? (float)w.sy / w.held : w.fy;
+    sum1 += hypotf(319 - w.fy - t[i][0], w.fx - t[i][1]);
+    sumh += hypotf(319 - hy - t[i][0], hx - t[i][1]);
   }
   tt_fit_ok = TOUCH.solveCal(t, r, TT_N);
   const MSTouchCal& c = TOUCH.cal();
   if (tt_fit_ok) { const float m[6] = { c.a, c.b, c.c, c.d, c.e, c.f }; memcpy(tt_fit, m, sizeof(m)); }
   Serial.printf("TTEST end average=%.1f worst=%d fit ok=%d %.4f %.4f %.1f %.4f %.4f %.1f\n", sum / TT_N, worst, tt_fit_ok, c.a, c.b, c.c, c.d, c.e, c.f);
-  lv_label_set_text_fmt(tt_txt, "Off by %d pixels on average,\n%d at most", (int)lroundf(sum / TT_N), worst);
+  Serial.printf("TTEST panel first=%.1f held=%.1f\n", sum1 / TT_N, sumh / TT_N);
+  // the second line is for the photo a tester sends: what the panel itself said, at the first report and with the finger held
+  lv_label_set_text_fmt(tt_txt, "Off by %d pixels on average,\n%d at most\nPanel: first %d, held %d", (int)lroundf(sum / TT_N), worst,
+                        (int)lroundf(sum1 / TT_N), (int)lroundf(sumh / TT_N));
   lv_obj_align(tt_txt, LV_ALIGN_CENTER, 0, -SH / 5);
   lv_obj_t* a = button(tt_ov, 74, 34, C_SURF_HI, C_TEXT, "Again", tt_open, nullptr);
   lv_obj_t* b = button(tt_ov, 74, 34, C_SURF_HI, C_ACCENT, "Close", [](lv_event_t*) { tt_close(); }, nullptr);
@@ -92,7 +99,8 @@ static void tt_result() {
 }
 
 void taptest_open() { wake(); tt_open(nullptr); }
-// console: tfix 0 = as the controller reports, 1 = the last test's fit, or six numbers
+// console: tfix 0 = the built-in edge correction (MSTouchEdge.h), 1 = the last test's fit, or six numbers
+// (0 -1 319 1 0 0 = exactly as the controller reports)
 void taptest_fix(const char* arg) {
   float m[6];
   if (arg && sscanf(arg, "%f %f %f %f %f %f", m, m + 1, m + 2, m + 3, m + 4, m + 5) == 6) TOUCH.setFix(m);

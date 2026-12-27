@@ -28,11 +28,11 @@ static const int LIST_MAX = 64;
 static const char STYLE[] PROGMEM = R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshSonar radio: drives</title>
 <style>
-body{margin:0;background:#0A1620;color:#E8F1F4;font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
-main{max-width:640px;margin:0 auto;padding:24px 18px}h1{font-size:22px;margin:0 0 4px}a{color:#3EE0CF}
-.muted{color:#9FB6C2}.card{background:#0F1E2A;border:1px solid #263E4E;border-radius:10px;padding:14px 16px;margin:12px 0}
-label{display:block;margin:10px 0 4px;color:#9FB6C2}input{font:inherit;color:#E8F1F4;background:#152836;border:1px solid #5D7A8A;border-radius:8px;padding:9px;width:100%;box-sizing:border-box}
-button{font:inherit;font-weight:600;margin:10px 8px 0 0;background:#3EE0CF;color:#00201C;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
+body{margin:0;background:#0A0E13;color:#E3E8EE;font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:640px;margin:0 auto;padding:24px 18px}h1{font-size:22px;margin:0 0 4px}a{color:#FF7A00}
+.muted{color:#8D98A6}.card{background:#11161D;border:1px solid #222B36;border-radius:10px;padding:14px 16px;margin:12px 0}
+label{display:block;margin:10px 0 4px;color:#8D98A6}input{font:inherit;color:#E3E8EE;background:#18202A;border:1px solid #5E6B7A;border-radius:8px;padding:9px;width:100%;box-sizing:border-box}
+button{font:inherit;font-weight:600;margin:10px 8px 0 0;background:#FF7A00;color:#1A0B00;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
 .err{color:#FF8A80}
 </style></head><body><main>
 <h1>Drives on this radio</h1><div class="muted">Download a drive as CSV, GPX (track) or KML (Google Earth, coloured by SNR). Pings inside your Drive home zone are never exported.</div>

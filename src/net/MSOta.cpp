@@ -606,11 +606,11 @@ static void handle_update_status() {
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshSonar firmware update</title>
 <style>
-body{margin:0;background:#0A1620;color:#E8F1F4;font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
-main{max-width:560px;margin:0 auto;padding:24px 18px}h1{font-size:22px;margin:0 0 4px}a{color:#3EE0CF}
-.muted{color:#9FB6C2}.card{background:#0F1E2A;border:1px solid #263E4E;border-radius:10px;padding:16px;margin:16px 0}
-label{display:block;margin:10px 0 4px;color:#9FB6C2}input{font:inherit;color:#E8F1F4;background:#152836;border:1px solid #5D7A8A;border-radius:8px;padding:9px;width:100%;box-sizing:border-box}
-button{font:inherit;font-weight:600;margin-top:14px;background:#3EE0CF;color:#00201C;border:0;border-radius:8px;padding:10px 18px;cursor:pointer}
+body{margin:0;background:#0A0E13;color:#E3E8EE;font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:560px;margin:0 auto;padding:24px 18px}h1{font-size:22px;margin:0 0 4px}a{color:#FF7A00}
+.muted{color:#8D98A6}.card{background:#11161D;border:1px solid #222B36;border-radius:10px;padding:16px;margin:16px 0}
+label{display:block;margin:10px 0 4px;color:#8D98A6}input{font:inherit;color:#E3E8EE;background:#18202A;border:1px solid #5E6B7A;border-radius:8px;padding:9px;width:100%;box-sizing:border-box}
+button{font:inherit;font-weight:600;margin-top:14px;background:#FF7A00;color:#1A0B00;border:0;border-radius:8px;padding:10px 18px;cursor:pointer}
 progress{width:100%;height:14px;margin-top:12px}#msg{margin-top:10px}
 </style></head><body><main>
 <h1>Firmware update</h1><div class="muted">This radio runs MeshSonar %VER%. Settings, contacts, messages and maps are kept.</div>

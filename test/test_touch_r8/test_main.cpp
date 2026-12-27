@@ -82,6 +82,24 @@ void test_each_press_starts_new() {
   r.at(200, 250, 1); TEST_ASSERT_EQUAL_INT(69, r.x); TEST_ASSERT_EQUAL_INT(200, r.y);
 }
 
+void test_the_last_press_is_kept_as_the_panel_sent_it() {   // the touch test reads it (MSTapTest.h)
+  Rig r(Wire, 20);
+  r.at(40, 50); r.at(43, 48); r.at(41, 120, 1); r.lift();
+  MSTouch::Tap t = r.t.lastTap();
+  TEST_ASSERT_EQUAL_INT(40, t.fx); TEST_ASSERT_EQUAL_INT(50, t.fy); TEST_ASSERT_EQUAL_INT(41, t.lx); TEST_ASSERT_EQUAL_INT(120, t.ly);
+  TEST_ASSERT_EQUAL_INT(40, t.x0); TEST_ASSERT_EQUAL_INT(43, t.x1); TEST_ASSERT_EQUAL_INT(48, t.y0); TEST_ASSERT_EQUAL_INT(120, t.y1);
+  TEST_ASSERT_EQUAL_INT(3, t.reports);
+  r.at(200, 10); TEST_ASSERT_EQUAL_INT(200, r.t.lastTap().x0); TEST_ASSERT_EQUAL_INT(1, r.t.lastTap().reports);
+}
+
+void test_a_correction_is_only_there_while_it_is_tried() {
+  Rig r(Wire, 20);
+  const float m[6] = { 0, -1.1f, 330, 1.2f, 0, -4 };
+  r.t.setFix(m); r.at(100, 100); TEST_ASSERT_EQUAL_INT(220, r.x); TEST_ASSERT_EQUAL_INT(116, r.y); r.lift();
+  r.at(239, 319); TEST_ASSERT_EQUAL_INT(0, r.x); TEST_ASSERT_EQUAL_INT(239, r.y); r.lift();   // never off the screen
+  r.t.setFix(nullptr); r.at(100, 100); TEST_ASSERT_EQUAL_INT(219, r.x); TEST_ASSERT_EQUAL_INT(100, r.y);
+}
+
 void test_rate() {
   TEST_ASSERT_TRUE(file("src/ui/MSUI.cpp").find("#ifdef MS_TOUCH_ON_BOARD_I2C\n  TOUCH.startTask(20);") != std::string::npos);
 }
@@ -94,6 +112,8 @@ int main() {
   RUN_TEST(test_a_flick_is_not_held_back);
   RUN_TEST(test_a_second_finger_counts_when_it_stays);
   RUN_TEST(test_each_press_starts_new);
+  RUN_TEST(test_the_last_press_is_kept_as_the_panel_sent_it);
+  RUN_TEST(test_a_correction_is_only_there_while_it_is_tried);
   RUN_TEST(test_rate);
   return UNITY_END();
 }

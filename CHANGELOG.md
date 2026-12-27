@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.21: V4-R8 touch, and the button can turn the screen
+- Heltec V4-R8: the touch controller starts anew each time the screen comes back on, with no finger on the glass. A touch on the dark
+  screen lights it when the finger lifts.
+- Heltec V4-R8: Settings > Advanced > Touch test. Press 15 crosses, and the screen shows where each press landed and how far off it was.
+- Settings > Screen > Press the button twice: "Turn the screen" is a new choice (V4 and V4-R8).
+
 ## LilyGo T-Deck and T-Deck Plus, first version (2.4.20)
 - One download for both. Touch, keyboard, trackball, speaker and GPS (Plus) work together; the ball reaches every button.
 - Your identity, contacts and channels stay when the radio ran MeshCore. Storage the radio can't read is never erased without your word.

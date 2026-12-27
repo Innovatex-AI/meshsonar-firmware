@@ -46,6 +46,9 @@ public:
   void invertColors(bool on);         // some T-Deck screens show a negative; it can't be detected, so it is a setting
 #endif
   void waitIdle();
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  void turnOnFresh();                 // on again with a reset of the panel, which on Kit V2 is the touch controller's reset too
+#endif
   void reinit();                      // reset and re-initialise the panel (Kit V2: also resets the touch controller)                    // finish any display transfer (the microSD card shares the bus on Kit V2)
 };
 

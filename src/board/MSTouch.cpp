@@ -174,6 +174,9 @@ bool MSTouch::readRaw(int& nx, int& ny) {
 void MSTouch::map(float rx, float ry, int& x, int& y) const {
   float sx = 319.0f - ry;
   float sy = rx;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+  if (_fix_on) { sx = _fix[0] * rx + _fix[1] * ry + _fix[2]; sy = _fix[3] * rx + _fix[4] * ry + _fix[5]; }
+#endif
   x = constrain((int)lroundf(sx), 0, 319);
   y = constrain((int)lroundf(sy), 0, 239);
 }
@@ -215,6 +218,9 @@ bool MSTouch::read(int& x, int& y) {
   }
   _bad_run = 0; _up_run = 0;
 #ifdef MS_TOUCH_ON_BOARD_I2C
+  if (!_was_down && !_in_run) { _tap.fx = _tap.x0 = _tap.x1 = nx; _tap.fy = _tap.y0 = _tap.y1 = ny; _tap.reports = 0; }
+  _tap.lx = nx; _tap.ly = ny; if (_tap.reports < 60000) _tap.reports++;
+  if (nx < _tap.x0) _tap.x0 = nx; if (nx > _tap.x1) _tap.x1 = nx; if (ny < _tap.y0) _tap.y0 = ny; if (ny > _tap.y1) _tap.y1 = ny;
   _hold.report(nx, ny, _raw_id);   // Kit V2: the press stays where the finger landed (MSTouchHold.h)
 #endif
   if (!_was_down) {

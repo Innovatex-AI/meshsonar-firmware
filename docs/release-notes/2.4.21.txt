@@ -1,0 +1,3 @@
+Heltec V4-R8: the touchscreen starts fresh each time the screen lights up. A touch on the dark screen lights it when your finger lifts.
+Heltec V4-R8: Settings > Advanced > Touch test. Press 15 crosses and see how far off each press lands. Send us a photo of the result.
+Pressing the side button twice can turn the screen: Settings > Screen > Press the button twice.

@@ -120,7 +120,7 @@ function fakeRadio(serial) {
     return { name: o.suggestedName, createWritable: async () => ({ write: async (b) => { sim.file = new Uint8Array(b); }, close: async () => {} }), getFile: async () => new Blob([sim.file]) };
   };
   const text = (at, t) => sim.flash.set(new TextEncoder().encode(t), at);
-  sim.make = (kind) => {
+  sim.make = (kind, own) => {
     const f = sim.flash.fill(0xff);
     for (let i = 0; i < 0x200000; i++) f[0x10000 + i] = (i * 2654435761 >>> 13) & 0xff;
     f[0] = 0xe9; f.fill(0x33, 1, 0x4000);
@@ -132,7 +132,13 @@ function fakeRadio(serial) {
     f.fill(0x5a, 0x9000, 0x9100);
     if (kind === 'meshcore') { text(0xc90100, '/identity/_main.id'); text(0xc92000, '/contacts3'); f.fill(0xc0, 0xc93000, 0xc94000); f.fill(0xdb, 0xca0000, 0xca0800); }
     if (kind === 'nvskey') { text(0x9200, 'mc_id'); text(0xc90100, '/contacts3'); }
-    if (kind === 'heltec') text(0x20000, 'Heltec V4 R8 TFT');
+    // a whole image in a slot: one segment, with a text in it. otadata: which slot starts
+    const app = (at, t) => { f.set([0xe9, 1], at); f.set(le(0x3c000000, 0x8000), at + 24); text(at + 0x400, t); };
+    const start = (n) => { let c = 0; for (const x of le(n)) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0); } f.set(le(n), 0xe000); f.set(le(~c), 0xe01c); };
+    if (kind === 'heltec') app(0x10000, 'Heltec V4 R8 TFT');
+    if (kind === 'ms-v4') app(0x10000, 'MSFW-ID:heltec_v4_touch:2.4.19; T-Deck');
+    if (kind === 'ms-r8-slot2') { app(0x10000, 'LilyGo T-Deck'); app(0x650000, 'MSFW-ID:heltec_v4_r8_touch:2.4.19;'); start(2); }
+    if (kind === 'leftover') { app(0x10000, 'MSFW-ID:' + own + ':2.4.20;'); app(0x650000, 'MSFW-ID:heltec_v4_touch:2.4.19;'); text(0x30000, 'MSFW-ID:heltec_v4_touch:2.4.18;'); start(1); }
     if (kind === 'little') text(0xc90008, 'littlefs');
     if (kind === 'other') text(0x410100, '/contacts3');
     sim.before = f.slice(); sim.writes = 0; sim.erased = []; sim.fault = {}; sim.file = null;
@@ -157,7 +163,7 @@ function fakeRadio(serial) {
     pg.on('crash', () => { console.log('FAIL  the page crashed'); process.exit(1); });
     await pg.addInitScript((u) => { window.simUsb = u; }, usb);
     await pg.addInitScript(fakeRadio, serial);
-    const open = async (kind, set) => { await pg.goto(url, { waitUntil: 'networkidle' }); await pg.evaluate(([k, s]) => { sim.make(k); Object.assign(sim, s || {}); }, [kind, set]); };
+    const open = async (kind, set) => { await pg.goto(url, { waitUntil: 'networkidle' }); await pg.evaluate(([k, s, o]) => { sim.make(k, o); Object.assign(sim, s || {}); }, [kind, set, slug.replace(/-/g, '_')]); };
     const on = (s) => pg.isEnabled(s), txt = (s) => pg.innerText(s);
     const press = async (b, say, want) => { await pg.click(b); await pg.waitForFunction(([s, w]) => new RegExp(w).test(document.querySelector(s).textContent), [say, want], { timeout: 180000 }); await pg.waitForTimeout(60); return txt(say); };
     const shot = async (n) => { if (pics) await pg.screenshot({ path: path.join(pics, n + '.png'), fullPage: true }); };
@@ -169,7 +175,7 @@ function fakeRadio(serial) {
   };
   const other = (kind, erased, said) => story(async ({ pg, open, on, txt, press, shot, connect, installed }) => {
     let t;
-    await open(kind); t = await connect('found'); ok(t.includes(said), kind + ': ' + t);
+    await open(kind); t = await connect('connected'); ok(t.includes(said), kind + ': ' + t);
     await press('#go-copy', '#say-copy', 'Saved as');
     ok(!(await on('#go-install')) && await pg.isVisible('#yes-row'), kind + ': install waits for a second yes: ' + await txt('#keeps'));
     if (kind === 'other') await shot('6-other-layout');
@@ -183,7 +189,7 @@ function fakeRadio(serial) {
       await open('meshcore');
       ok(!(await on('#go-connect')) && !(await on('#go-copy')) && !(await on('#go-install')) && !(await on('#go-back')), 'nothing can be pressed before the first step');
       await shot('1-start');
-      await connect('found');
+      await connect('connected');
       ok(await on('#go-copy') && !(await on('#go-install')), 'connected: only the copy can be made, not the install');
       await pg.evaluate(() => { sim.cancel = true; });
       await press('#go-copy', '#say-copy', 'Choose where');
@@ -205,6 +211,12 @@ function fakeRadio(serial) {
       const file = Buffer.from(await pg.evaluate(async () => { const r = new FileReader(); return new Promise((d) => { r.onload = () => d(r.result.split(',')[1]); r.readAsDataURL(new Blob([sim.file])); }); }), 'base64');
       await pg.setInputFiles('#file', { name: 'x.bin', mimeType: 'application/octet-stream', buffer: file });
       ok(!(await on('#go-back')), 'putting back waits for the tick');
+      await pg.setInputFiles('#file', { name: slug + '-backup-2026-12-27-FFFF (1).bin', mimeType: 'application/octet-stream', buffer: file }); await pg.check('#back-yes');
+      const w1 = await pg.evaluate(() => sim.writes);
+      let q = await press('#go-back', '#say-back', 'another radio|is back|answer');
+      ok(/ends in FFFF, this one in 2B1A/.test(q) && await pg.isVisible('#any-row') && w1 === await pg.evaluate(() => sim.writes), 'a copy of another radio: ' + q);
+      await pg.setInputFiles('#file', { name: slug + '-backup-2026-12-27-2B1A.bin', mimeType: 'application/octet-stream', buffer: file });
+      ok(!(await pg.isVisible('#any-row')), 'choosing another file starts over');
       await pg.check('#back-yes'); await pg.evaluate(() => { sim.fault = { pullWrite: 1 }; });
       t = await press('#go-back', '#say-back', 'is back|stopped|answer');
       ok(await kept(0, 0x1000000), 'the radio is as it was, byte for byte, after a pulled cable: ' + t);
@@ -216,13 +228,13 @@ function fakeRadio(serial) {
         t = await press('#go-back', '#say-back', w); ok(w0 === await pg.evaluate(() => sim.writes), n + ' is refused: ' + t);
       }
     }),
-    other('other', 2, 'differently'), other('little', 2, 'the way MeshSonar needs'),
+    other('other', 2, 'differently'), other('little', 2, 'can stay'),
     story(async ({ pg, open, txt, press, connect }) => {
-      await open('nvskey'); await connect('found'); await press('#go-copy', '#say-copy', 'Saved as');
+      await open('nvskey'); await connect('connected'); await press('#go-copy', '#say-copy', 'Saved as');
       ok(/identity/.test(await txt('#keeps')) && !(await pg.isVisible('#yes-row')), 'a key kept in the settings area counts: ' + await txt('#keeps'));
     }),
     story(async ({ pg, open, on, txt, press, connect }) => {
-      await open('blank'); await connect('found'); await press('#go-copy', '#say-copy', 'Saved as');
+      await open('blank'); await connect('connected'); await press('#go-copy', '#say-copy', 'Saved as');
       ok(/Nothing is stored/.test(await txt('#keeps')) && await on('#go-install'), 'blank storage: ' + await txt('#keeps'));
     }),
     story(async ({ pg, open, on, shot, connect }) => {
@@ -239,12 +251,19 @@ function fakeRadio(serial) {
       ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
     }),
     story(async ({ pg, open, on, press, connect }) => {   // the same memory as ours: only its firmware tells
-      await open('heltec'); await connect('found');
+      for (const [kind, want] of [['heltec', /for a Heltec V4,/], ['ms-v4', /for a Heltec V4,/], ['ms-r8-slot2', /for a Heltec V4-R8,/]]) {
+        await open(kind); await connect('connected');
+        const t = await press('#go-copy', '#say-copy', 'Heltec|Saved as');
+        ok(want.test(t) && !(await on('#go-install')) && !(await on('#go-copy')) && await pg.evaluate(() => sim.writes === 0), kind + ': ' + t);
+      }
+    }),
+    story(async ({ pg, open, on, press, connect }) => {
+      await open('leftover'); await connect('connected');
       const t = await press('#go-copy', '#say-copy', 'Heltec|Saved as');
-      ok(/for a Heltec V4/.test(t) && !(await on('#go-install')) && !(await on('#go-copy')) && await pg.evaluate(() => sim.writes === 0), 'a Heltec V4-R8: ' + t);
+      ok(/Saved as/.test(t), 'our own radio with old bytes of a V4: ' + t);
     }),
     story(async ({ pg, open, on, txt, press, connect, installed, kept }) => {   // the power goes, and stays off, in the middle
-      await open('meshcore'); await connect('found'); await press('#go-copy', '#say-copy', 'Saved as');
+      await open('meshcore'); await connect('connected'); await press('#go-copy', '#say-copy', 'Saved as');
       await pg.evaluate(() => { sim.fault = { pullWrite: 4 }; });
       let t = await press('#go-install', '#say-install', 'is installed|stopped');
       ok(/stopped before the end/.test(t) && !(await installed()), 'power cut while installing: ' + t);
@@ -256,5 +275,5 @@ function fakeRadio(serial) {
   ]);
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   console.log(failed ? failed + ' FAILED' : 'all passed');
-  br.removeAllListeners('disconnected'); await br.close(); server.close(); process.exit(failed ? 1 : 0);
+  br.removeAllListeners('disconnected'); await Promise.race([br.close(), new Promise((r) => setTimeout(r, 3000))]); server.close(); process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

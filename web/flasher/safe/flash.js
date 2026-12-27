@@ -51,11 +51,38 @@ export function contents(img) {
   return { other, blank, inNvs, key: inNvs || (!other && has(img, a, z, '/identity/_main.id')), people: !other && has(img, a, z, '/contacts3') };
 }
 
-// The other radio whose firmware a copy holds, '' = none. Heltec's V4 has the same chip, storage and layout.
-export function otherRadio(img, names) {
-  const t = new TextDecoder('latin1').decode(img.subarray(0, STORE.off)).toLowerCase();
-  return !names.some((n) => t.includes(n)) && ['heltec v4', 'heltec_v4'].some((n) => t.includes(n)) ? 'Heltec V4' : '';
+// The program the radio starts, as the bytes of that one image: old names in leftover bytes must not count.
+export function running(img) {
+  const v = new DataView(img.buffer, img.byteOffset, img.byteLength), p = partitions(img.subarray(TABLE, TABLE + 0x1000));
+  const slots = p.filter((x) => x.type === 0 && x.sub >= 0x10 && x.sub < 0x20).sort((a, b) => a.sub - b.sub);
+  const whole = (x) => {
+    if (!x || img[x.off] !== 0xe9) return null;
+    let at = x.off + 24;
+    for (let n = img[x.off + 1]; n > 0; n--) { if (at + 8 > x.off + x.size) return null; at += 8 + v.getUint32(at + 4, true); }
+    return at <= x.off + x.size ? img.subarray(x.off, at) : null;
+  };
+  const crc = (at) => { let c = 0; for (let i = 0; i < 4; i++) { c ^= img[at + i]; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0); } return ~c >>> 0; };
+  const ota = p.find((x) => x.type === 1 && x.sub === 0);
+  let seq = 0;
+  if (ota) for (const at of [ota.off, ota.off + 0x1000]) {   // as the bootloader does: the higher count with a right checksum
+    const n = v.getUint32(at, true);
+    if (n !== 0xffffffff && n > seq && crc(at) === v.getUint32(at + 28, true)) seq = n;
+  }
+  const first = seq && slots.length ? slots[(seq - 1) % slots.length] : p.find((x) => x.type === 0 && x.sub === 0) || slots[0];
+  return whole(first) || p.filter((x) => x.type === 0).map(whole).find(Boolean) || null;
 }
+
+// The other radio the running firmware is for, '' = ours or not known. MeshSonar names its board in every image; MeshCore's
+// Heltec V4 builds name theirs. A V4 has the same chip, storage and layout, a V4-R8 also the same memory.
+export function otherRadio(img, board) {
+  const app = running(img);
+  if (!app) return '';
+  const t = new TextDecoder('latin1').decode(app), m = /MSFW-ID:([a-z0-9_]+):/.exec(t);
+  if (m) return m[1] === board.slug.replace(/-/g, '_') ? '' : RADIOS[m[1]] || m[1];
+  const l = t.toLowerCase();
+  return l.includes('heltec v4') && !board.names.some((n) => l.includes(n)) ? 'Heltec V4' : '';
+}
+const RADIOS = { heltec_v4_touch: 'Heltec V4', heltec_v4_r8_touch: 'Heltec V4-R8', lilygo_tdeck: 'T-Deck', thinknode_m9: 'ThinkNode M9' };
 
 export function fileFault(b) {
   if (b.length !== FLASH) return 'This is not a full copy of a radio: it has ' + b.length.toLocaleString() + ' bytes, a copy has 16,777,216.';
@@ -178,7 +205,7 @@ $('go-connect').onclick = () => run('say-connect', async () => {
   if (l === 'launcher') { say('say-connect', 'This radio starts several programs from a menu. MeshSonar needs the whole radio, so this page stops here. Nothing was changed.', 'bad'); return; }
   if (l === 'none') { say('say-connect', 'This page could not read how the radio\'s storage is divided. If an installation stopped halfway, use "Put my old firmware back" below.', 'bad'); return; }
   done('s-connect', true);
-  say('say-connect', MS.board.short + ' found. ' + (l === 'same' ? 'Its storage is laid out the way MeshSonar needs, so a MeshCore identity and contacts can stay.'
+  say('say-connect', 'Radio connected: ESP32-S3, 16 MB. Install only if it is a ' + MS.board.short + '. ' + (l === 'same' ? 'A MeshCore identity and contacts on it can stay.'
     : 'Its storage is laid out differently, so contacts can\'t be carried over. The copy in the next step can bring them back.'), l === 'same' ? 'good' : 'warn');
 });
 
@@ -199,7 +226,7 @@ $('go-copy').onclick = () => run('say-copy', async () => {
     if (bad) { bar('bar-copy', null); throw new Stop('The copy is not complete. Press the button to copy again. Nothing was changed.'); }
     copy = img;
   }
-  const what = otherRadio(copy, MS.board.names);
+  const what = otherRadio(copy, MS.board);
   if (what) { copy = radio = null; bar('bar-copy', null); done('s-connect', false); await hangUp(); throw new Stop('The firmware on this radio is for a ' + what + ', not a ' + MS.board.short + '. This page stops here. Nothing was changed.'); }
   say('say-copy', 'Saving the file…');
   try {
@@ -283,17 +310,21 @@ $('go-install').onclick = () => run('say-install', async () => {
 $('go-back').onclick = () => run('say-back', async () => {
   const img = new Uint8Array(await $('file').files[0].arrayBuffer()), bad = fileFault(img);
   if (bad) throw new Stop(bad + ' Nothing was changed.');
-  const what = otherRadio(img, MS.board.names);
+  const what = otherRadio(img, MS.board);
   if (what) throw new Stop('This file is from a ' + what + ', not a ' + MS.board.short + '. Nothing was changed.');
   say('say-back', 'Connecting…');
-  await connect();
+  const now = await connect(), of = /-([0-9a-f]{4})(?: ?\(\d+\))?\.bin$/i.exec($('file').files[0].name);
+  if (of && of[1].toUpperCase() !== now.mac.replace(/:/g, '').slice(-4) && !$('any-yes').checked) {
+    $('any-row').hidden = false;
+    throw new Stop('This copy is from another radio: its address ends in ' + of[1].toUpperCase() + ', this one in ' + now.mac.replace(/:/g, '').slice(-4) + '. Nothing was changed.');
+  }
   say('say-back', 'Putting the copy back. Leave the cable in and this page open.');
   const parts = [];
   for (let at = 0; at < FLASH; at += PIECE) parts.push({ address: at, data: img.slice(at, at + PIECE) });
   await write(parts, 'bar-back');
   bar('bar-back', null);
   await restart();
-  half = ''; $('back-yes').checked = false;
+  half = ''; $('back-yes').checked = $('any-yes').checked = false; $('any-row').hidden = true;
   say('say-back', 'The radio is back to the day of the copy. ' + MS.board.start, 'good');
 });
 
@@ -313,6 +344,7 @@ Promise.all([fetch(new URL(MS.base + 'maps/index.json', location.href), { cache:
   $('area-row').hidden = false;
 }).catch(() => {});
 
-['own', 'yes', 'back-yes', 'file'].forEach((i) => { $(i).onchange = draw; });
+['own', 'yes', 'back-yes', 'any-yes'].forEach((i) => { $(i).onchange = draw; });
+$('file').onchange = () => { $('any-yes').checked = false; $('any-row').hidden = true; say('say-back', ''); draw(); };
 window.addEventListener('beforeunload', (e) => { if (busy) e.preventDefault(); });
 draw();

@@ -84,13 +84,14 @@ robots.txt and What's new do not name it, and it asks search engines to stay awa
 The page (`web/flasher/safe/flash.js`, on `esptool/esptool.js`) goes in fixed steps, and each opens the next:
 1. The owner exports contacts, channels and key from their own app.
 2. Connect: the USB chip must be this board's, the chip an ESP32-S3 with 16 MB and 8 MB of memory (a Heltec V4 has 2). A V4-R8 has the
-   same parts; the page refuses it after the copy, by the names in its firmware. The partition table at 0x8000 says whether storage sits where ours does. A radio that
+   same parts; the page refuses it after the copy, by the board name in the program that starts (`MSFW-ID:`, or MeshCore's own name). The partition table at 0x8000 says whether storage sits where ours does. A radio that
    starts several programs from a menu is refused.
 3. Copy all 16 MB, in 1 MB pieces. The chip sends an MD5 with every piece; a piece that differs, or a pulled cable, is read again. The
    file is saved on the owner's computer, read back and compared. It holds the private key and is never uploaded.
 4. Install the keep-data parts (`stable-update.json`), each compared by MD5. Storage that holds no MeshCore data needs a second yes. If the
    power goes in the middle, the same radio can be connected again and goes on here with the copy made before.
-"Put my old firmware back" writes such a file over the whole flash.
+"Put my old firmware back" writes such a file over the whole flash. The file name ends in the last four digits of the radio's address; on
+another radio the page stops and asks for one more tick.
 
 A board can have its own release notes, on its page and on the radio: `docs/release-notes/<version>-<slug>.txt`.
 

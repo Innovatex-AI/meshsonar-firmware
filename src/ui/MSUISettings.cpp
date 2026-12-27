@@ -32,6 +32,8 @@ namespace MSUI {
 
 uint32_t screen_timeout_ms = 120000;
 bool channel_banners = true;
+bool word_row_on = true;
+bool kb_t9 = false;
 uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
 bool screensaver_on = false;
 uint8_t btn_double_action = 0;
@@ -62,7 +64,7 @@ static void save_settings() {
   p.putBool("lset", lock_set); p.putBytes("lhash", lock_hash, 8);
   p.putUShort("bempty", batt_empty_mv); p.putUShort("bfull", batt_full_mv);
   p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("wakebtn", wake_button_only); p.putBool("fontl", font_large); p.putBool("c24", clock_24);
-  p.putBool("dmretry", T->autoRetry());
+  p.putBool("dmretry", T->autoRetry()); p.putBool("words", word_row_on);
   p.end();
 }
 
@@ -191,6 +193,7 @@ void settings_load() {
     wake_button_only = p.getBool("wakebtn", false);
     font_large = p.getBool("fontl", false);
     clock_24 = p.getBool("c24", false);
+    word_row_on = p.getBool("words", true); kb_t9 = p.getBool("t9", false);
     T->setAutoRetry(p.getBool("dmretry", true));   // Auto-retry DMs (MSRetry), default On
     p.end();
   }
@@ -305,7 +308,7 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-static const int ST_N = 45;   // setting ids are 0 to ST_N - 1
+static const int ST_N = 46;   // setting ids are 0 to ST_N - 1
 static lv_obj_t* st_val[ST_N];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
@@ -530,6 +533,7 @@ static void st_cb(lv_event_t* e) {
       break;
     }
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
+    case 45: word_row_on = !word_row_on; save_settings(); break;
     case 43: wake_button_only = !wake_button_only; person_sure(); save_settings(); break;
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
@@ -798,6 +802,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 2:   // Messages, sounds
       row(body, 35, "Auto-retry DMs", true); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
+      row(body, 45, "Word suggestions", true);
       note(body, "To silence one chat, open it and tap the bell.");
       break;
     case 3:   // Screen
@@ -968,6 +973,7 @@ void refresh_settings() {
   sv(11, WHO[p->telemetry_mode_env % 3]);
   sv(12, p->multi_acks ? "2 acks" : "1 ack");
   sv(13, channel_banners ? "On" : "Off");
+  sv(45, word_row_on ? "On" : "Off");
   sv(15, LV_SYMBOL_RIGHT);
   sv(16, LV_SYMBOL_RIGHT);
   sv(17, LV_SYMBOL_RIGHT);
@@ -1002,7 +1008,7 @@ void refresh_settings() {
     sv(42, un); }
   // switch rows show their state (the value text stays set for the console and for "Fixed")
   sw_set(4, lock_set); sw_set(5, T->bleOn()); sw_set(7, p->advert_loc_policy != 0); sw_set(12, p->multi_acks != 0);
-  sw_set(13, channel_banners); sw_set(14, clock_24); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
+  sw_set(13, channel_banners); sw_set(45, word_row_on); sw_set(14, clock_24); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
   sw_set(25, fem_on(), fem_adjustable());
   for (int i = 0; i < ST_N; i++) fit_row(i);
   st_tile_values();

@@ -28,6 +28,7 @@
 #include <src/display/lv_display_private.h>
 #include <src/widgets/buttonmatrix/lv_buttonmatrix_private.h>   // the key rectangles, for nearest-key picking
 #include "MSKeySnap.h"
+#include "MSPredict.h"
 #include "MSCliCore.h"
 #include <target.h>
 #include <esp_heap_caps.h>
@@ -1059,6 +1060,33 @@ static const lv_buttonmatrix_ctrl_t KC_ROWS[] = {
   K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
   K_FN3,K_LET,(lv_buttonmatrix_ctrl_t)(9 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG),K_LET,(lv_buttonmatrix_ctrl_t)(4 | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG) };
 
+// The same letters for a message, with a key for the T9 keypad (passwords, names and commands keep the rows above)
+static const char* const KM_LOWER_M[] = {
+  "q","w","e","r","t","y","u","i","o","p","\n",
+  "a","s","d","f","g","h","j","k","l","\n",
+  "ABC","z","x","c","v","b","n","m",LV_SYMBOL_BACKSPACE,"\n",
+  "1#","T9",","," ",".",LV_SYMBOL_NEW_LINE,"" };
+static const char* const KM_UPPER_M[] = {
+  "Q","W","E","R","T","Y","U","I","O","P","\n",
+  "A","S","D","F","G","H","J","K","L","\n",
+  "abc","Z","X","C","V","B","N","M",LV_SYMBOL_BACKSPACE,"\n",
+  "1#","T9",","," ",".",LV_SYMBOL_NEW_LINE,"" };
+#define K_WIDE(n) ((lv_buttonmatrix_ctrl_t)((n) | LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG))
+static const lv_buttonmatrix_ctrl_t KC_ROWS_M[] = {
+  K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
+  K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,
+  K_FN3,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_LET,K_FN3,
+  K_FN3,K_FN3,K_LET,K_WIDE(6),K_LET,K_WIDE(4) };
+// T9: twelve wide keys as on a phone. The key at the right of 4 5 6 shows and changes the capitals, so there is one map for each.
+#define KM_PAD(cap) { "1\n. , ?","2\nabc","3\ndef",LV_SYMBOL_BACKSPACE,"\n", "4\nghi","5\njkl","6\nmno",cap,"\n", \
+  "7\npqrs","8\ntuv","9\nwxyz","1#","\n", "qwerty","0\nspace","next\nword",LV_SYMBOL_NEW_LINE,"" }
+static const char* const KM_PAD_LOW[] = KM_PAD("abc");
+static const char* const KM_PAD_FIRST[] = KM_PAD("Abc");
+static const char* const KM_PAD_ALL[] = KM_PAD("ABC");
+static const lv_buttonmatrix_ctrl_t KC_PAD[] = {
+  K_WIDE(4),K_WIDE(4),K_WIDE(4),K_FN3, K_WIDE(4),K_WIDE(4),K_WIDE(4),K_FN3, K_WIDE(4),K_WIDE(4),K_WIDE(4),K_FN3,
+  K_WIDE(4 | LV_BUTTONMATRIX_CTRL_CHECKED),K_WIDE(4),K_WIDE(4 | LV_BUTTONMATRIX_CTRL_CHECKED),K_FN3 };
+
 static int k_mode = 0;            // 0 = message, 1 = password (masked, eye, Join), 2 = text prompt, 3 = a node's command line
 static char k_note[64] = "";      // password prompt: a line under the title (red when k_note_err)
 static bool k_note_err = false, k_reveal = false;
@@ -1187,7 +1215,253 @@ static void command_help() {
   }
   lv_obj_scroll_to_x(k_qrow, 0, LV_ANIM_OFF);
 }
-static void ta_changed_cb(lv_event_t* e) { (void)e; if (k_mode == 3) command_help(); else if (!k_trimming) compose_bytes_update(); }
+
+// ---- word suggestions and the T9 keypad (messages only; the search is in MSPredict)
+// While a word is typed its row stands over the keys: upright in the place of the quick phrases, sideways in the place of
+// the recipient. A tap puts the word in and a space after it; nothing changes a typed word by itself.
+// word_row_on: Settings > Messages, sounds > Word suggestions; kb_t9: the keypad is the keyboard for messages (MSUISettings.cpp)
+static lv_obj_t *k_wrow = nullptr, *k_wbtn[6], *k_wspell = nullptr, *k_wlist = nullptr;
+static MSPredict::Word k_words[6]; static int k_word_n = 0;
+static MSPredict::Keypad pad;            // the word being typed on the keypad
+static int pad_end = -1;                 // the cursor stands here after that word; anywhere else, the word is finished
+static bool pad_spell = false;           // "Spell": letter by letter, several taps on a key, until the word ends
+static char pad_key_last = 0; static int pad_taps = 0; static uint32_t pad_key_ms = 0;
+static MSPredict::Keypad::Case pad_case = MSPredict::Keypad::LOWER; static bool pad_case_own = false;   // own: chosen with the key
+static const uint32_t PAD_NEXT_MS = 900, PAD_HOLD_MS = 800;
+static int k_space_at = -1;              // the cursor after a space that came with a suggestion: "." takes it back
+static bool k_busy = false;              // we are changing the field ourselves
+static uint32_t kb_down_ms = 0;
+
+static int cursor_byte(const char* t) {
+  int i = 0;
+  for (uint32_t c = lv_textarea_get_cursor_pos(k_ta); c && t[i]; c--) { i++; while ((t[i] & 0xC0) == 0x80) i++; }
+  return i;
+}
+static bool word_char(char c) { return MSPredict::digitOf(c) || c == '\''; }
+// The letters before the cursor when it stands at the end of a word, else 0
+static int word_here(MSPredict::Word out) {
+  const char* t = lv_textarea_get_text(k_ta);
+  int at = cursor_byte(t), from = at;
+  out[0] = 0;
+  if (word_char(t[at])) return 0;
+  while (from > 0 && word_char(t[from - 1])) from--;
+  if (from > 0 && ((t[from - 1] & 0x80) || (t[from - 1] >= '0' && t[from - 1] <= '9'))) return 0;   // "caf\xC3\xA9", "73de": not ours
+  while (from < at && t[from] == '\'') from++;
+  if (at - from >= MSPredict::WORD_MAX) return 0;
+  memcpy(out, t + from, at - from); out[at - from] = 0;
+  return at - from;
+}
+// Put `w` in the place of the `old` letters before the cursor. false: it does not fit in a message, nothing changed.
+static bool word_swap(int old, const char* w, bool space) {
+  const char* t = lv_textarea_get_text(k_ta);
+  int at = cursor_byte(t);
+  if (old > at) old = at;
+  bool step_over = space && t[at] == ' ';
+  int len = (int)strlen(w), more = len + (space && !step_over ? 1 : 0) - old;
+  if (more > 0 && (int)strlen(t) + more > thread_max_bytes()) {
+    toast("Message full", "A radio message holds 160 bytes. Accents take 2, emoji 4.", -1);
+    return false;
+  }
+  int same = 0;
+  while (same < old && w[same] && w[same] == t[at - old + same]) same++;
+  k_busy = true;
+  for (int i = same; i < old; i++) lv_textarea_delete_char(k_ta);
+  if (w[same]) lv_textarea_add_text(k_ta, w + same);
+  if (step_over) lv_textarea_cursor_right(k_ta); else if (space) lv_textarea_add_char(k_ta, ' ');
+  k_busy = false;
+  compose_bytes_update();
+  return true;
+}
+static void kb_use_t9(bool on);
+static void space_back() {   // "word ." becomes "word."
+  if (k_space_at > 0 && k_space_at == (int)lv_textarea_get_cursor_pos(k_ta)) {
+    const char* t = lv_textarea_get_text(k_ta); int at = cursor_byte(t);
+    if (at > 0 && t[at - 1] == ' ') { k_busy = true; lv_textarea_delete_char(k_ta); k_busy = false; }
+  }
+  k_space_at = -1;
+}
+
+static void words_update() {
+  if (!k_wrow || k_mode != 0) return;
+  int pick = 0; k_word_n = 0;
+  bool on = false;
+  if (pad.active()) {
+    on = true; pick = pad.picked(); k_word_n = pad.count();
+    for (int i = 0; i < k_word_n; i++) strcpy(k_words[i], pad.word(i));
+  } else if (word_row_on) {
+    MSPredict::Word w;
+    if (word_here(w)) { k_word_n = MSPredict::complete(w, k_words, 6); on = portrait() || k_word_n > 0; }
+  }
+  if (pad_spell) on = true;
+  for (int i = 0; i < 6; i++) {
+    if (i >= k_word_n) { lv_obj_add_flag(k_wbtn[i], LV_OBJ_FLAG_HIDDEN); continue; }
+    lv_obj_remove_flag(k_wbtn[i], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t* l = lv_obj_get_child(k_wbtn[i], 0);
+    lv_label_set_text(l, k_words[i]);
+    lv_obj_set_style_bg_color(k_wbtn[i], C(i == pick ? C_ACCENT_CT : C_SURF_HST), 0);
+    lv_obj_set_style_text_color(l, C(i == pick ? C_ON_ACCENT_CT : C_TEXT), 0);
+  }
+  lv_obj_set_style_bg_color(k_wspell, C(pad_spell ? C_ACCENT_CT : C_SURF_HI), 0);
+  lv_obj_set_style_text_color(lv_obj_get_child(k_wspell, 0), C(pad_spell ? C_ON_ACCENT_CT : C_MUTED), 0);
+  auto show = [](lv_obj_t* o, bool yes) { if (o) { if (yes) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); } };
+  show(k_wrow, on);
+  show(k_wspell, pad.active() || pad_spell); show(k_wlist, !pad.active() && !pad_spell);   // one place, always in sight
+  if (portrait()) show(k_qrow, !on);
+  else {
+    show(k_to, !on); show(k_qbtn, !on);
+    bool left = !lv_obj_has_flag(k_left, LV_OBJ_FLAG_HIDDEN);   // the bytes left stand beside Send meanwhile
+    lv_obj_set_width(k_wrow, DW - 48 - 72 - (left ? 28 : 0));
+    lv_obj_set_x(k_left, on ? DW - 72 - 26 : DW - 142);
+  }
+  if (on) lv_obj_scroll_to_x(k_wrow, 0, LV_ANIM_OFF);
+}
+
+static bool sentence_start() {
+  const char* t = lv_textarea_get_text(k_ta);
+  size_t n = strlen(t);
+  return n == 0 || (n >= 2 && t[n - 1] == ' ' && (t[n - 2] == '.' || t[n - 2] == '?' || t[n - 2] == '!'));
+}
+static bool pad_on() { lv_keyboard_mode_t m = lv_keyboard_get_mode(k_kb); return m >= LV_KEYBOARD_MODE_USER_1 && m <= LV_KEYBOARD_MODE_USER_3; }
+static void kb_mode(lv_keyboard_mode_t m) {
+  bool p = m >= LV_KEYBOARD_MODE_USER_1;
+  if (m != lv_keyboard_get_mode(k_kb)) lv_keyboard_set_mode(k_kb, m);
+  lv_obj_set_style_text_font(k_kb, p || portrait() ? &ms_font_13 : &ms_font_15b, LV_PART_ITEMS);
+}
+// the capitals key shows what the next word gets; the first word of a sentence gets its capital by itself
+static void pad_case_show() {
+  if (!pad.active() && !pad_spell && !pad_case_own) pad_case = sentence_start() ? MSPredict::Keypad::FIRST : MSPredict::Keypad::LOWER;
+  if (pad_on()) kb_mode((lv_keyboard_mode_t)(LV_KEYBOARD_MODE_USER_1 + pad_case));
+}
+// The word is finished: what stands in the field stays
+static void pad_done() {
+  pad.clear(); pad_end = -1; pad_spell = false; pad_key_last = 0;
+  if (pad_case != MSPredict::Keypad::ALL) pad_case_own = false;
+}
+static void word_take(int i) {
+  if (i < 0 || i >= k_word_n) return;
+  MSPredict::Word w, was; strcpy(w, k_words[i]);
+  int old = pad.active() ? (int)strlen(pad.text()) : word_here(was);
+  if (!word_swap(old, w, true)) return;
+  k_space_at = (int)lv_textarea_get_cursor_pos(k_ta);
+  pad_done();
+}
+static void auto_shift();
+static bool slid_off(lv_event_t* e) {   // the finger left the button before it came up
+  lv_indev_t* in = lv_indev_active();
+  if (!in) return false;
+  lv_point_t p; lv_area_t a;
+  lv_indev_get_point(in, &p);
+  lv_obj_get_click_area((lv_obj_t*) lv_event_get_current_target(e), &a);
+  return p.x < a.x1 || p.x > a.x2 || p.y < a.y1 || p.y > a.y2;
+}
+static void word_cb(lv_event_t* e) {
+  if (slid_off(e)) return;
+  int i = (int)(intptr_t) lv_event_get_user_data(e);
+  if (i >= 0) word_take(i);
+  else {   // Spell: begin this word again, letter by letter; once more: back to words
+    bool spell = !pad_spell;
+    if (pad.active()) word_swap((int)strlen(pad.text()), "", false);
+    bool own = pad_case_own; MSPredict::Keypad::Case c = pad_case;
+    pad_done();
+    pad_spell = spell;
+    if (spell) { pad_case = c; pad_case_own = own; }
+    pad_end = (int)lv_textarea_get_cursor_pos(k_ta);
+  }
+  auto_shift(); pad_case_show(); words_update();
+}
+
+// A key of the keypad
+static void pad_press(const char* key) {
+  using MSPredict::Keypad;
+  bool typed = key[0] && key[1] == '\n';               // "2\nabc": a digit key
+  int at = (int)lv_textarea_get_cursor_pos(k_ta);
+  if ((pad.active() || pad_spell || pad_key_last) && at != pad_end) pad_done();
+  bool held = millis() - kb_down_ms >= PAD_HOLD_MS && !pad.active() && !pad_spell;
+  bool again = pad_key_last == key[0] && millis() - pad_key_ms < PAD_NEXT_MS;
+  char one[2] = { 0, 0 };
+  if (typed && key[0] >= '0' && key[0] <= '9' && held) {   // held: the digit itself
+    one[0] = key[0]; k_space_at = -1; word_swap(0, one, false); pad_done();
+  } else if (typed && key[0] >= '2' && key[0] <= '9' && pad_spell) {
+    const char* l = MSPredict::lettersOf(key[0]);
+    pad_taps = again ? pad_taps + 1 : 0;
+    MSPredict::Word w; bool first = (again ? word_here(w) <= 1 : word_here(w) == 0);
+    one[0] = l[pad_taps % strlen(l)];
+    if (pad_case == Keypad::ALL || (pad_case == Keypad::FIRST && first)) one[0] -= 32;
+    if (word_swap(again ? 1 : 0, one, false)) { pad_key_last = key[0]; pad_key_ms = millis(); }
+    k_space_at = -1;
+  } else if (typed && key[0] >= '2' && key[0] <= '9') {
+    if (!pad.active()) pad.setCase(pad_case);
+    int old = (int)strlen(pad.text());
+    if (pad.press(key[0]) && !word_swap(old, pad.text(), false)) pad.back();
+    k_space_at = -1;
+  } else if (key[0] == '1' && typed) {
+    static const char P[] = ".,?!'-:1";
+    pad_taps = again ? pad_taps + 1 : 0;
+    one[0] = P[pad_taps % (sizeof(P) - 1)];
+    if (!again) { space_back(); bool s = pad_spell; pad_done(); pad_spell = s && one[0] == '\''; }
+    if (word_swap(again ? 1 : 0, one, false)) { pad_key_last = '1'; pad_key_ms = millis(); }
+  } else if (key[0] == '0' && typed) {
+    pad_done();
+    if (k_space_at == at) k_space_at = -1;              // the space came with the word already
+    else word_swap(0, " ", false);
+  } else if (strcmp(key, "next\nword") == 0) {
+    pad_key_last = 0;                                   // spelling: the next letter may be on the same key
+    if (pad.active()) { int old = (int)strlen(pad.text()); int was = pad.picked(); pad.next(); if (!word_swap(old, pad.text(), false)) pad.choose(was); }
+  } else if (strcmp(key, LV_SYMBOL_BACKSPACE) == 0) {
+    k_space_at = -1; pad_key_last = 0;
+    if (pad.active()) { int old = (int)strlen(pad.text()); pad.back(); word_swap(old, pad.text(), false); if (!pad.active()) pad_done(); }
+    else { k_busy = true; lv_textarea_delete_char(k_ta); k_busy = false; compose_bytes_update(); }
+  } else if (strcmp(key, "abc") == 0 || strcmp(key, "Abc") == 0 || strcmp(key, "ABC") == 0) {
+    int old = (int)strlen(pad.text());
+    pad_case = (Keypad::Case)((pad_case + 1) % 3); pad_case_own = true;
+    if (pad.active()) { pad.setCase(pad_case); word_swap(old, pad.text(), false); }
+  } else if (strcmp(key, LV_SYMBOL_NEW_LINE) == 0) {
+    k_space_at = -1; pad_done(); word_swap(0, "\n", false);
+  } else if (strcmp(key, "1#") == 0) {
+    pad_done(); kb_mode(LV_KEYBOARD_MODE_SPECIAL);
+  } else if (strcmp(key, "qwerty") == 0) {
+    pad_done(); kb_use_t9(false);
+  }
+  pad_end = (int)lv_textarea_get_cursor_pos(k_ta);
+  pad_case_show(); words_update();
+}
+
+static void kb_use_t9(bool on) {
+  if (kb_t9 != on) { kb_t9 = on; Preferences p; if (p.begin("msui", false)) { p.putBool("t9", on); p.end(); } }
+  kb_mode(on ? LV_KEYBOARD_MODE_USER_1 : LV_KEYBOARD_MODE_TEXT_LOWER);
+  if (!on) auto_shift();
+}
+
+// Runs before LVGL types a key of the message keyboard. Taken care of here: LVGL does nothing more with it.
+static void kb_first_cb(lv_event_t* e) {
+  if (k_mode != 0) return;
+  uint32_t id = lv_buttonmatrix_get_selected_button(k_kb);
+  const char* key = id == LV_BUTTONMATRIX_BUTTON_NONE ? nullptr : lv_buttonmatrix_get_button_text(k_kb, id);
+  if (!key) return;
+  bool mine = true;
+  if (pad_on()) pad_press(key);
+  else if (strcmp(key, "T9") == 0) { kb_use_t9(true); pad_case_show(); words_update(); }
+  else if (strcmp(key, "abc") == 0 && kb_t9) { kb_mode(LV_KEYBOARD_MODE_USER_1); pad_case_show(); }   // back from the numbers
+  else {
+    mine = false;
+    if (key[0] && !key[1] && strchr(".,?!;:", key[0])) space_back();
+    else if (strcmp(key, " ") == 0 && k_space_at == (int)lv_textarea_get_cursor_pos(k_ta)) mine = true;   // the space came with the word already
+    if (strcmp(key, "1#") != 0 && strcasecmp(key, "abc") != 0) k_space_at = -1;   // the "?" is on the other page
+  }
+  if (!mine) return;
+  last_activity = millis(); person_typing();
+  lv_event_stop_processing(e);
+}
+static void ta_changed_cb(lv_event_t* e) {
+  (void)e;
+  if (k_busy) return;
+  if (k_mode == 3) { command_help(); return; }
+  if (!k_trimming) compose_bytes_update();
+  if (pad.active() || pad_spell || pad_key_last) pad_done();   // changed by something else: a phrase, another keyboard
+  words_update();
+}
+// a tap in the text moves the cursor: to another word
+static void ta_tapped_cb(lv_event_t* e) { (void)e; if (k_mode != 0) return; k_space_at = -1; if ((int)lv_textarea_get_cursor_pos(k_ta) != pad_end) pad_done(); words_update(); }
 
 static void compose_send() {
   const char* txt = lv_textarea_get_text(k_ta);
@@ -1221,7 +1495,7 @@ static void auto_shift() {
   if (k_mode != 0) return;   // never auto-capitalise a password or a name
   const char* t = lv_textarea_get_text(k_ta);
   size_t n = strlen(t);
-  bool start = n == 0 || (n >= 2 && t[n - 1] == ' ' && (t[n - 2] == '.' || t[n - 2] == '?' || t[n - 2] == '!'));
+  bool start = sentence_start();
   lv_keyboard_mode_t m = lv_keyboard_get_mode(k_kb);
   if (start && m == LV_KEYBOARD_MODE_TEXT_LOWER) lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER);
   else if (!start && m == LV_KEYBOARD_MODE_TEXT_UPPER && n > 0 && t[n - 1] >= 'A' && t[n - 1] <= 'Z') {
@@ -1244,13 +1518,7 @@ static void quick_panel_show(bool on);
 static void quick_cb(lv_event_t* e) {
   int i = (int)(intptr_t) lv_event_get_user_data(e);
   if (i < 0 || i >= QUICK_N) return;
-  // a finger that slid off the phrase neither touches nor holds it: a slow slide used to send the phrase
-  if (lv_indev_t* in = lv_indev_active()) {
-    lv_point_t p; lv_area_t a;
-    lv_indev_get_point(in, &p);
-    lv_obj_get_click_area((lv_obj_t*) lv_event_get_current_target(e), &a);
-    if (p.x < a.x1 || p.x > a.x2 || p.y < a.y1 || p.y > a.y2) return;
-  }
+  if (slid_off(e)) return;   // neither touches nor holds the phrase: a slow slide used to send it
   char q[64];
   if (!quick_expand(QUICK[i].text, q, sizeof(q))) return;
   const char* cur = lv_textarea_get_text(k_ta);
@@ -1259,7 +1527,7 @@ static void quick_cb(lv_event_t* e) {
   lv_textarea_add_text(k_ta, q);
   quick_panel_show(false);
   if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { compose_send(); return; }
-  auto_shift();
+  auto_shift(); pad_case_show();
 }
 static void quick_more_cb(lv_event_t* e) { (void)e; quick_panel_show(k_qpanel && lv_obj_has_flag(k_qpanel, LV_OBJ_FLAG_HIDDEN)); }
 
@@ -1365,7 +1633,14 @@ static void compose_open(lv_event_t* e) {
   lv_obj_set_width(k_to, to_w);
   lv_textarea_set_one_line(k_ta, k_mode != 0);   // a message takes new lines; a password or name is one line
   if (k_qrow) lv_obj_clean(k_qrow);
-  if (k_kb && k_mode != 0) lv_keyboard_set_mode(k_kb, k_mode == 2 && k_digits ? LV_KEYBOARD_MODE_SPECIAL : LV_KEYBOARD_MODE_TEXT_LOWER);
+  if (k_kb) {
+    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER, k_mode == 0 ? KM_LOWER_M : KM_LOWER, k_mode == 0 ? KC_ROWS_M : KC_ROWS);
+    lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER, k_mode == 0 ? KM_UPPER_M : KM_UPPER, k_mode == 0 ? KC_ROWS_M : KC_ROWS);
+    pad_done(); pad_case_own = false; k_space_at = -1;
+    kb_mode(k_mode == 0 && kb_t9 ? LV_KEYBOARD_MODE_USER_1 : k_mode == 2 && k_digits ? LV_KEYBOARD_MODE_SPECIAL : LV_KEYBOARD_MODE_TEXT_LOWER);
+  }
+  if (k_wrow) lv_obj_add_flag(k_wrow, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_remove_flag(k_to, LV_OBJ_FLAG_HIDDEN);
   prompt_layout();
   lv_textarea_set_placeholder_text(k_ta, k_mode == 1 ? "Password" : (k_mode == 3 ? "Command" : k_mode == 2 ? "" : "Message"));
   quick_panel_show(false);
@@ -1379,6 +1654,7 @@ static void compose_open(lv_event_t* e) {
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(k_overlay);
   auto_shift();
+  if (k_mode == 0) { pad_case_show(); words_update(); }
 }
 
 // ------------------------------------------------------------------ dialogs
@@ -1624,6 +1900,7 @@ static void kb_touch_cb(lv_event_t* e) {
     if (!in) return;
     lv_point_t p; lv_indev_get_point(in, &p);
     kb_lx = p.x; kb_ly = p.y;
+    if (code == LV_EVENT_PRESSED) kb_down_ms = millis();
     uint32_t before = lv_buttonmatrix_get_selected_button(k_kb);
     int id = kb_key_at(p.x, p.y);
     if (code == LV_EVENT_PRESSED && id >= 0 && before == LV_BUTTONMATRIX_BUTTON_NONE) kb_snaps++;
@@ -1651,7 +1928,7 @@ static void build_compose() {
   k_overlay = box(scr, DW, SH, C_BG);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_CLICKABLE);
-  k_kb = nullptr; k_qrow = nullptr; k_qpanel = nullptr; k_send = nullptr; k_qbtn = nullptr; k_eye = nullptr;
+  k_kb = nullptr; k_qrow = nullptr; k_wrow = nullptr; k_qpanel = nullptr; k_send = nullptr; k_qbtn = nullptr; k_eye = nullptr;
   bool por = portrait();
   int bar_h = por ? 30 : 28;
 
@@ -1687,6 +1964,7 @@ static void build_compose() {
   lv_textarea_set_one_line(k_ta, k_mode != 0);
   lv_textarea_set_max_length(k_ta, 160);   // characters; the byte limit is kept by compose_bytes_update
   lv_obj_add_event_cb(k_ta, ta_changed_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_add_event_cb(k_ta, ta_tapped_cb, LV_EVENT_CLICKED, nullptr);
   lv_textarea_set_placeholder_text(k_ta, "Message");
   lv_obj_set_style_text_font(k_ta, &ms_font_13, 0);
   lv_obj_set_style_bg_color(k_ta, C(C_SURF_HI), 0);
@@ -1705,6 +1983,24 @@ static void build_compose() {
   lv_obj_set_scrollbar_mode(k_qrow, LV_SCROLLBAR_MODE_OFF);
   flex(k_qrow, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_hor(k_qrow, 4, 0);
+  // the words that fit what is typed; made once, a key only changes their text
+  k_wrow = box(k_overlay, por ? DW : DW - 48 - 72, por ? 30 : bar_h, NONE);
+  lv_obj_set_pos(k_wrow, por ? 0 : 48, por ? qy : 2);
+  lv_obj_add_flag(k_wrow, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(k_wrow, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(k_wrow, LV_SCROLLBAR_MODE_OFF);
+  flex(k_wrow, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  if (por) {
+    lv_obj_set_style_pad_hor(k_wrow, 4, 0);
+    k_wlist = button(k_wrow, 34, 28, C_SURF_HI, C_TEXT, LV_SYMBOL_LIST, quick_more_cb, nullptr);
+  } else k_wlist = nullptr;
+  for (int i = -1; i < 6; i++) {
+    lv_obj_t* b = button(k_wrow, LV_SIZE_CONTENT, 28, C_SURF_HST, C_TEXT, i < 0 ? "Spell" : "", word_cb, (void*)(intptr_t)i);
+    lv_obj_set_style_min_width(b, 52, 0);
+    lv_obj_set_style_pad_hor(b, 9, 0);
+    if (i < 0) k_wspell = b; else k_wbtn[i] = b;
+  }
+  lv_obj_add_flag(k_wrow, LV_OBJ_FLAG_HIDDEN);
   if (por) {
     ky = qy + 30 + 2;
   } else {
@@ -1718,6 +2014,9 @@ static void build_compose() {
   lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER, KM_LOWER, KC_ROWS);
   lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_TEXT_UPPER, KM_UPPER, KC_ROWS);
   lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_SPECIAL, KM_SPECIAL, KC_ROWS);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_USER_1, KM_PAD_LOW, KC_PAD);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_USER_2, KM_PAD_FIRST, KC_PAD);
+  lv_keyboard_set_map(k_kb, LV_KEYBOARD_MODE_USER_3, KM_PAD_ALL, KC_PAD);
   lv_keyboard_set_mode(k_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_keyboard_set_popovers(k_kb, true);
   lv_keyboard_set_textarea(k_kb, k_ta);
@@ -1736,6 +2035,8 @@ static void build_compose() {
   lv_obj_set_style_border_color(k_kb, C(C_OUTLINE_V), LV_PART_ITEMS);
   lv_obj_set_style_radius(k_kb, 5, LV_PART_ITEMS);
   lv_obj_set_style_shadow_width(k_kb, 0, LV_PART_ITEMS);
+  lv_obj_set_style_text_align(k_kb, LV_TEXT_ALIGN_CENTER, LV_PART_ITEMS);
+  lv_obj_add_event_cb(k_kb, kb_first_cb, (lv_event_code_t)(LV_EVENT_VALUE_CHANGED | LV_EVENT_PREPROCESS), nullptr);
   lv_obj_add_event_cb(k_kb, kb_cb, LV_EVENT_ALL, nullptr);
   lv_obj_add_event_cb(k_kb, kb_touch_cb, LV_EVENT_PRESSED, nullptr);
   lv_obj_add_event_cb(k_kb, kb_touch_cb, LV_EVENT_PRESSING, nullptr);
@@ -2333,7 +2634,11 @@ bool keyInput(uint8_t c) {
   switch (c) {
     case 0x0D: compose_send(); break;
     case 0x1B: compose_cancel_cb(nullptr); break;
-    case 0x09: if (k_mode != 3) return false; offer_take(0); break;   // Tab completes a command
+    case 0x09:   // Tab completes a command, or takes the first word
+      if (k_mode == 3) offer_take(0);
+      else if (k_mode == 0 && k_word_n) { word_take(pad.picked()); auto_shift(); pad_case_show(); words_update(); }
+      else return false;
+      break;
     case 0x08: lv_textarea_delete_char(k_ta); break;
     case 0x7F: lv_textarea_delete_char_forward(k_ta); break;
     case 0xB4: lv_textarea_cursor_left(k_ta); break;
@@ -2341,9 +2646,13 @@ bool keyInput(uint8_t c) {
     case 0xB5: lv_textarea_cursor_up(k_ta); break;
     case 0xB6: lv_textarea_cursor_down(k_ta); break;
     default:
-      if (c >= 0x20 && c < 0x7F) lv_textarea_add_char(k_ta, c);
-      else return false;
+      if (c >= 0x20 && c < 0x7F) {
+        if (k_mode == 0 && strchr(".,?!;:", c)) space_back();
+        k_space_at = -1;
+        lv_textarea_add_char(k_ta, c);
+      } else return false;
   }
+  if (c >= 0xB4 && c <= 0xB7) { k_space_at = -1; words_update(); }   // the cursor stands at another word
   return true;
 }
 

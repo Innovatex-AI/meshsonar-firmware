@@ -393,6 +393,16 @@ The Drive tab and the Map trail read `MSDrive.h` only; the engine runs from `UIT
 - **Compose and keyboard** (`src/ui/MSUI.cpp` build_compose): the same layout in portrait and landscape: close /
   recipient / Send, the text field (two lines in portrait), a row of quick-message chips, and a full QWERTY keyboard
   (portrait keys about 24 x 46 px, landscape about 32 x 34 px). Letters type where the finger lands and never repeat.
+- **Word suggestions** (2.4.19, `src/ui/MSPredict.*`, host tests test/test_predict): while a word is typed, up to six words that
+  begin with it stand in the place of the quick phrases (sideways: in the place of the recipient). A touch puts the word in and a
+  space after it; `. , ? ! ; :` typed next takes the space back. CardKB: Tab takes the first word. Only in messages: passwords, names
+  and commands have neither the words nor the T9 key. An apostrophe need not be typed (dont, im). Capitals follow what is typed.
+  The 5,000 words are flash data (23 KB, `tools/words_gen.py`, lists in `tools/words/`); a search reads the words of one first letter
+  and needs no memory of its own. Switch: Settings > Messages, sounds > Word suggestions (NVS `msui/words`).
+- **T9 keypad** (2.4.19): the T9 key of the message keyboard; "qwerty" goes back; kept in NVS `msui/t9`. The field shows the best
+  word of the pressed length, or as many letters as keys while only longer words fit. `next word` goes through the words,
+  `Spell` (first in the row) types letter by letter with several presses on a key, key 1 gives `. , ? ! ' - : 1`, a key held for
+  0.8 s between words types its digit, and the key right of 4 5 6 shows and changes the capitals (abc, Abc, ABC).
 - **Quick messages**: ranked by what MeshCore users really send on public channels (MeshSonar data: 354k channel
   messages over 30 days to 2026-11-28, bot commands left out). The chip row shows the most used ("All" opens the grouped
   list: test and copy, yes/no/thanks, hello, signal report, questions, status). `{hops}` and `{snr}` fill in from the

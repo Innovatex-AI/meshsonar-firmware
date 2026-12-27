@@ -37,6 +37,7 @@ jobs:
         run: |
           python tools/webpage_gen.py --check
           python tools/places_gen.py --check src/ui/MSPlacesData.h
+          python tools/words_gen.py --check src/ui/MSWordsData.h
 
   native-tests:
     runs-on: ubuntu-latest

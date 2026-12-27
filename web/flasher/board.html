@@ -68,7 +68,7 @@ footer{margin-top:28px;font-size:13px;color:var(--muted)}
 
 <section class="card test" aria-labelledby="test-h">
   <h2 id="test-h">Test build: testers wanted</h2>
-  <p>This firmware has <b>not run on a real <span class="short"></span> yet</b>. It may not start, and parts of it may not work. Keep the copy from step 3: with it, this page can <a href="#back">put your old firmware back</a>.</p>
+  <p>This firmware is new. <b id="ran"></b> It may not start on yours, and parts of it may not work. Keep the copy from step 3: with it, this page can <a href="#back">put your old firmware back</a>.</p>
   <p style="margin:0">Then <a href="#feedback">tell us what works and what doesn't</a>.</p>
 </section>
 
@@ -146,6 +146,7 @@ window.MS = /*MS_BOARD*/{};
   document.title = 'MeshSonar firmware for the ' + b.short;
   document.querySelectorAll('.short').forEach(function (e) { e.textContent = b.short; });
   $('keys').textContent = b.keys;
+  $('ran').textContent = b.ran;
   $('name').textContent = b.name; $('how').textContent = b.connect;
   b.facts.forEach(function (t) { var s = document.createElement('span'); s.textContent = t; $('facts').append(s); });
   b.after.forEach(function (t) { var s = document.createElement('li'); s.textContent = t; $('after').append(s); });

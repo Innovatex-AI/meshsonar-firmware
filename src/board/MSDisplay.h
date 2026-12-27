@@ -42,6 +42,9 @@ public:
   void pushPixels(int x, int y, int w, int h, const uint16_t* px);   // RGB565, LVGL byte order
   void setBrightness(uint8_t level);  // 0..255
   uint8_t getBrightness() const { return _brightness; }
+#ifdef MS_BOARD_TDECK
+  void invertColors(bool on);         // some T-Deck screens show a negative; it can't be detected, so it is a setting
+#endif
   void waitIdle();
   void reinit();                      // reset and re-initialise the panel (Kit V2: also resets the touch controller)                    // finish any display transfer (the microSD card shares the bus on Kit V2)
 };

@@ -45,6 +45,29 @@ MAX_TILES = 200000                        # MSMapIndex.h
 BUDGET_MB = 5.45                          # the maps partition is 5.5 MB (0x580000); leave room for the index
 
 
+# Region names that two areas share: the picker and the radio's list show one line per area, so each needs its own name.
+OWN_NAMES = {"roc": "Rochester, NY", "rst": "Rochester, MN", "sgf": "Springfield, MO", "spi": "Springfield, IL", "flo": "Florence, SC"}
+
+
+def name_apart(rows: list[dict]) -> None:
+    """Give every row its own name: OWN_NAMES first, the region code for any name that is still there twice."""
+    for x in rows:
+        x["name"] = OWN_NAMES.get(x["slug"], x["name"])
+    seen: dict = {}
+    for x in rows:
+        seen.setdefault(x["name"].lower(), []).append(x)
+    for same in seen.values():
+        if len(same) > 1:
+            for x in same:
+                x["name"] = f"{x['name'][:20]} ({x['code']})"   # index.txt holds 27 characters
+
+
+def index_line(x: dict) -> str:
+    nm = x["name"].replace("|", "/")[:27]
+    w, s, e, n = x["bbox"]
+    return f"{x['slug']}|{nm}|{x['lat']:.4f}|{x['lon']:.4f}|{w:.3f}|{s:.3f}|{e:.3f}|{n:.3f}|{x['size']}|{x['sha256']}|{x['file']}\n"
+
+
 def is_us(r: dict) -> bool:
     return r.get("name", "").endswith(", US") and r.get("status") == "active"
 
@@ -150,14 +173,13 @@ def cmd_catalog(a) -> None:
         name = r["name"][:-4] if r["name"].endswith(", US") else r["name"]
         rows.append({"slug": r["slug"], "code": r["code"], "name": name, "lat": r["lat"], "lon": r["lon"], "bbox": r["bbox"],
                      "file": p.name, **h})
+    name_apart(rows)
     rows.sort(key=lambda x: x["name"].lower())
     (out / "index.json").write_text(json.dumps({"basemap": BASEMAP, "style": STYLE, "attribution": "Map data (c) OpenStreetMap contributors, ODbL",
                                                 "regions": rows}, indent=1) + "\n")
     with (out / "index.txt").open("w") as f:
         for x in rows:
-            nm = x["name"].replace("|", "/")[:27]
-            w, s, e, n = x["bbox"]
-            f.write(f"{x['slug']}|{nm}|{x['lat']:.4f}|{x['lon']:.4f}|{w:.3f}|{s:.3f}|{e:.3f}|{n:.3f}|{x['size']}|{x['sha256']}|{x['file']}\n")
+            f.write(index_line(x))
     total = sum(x["size"] for x in rows)
     print(f"catalog: {len(rows)} packs, {total / 1048576:.0f} MB -> {out}/index.json, index.txt")
 

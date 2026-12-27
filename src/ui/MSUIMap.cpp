@@ -7,6 +7,7 @@
 // Where a zoom level has no tile the parent tile is shown enlarged (up to 4 levels), so the map never goes blank
 // inside the pack's wider coverage.
 #include "MSUIPriv.h"
+#include "MSUIFocus.h"
 #include "MSUnits.h"
 #include "MSMapPack.h"
 #include "MSWifi.h"
@@ -1240,7 +1241,11 @@ static void opts_fill() {
     else if (np > 0) snprintf(sub, sizeof(sub), "%d points, last drive", np);
     else snprintf(sub, sizeof(sub), "Route and pings");
     row(8, LV_SYMBOL_SHUFFLE, opt.trail, "Drive trail", sub);
+#ifdef MS_NO_TOUCH
+    row(5, LV_SYMBOL_LOOP, opt.follow, "Follow me", "Until you move the map");
+#else
     row(5, LV_SYMBOL_LOOP, opt.follow, "Follow me", "Until you drag the map");
+#endif
     lv_obj_move_to_index(lk, -1);   // last on this page, first on the other
     return;
   }
@@ -1340,7 +1345,7 @@ static void legend_show() {
   for (int i = 0; i < MSTheme::COV_BANDS; i++) cov[i] = { SW_CELL, MSTheme::cov_color(theme_id, ORDER[i]), nullptr, MSTheme::cov_name(ORDER[i]) };
   const It drive[] = { { SW_PING, C_HEARD, nullptr, "Ping heard" }, { SW_PING, C_DANGER, nullptr, "Not heard" },
                               { SW_PING, C_BEACON, nullptr, "Waiting" }, { SW_LINE, C_ACCENT, nullptr, "Route" } };
-  section("Contacts (tap one for details)", marks, 8);
+  section("Contacts (" MS_TAP_L " one for details)", marks, 8);
   section("MeshSonar repeaters", sonar, 3);
   section("MeshSonar coverage", cov, MSTheme::COV_BANDS);
   section("Drive pings", drive, 4);
@@ -1476,6 +1481,9 @@ static void make_marker(int node, double nx, double ny) {
   mk.o = box(m_marks, 30, 30, NONE);
   lv_obj_add_flag(mk.o, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_ext_click_area(mk.o, 7);   // 44 px to tap (2.1.0)
+#ifdef MS_KEY_NAV
+  lv_obj_add_flag(mk.o, KEY_SKIP);      // OK opens the one nearest the middle (map_key)
+#endif
   lv_obj_add_flag(mk.o, LV_OBJ_FLAG_EVENT_BUBBLE);   // drags that start on a marker still pan the map
   lv_obj_add_event_cb(mk.o, mark_cb, LV_EVENT_CLICKED, (void*)(intptr_t)node);
   if (node < 0) {   // you
@@ -1492,6 +1500,88 @@ static void make_marker(int node, double nx, double ny) {
   lv_obj_set_size(mk.o, side, side);
   lv_obj_set_ext_click_area(mk.o, side >= 36 ? 4 : (44 - side) / 2);   // 44 px to tap (2.1.0)
 }
+
+#ifdef MS_KEY_NAV
+// ------------------------------------------------------------------ the map with keys
+// Arrows move the map a quarter of the screen, + and - (or i and o) zoom, c centers on the radio, l opens the layers. OK
+// opens the contact, repeater or path nearest the cross in the middle; with nothing there, or with the menu key, the
+// arrows go to the buttons, and Back returns to the map.
+static bool mk_btns = false; static lv_obj_t* mk_cross = nullptr;
+bool map_key_view() {
+  if (cur_page != P_MAP) { mk_btns = false; return false; }
+  lv_area_t a; lv_obj_get_coords(m_view, &a);
+  bool open = false;
+  for (lv_obj_t* o = focus_at(a.x1 + MW / 2 + 1, a.y1 + view_mid() + 1); o; o = lv_obj_get_parent(o)) if (o == m_view) open = true;
+  if (!open || m_legend) mk_btns = true;        // a sheet or another tab: when it goes, the outline is still on the buttons
+  bool on = open && !mk_btns && focus_on();
+  if (on && !mk_cross) {
+    mk_cross = box(m_host, 19, 19, NONE);
+    for (int i = 0; i < 2; i++) { lv_obj_t* l = box(mk_cross, i ? 3 : 19, i ? 19 : 3, C_ACCENT); lv_obj_center(l); lv_obj_set_style_border_width(l, 1, 0); lv_obj_set_style_border_color(l, C(C_BG), 0); }
+    lv_obj_add_event_cb(mk_cross, [](lv_event_t*) { mk_cross = nullptr; }, LV_EVENT_DELETE, nullptr);
+  }
+  if (mk_cross) {
+    if (on) { lv_obj_set_pos(mk_cross, MW / 2 - 9, view_mid() - 9); lv_obj_remove_flag(mk_cross, LV_OBJ_FLAG_HIDDEN); }
+    else lv_obj_add_flag(mk_cross, LV_OBJ_FLAG_HIDDEN);
+  }
+  return on;
+}
+static void map_move(int dx, int dy) {
+  mcx += dx; mcy += dy;
+  if (opt.follow) { opt.follow = false; style_follow_btn(); opts_save(); }
+  map_layout();
+  if (fabs(mcx - m_marks_cx) > MW / 2 || fabs(mcy - m_marks_cy) > MH / 2) list_dirty = true;
+}
+static bool map_open_middle() {
+  int x = MW / 2, y = view_mid();
+  if (paths_on()) return paths_tap(x, y);
+  lv_obj_t* best = nullptr; int bd = 34 * 34;
+  auto near_to = [&](lv_obj_t* o) {
+    if (!o || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    int px = lv_obj_get_x(o) + lv_obj_get_width(o) / 2 - x, py = lv_obj_get_y(o) + lv_obj_get_height(o) / 2 - y, d = px * px + py * py;
+    if (d < bd) { bd = d; best = o; }
+  };
+  if (M) for (int i = 0; i < M->n_marks; i++) near_to(M->marks[i].o);
+  near_to(m_pin);
+  if (best) { m_drag = 0; lv_obj_send_event(best, LV_EVENT_CLICKED, nullptr); return true; }
+  for (int r = 0; r <= 30; r += 15) for (int i = 0; i < 8; i++) {   // the MeshSonar repeaters are drawn, not objects
+    int h = rpt_hit(x + r * (i % 4 == 0 ? 1 : i % 4 == 2 ? 0 : i % 2) * (i < 4 ? 1 : -1), y + r * (i % 4 == 0 ? 0 : 1) * (i < 4 ? 1 : -1));
+    if (h >= 0) { card_show(1, h); return true; }
+    if (!r) break;
+  }
+  return false;
+}
+bool map_key(uint8_t c) {
+  if (cur_page != P_MAP) return false;
+  bool was = focus_on(), view = map_key_view();
+  if (!was) { focus_key(K_UP); view = map_key_view(); if (view && c >= 0x80) return true; }   // the first key shows the cross
+  if (!view) {
+    if (c == K_BACK && m_legend) { legend_close(); mk_btns = false; return true; }
+    if (c == K_BACK && !lv_obj_has_flag(m_card, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(m_opts, LV_OBJ_FLAG_HIDDEN)) { card_close(); mk_btns = false; return true; }
+    if (c == K_BACK && mk_btns && focus_at(RAIL + SW / 2, 18 + CH() / 2) && lv_obj_has_flag(m_opts, LV_OBJ_FLAG_HIDDEN)) {
+      lv_area_t a; lv_obj_get_coords(m_view, &a);
+      for (lv_obj_t* o = focus_at(a.x1 + MW / 2 + 1, a.y1 + view_mid() + 1); o; o = lv_obj_get_parent(o)) if (o == m_view) { card_close(); mk_btns = false; return true; }
+    }
+    return false;
+  }
+  switch (c) {
+    case K_LEFT: map_move(-MW / 4, 0); return true;
+    case K_RIGHT: map_move(MW / 4, 0); return true;
+    case K_UP: map_move(0, -MH / 4); return true;
+    case K_DOWN: map_move(0, MH / 4); return true;
+    case '+': case '=': case 'i': case 'I': map_zoom(+1, MW / 2, view_mid()); map_update_chip(); return true;
+    case '-': case '_': case 'o': case 'O': map_zoom(-1, MW / 2, view_mid()); map_update_chip(); return true;
+    case 'c': case 'C': center_me(true); map_update_chip(); return true;
+    case 'l': case 'L': opts_show(); return true;
+    case K_OK: {
+      bool got = map_open_middle(); mk_btns = true;
+      if (got && !lv_obj_has_flag(m_card, LV_OBJ_FLAG_HIDDEN)) focus_first(m_card); else if (!got) focus_set(m_btn[0]);
+      return true;
+    }
+    case K_MENU: mk_btns = true; focus_set(m_btn[0]); return true;
+  }
+  return false;   // Back leaves the page
+}
+#endif
 
 void refresh_map() {
   if (!m_marks || !mem_ok()) { map_layout(); return; }

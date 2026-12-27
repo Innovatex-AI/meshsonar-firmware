@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#if !defined(MS_BOARD_TDECK) && !defined(MS_BOARD_M9)   // these have a keyboard of their own (src/board/MSKeys*.cpp) behind the same names
+
 namespace MSKbd {
 
 static TwoWire* bus = nullptr;
@@ -56,3 +58,4 @@ uint32_t keyCount() { return nkeys; }
 uint8_t lastKey() { return last; }
 
 }  // namespace MSKbd
+#endif

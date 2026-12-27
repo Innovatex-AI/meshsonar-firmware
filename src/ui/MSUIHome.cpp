@@ -149,7 +149,7 @@ static void say(int id, Say& o) {
           SUB2(portrait() ? "No GPS" : "No GPS fix");
         }
       }
-      if (drive_asking()) { BIG(ds == MSDrive::IDLE ? "Start?" : "Stop?"); SUB("Touch again"); SUB2("Again"); o.col = C_TEXT; }
+      if (drive_asking()) { BIG(ds == MSDrive::IDLE ? "Start?" : "Stop?"); SUB(MS_TOUCH " again"); SUB2("Again"); o.col = C_TEXT; }
       if (!drive_asking() && ds != MSDrive::IDLE && st.pings) { snprintf(town, sizeof(town), "%u%%", (unsigned)st.heard_pct); o.big2 = town; }
       break; }
     case LT_DISC: {
@@ -195,6 +195,9 @@ static void say(int id, Say& o) {
       else { BIG("Sharing"); SUB("MeshSonar · %s", code); o.col = C_GOOD; }
       break; }
     case LT_BATT: {
+#ifdef MS_USB_ABOVE_MV
+      if (on_usb()) { BIG("On USB"); snprintf(town, sizeof(town), "USB"); o.big2 = town; break; }
+#endif
       int pct = batt_pct(); BIG("Battery %d%%", pct); snprintf(town, sizeof(town), "%d%%", pct); o.big2 = town; if (pct <= 15) o.col = C_DANGER;
       // the last three hours decide what the line says: how long it lasts at this rate, or that it charges
       int n = MSSensorLog::count(); const MSSensorLog::Sample* e = MSSensorLog::at(n - 1); const MSSensorLog::Sample* f = nullptr;
@@ -406,6 +409,9 @@ static void refresh_clock() {
 static void refresh_state() {
   char buf[48]; int pct = batt_pct();
   snprintf(buf, sizeof(buf), "%s %d%%", pct > 80 ? LV_SYMBOL_BATTERY_FULL : pct > 60 ? LV_SYMBOL_BATTERY_3 : pct > 40 ? LV_SYMBOL_BATTERY_2 : pct > 15 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY, pct);
+#ifdef MS_USB_ABOVE_MV
+  if (on_usb()) strcpy(buf, LV_SYMBOL_USB " USB");
+#endif
   lbl_set(h_batt, buf); lbl_color(h_batt, pct <= 15 ? C_DANGER : C_TEXT);
   int x = DW - 8 - text_wide(&ms_font_11, buf); lv_obj_set_x(h_batt, x);
   // what is linked now: phone, Wi-Fi, sharing. Nothing linked, nothing shown.
@@ -455,9 +461,18 @@ static void refresh_tile(Tile& t) {
 static void refresh_hint() {
   bool lit = hint_until && (int32_t)(hint_until - millis()) > 0;
   if (!lit) hint_until = 0;
+#ifdef MS_NO_TOUCH
+  const char* what = "OK opens, the menu key changes, Back goes back";
+#else
   const char* what = "Touch to open, hold to change, clock to go back";
+#endif
   if (touch_waits()) what = "Press the button to wake";
-  else if (!lbl_fits(h_hint, &ms_font_11, what)) what = "Touch: open. Hold: change";
+  else if (!lbl_fits(h_hint, &ms_font_11, what)) what =
+#ifdef MS_NO_TOUCH
+    "OK: open. Menu key: change";
+#else
+    "Touch: open. Hold: change";
+#endif
   lbl_set(h_hint, what);
   lbl_color(h_hint, lit ? C_ACCENT : C_MUTED);
 }

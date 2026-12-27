@@ -1,5 +1,18 @@
 # Changelog
 
+## LilyGo T-Deck and T-Deck Plus, first version (2.4.20)
+- One download for both. Touch, keyboard, trackball, speaker and GPS (Plus) work together; the ball reaches every button.
+- Your identity, contacts and channels stay when the radio ran MeshCore. Storage the radio can't read is never erased without your word.
+- Settings > Device > Hardware check shows what the radio found, on one page.
+- Nothing changes for the Heltec V4 and V4-R8.
+
+## ThinkNode M9, first version (2.4.20)
+- One download for both hardware versions of the Elecrow ThinkNode M9. It finds out by itself which one it runs on.
+- Every page, button and list is used with the keyboard: arrows move an orange outline, OK presses, Back goes back, the @ key opens
+  what a long press opens on a touch screen. Letters start a message in a chat. On the map the arrows move the map.
+- The word suggestions of 2.4.19 stand over the text: Down goes to them, OK takes one.
+- Nothing changes for the Heltec V4 and V4-R8.
+
 ## 2.4.20: numbers and names are no longer cut off
 - Drive: the closed strip under the map showed "..." in place of its numbers (heard, last ping, next). With large letters upright the third
   number no longer runs out of the line.

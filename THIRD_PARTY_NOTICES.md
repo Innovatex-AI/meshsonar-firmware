@@ -155,6 +155,7 @@ Libraries and data sets used by MeshSonar Firmware and its tools, besides the Pl
 |---|---|---|---|---|
 | ESP Web Tools | 10.4.0 | Apache-2.0 | https://github.com/esphome/esp-web-tools | `web/flasher/ewt/` (unmodified `dist/web` build from npm `esp-web-tools@10.4.0`; licence text in `web/flasher/ewt/LICENSE`) |
 | esptool-js (bundled in ESP Web Tools) | as bundled | Apache-2.0 | https://github.com/espressif/esptool-js | inside `web/flasher/ewt/*.js` |
+| esptool-js | 0.8.0 | Apache-2.0 | https://github.com/espressif/esptool-js | `web/flasher/esptool/esptool.js` (unmodified `bundle.js` from npm; with pako, MIT and Zlib; licence text in `web/flasher/esptool/LICENSE`) |
 | Lit (bundled in ESP Web Tools) | as bundled | BSD-3-Clause | https://github.com/lit/lit | inside `web/flasher/ewt/*.js` |
 | Material Web (bundled in ESP Web Tools) | as bundled | Apache-2.0 | https://github.com/material-components/material-web | inside `web/flasher/ewt/*.js` |
 | pako (bundled in esptool-js) | as bundled | MIT and Zlib | https://github.com/nodeca/pako | inside `web/flasher/ewt/*.js` |
@@ -211,6 +212,10 @@ Research: meshsonar-infra `docs/planning/research-2026-12-03-firmware/`. Every r
 | MeshMesh | https://github.com/IKrasnodymov/meshmesh | MIT | idea only: radio try / keep / revert | `src/ui/MSUITools.cpp` (our code) |
 | wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0 | idea only: region discovery (zero-hop discover, then ANON_REQ_TYPE_REGIONS to each repeater) and per-channel scope | `src/ui/MSScopes.cpp`, `src/ui/MSScope.h` (our code) |
 | wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0-or-later | idea only: Montserrat Medium with Lucide icons placed on the `LV_SYMBOL_*` codepoints, icons centred on the capitals and the text's own line metrics kept (`scripts/build/gen-touch-fonts.sh`); our script is written anew | `tools/gen_fonts.sh` (our code) |
+| wadamesh | https://github.com/ALLFATHER-BV/wadamesh (`variants/thinknode_m9`) | GPL-3.0-or-later | ThinkNode M9: the double press rule of the keyboard chip, the order in which power, keyboard bus and GPS are switched on, the two ways the GPS switch is wired | `src/board/MSKeysM9Core.h`, `src/board/MSKeysM9.cpp`, `src/variant/m9/*` |
+| wadamesh | https://github.com/ALLFATHER-BV/wadamesh | GPL-3.0-or-later | T-Deck: how a silent or stuck GT911 touch chip is handled | `src/board/alt/MSTouch.cpp` |
+| EasyDeck | https://github.com/KairoWolf/easydeck-tdeck-plus-meshcore | MIT | idea only, no code: brightness in 16 pulses, drawing on the bus the radio uses | `src/board/MSDisplay.cpp` |
+| MeshCore | https://github.com/meshcore-dev/MeshCore (`variants/thinknode_m9`) | MIT | ThinkNode M9: pin names and the start-up of the LR1110 | `src/variant/m9/variant.h`, `pins_arduino.h`, `target.cpp` |
 
 ## Licence texts
 

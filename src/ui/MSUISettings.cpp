@@ -23,6 +23,8 @@ void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE 
 #include <SHA256.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <time.h>
+#include "MSUIHwCheck.h"
+#include "MSKeysTDeck.h"
 
 LV_FONT_DECLARE(ms_font_11_l);   // Large text set (Settings > Text size), global like the other fonts
 LV_FONT_DECLARE(ms_font_13_l);
@@ -34,7 +36,10 @@ uint32_t screen_timeout_ms = 120000;
 bool channel_banners = true;
 bool word_row_on = true;
 bool kb_t9 = false;
-uint16_t batt_empty_mv = 3300, batt_full_mv = 4150;
+#ifndef MS_BATT_FULL_MV
+#define MS_BATT_FULL_MV 4150
+#endif
+uint16_t batt_empty_mv = 3300, batt_full_mv = MS_BATT_FULL_MV;
 bool screensaver_on = false;
 uint8_t btn_double_action = 0;
 bool wake_button_only = false;
@@ -57,6 +62,9 @@ static const int TZ_N = sizeof(TZ_NAMES) / sizeof(TZ_NAMES[0]);
 static_assert(sizeof(TZ_RULES) == sizeof(TZ_NAMES) && sizeof(TZ_SHOW) == TZ_N, "one rule and one place for each zone");
 
 // ------------------------------------------------------------------ stored settings
+#ifdef MS_BOARD_TDECK
+static bool screen_inverted = false;   // some T-Deck screens show a negative
+#endif
 static void save_settings() {
   Preferences p;
   if (!p.begin("msui", false)) return;
@@ -65,6 +73,9 @@ static void save_settings() {
   p.putUShort("bempty", batt_empty_mv); p.putUShort("bfull", batt_full_mv);
   p.putBool("saver", screensaver_on); p.putUChar("btn2", btn_double_action); p.putBool("wakebtn", wake_button_only); p.putBool("fontl", font_large); p.putBool("c24", clock_24);
   p.putBool("dmretry", T->autoRetry()); p.putBool("words", word_row_on);
+#ifdef MS_BOARD_TDECK
+  p.putBool("inv", screen_inverted);
+#endif
   p.end();
 }
 
@@ -187,13 +198,17 @@ void settings_load() {
     tz_idx = p.getUChar("tz", 0) % TZ_N;
     lock_set = p.getBool("lset", false);
     if (p.getBytesLength("lhash") == 8) p.getBytes("lhash", lock_hash, 8);
-    batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", 4150);
+    batt_empty_mv = p.getUShort("bempty", 3300); batt_full_mv = p.getUShort("bfull", MS_BATT_FULL_MV);
     screensaver_on = p.getBool("saver", false);
     btn_double_action = p.getUChar("btn2", 0) % 3;
     wake_button_only = p.getBool("wakebtn", false);
     font_large = p.getBool("fontl", false);
     clock_24 = p.getBool("c24", false);
     word_row_on = p.getBool("words", true); kb_t9 = p.getBool("t9", false);
+#ifdef MS_BOARD_TDECK
+    screen_inverted = p.getBool("inv", false);
+    if (screen_inverted) display()->invertColors(true);
+#endif
     T->setAutoRetry(p.getBool("dmretry", true));   // Auto-retry DMs (MSRetry), default On
     p.end();
   }
@@ -308,7 +323,11 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
+#ifdef MS_HW_CHECK
+static const int ST_N = 49;   // 46 Invert colors, 47 Reverse trackball (T-Deck), 48 Hardware check
+#else
 static const int ST_N = 46;   // setting ids are 0 to ST_N - 1
+#endif
 static lv_obj_t* st_val[ST_N];
 int settings_return = -1;
 static int st_cat = -1;            // -1: the category list; else the category page shown
@@ -456,7 +475,7 @@ static void st_cb(lv_event_t* e) {
     }
     case 31: scope_pick_default(); return;   // MSUIScope.cpp: None, known regions, type one, find regions nearby
     case 35: T->setAutoRetry(!T->autoRetry()); save_settings();
-      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (tap it to resend)", -1);
+      toast("Auto-retry DMs", T->autoRetry() ? "On: up to 8 tries, like the MeshCore app" : "Off: one try, then Not delivered (" MS_TAP_L " it to resend)", -1);
       break;
     case 9: n.telemetry_mode_base = next_mode(p->telemetry_mode_base); send_other(&n); break;
     case 10: n.telemetry_mode_loc = next_mode(p->telemetry_mode_loc); send_other(&n); break;
@@ -535,6 +554,13 @@ static void st_cb(lv_event_t* e) {
     case 26: btn_double_action = (btn_double_action + 1) % 3; save_settings(); break;
     case 45: word_row_on = !word_row_on; save_settings(); break;
     case 43: wake_button_only = !wake_button_only; person_sure(); save_settings(); break;
+#ifdef MS_BOARD_TDECK
+    case 46: screen_inverted = !screen_inverted; display()->invertColors(screen_inverted); save_settings(); break;
+    case 47: MSKeysTDeck::setBallReversed(!MSKeysTDeck::ballReversed()); break;
+#endif
+#ifdef MS_HW_CHECK
+    case 48: hwcheck_open(); return;
+#endif
     case 27: MSKbd::rescan(); toast("Keyboard", MSKbd::present() ? "CardKB found" : "No CardKB on either I2C bus", -1); break;
   }
   refresh_page(P_SETTINGS, false);
@@ -803,13 +829,18 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 2:   // Messages, sounds
       row(body, 35, "Auto-retry DMs", true); row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true);
       row(body, 45, "Word suggestions", true);
-      note(body, "To silence one chat, open it and tap the bell.");
+      note(body, "To silence one chat, open it and " MS_TAP_L " the bell.");
       break;
     case 3:   // Screen
       row(body, 0, "Brightness"); row(body, 34, "Theme"); row(body, 18, "Text size");
       row(body, 1, "Screen turns off after"); row(body, 19, "Lock screen"); row(body, 44, "Messages on the lock screen", true);
+#if defined(MS_BOARD_TDECK)      // the keyboard fixes the screen's direction, and any key or touch wakes it
+      row(body, 46, "Invert colors", true);
+#elif !defined(MS_BOARD_M9)   // no touch, no button, and the keys fix which way up it is held
       row(body, 43, "Wake the screen with"); row(body, 26, "Press the button twice");
-      row(body, 2, "Rotation"); row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
+      row(body, 2, "Rotation");
+#endif
+      row(body, 42, "Distances");   // firmware 2.3: same three choices as the site and app
       break;
     case 4:   // MeshSonar
       row(body, 38, "Sharing"); row(body, 17, "MeshSonar account");
@@ -818,6 +849,9 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 5:   // Device
       row(body, 39, "Updates"); row(body, 41, "Device info");
       row(body, 20, "Clock"); row(body, 14, "24-hour clock", true); row(body, 3, "Time zone");
+#ifdef MS_HW_CHECK
+      row(body, 48, "Hardware check");
+#endif
       row(body, 4, "Lock screen PIN", true); row(body, 15, "Restart the radio");
       st_about = label(body, &ms_font_11, C_MUTED, "");
       lv_obj_set_width(st_about, SW - 20); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP);
@@ -827,13 +861,23 @@ static void st_build_cat(lv_obj_t* body, int cat) {
     case 6:   // Advanced: right as they are for almost everyone
       section(body, "RADIO");
       row(body, 29, "Path hash size (outgoing)"); row(body, 30, "Repeat packets (act as a repeater)", true);
-      row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain"); row(body, 25, "Front-end amplifier", true);
+      row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain");
+#if !defined(MS_BOARD_M9) && !defined(MS_BOARD_TDECK)
+      row(body, 25, "Front-end amplifier", true);
+#endif
       section(body, "WHO GETS MY TELEMETRY");
       row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors");
       section(body, "BATTERY SCALE");
       row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
+#ifndef MS_BOARD_M9
       section(body, "TOUCH AND KEYS");
-      row(body, 28, "Touch sensitivity"); row(body, 27, "CardKB keyboard");
+      row(body, 28, "Touch sensitivity");
+#ifdef MS_BOARD_TDECK
+      row(body, 47, "Reverse trackball", true);
+#else
+      row(body, 27, "CardKB keyboard");
+#endif
+#endif
       break;
   }
 }
@@ -922,7 +966,11 @@ static void st_tile_values() {
   lbl_set(st_tv[4], b);
   // Device: firmware version and battery
   snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv[5], b);
+#ifdef MS_BOARD_M9
+  lbl_set(st_tv[6], "Telemetry, battery");
+#else
   lbl_set(st_tv[6], "Telemetry, touch");
+#endif
 }
 
 void refresh_settings() {
@@ -932,7 +980,7 @@ void refresh_settings() {
   svf(0, "%d %%", brightness_pct());
   sv(1, TIMEOUT_NAMES[ti]);
   { static const char* const RN[4] = { "Landscape", "Portrait", "Landscape, flipped", "Portrait, flipped" };
-    if (!imu()->isOk()) svf(2, "%s · tap to turn", RN[rotation() & 3]);
+    if (!imu()->isOk()) svf(2, "%s · " MS_TAP_L " to turn", RN[rotation() & 3]);
     else sv(2, rotationLocked() ? "Locked" : "Auto"); }
   sv(3, TZ_NAMES[tz_idx]);
   sv(4, lock_set ? "On" : "Off");
@@ -957,7 +1005,7 @@ void refresh_settings() {
     if (region_refreshing()) sv(33, "Updating...");
     else {
       uint32_t f = MSMapNet::overlayFetchedAt(), t = rtc_clock.getCurrentTime();
-      if (!f) sv(33, MSWifi::connected() ? "Not yet · tap" : "Not yet · needs Wi-Fi");
+      if (!f) sv(33, MSWifi::connected() ? "Not yet · " MS_TAP_L : "Not yet · needs Wi-Fi");
       else {
         uint32_t a = t > f ? t - f : 0; char ago[24];
         if (a < 120) snprintf(ago, sizeof(ago), "just now");
@@ -1010,6 +1058,12 @@ void refresh_settings() {
   sw_set(4, lock_set); sw_set(5, T->bleOn()); sw_set(7, p->advert_loc_policy != 0); sw_set(12, p->multi_acks != 0);
   sw_set(13, channel_banners); sw_set(45, word_row_on); sw_set(14, clock_24); sw_set(30, p->isRepeatEn()); sw_set(35, T->autoRetry());
   sw_set(25, fem_on(), fem_adjustable());
+#ifdef MS_BOARD_TDECK
+  sw_set(46, screen_inverted); sw_set(47, MSKeysTDeck::ballReversed());
+#endif
+#ifdef MS_HW_CHECK
+  sv(48, LV_SYMBOL_RIGHT);
+#endif
   for (int i = 0; i < ST_N; i++) fit_row(i);
   st_tile_values();
   char key[20]; hex6(the_mesh.self_id.pub_key, key);
@@ -1054,6 +1108,10 @@ void build_gps() {
   flex(br, LV_FLEX_FLOW_ROW, 4);
   gp_btn_on = button(br, bw, bh, C_SURF_HI, C_TEXT, "", gp_toggle, nullptr);
   gp_btn_share = button(br, bw, bh, C_SURF_HI, C_TEXT, "", gp_share_cb, nullptr);
+#ifdef MS_BOARD_TDECK   // a T-Deck without GPS stops looking for one after its first start; one can be added later
+  if (tdeck_gps_skipped()) button(body, iw, bh, C_SURF_HI, C_ACCENT, "Look for a GPS", [](lv_event_t*) {
+    tdeck_gps_look_again(); toast("GPS", "Looking for it at the next start", -1); }, nullptr);
+#endif
   lv_obj_t* bl[2] = { lv_obj_get_child(gp_btn_on, 0), lv_obj_get_child(gp_btn_share, 0) };
   for (int i = 0; i < 2; i++) { if (portrait()) lv_obj_set_style_text_font(bl[i], &ms_font_11, 0); lv_obj_set_width(bl[i], bw - 10); lv_label_set_long_mode(bl[i], LV_LABEL_LONG_DOT); lv_obj_set_style_text_align(bl[i], LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(bl[i]); }
   gp_hint = label(body, &ms_font_11, C_BEACON, "Searching. The GPS needs open sky: go outside or near a window.");

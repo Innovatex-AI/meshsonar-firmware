@@ -16,6 +16,9 @@
 #include "MSRfMath.h"
 #include "MSRfTools.h"
 #include <esp_heap_caps.h>
+#ifndef MS_RADIO_CHIP
+  #define MS_RADIO_CHIP "SX1262"   // the ThinkNode M9 has an LR1110
+#endif
 
 namespace MSUI {
 
@@ -191,7 +194,11 @@ static void sc_refresh() {
     lbl_color(rt_sub, restored || MSRfTools::lastStop() == MSRfTools::ST_NONE ? C_MUTED : C_DANGER);
   }
   if (run) lbl_color(rt_sub, C_DANGER);
+#ifdef MS_KEY_NAV   // the long text is cut at both ends
+  lbl_set(sc_btn_lbl, run ? LV_SYMBOL_STOP "  Stop scan" : LV_SYMBOL_PLAY "  Start scan (60 s, mesh waits)");
+#else
   lbl_set(sc_btn_lbl, run ? LV_SYMBOL_STOP "  Stop scan" : LV_SYMBOL_PLAY "  Start scan (pauses the mesh up to 60 s)");
+#endif
   set_bg(sc_btn, run ? C_DANGER : C_ACCENT);
   MSRf::Band band = MSRfTools::scanBand();
   if (!band.n) band = MSRf::scanBand(T->prefs()->freq);
@@ -229,11 +236,20 @@ static void sc_refresh() {
   if (l >= 0) { snprintf(b, sizeof(b), "%.2f MHz at %.1f dBm (peak %.1f)", MSRf::bandFreq(band, l), c[l].avg10 / 10.0f, c[l].peak10 / 10.0f); lbl_set(sc_busy, b); } else lbl_set(sc_busy, "-");
   snprintf(b, sizeof(b), "%lu · %s", (unsigned long)MSRfTools::scanSweeps(),
            c ? (MSRfTools::scanCadOn() ? "LoRa check on" : "RSSI only (SF too slow)") : (MSRf::cadPractical(T->prefs()->sf, T->prefs()->bw) ? "LoRa check on" : "RSSI only (SF too slow)"));
+#ifdef USE_LR1110   // no activity check on this radio chip (MSRfTools.cpp)
+  snprintf(b, sizeof(b), "%lu", (unsigned long)MSRfTools::scanSweeps());
+  lbl_set(sc_sweeps, b);
+  lbl_set(sc_info, "Bars: average signal per channel (taller = louder). Grey tick: the loudest moment. Amber dot: the start of a "
+                   "LoRa packet was heard at your spreading factor and bandwidth. The scan steps the radio off your mesh "
+                   "frequency for a moment per channel and back, so it never sends anything, and it stops after 60 s or when "
+                   "you leave this page.");
+#else
   lbl_set(sc_sweeps, b);
   lbl_set(sc_info, "Bars: average signal per channel (taller = louder). Grey tick: the loudest moment. Amber dot: LoRa heard "
                    "at your spreading factor and bandwidth (a CAD check, or a preamble). The scan steps the radio off your mesh "
                    "frequency for a moment per channel and back, so it never sends anything, and it stops after 60 s or when "
                    "you leave this page. At SF11-12 the LoRa check is too slow for a scan step: RSSI only.");
+#endif
 }
 
 // ------------------------------------------------------------------ Hear me
@@ -284,7 +300,7 @@ static void hm_refresh() {
   int sf = T->prefs()->sf;
   uint32_t ds = T->discoveryStartedMs();
   if (run) snprintf(b, sizeof(b), "Asking repeaters in direct range... %lu s", (unsigned long)((HM_LISTEN_MS - (millis() - ds) + 999) / 1000));
-  else if (!ds) snprintf(b, sizeof(b), "Tap Test now: it sends one short request (zero hop) and listens 8 s.");
+  else if (!ds) snprintf(b, sizeof(b), MS_TAP " Test now: it sends one short request (zero hop) and listens 8 s.");
   else if (k) {
     int o = snprintf(b, sizeof(b), "%d repeater%s answered", k, k == 1 ? "" : "s");
     if (others) snprintf(b + o, sizeof(b) - o, " · %d other node%s too", others, others == 1 ? "" : "s");
@@ -380,7 +396,7 @@ static void lb_build() {
   button(rt_body, SW - 12, 34, C_SURF_HI, C_ACCENT, LV_SYMBOL_REFRESH "  Back to this radio's settings", lb_step, (void*)14);
   note(rt_body, "Range: a repeater 15 m up and you at 1.5 m in a suburban area (Okumura-Hata), keeping 10 dB in reserve "
                 "for fading. Line of sight cannot pass the radio horizon for those heights. Hills, buildings and trees cut "
-                "range; height adds it. Sensitivity is the SX1262's (-174 dBm/Hz + bandwidth + 6 dB noise figure + the SF's "
+                "range; height adds it. Sensitivity is the " MS_RADIO_CHIP "'s (-174 dBm/Hz + bandwidth + 6 dB noise figure + the SF's "
                 "decode limit). Each 6 dB more roughly doubles the range.");
 }
 

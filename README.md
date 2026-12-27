@@ -53,6 +53,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 |---|---|
 | Heltec WiFi LoRa 32 **V4** + Expansion Kit (Touch) | tested on hardware |
 | Heltec WiFi LoRa 32 **V4-R8** + Expansion Kit V2 | tested on hardware |
+| Elecrow **ThinkNode M9**, both hardware versions | first version |
 
 ## What it does
 
@@ -167,6 +168,7 @@ pio run -t upload --upload-port /dev/cu.usbmodemXXXX
 |---|---|---|
 | `meshsonar_heltec_v4_touch` (default) | Heltec V4 (2 MB PSRAM) + Expansion Kit (Touch) | Bluetooth and Wi-Fi TCP 5000 together |
 | `meshsonar_heltec_v4_r8_touch` | Heltec V4-R8 (8 MB octal PSRAM) + Expansion Kit V2 (touch, microSD, GNSS) | Bluetooth and Wi-Fi TCP 5000 together |
+| `meshsonar_thinknode_m9` | Elecrow ThinkNode M9 (8 MB octal PSRAM, LR1110, keyboard, no touch) | Bluetooth and Wi-Fi TCP 5000 together |
 
 Wi-Fi app link (0.4): with the radio on Wi-Fi, point the MeshCore or MeshSonar app at `<radio IP>:5000`. The first time,
 the radio asks on its screen whether to allow that app (remembered; Wi-Fi page, hold the app card to forget). Private
@@ -175,6 +177,10 @@ key export/import, the device PIN and factory reset are refused over Wi-Fi.
 V4-R8 + Kit V2: pins from MeshCore's `variants/heltec_v4_r8` and Heltec's backboard schematic (Expansion_board_V2.03.pdf).
 The microSD card shares the display's SPI bus (CS GPIO 3) and is optional storage: a map pack copied to
 `/maps/map.msmp` on the card is used when the flash `maps` partition is empty. Console `sd` shows the card.
+
+LilyGo T-Deck and T-Deck Plus: touch, keyboard and trackball, one image: [docs/lilygo-tdeck.md](docs/lilygo-tdeck.md).
+
+ThinkNode M9: everything is used with the keyboard (arrows, OK, Back, menu key): [docs/thinknode-m9.md](docs/thinknode-m9.md).
 
 Wi-Fi TCP build: join a network in Settings > Phone and Wi-Fi on the screen, then point the MeshCore app (TCP/IP connection) at
 `<radio IP>:5000`. Console `tcp` shows the state.

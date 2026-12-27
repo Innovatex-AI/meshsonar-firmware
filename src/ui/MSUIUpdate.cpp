@@ -187,7 +187,12 @@ static void build_maps_card(lv_obj_t* l, int W) {
   lv_obj_align(m_page, LV_ALIGN_CENTER, 0, 0);
   m_next = button(m_pager, 60, 34, C_SURF_HI, C_TEXT, LV_SYMBOL_RIGHT, map_page_cb, (void*)1);
   lv_obj_align(m_next, LV_ALIGN_RIGHT_MID, 0, 0);
-  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED, MSBoard::caps().has_sd
+#ifdef MS_BOARD_M9
+  #define MAPS_CARD false   // the M9's card is taped in, and some came with a Windows virus: it stays in the radio
+#else
+  #define MAPS_CARD MSBoard::caps().has_sd
+#endif
+  lv_obj_t* sd = label(c, &ms_font_11, C_MUTED, MAPS_CARD
     ? "Also: install a map from meshsonar.com/firmware over USB, or copy a pack to the microSD card as /maps/map.msmp."
     : "Or pick your area when you install over USB at\nmeshsonar.com/firmware");
   lv_obj_set_width(sd, W - 18);
@@ -395,7 +400,7 @@ void refresh_update(bool lists) {
     bool stale = strncmp(r, "Updated to MeshSonar ", 21) == 0 && strncmp(r + 21, MS_FW_VERSION, strlen(MS_FW_VERSION)) != 0;
     if (!stale) line = r;
   }
-  if (!line[0]) line = wifi ? "Tap Check now to look for a newer version." : "Connect to Wi-Fi (Settings > Phone and Wi-Fi) to check for updates.";
+  if (!line[0]) line = wifi ? MS_TAP " Check now to look for a newer version." : "Connect to Wi-Fi (Settings > Phone and Wi-Fi) to check for updates.";
   lv_label_set_text(u_status, line);
 
   show(u_restart, s == MSOta::READY);

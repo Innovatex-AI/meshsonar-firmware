@@ -25,6 +25,22 @@
 
 extern RADIO_CLASS radio;   // the SX1262 itself (variants/heltec_v4*/target.cpp)
 
+#ifdef USE_LR1110
+// ThinkNode M9. The same steps with the LR1110's names. No activity check there: RadioLib always puts its result on the
+// interrupt line, where MeshCore would take it for a packet. Preambles heard while measuring still count.
+#define SCAN_RX_DONE RADIOLIB_LR11X0_IRQ_RX_DONE
+#define SCAN_HEARD (RADIOLIB_LR11X0_IRQ_PREAMBLE_DETECTED | RADIOLIB_LR11X0_IRQ_SYNC_WORD_HEADER_VALID)
+#define SCAN_RECEIVE LR1110::startReceive
+#define SCAN_NO_TIMEOUT RADIOLIB_LR11X0_RX_TIMEOUT_INF
+#define SCAN_RSSI(r) radio.getRssiInst(&r)          // getRSSI() would take the radio out of receive
+#else
+#define SCAN_RX_DONE RADIOLIB_SX126X_IRQ_RX_DONE
+#define SCAN_HEARD (RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED | RADIOLIB_SX126X_IRQ_HEADER_VALID)
+#define SCAN_RECEIVE SX1262::startReceive
+#define SCAN_NO_TIMEOUT RADIOLIB_SX126X_RX_TIMEOUT_INF
+#define SCAN_RSSI(r) r = radio.getRSSI(false)
+#endif
+
 namespace MSRfTools {
 
 // ------------------------------------------------------------------ noise floor trend
@@ -192,7 +208,9 @@ bool scanStart(const char** why_not) {
   band = MSRf::scanBand(s_freq);
   mesh_idx = MSRf::bandIndex(band, s_freq);
   memset(ch, 0, MSRf::SCAN_MAX * sizeof(Chan));
+#ifndef USE_LR1110
   cad_on = MSRf::cadPractical(s_sf, s_bw);
+#endif
   sweeps = 0; max_step = 0; skips = 0; k_next = 0;
   t_start = millis(); t_next = t_start;
   restored_ok = false; stop_why = ST_NONE; on = true;
@@ -237,7 +255,7 @@ static bool radio_idle() {
   if (!radio_driver.isInRecvMode()) return false;               // sending, or MeshCore has not restarted receive yet
   if (digitalRead(P_LORA_DIO_1) == HIGH) return false;          // an interrupt is waiting for MeshCore
   if (radio.isReceiving()) return false;                        // preamble or header seen: a packet is arriving
-  return (radio.getIrqFlags() & RADIOLIB_SX126X_IRQ_RX_DONE) == 0;
+  return (radio.getIrqFlags() & SCAN_RX_DONE) == 0;
 }
 
 static void step() {
@@ -250,18 +268,19 @@ static void step() {
   radio.standby();
   bool ok = radio.setFrequency(f) == RADIOLIB_ERR_NONE;
   // receive with no interrupt line: nothing heard here can reach MeshCore
-  if (ok) ok = radio.SX1262::startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF,
+  if (ok) ok = radio.SCAN_RECEIVE(SCAN_NO_TIMEOUT,
                                           (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED) | (1UL << RADIOLIB_IRQ_HEADER_VALID) | (1UL << RADIOLIB_IRQ_RX_DONE),
                                           0, 0) == RADIOLIB_ERR_NONE;
   if (ok) {
     delayMicroseconds(1000);   // RSSI settles
     for (uint32_t i = 0; i < DWELL_SAMPLES; i++) {
-      float r = radio.getRSSI(false);
+      float r = -120; SCAN_RSSI(r);
       sum += r; n++; if (r > peak) peak = r;
       if (i + 1 < DWELL_SAMPLES) delay(2);
     }
     last = sum / n;
-    if (radio.getIrqFlags() & (RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED | RADIOLIB_SX126X_IRQ_HEADER_VALID)) act = true;
+    if (radio.getIrqFlags() & SCAN_HEARD) act = true;
+#ifndef USE_LR1110
     if (cad_on && !act) {
       ChannelScanConfig_t cfg;
       cfg.cad.symNum = RADIOLIB_SX126X_CAD_PARAM_DEFAULT; cfg.cad.detPeak = RADIOLIB_SX126X_CAD_PARAM_DEFAULT;
@@ -274,6 +293,7 @@ static void step() {
         if (irq & RADIOLIB_SX126X_IRQ_CAD_DETECTED) act = true;
       }
     }
+#endif
   }
   bool back = back_to_mesh();
   uint32_t dt = millis() - t0;

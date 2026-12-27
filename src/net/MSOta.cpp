@@ -28,6 +28,14 @@ extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Ard
 #ifndef MS_FW_SLUG
 #define MS_FW_SLUG "heltec-v4-touch"
 #endif
+// The V4 and the V4-R8 keep the words they have always sent; newer boards say their own name
+#if defined(MS_BOARD_TDECK) || defined(MS_BOARD_M9)
+#define MS_NOT_FOR_THIS "This is not MeshSonar firmware for this radio."
+#define MS_FW_UA MS_FW_BOARD
+#else
+#define MS_NOT_FOR_THIS "This is not MeshSonar firmware for the Heltec V4 touch radio."
+#define MS_FW_UA "heltec_v4_touch"
+#endif
 extern "C" {
 __attribute__((used)) const char ms_fw_marker[] = "MSFW-ID:" MS_FW_BOARD ":" MS_FW_VERSION ";";
 }
@@ -309,7 +317,7 @@ static bool w_finish(const char* want_sha, bool force) {
   if (W->expected && W->written != W->expected) { snprintf(W->err, sizeof(W->err), "Incomplete: %u of %u bytes arrived.", (unsigned)W->written, (unsigned)W->expected); ok = false; }
   else if (!W->head_ok) { w_fail("The file is too small to be firmware."); ok = false; }
   else if (want_sha && *want_sha && strcasecmp(want_sha, got) != 0) { w_fail("SHA-256 does not match: the file is damaged or not the one in the feed."); ok = false; }
-  else if (!W->found && !force) { w_fail("This is not MeshSonar firmware for the Heltec V4 touch radio."); ok = false; }
+  else if (!W->found && !force) { w_fail(MS_NOT_FOR_THIS); ok = false; }
   if (!ok) { esp_ota_abort(W->h); W->open = false; return false; }
   esp_err_t e = esp_ota_end(W->h);
   W->open = false;
@@ -338,7 +346,7 @@ static esp_http_client_handle_t http_open(const char* url, int& status, int& len
   cfg.timeout_ms = 20000;
   cfg.buffer_size = 1536;
   cfg.buffer_size_tx = 768;
-  cfg.user_agent = "MeshSonar-FW/" MS_FW_VERSION " (heltec_v4_touch)";
+  cfg.user_agent = "MeshSonar-FW/" MS_FW_VERSION " (" MS_FW_UA ")";
   esp_http_client_handle_t c = esp_http_client_init(&cfg);
   if (!c) return nullptr;
   for (int hop = 0; hop < 4; hop++) {

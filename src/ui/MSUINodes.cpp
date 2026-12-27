@@ -395,7 +395,7 @@ void refresh_nodes() {
   { char t[24]; snprintf(t, sizeof(t), "Sort: %s", SORT_SHORT[n_sort]); lv_label_set_text(lv_obj_get_child(n_sortb, 0), t); }
   lv_obj_clean(n_list);
   if (n_search[0]) {
-    char t[48]; snprintf(t, sizeof(t), "Search \"%s\" · tap to clear", n_search);
+    char t[48]; snprintf(t, sizeof(t), "Search \"%s\" · " MS_TAP_L " to clear", n_search);
     lv_obj_t* f = caption(t, C_ACCENT);
     pressable(f);
     lv_obj_add_event_cb(f, [](lv_event_t* e) { (void)e; n_search[0] = 0; refresh_nodes(); }, LV_EVENT_CLICKED, nullptr);
@@ -483,7 +483,7 @@ void refresh_nodes() {
     lv_obj_set_style_pad_all(l, 8, 0);
   }
   if (n_count == 0) {
-    lv_obj_t* l = label(n_list, &ms_font_13, C_MUTED, n_search[0] ? "No contact matches." : "None here yet. Tap the radar to discover repeaters nearby.");
+    lv_obj_t* l = label(n_list, &ms_font_13, C_MUTED, n_search[0] ? "No contact matches." : "None here yet. " MS_TAP " the radar to discover repeaters nearby.");
     lv_obj_set_width(l, full_w() - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
   }
 }
@@ -1332,7 +1332,7 @@ void refresh_discover() {
   }
   if (n == 0) {
     lv_obj_t* l = label(dv_list, &ms_font_13, C_MUTED, dv_running() ? "Asking nodes in direct range to answer (no hops). Answers arrive within a few seconds."
-                                                                   : T->discoveryStartedMs() ? "No node answered. Move to open ground or higher up, then tap Scan." : "Tap Scan to ask nodes in direct range to answer.");
+                                                                   : T->discoveryStartedMs() ? "No node answered. Move to open ground or higher up, then " MS_TAP_L " Scan." : MS_TAP " Scan to ask nodes in direct range to answer.");
     lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
   }
   // earlier runs, newest first

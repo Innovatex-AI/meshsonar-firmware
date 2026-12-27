@@ -322,7 +322,7 @@ static void drive_sheet_fill() {
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   };
   MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
-  static const char* KS[] = { "No key yet: made on the first upload", "Getting a driver key...", "Driver key ", "Key refused: tap to get a new one" };
+  static const char* KS[] = { "No key yet: made on the first upload", "Getting a driver key...", "Driver key ", "Key refused: " MS_TAP_L " to get a new one" };
   snprintf(b, sizeof(b), "%s%s · %s", KS[us.key], us.key == MSDrive::KEY_OK ? us.key_prefix : "", MSWifi::connected() ? "Wi-Fi on" : "no Wi-Fi");
   snprintf(a, sizeof(a), "%u waiting · %u uploaded", (unsigned)us.pending, (unsigned)us.synced);
   lv_obj_t* ur = list_row(d_list, LV_SYMBOL_UPLOAD, C_ACCENT_CT, C_ON_ACCENT_CT, us.busy ? "Uploading..." : "Upload now", a, nullptr);
@@ -336,7 +336,7 @@ static void drive_sheet_fill() {
     lv_obj_add_event_cb(r, [](lv_event_t* e) { (void)e; MSDrive::newKey(); drive_sheet_fill(); }, LV_EVENT_CLICKED, nullptr);
   }
   // what almost nobody changes, and the exports
-  lv_obj_t* ad = list_row(d_list, d_adv ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, C_SURF_HI, C_TEXT, "Advanced", d_adv ? "Tap to close" : "Timing, uploads, exports, layers", nullptr);
+  lv_obj_t* ad = list_row(d_list, d_adv ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, C_SURF_HI, C_TEXT, "Advanced", d_adv ? MS_TAP " to close" : "Timing, uploads, exports, layers", nullptr);
   lv_obj_add_event_cb(ad, set_cb, LV_EVENT_CLICKED, (void*)11);
   if (!d_adv) { lv_obj_update_layout(d_list); lv_obj_scroll_to_y(d_list, keep_y, LV_ANIM_OFF); return; }
   snprintf(a, sizeof(a), "%u s", s.interval_s); row(0, LV_SYMBOL_REFRESH, "Ping every", "At most this often", a);
@@ -359,7 +359,7 @@ static void drive_sheet_fill() {
     lv_obj_t* r = list_row(d_list, LV_SYMBOL_DOWNLOAD, C_SURF_HI, C_TEXT, "Export drives", "CSV, GPX or KML, from the radio's web page", nullptr);
     lv_obj_add_event_cb(r, set_cb, LV_EVENT_CLICKED, (void*)10);
   } else {
-    lv_obj_t* el = label(d_list, &ms_font_11, C_MUTED, "Exports (CSV, GPX, KML): join Wi-Fi, then tap Export drives here");
+    lv_obj_t* el = label(d_list, &ms_font_11, C_MUTED, "Exports (CSV, GPX, KML): join Wi-Fi, then " MS_TAP_L " Export drives here");
     lv_obj_set_style_pad_hor(el, 8, 0); lv_obj_set_width(el, SW - 16); lv_label_set_long_mode(el, LV_LABEL_LONG_WRAP);
   }
 
@@ -448,7 +448,7 @@ static void set_fig(lv_obj_t* v, lv_obj_t* sb, const char* val, uint32_t col, co
 // ---- controls
 static void start_cb(lv_event_t* e) {
   (void)e;
-  if (!drive_confirm(false)) { toast("Start a drive?", "Touch Start drive again", -1); return; }
+  if (!drive_confirm(false)) { toast("Start a drive?", MS_TOUCH " Start drive again", -1); return; }
   if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1); else map_follow_me();   // a drive follows you on the map (2.1.0)
   drive_ui_tick(true);
 }

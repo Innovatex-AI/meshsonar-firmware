@@ -17,6 +17,9 @@
 #include <freertos/semphr.h>
 #ifdef MS_TOUCH_ON_BOARD_I2C
 #include "MSTouchHold.h"
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+#include "MSTouchZero.h"
+#endif
 #endif
 
 struct MSTouchCal {
@@ -62,6 +65,9 @@ class MSTouch {
 #ifdef MS_TOUCH_ON_BOARD_I2C
   MSTouchHold _hold;            // Kit V2: a press stays where the finger landed
   int _raw_id = 0;              // touch id of the last point readRaw() gave
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  MSTouchZero _zero;            // a new zero point once the screen is lit
+#endif
 #endif
 public:
 #ifdef MS_TOUCH_ON_BOARD_I2C
@@ -74,6 +80,10 @@ public:
   bool fingerDown() const { return _qlast.down; }
   void setFix(const float* m) { _fix_on = false; if (m) { memcpy(_fix, m, sizeof(_fix)); _fix_on = true; } }   // x = m0*rx + m1*ry + m2, y = m3*rx + m4*ry + m5
   bool fixOn() const { return _fix_on; }
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  const MSTouchZero& zero() const { return _zero; }
+  void setZero(bool on);                 // console "tzero 0|1", to compare on a radio
+#endif
 #endif
   struct Ev { int16_t x, y; uint8_t down; };
   struct Stats { uint32_t samples, events, dropped, coalesced, max_queued, max_gap_ms, period_ms; };

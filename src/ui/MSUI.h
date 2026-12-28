@@ -35,6 +35,7 @@ namespace MSUI {
   void taptest_fix(const char* arg);
   void reach_console(const char* arg);
   void touchWake(int on);
+  void touchZero(int on);
 #endif
   MSDisplay* display();
   MSImu* imu();

@@ -1,3 +1,4 @@
+Heltec V4-R8: touch should land closer to your finger. The touch chip now sets its zero point again once the screen is lit, by itself.
 Heltec V4-R8: held sideways, backspace answers where you press it.
 Heltec V4-R8: the double tick in Chats is easier to press, and is there only while something is unread.
 Heltec V4-R8: four more crosses in the touch test (Settings > Advanced).

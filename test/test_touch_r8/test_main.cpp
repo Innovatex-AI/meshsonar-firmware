@@ -12,7 +12,7 @@
 // what the edge correction (MSTouchEdge.h) makes of a place the controller reports, in the base frame
 static int bx(int rx, int ry) { float x, y; MSTouchEdge::fix(rx, ry, x, y); return (int)lroundf(319.0f - y); }
 static int by(int rx, int ry) { float x, y; MSTouchEdge::fix(rx, ry, x, y); return (int)lroundf(x); }
-void setUp() {}
+void setUp() { Wire = TwoWire(); }
 void tearDown() {}
 
 static void press_at(Rig& r, int rot, int ux, int uy, bool wander) {
@@ -188,6 +188,52 @@ void test_a_correction_is_only_there_while_it_is_tried() {
   r.t.setFix(nullptr); r.at(100, 200); TEST_ASSERT_EQUAL_INT(bx(100, 200), r.x); TEST_ASSERT_EQUAL_INT(by(100, 200), r.y);
 }
 
+// MSTouchZero.h: the controller took its zero while the panel was dark; it is asked for a new one once the screen is lit
+static void quiet(Rig& r, int ms) { for (int t = 0; t < ms; t += r.period) r.none(); }
+void test_a_new_zero_is_taken_when_nobody_touches() {
+  Rig r(Wire, 20);
+  Wire.off[4] = -60;
+  quiet(r, 1400); TEST_ASSERT_EQUAL_INT(0, Wire.opened); TEST_ASSERT_EQUAL_INT(0, Wire.zeroed);
+  quiet(r, 600);
+  TEST_ASSERT_TRUE(r.t.zero().done()); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed); TEST_ASSERT_FALSE(Wire.open);
+  TEST_ASSERT_EQUAL_INT(60, r.t.zero().seen().before); TEST_ASSERT_FALSE(r.t.zero().seen().shifted);
+  TEST_ASSERT_EQUAL_UINT8(16, r.t.zero().seen().id[3]);
+  r.at(150, 20); TEST_ASSERT_EQUAL_INT(bx(150, 20), r.x); TEST_ASSERT_EQUAL_INT(by(150, 20), r.y);   // small: the correction stays
+  r.lift(); quiet(r, 5000); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);                                  // once, not again and again
+  r.t.reset(false); quiet(r, 2200); TEST_ASSERT_EQUAL_INT(2, Wire.zeroed);                          // each start of the controller has its own
+}
+void test_a_zero_that_was_far_off_takes_the_correction_with_it() {
+  Rig r(Wire, 20);
+  Wire.off[7] = 130;
+  r.at(150, 20); TEST_ASSERT_EQUAL_INT(by(150, 20), r.y); r.lift();
+  quiet(r, 2200);
+  TEST_ASSERT_EQUAL_INT(130, r.t.zero().seen().before); TEST_ASSERT_TRUE(r.t.zero().plain());
+  r.at(150, 20); TEST_ASSERT_EQUAL_INT(299, r.x); TEST_ASSERT_EQUAL_INT(150, r.y); r.lift();
+  r.t.reset(false); TEST_ASSERT_FALSE(r.t.zero().plain());                                          // dark again until the next one
+}
+void test_the_new_zero_waits_for_the_finger() {
+  Rig r(Wire, 20);
+  for (int i = 0; i < 6; i++) { for (int k = 0; k < 6; k++) { r.at(100, 200); TEST_ASSERT_TRUE(r.down); } quiet(r, 700); }   // typing: every tap arrives
+  TEST_ASSERT_EQUAL_INT(0, Wire.opened + Wire.zeroed);
+  quiet(r, 1500); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);
+}
+void test_a_controller_that_does_not_know_the_message_works_on() {
+  Rig r(Wire, 20); Wire.deaf = true;
+  quiet(r, 2500); TEST_ASSERT_TRUE(r.t.zero().done()); TEST_ASSERT_EQUAL_INT(-1, r.t.zero().seen().before);
+  r.at(150, 20); TEST_ASSERT_TRUE(r.down); TEST_ASSERT_EQUAL_INT(bx(150, 20), r.x);
+}
+void test_a_controller_that_stays_open_is_given_up() {
+  Rig r(Wire, 20); Wire.never_closes = true;
+  quiet(r, 2500); TEST_ASSERT_TRUE(r.t.zero().lost()); TEST_ASSERT_FALSE(r.t.zero().plain());
+  Wire.open = false; Wire.never_closes = false; r.t.reset(false);                                   // the reset the caller does
+  TEST_ASSERT_FALSE(r.t.zero().lost()); quiet(r, 3000); TEST_ASSERT_EQUAL_INT(1, Wire.opened);       // and not tried again
+  r.at(150, 20); TEST_ASSERT_TRUE(r.down);
+}
+void test_the_new_zero_can_be_switched_off() {
+  Rig r(Wire, 20); r.t.setZero(false); quiet(r, 4000); TEST_ASSERT_EQUAL_INT(0, Wire.opened + Wire.zeroed);
+  r.t.setZero(true); quiet(r, 2200); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);
+}
+
 void test_rate() {
   TEST_ASSERT_TRUE(file("src/ui/MSUI.cpp").find("#ifdef MS_TOUCH_ON_BOARD_I2C\n  TOUCH.startTask(20);") != std::string::npos);
 }
@@ -206,6 +252,12 @@ int main() {
   RUN_TEST(test_each_press_starts_new);
   RUN_TEST(test_the_last_press_is_kept_as_the_panel_sent_it);
   RUN_TEST(test_a_correction_is_only_there_while_it_is_tried);
+  RUN_TEST(test_a_new_zero_is_taken_when_nobody_touches);
+  RUN_TEST(test_a_zero_that_was_far_off_takes_the_correction_with_it);
+  RUN_TEST(test_the_new_zero_waits_for_the_finger);
+  RUN_TEST(test_a_controller_that_does_not_know_the_message_works_on);
+  RUN_TEST(test_a_controller_that_stays_open_is_given_up);
+  RUN_TEST(test_the_new_zero_can_be_switched_off);
   RUN_TEST(test_rate);
   return UNITY_END();
 }

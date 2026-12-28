@@ -138,6 +138,8 @@ static void run(char* cmd) {
     MSUI::reach_console(arg);
   } else if (strcmp(cmd, "twake") == 0) {   // twake [0|1]: start the touch controller anew after the screen slept
     MSUI::touchWake(arg ? atoi(arg) : -1);
+  } else if (strcmp(cmd, "tzero") == 0) {   // tzero [0|1]: take the zero point again once the screen is lit (MSTouchZero.h)
+    MSUI::touchZero(arg ? atoi(arg) : -1);
 #endif
 #ifdef MS_HW_CHECK
   } else if (strcmp(cmd, "hwcheck") == 0) {   // hwcheck [open]: what every part of the radio answers

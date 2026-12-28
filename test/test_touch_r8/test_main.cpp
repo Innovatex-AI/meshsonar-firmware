@@ -229,6 +229,28 @@ void test_a_controller_that_stays_open_is_given_up() {
   TEST_ASSERT_FALSE(r.t.zero().lost()); quiet(r, 3000); TEST_ASSERT_EQUAL_INT(1, Wire.opened);       // and not tried again
   r.at(150, 20); TEST_ASSERT_TRUE(r.down);
 }
+void test_a_finger_that_lands_meanwhile_makes_it_start_over() {
+  Rig r(Wire, 20);
+  while (!Wire.opened) r.none();
+  Wire.off[3] = 90; r.step(); r.step(); r.step(); Wire.off[3] = 180;      // a finger growing, seen as sensors only
+  for (int i = 0; i < 12; i++) r.at(100, 200);                            // and now as a touch
+  TEST_ASSERT_EQUAL_INT(0, Wire.zeroed); TEST_ASSERT_FALSE(Wire.open); TEST_ASSERT_TRUE(r.down);
+  TEST_ASSERT_FALSE(r.t.zero().done());
+  Wire.off[3] = 0; r.lift(); quiet(r, 2200);
+  TEST_ASSERT_EQUAL_INT(1, Wire.zeroed); TEST_ASSERT_FALSE(r.t.zero().seen().shifted);
+}
+void test_every_wake_decides_anew() {   // screen sleep and wake: the controller starts in the dark again
+  Rig r(Wire, 20);
+  int want[4] = { 140, 12, 180, 0 };
+  for (int far : want) {
+    r.t.reset(false); Wire.off[9] = -far; quiet(r, 2300);
+    TEST_ASSERT_EQUAL_INT(far, r.t.zero().seen().before); TEST_ASSERT_EQUAL(far > 100, r.t.zero().plain());
+    r.at(150, 20); TEST_ASSERT_EQUAL_INT(far > 100 ? 150 : by(150, 20), r.y); r.lift();   // never both, never neither
+  }
+  // woken by a finger that stays: nothing until it is gone
+  r.t.reset(false); int z = Wire.zeroed; for (int i = 0; i < 200; i++) r.at(60, 150);
+  TEST_ASSERT_EQUAL_INT(z, Wire.zeroed); r.lift(); quiet(r, 2300); TEST_ASSERT_EQUAL_INT(z + 1, Wire.zeroed);
+}
 void test_the_new_zero_can_be_switched_off() {
   Rig r(Wire, 20); r.t.setZero(false); quiet(r, 4000); TEST_ASSERT_EQUAL_INT(0, Wire.opened + Wire.zeroed);
   r.t.setZero(true); quiet(r, 2200); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);
@@ -257,6 +279,8 @@ int main() {
   RUN_TEST(test_the_new_zero_waits_for_the_finger);
   RUN_TEST(test_a_controller_that_does_not_know_the_message_works_on);
   RUN_TEST(test_a_controller_that_stays_open_is_given_up);
+  RUN_TEST(test_a_finger_that_lands_meanwhile_makes_it_start_over);
+  RUN_TEST(test_every_wake_decides_anew);
   RUN_TEST(test_the_new_zero_can_be_switched_off);
   RUN_TEST(test_rate);
   return UNITY_END();

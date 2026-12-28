@@ -50,6 +50,9 @@ older version folders stay. A stable release also becomes a board's beta build w
 Then commit in the website repo (meshcore-insights, see its `docs/firmware-hosting.md`), merge to main and deploy with
 `meshsonar-infra/docs/deploy-runbook.md`.
 
+The release is finished when the rows marked "firmware" in `meshsonar-infra/docs/keep-current.md` are right: guide, public pages,
+What's new, firmware pages with their screen pictures, Discord and README. This goes for beta and test builds too.
+
 Published (https://meshsonar.com/firmware/):
 
 | Board | Env | Page | Feeds |

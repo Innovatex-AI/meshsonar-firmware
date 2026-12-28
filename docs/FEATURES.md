@@ -641,10 +641,10 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
   2.4.25: the correction at the panel's top holds up to 188 across instead of fading from 160. That strip lies under backspace of
   the sideways keyboard and had no cross in the test; its size comes from a tester's report, not from a measurement. Four crosses cover it now.
   Held sideways, the top 8 px of Enter count for backspace above it (`MSKeySnap::DEL_MORE`, off with `reach 0`).
-  2.4.25: the controller takes its zero point again once the screen is lit and nobody has touched it for 1.5 s, after every start and
-  wake (`src/board/MSTouchZero.h`). Its reset line is the display's, so it stored the first zero while the panel was dark, and its
-  program stops correcting itself while one sensor is off by more than 100. Off that far, the edge correction is left out. Worked
-  out from the controller's own program, not yet seen on a real radio. Console: `tzero` shows how far it was off, `tzero 0|1` turns it off and on.
+  2.4.25 also took a new zero point after the screen was lit. A real V4-R8 showed the old one was right (12 off, 100 would matter), so
+  2.4.26 dropped it. The same photo gave panel type 12.10 with settings version 3; versions 4 and 5 exist. In 2.4.26 the touch test reads the
+  controller's settings and its 12 sensors while a cross is held (`src/board/MSTouchSense.h`, read only, only during the test) and shows
+  them as two square codes, one after the other. `tools/touchcode.py PHOTO PHOTO` reads them.
 - A touch in the gap between keys or in the edge padding **snaps to the nearest key**; lifting more than 14 px away from
   every key types nothing (the way to cancel a press).
 - **Landscape rows are 41 px** (were 32): the top bar is one 28 px row (close, recipient, quick messages, Send) and the text

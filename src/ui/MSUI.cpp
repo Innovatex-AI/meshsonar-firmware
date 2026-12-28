@@ -490,8 +490,8 @@ static void saver_hide() {
 }
 
 #ifdef MS_TOUCH_SHARES_LCD_RESET
-// V4-R8: after the screen slept, touches can land further from the finger than before (seen by others on this kit: its
-// touch controller took its zero while the panel was dark). The controller starts anew with each wake, and only with no
+// V4-R8: after the screen slept, touches can land further from the finger than before (seen by others on this kit). The
+// controller starts anew with each wake, and only with no
 // finger on the glass: a finger there would become part of the new zero. A touch that wakes the screen therefore lights
 // it when it lifts; held longer than HELD_MS the screen lights at once and the new start follows the lift.
 static const uint32_t HELD_MS = 600;
@@ -511,26 +511,10 @@ static void screen_on() {
   if (!wake_fresh) { D->turnOn(); return; }
   if (TOUCH.fingerDown()) { D->turnOn(); fresh_due = true; } else touch_fresh();
 }
-// The controller's zero point is taken again by itself once the screen is lit (MSTouchZero.h); here it is only reported.
-static void zero_watch() {
-  static bool told = false;
-  const MSTouchZero& z = TOUCH.zero();
-  if (z.lost()) {
-    Serial.println("TOUCH no normal reports after the new zero: resetting the touch controller");
-    touch_fresh();
-    TOUCH.setZero(false);
-    return;
-  }
-  if (!z.done()) { told = false; return; }
-  if (told) return;
-  told = true;
-  const MSTouchZero::Seen& s = z.seen();
-  if (s.asked) Serial.printf("TOUCH new zero point: furthest sensor was off by %d%s\n", s.before, s.shifted ? ", correction left out" : "");
-}
-void touchZero(int on) {
-  if (on >= 0) TOUCH.setZero(on);
-  const MSTouchZero& z = TOUCH.zero(); const MSTouchZero::Seen& s = z.seen();
-  Serial.printf("OK tzero %d done=%d asked=%d before=%d shifted=%d chip=%u.%u %u.%u\n", z.enabled(), z.done(), s.asked, s.before, s.shifted, s.id[0], s.id[1], s.id[2], s.id[3]);
+static void sense_watch() {   // the touch test read the controller's memory and it did not go back to touch reports
+  if (!TOUCH.sense().lost()) return;
+  Serial.println("TOUCH no touch reports after the test read the sensors: resetting the touch controller");
+  touch_fresh();
 }
 void touchWake(int on) { if (on >= 0) wake_fresh = on ? 1 : 0; Serial.printf("OK twake %u\n", wake_fresh); }
 #else
@@ -3116,7 +3100,7 @@ void loop() {
 #endif
   touch_watch();
 #ifdef MS_TOUCH_SHARES_LCD_RESET
-  if (!screen_off) zero_watch();
+  if (!screen_off) sense_watch();
 #endif
   MS_PROF("kbd", MSKbd::poll(now));
 #ifdef MS_KEY_NAV

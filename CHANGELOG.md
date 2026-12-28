@@ -1,10 +1,12 @@
 # Changelog
 
-## 2.4.25: V4-R8, the touch test finds the best way for your panel
-- Heltec V4-R8: the touch test (Settings > Advanced > Touch test) now has two rounds. In the second one the touch chip gets a setup
-  command that MeshSonar never sent before. The radio keeps the way that lands closest to your finger, also after the screen slept.
+## 2.4.25: V4-R8, backspace and the double tick answer where you press
+- Heltec V4-R8: held sideways, backspace only answered when pressed almost a row too high. The touch correction of 2.4.24 left out a
+  strip of the panel. That strip lies under backspace when the radio is held sideways, and near the double tick when it is held upright. Sideways, the top edge of
+  the Enter key also counts for backspace.
 - Heltec V4-R8: the double tick in Chats (mark all read) takes the whole upper right corner, and is there only while something is unread.
-- Not run on a real V4-R8 yet. A photo of the last page of the touch test helps us set every V4-R8 right from the start.
+- Heltec V4-R8: the touch test (Settings > Advanced > Touch test) has four more crosses, in the strips it did not cover.
+- Not run on a real V4-R8 yet.
 - Nothing changes for the Heltec V4, the LilyGo T-Deck and the ThinkNode M9.
 
 ## 2.4.24: V4-R8, touch lands on the button you meant

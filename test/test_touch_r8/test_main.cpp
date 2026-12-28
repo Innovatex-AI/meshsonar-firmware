@@ -109,6 +109,16 @@ void test_the_measured_presses_land_closer() {
   TEST_ASSERT_TRUE_MESSAGE(hit_was <= 68 && hit >= 86, "a 44 pixel button: 68 of 90 presses before, 86 now");
 }
 
+// 2.4.25: backspace of the sideways keyboard is 41 pixels deep around 172 across the panel, 24 from its end. The tester had to
+// press it almost a row higher with 2.4.24, so the panel's shift (25 to 30) holds there. The crosses never covered it.
+void test_backspace_sideways_answers_where_it_is_pressed() {
+  Rig r(Wire, 20);
+  for (int shift : { 19, 22, 25, 28 })   // 19: only what lies between the crosses; 28: the shift holds in full
+    for (int ry : { 30, 35, 40, 45 }) {
+      r.at(172 + shift, ry); TEST_ASSERT_INT_WITHIN(12, 172, r.y); r.lift();
+    }
+}
+
 #include "../../src/ui/MSTapReach.h"
 void test_a_press_beside_a_button_counts_for_the_nearest() {
   using namespace MSTapReach;
@@ -182,71 +192,13 @@ void test_rate() {
   TEST_ASSERT_TRUE(file("src/ui/MSUI.cpp").find("#ifdef MS_TOUCH_ON_BOARD_I2C\n  TOUCH.startTask(20);") != std::string::npos);
 }
 
-// A controller that knows its setup write (0x5A to 0x5A) and Heltec's maintenance mode, as it is kept in Heltec's library
-struct Chip { int setups; bool direct; int stored; uint8_t cfg[204]; bool broken; };
-static Chip chip;
-static void chip_heard(const uint8_t* d, int n) {
-  if (n == 2 && d[0] == 0x5A && d[1] == 0x5A) { chip.setups++; return; }
-  if (n <= 2) return;                                             // a register to read from
-  static const uint8_t ENTER[] = { 0x42, 0xBD, 0x28, 0x35, 0xC1, 0x00, 0x35, 0xAE }, LEAVE[] = { 0x00, 0x03, 0x05 };
-  if (n == 8 && !memcmp(d, ENTER, 8)) chip.direct = true;
-  else if (n == 3 && !memcmp(d, LEAVE, 3)) chip.direct = false;
-  else chip.stored++;                                             // anything else would change the controller
-}
-static bool chip_answer(const uint8_t* reg, int regn, uint8_t* out, int n) {
-  if (regn != 2 || !chip.direct) return false;
-  int a = reg[0] << 8 | reg[1]; memset(out, 0, n);
-  if (a == 1) { out[0] = 0x5C; out[2] = 1; }
-  if (a == 0x8000) { const uint8_t h[12] = { 0x08, 0x80, 0x36, 0x35, 0x24, 0x02, 0, 0, 0x4B, 0x4E, 0x4C, 0x54 }; memcpy(out, h, n); }
-  if (a >= 0x9E00 && a + n <= 0x9E00 + 204) memcpy(out, chip.cfg + (a - 0x9E00), n);
-  if (chip.broken) out[0] ^= 1;
-  return true;
-}
-static void chip_on() {
-  chip = {}; chip.cfg[106] = 0x5C;
-  uint32_t id = 5u << 9 | 0x12; memcpy(chip.cfg, &id, 3); chip.cfg[3] = 5 << 2;
-  uint16_t s = 0; for (int i = 0; i < 202; i += 2) s += chip.cfg[i] | chip.cfg[i + 1] << 8;
-  s = -s; memcpy(chip.cfg + 202, &s, 2);
-  Wire.heard = chip_heard; Wire.answer = chip_answer;
-}
-static void chip_off() { Wire.heard = nullptr; Wire.answer = nullptr; }
-
-void test_the_setup_write_goes_out_after_every_reset() {
-  chip_on(); Rig r(Wire, 20);
-  r.t.reset(false); r.at(100, 200); r.lift();
-  TEST_ASSERT_EQUAL_INT(0, chip.setups);                          // not asked for: nothing is written, ever
-  TEST_ASSERT_FALSE(r.t.setupOk());
-  r.t.setMode(MSTouch::SETUP, false);
-  for (int i = 1; i < 5; i++) { r.t.reset(false); TEST_ASSERT_EQUAL_INT(i, chip.setups); TEST_ASSERT_TRUE(r.t.setupOk()); }
-  r.t.setMode(0, false); r.t.reset(false);
-  TEST_ASSERT_EQUAL_INT(4, chip.setups); TEST_ASSERT_FALSE(r.t.setupOk()); TEST_ASSERT_EQUAL_INT(0, chip.stored);
-  chip_off();
-}
-
-void test_plain_means_the_panels_own_pixels() {
-  Rig r(Wire, 20); r.t.setMode(MSTouch::PLAIN, false);
-  for (int rx = 0; rx < 240; rx += 17) for (int ry = 0; ry < 320; ry += 13) { r.at(rx, ry); TEST_ASSERT_EQUAL_INT(319 - ry, r.x); TEST_ASSERT_EQUAL_INT(rx, r.y); r.lift(); }
-  r.t.setMode(0, false); r.at(100, 30); TEST_ASSERT_EQUAL_INT(bx(100, 30), r.x);
-}
-
-void test_the_chips_version_is_only_read() {
-  chip_on(); Rig r(Wire, 20);
-  MSTouch::Chip c = r.t.readChip();
-  TEST_ASSERT_TRUE(c.ok); TEST_ASSERT_EQUAL_HEX16(0x0224, c.boot); TEST_ASSERT_EQUAL_INT(5, c.cfg);
-  TEST_ASSERT_EQUAL_HEX16(5, c.vendor); TEST_ASSERT_EQUAL_HEX16(0x12, c.project);
-  TEST_ASSERT_FALSE(chip.direct); TEST_ASSERT_EQUAL_INT(0, chip.stored);   // back to normal, nothing stored
-  TEST_ASSERT_TRUE(r.at(100, 200)); r.lift();
-  chip.broken = true; c = r.t.readChip();
-  TEST_ASSERT_FALSE(c.ok); TEST_ASSERT_FALSE(chip.direct); TEST_ASSERT_EQUAL_INT(0, chip.stored);
-  chip_off();
-}
-
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_corners_edges_rows_every_rotation);
   RUN_TEST(test_every_row_and_column_answers);
   RUN_TEST(test_the_middle_of_the_screen_moves_little);
   RUN_TEST(test_the_measured_presses_land_closer);
+  RUN_TEST(test_backspace_sideways_answers_where_it_is_pressed);
   RUN_TEST(test_a_press_beside_a_button_counts_for_the_nearest);
   RUN_TEST(test_a_drag_follows_the_finger);
   RUN_TEST(test_a_flick_is_not_held_back);
@@ -254,9 +206,6 @@ int main() {
   RUN_TEST(test_each_press_starts_new);
   RUN_TEST(test_the_last_press_is_kept_as_the_panel_sent_it);
   RUN_TEST(test_a_correction_is_only_there_while_it_is_tried);
-  RUN_TEST(test_the_setup_write_goes_out_after_every_reset);
-  RUN_TEST(test_plain_means_the_panels_own_pixels);
-  RUN_TEST(test_the_chips_version_is_only_read);
   RUN_TEST(test_rate);
   return UNITY_END();
 }

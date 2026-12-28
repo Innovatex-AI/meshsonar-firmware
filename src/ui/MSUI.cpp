@@ -2124,6 +2124,13 @@ static int kb_key_at(int x, int y) {
   };
   int id = MSKeySnap::snap_key((int)bm->btn_cnt, rect_of, x, y, KB_SNAP_MAX);
 #ifdef MS_TOUCH_SHARES_LCD_RESET
+  // V4-R8 held sideways: the panel reads backspace too low (MSTouchEdge.h), so the top of Enter below it still counts for it
+  if (id > 0 && !portrait() && reach_mode && strcmp(lv_buttonmatrix_get_button_text(k_kb, id), LV_SYMBOL_NEW_LINE) == 0) {
+    MSKeySnap::Rect e, b;
+    for (int i = 0; i < id; i++)
+      if (strcmp(lv_buttonmatrix_get_button_text(k_kb, i), LV_SYMBOL_BACKSPACE) == 0 && rect_of(i, b) && rect_of(id, e) &&
+          b.y2 < e.y1 && y < e.y1 + MSKeySnap::DEL_MORE && x >= b.x1) return i;
+  }
   // V4-R8: between two letters of a message, the one the word goes on with (MSKeySnap.h). Off with Word suggestions.
   auto letter = [&](int i) { const char* t = lv_buttonmatrix_get_button_text(k_kb, i); return t && t[0] && !t[1] && MSPredict::digitOf(t[0]) ? (t[0] | 32) - 'a' : -1; };
   if (id >= 0 && reach_mode && k_mode == 0 && word_row_on && letter(id) >= 0) {

@@ -1,3 +1,3 @@
-Heltec V4-R8: the touch test has a second round with a new touch chip setup, and the radio keeps the better one.
+Heltec V4-R8: held sideways, backspace answers where you press it.
 Heltec V4-R8: the double tick in Chats is easier to press, and is there only while something is unread.
-Please run Settings > Advanced > Touch test once and send us a photo of the last page.
+Heltec V4-R8: four more crosses in the touch test (Settings > Advanced).

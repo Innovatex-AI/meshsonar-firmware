@@ -38,83 +38,9 @@ void MSTouch::reset(bool pulse) {
   _anchor_reads = _anchor_hits = 0;
 #ifdef MS_TOUCH_ON_BOARD_I2C
   _hold.end();
-  setup();
 #endif
   if (_mx) xSemaphoreGive(_mx);
 }
-
-#ifdef MS_TOUCH_ON_BOARD_I2C
-// The one setup write public drivers for this chip family send (LovyanGFX Touch_CHSC6540, M5Stack's M5Tough: 0x5A to
-// 0x5A). It is kept in the chip's memory only, so it goes out again after every reset.
-void MSTouch::setup() {
-  _setup_ok = false;
-  if (!_ok || !(_mode & SETUP)) return;
-  for (int i = 0; i < 3 && !_setup_ok; i++) {
-    if (i) delay(5);
-    _wire->beginTransmission(_addr);
-    _wire->write((uint8_t)0x5A); _wire->write((uint8_t)0x5A);
-    _setup_ok = _wire->endTransmission() == 0;
-  }
-}
-
-void MSTouch::setMode(uint8_t m, bool save) {
-  _mode = m & (SETUP | PLAIN);
-  if (!save) return;
-  Preferences p;
-  if (!p.begin("msui", false)) return;
-  p.putUChar("tmode", _mode);
-  p.end();
-}
-
-bool MSTouch::wr16(uint16_t reg, const uint8_t* d, int n) {
-  _wire->beginTransmission(_addr);
-  _wire->write((uint8_t)(reg >> 8)); _wire->write((uint8_t)reg);
-  for (int i = 0; i < n; i++) _wire->write(d[i]);
-  return _wire->endTransmission() == 0;
-}
-bool MSTouch::rd16(uint16_t reg, uint8_t* d, int n) {
-  _wire->beginTransmission(_addr);
-  _wire->write((uint8_t)(reg >> 8)); _wire->write((uint8_t)reg);
-  if (_wire->endTransmission(false) != 0 || _wire->requestFrom((int)_addr, n) != n) return false;
-  for (int i = 0; i < n; i++) d[i] = _wire->read();
-  return true;
-}
-
-// Which program and settings the controller runs, to tell whether Heltec's newer ones are on it. Its memory can be read
-// in its maintenance mode only; Heltec's own library goes in and out of that mode at every start to read the same.
-// Nothing is stored in the chip. The caller resets the controller afterwards, so it is back to normal in any case.
-MSTouch::Chip MSTouch::readChip() {
-  Chip c = {};
-  if (!_ok) return c;
-  if (_mx) xSemaphoreTake(_mx, portMAX_DELAY);
-  static const uint8_t ENTER[] = { 0x28, 0x35, 0xC1, 0x00, 0x35, 0xAE }, LEAVE = 0x05;
-  uint8_t m[3]; bool in = false;
-  for (int i = 0; i < 3 && !in; i++) {
-    if (!wr16(0x42BD, ENTER, sizeof(ENTER))) continue;
-    delay(30);
-    in = rd16(0x0001, m, 3) && m[0] == (_addr << 1) && m[2] == 0x01;
-  }
-  uint8_t h[12], g[204];
-  if (in && rd16(0x8000, h, 12) && h[0] == 0x08 && h[1] == 0x80 && h[2] == 0x36 && h[3] == 0x35) {
-    c.boot = h[4] | h[5] << 8;
-    bool all = true;
-    for (int o = 0; o < 204 && all; o += 32) all = rd16(0x9E00 + o, g + o, 204 - o < 32 ? 204 - o : 32);
-    uint16_t sum = 0;
-    for (int i = 0; all && i < 204; i += 2) sum += g[i] | g[i + 1] << 8;
-    if (all && sum == 0 && g[106] == (_addr << 1)) {
-      uint32_t id = (uint32_t)g[0] | (uint32_t)g[1] << 8 | (uint32_t)g[2] << 16 | (uint32_t)(g[3] & 3) << 24;
-      c.cfg = g[3] >> 2;
-      c.vendor = ((id >> 9) & 0x7F) | ((id >> 22) & 3) << 7;
-      c.project = (id & 0x1FF) | ((id >> 20) & 3) << 9;
-      c.ok = true;
-    }
-  }
-  wr16(0x0003, &LEAVE, 1);
-  delay(30);
-  if (_mx) xSemaphoreGive(_mx);
-  return c;
-}
-#endif
 
 static volatile uint32_t s_irq = 0;
 static void IRAM_ATTR touch_isr() { s_irq++; }
@@ -152,10 +78,6 @@ bool MSTouch::begin() {
   if (!_ok && n > 0) { _addr = found[0]; _ok = true; }   // own bus: whatever answers is the touch controller
 #endif
   loadCal();
-#ifdef MS_TOUCH_ON_BOARD_I2C
-  { Preferences p; if (p.begin("msui", true)) { _mode = p.getUChar("tmode", 0) & (SETUP | PLAIN); p.end(); } }
-  setup();
-#endif
   return _ok;
 }
 
@@ -256,7 +178,7 @@ void MSTouch::map(float rx, float ry, int& x, int& y) const {
   float sx = 319.0f - ry;
   float sy = rx;
 #ifdef MS_TOUCH_ON_BOARD_I2C
-  float ex = rx, ey = ry; if (!(_mode & PLAIN)) MSTouchEdge::fix(rx, ry, ex, ey);   // Kit V2: the panel's own error near the edges
+  float ex, ey; MSTouchEdge::fix(rx, ry, ex, ey);   // Kit V2: the panel's own error near the edges
   sx = 319.0f - ey; sy = ex;
   if (_fix_on) { sx = _fix[0] * rx + _fix[1] * ry + _fix[2]; sy = _fix[3] * rx + _fix[4] * ry + _fix[5]; }
 #endif

@@ -40,6 +40,7 @@ int snap_key(int n, RectOf rect_of, int x, int y, int max_d) {
 // letter i is here, 0 to 1. It decides only between neighbors: PULL limits it to about 8 of the 24 pixels from one letter
 // to the next, so a press within 4 pixels of a letter's middle always types that letter, also in names no word list has.
 static const int OFF = 9, PULL = 12;
+static const int DEL_MORE = 8;   // V4-R8 held sideways: this much of the Enter key's top counts for backspace above it (MSUI.cpp)
 template <typename RectOf, typename Like>
 int likely_key(int n, RectOf rect_of, Like like, int near, int x, int y) {
   Rect r;

@@ -188,72 +188,76 @@ void test_a_correction_is_only_there_while_it_is_tried() {
   r.t.setFix(nullptr); r.at(100, 200); TEST_ASSERT_EQUAL_INT(bx(100, 200), r.x); TEST_ASSERT_EQUAL_INT(by(100, 200), r.y);
 }
 
-// MSTouchZero.h: the controller took its zero while the panel was dark; it is asked for a new one once the screen is lit
-static void quiet(Rig& r, int ms) { for (int t = 0; t < ms; t += r.period) r.none(); }
-void test_a_new_zero_is_taken_when_nobody_touches() {
-  Rig r(Wire, 20);
-  Wire.off[4] = -60;
-  quiet(r, 1400); TEST_ASSERT_EQUAL_INT(0, Wire.opened); TEST_ASSERT_EQUAL_INT(0, Wire.zeroed);
-  quiet(r, 600);
-  TEST_ASSERT_TRUE(r.t.zero().done()); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed); TEST_ASSERT_FALSE(Wire.open);
-  TEST_ASSERT_EQUAL_INT(60, r.t.zero().seen().before); TEST_ASSERT_FALSE(r.t.zero().seen().shifted);
-  TEST_ASSERT_EQUAL_UINT8(16, r.t.zero().seen().id[3]);
-  r.at(150, 20); TEST_ASSERT_EQUAL_INT(bx(150, 20), r.x); TEST_ASSERT_EQUAL_INT(by(150, 20), r.y);   // small: the correction stays
-  r.lift(); quiet(r, 5000); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);                                  // once, not again and again
-  r.t.reset(false); quiet(r, 2200); TEST_ASSERT_EQUAL_INT(2, Wire.zeroed);                          // each start of the controller has its own
+// MSTouchSense.h: the touch test reads the controller's settings and what its sensors feel at a press
+static void idle(Rig& r, int ms) { for (int t = 0; t < ms; t += r.period) r.none(); }
+static void fill_settings() {
+  uint16_t sum = 0;
+  for (int i = 0; i < 202; i++) Wire.set[i] = (uint8_t)(i * 7 + 3);
+  Wire.set[0] = 12; Wire.set[1] = 10; Wire.set[2] = 14; Wire.set[3] = 12;
+  for (int i = 0; i < 202; i += 2) sum += Wire.set[i] | Wire.set[i + 1] << 8;
+  sum = -sum; Wire.set[202] = sum; Wire.set[203] = sum >> 8;
 }
-void test_a_zero_that_was_far_off_takes_the_correction_with_it() {
-  Rig r(Wire, 20);
-  Wire.off[7] = 130;
-  r.at(150, 20); TEST_ASSERT_EQUAL_INT(by(150, 20), r.y); r.lift();
-  quiet(r, 2200);
-  TEST_ASSERT_EQUAL_INT(130, r.t.zero().seen().before); TEST_ASSERT_TRUE(r.t.zero().plain());
-  r.at(150, 20); TEST_ASSERT_EQUAL_INT(299, r.x); TEST_ASSERT_EQUAL_INT(150, r.y); r.lift();
-  r.t.reset(false); TEST_ASSERT_FALSE(r.t.zero().plain());                                          // dark again until the next one
+void test_the_controller_is_left_alone_without_the_test() {
+  Rig r(Wire, 20); idle(r, 5000);
+  for (int k = 0; k < 20; k++) { for (int i = 0; i < 30; i++) r.at(100, 200); r.lift(); }
+  r.t.reset(false); idle(r, 5000); TEST_ASSERT_EQUAL_INT(0, Wire.opened);
 }
-void test_the_new_zero_waits_for_the_finger() {
-  Rig r(Wire, 20);
-  for (int i = 0; i < 6; i++) { for (int k = 0; k < 6; k++) { r.at(100, 200); TEST_ASSERT_TRUE(r.down); } quiet(r, 700); }   // typing: every tap arrives
-  TEST_ASSERT_EQUAL_INT(0, Wire.opened + Wire.zeroed);
-  quiet(r, 1500); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);
+void test_the_settings_are_read_whole() {
+  Rig r(Wire, 20); fill_settings();
+  r.t.senseAsk(1); idle(r, 300);
+  TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_TRUE(r.t.sense().ok()); TEST_ASSERT_FALSE(Wire.open);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(Wire.set, r.t.sense().bytes(), 204); TEST_ASSERT_EQUAL_UINT16(0x0224, r.t.sense().version());
+  Wire.set[100] ^= 1; r.t.senseAsk(1); idle(r, 300); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().ok());   // torn: not taken
 }
-void test_a_controller_that_does_not_know_the_message_works_on() {
-  Rig r(Wire, 20); Wire.deaf = true;
-  quiet(r, 2500); TEST_ASSERT_TRUE(r.t.zero().done()); TEST_ASSERT_EQUAL_INT(-1, r.t.zero().seen().before);
-  r.at(150, 20); TEST_ASSERT_TRUE(r.down); TEST_ASSERT_EQUAL_INT(bx(150, 20), r.x);
+void test_a_held_press_gives_the_sensors_and_stays_one_press() {
+  Rig r(Wire, 20); fill_settings(); r.t.senseAsk(1); idle(r, 300);
+  for (int i = 0; i < 12; i++) Wire.feel[i] = 100 * i - 300;
+  r.t.senseAsk(2); idle(r, 100); TEST_ASSERT_FALSE(r.t.sense().got());
+  int x = 0, y = 0;
+  for (int i = 0; i < 25; i++) {
+    r.at(100, 200); TEST_ASSERT_TRUE_MESSAGE(r.down, "never a lift while the finger is there");
+    if (i == 0) { x = r.x; y = r.y; } TEST_ASSERT_EQUAL_INT(x, r.x); TEST_ASSERT_EQUAL_INT(y, r.y);
+  }
+  TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(Wire.open);
+  const MSTouchSense::Press p = r.t.sense().last();
+  TEST_ASSERT_TRUE(p.ok); TEST_ASSERT_EQUAL_INT(100, p.rx); TEST_ASSERT_EQUAL_INT(200, p.ry);
+  for (int i = 0; i < 12; i++) TEST_ASSERT_EQUAL_INT(100 * i - 300, p.v[i]);
+  int n = Wire.opened; r.t.senseAsk(2);
+  for (int i = 0; i < 25; i++) r.at(100, 200);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(n, Wire.opened, "the same finger is not the next press");
+  r.lift(); for (int i = 0; i < 25; i++) r.at(30, 40);
+  TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_EQUAL_INT(30, r.t.sense().last().rx);
 }
-void test_a_controller_that_stays_open_is_given_up() {
-  Rig r(Wire, 20); Wire.never_closes = true;
-  quiet(r, 2500); TEST_ASSERT_TRUE(r.t.zero().lost()); TEST_ASSERT_FALSE(r.t.zero().plain());
-  Wire.open = false; Wire.never_closes = false; r.t.reset(false);                                   // the reset the caller does
-  TEST_ASSERT_FALSE(r.t.zero().lost()); quiet(r, 3000); TEST_ASSERT_EQUAL_INT(1, Wire.opened);       // and not tried again
+void test_a_press_that_ends_too_soon_does_not_count() {
+  Rig r(Wire, 20); fill_settings(); r.t.senseAsk(1); idle(r, 300); r.t.senseAsk(2); r.none(); r.none();
+  for (int i = 0; i < 3; i++) r.at(100, 200); r.lift(); idle(r, 400); TEST_ASSERT_FALSE(r.t.sense().got());   // a short tap: not even asked
+  for (int i = 0; i < 12; i++) Wire.feel[i] = 500;
+  int n = Wire.opened;
+  for (int i = 0; i < 30 && Wire.opened == n; i++) r.at(100, 200);
+  r.step(); r.step(); for (int16_t& v : Wire.feel) v = 0;       // lifted between the two looks
+  idle(r, 400); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().last().ok); TEST_ASSERT_FALSE(r.down);
+}
+void test_a_controller_that_cannot_be_opened_or_closed() {
+  { Rig r(Wire, 20); Wire.deaf = true; r.t.senseAsk(1); idle(r, 500); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().ok());
+    r.at(150, 20); TEST_ASSERT_TRUE(r.down); TEST_ASSERT_EQUAL_INT(bx(150, 20), r.x); }
+  Wire = TwoWire(); fill_settings();
+  Rig r(Wire, 20); Wire.never_closes = true; r.t.senseAsk(1); idle(r, 600); TEST_ASSERT_TRUE(r.t.sense().lost());
+  Wire.open = false; Wire.never_closes = false; r.t.reset(false); TEST_ASSERT_FALSE(r.t.sense().lost());                // the reset the caller does
   r.at(150, 20); TEST_ASSERT_TRUE(r.down);
 }
-void test_a_finger_that_lands_meanwhile_makes_it_start_over() {
-  Rig r(Wire, 20);
-  while (!Wire.opened) r.none();
-  Wire.off[3] = 90; r.step(); r.step(); r.step(); Wire.off[3] = 180;      // a finger growing, seen as sensors only
-  for (int i = 0; i < 12; i++) r.at(100, 200);                            // and now as a touch
-  TEST_ASSERT_EQUAL_INT(0, Wire.zeroed); TEST_ASSERT_FALSE(Wire.open); TEST_ASSERT_TRUE(r.down);
-  TEST_ASSERT_FALSE(r.t.zero().done());
-  Wire.off[3] = 0; r.lift(); quiet(r, 2200);
-  TEST_ASSERT_EQUAL_INT(1, Wire.zeroed); TEST_ASSERT_FALSE(r.t.zero().seen().shifted);
-}
-void test_every_wake_decides_anew() {   // screen sleep and wake: the controller starts in the dark again
-  Rig r(Wire, 20);
-  int want[4] = { 140, 12, 180, 0 };
-  for (int far : want) {
-    r.t.reset(false); Wire.off[9] = -far; quiet(r, 2300);
-    TEST_ASSERT_EQUAL_INT(far, r.t.zero().seen().before); TEST_ASSERT_EQUAL(far > 100, r.t.zero().plain());
-    r.at(150, 20); TEST_ASSERT_EQUAL_INT(far > 100 ? 150 : by(150, 20), r.y); r.lift();   // never both, never neither
-  }
-  // woken by a finger that stays: nothing until it is gone
-  r.t.reset(false); int z = Wire.zeroed; for (int i = 0; i < 200; i++) r.at(60, 150);
-  TEST_ASSERT_EQUAL_INT(z, Wire.zeroed); r.lift(); quiet(r, 2300); TEST_ASSERT_EQUAL_INT(z + 1, Wire.zeroed);
-}
-void test_the_new_zero_can_be_switched_off() {
-  Rig r(Wire, 20); r.t.setZero(false); quiet(r, 4000); TEST_ASSERT_EQUAL_INT(0, Wire.opened + Wire.zeroed);
-  r.t.setZero(true); quiet(r, 2200); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);
+void test_the_code_holds_every_number() {
+  fill_settings(); static MSTouchCode c; c.start(2, 4, 26, 3, 19, 0x0224, Wire.set);
+  MSTouchSense::Press p = {}; p.rx = 238; p.ry = 317; p.ok = true;
+  for (int i = 0; i < 12; i++) p.v[i] = i & 1 ? -400 * i : 700 * i;
+  for (int i = 0; i < 19; i++) c.press(239 - i, 319 - i, p);
+  c.finish();
+  TEST_ASSERT_EQUAL_INT(MSTouchCode::MAX, c.n); TEST_ASSERT_TRUE_MESSAGE(c.n <= 666, "97 squares hold 666 bytes");
+  TEST_ASSERT_EQUAL_UINT16(0, MSTouchCode::crc(c.b, c.n));
+  const uint8_t* b = c.b + MSTouchCode::HEAD + 2 * MSTouchCode::EACH; int at = 0;
+  auto get = [&](int k) { int v = 0; while (k--) { v = v << 1 | (b[at >> 3] >> (7 - (at & 7)) & 1); at++; } return v; };
+  TEST_ASSERT_EQUAL_INT(237, get(9)); TEST_ASSERT_EQUAL_INT(317, get(9)); TEST_ASSERT_EQUAL_INT(238, get(9)); TEST_ASSERT_EQUAL_INT(317, get(9));
+  TEST_ASSERT_EQUAL_INT(1, get(1)); get(3);
+  for (int i = 0; i < 12; i++) { int v = get(12); if (v > 2047) v -= 4096; TEST_ASSERT_EQUAL_INT(p.v[i] / 4, v); }
 }
 
 void test_rate() {
@@ -274,14 +278,12 @@ int main() {
   RUN_TEST(test_each_press_starts_new);
   RUN_TEST(test_the_last_press_is_kept_as_the_panel_sent_it);
   RUN_TEST(test_a_correction_is_only_there_while_it_is_tried);
-  RUN_TEST(test_a_new_zero_is_taken_when_nobody_touches);
-  RUN_TEST(test_a_zero_that_was_far_off_takes_the_correction_with_it);
-  RUN_TEST(test_the_new_zero_waits_for_the_finger);
-  RUN_TEST(test_a_controller_that_does_not_know_the_message_works_on);
-  RUN_TEST(test_a_controller_that_stays_open_is_given_up);
-  RUN_TEST(test_a_finger_that_lands_meanwhile_makes_it_start_over);
-  RUN_TEST(test_every_wake_decides_anew);
-  RUN_TEST(test_the_new_zero_can_be_switched_off);
+  RUN_TEST(test_the_controller_is_left_alone_without_the_test);
+  RUN_TEST(test_the_settings_are_read_whole);
+  RUN_TEST(test_a_held_press_gives_the_sensors_and_stays_one_press);
+  RUN_TEST(test_a_press_that_ends_too_soon_does_not_count);
+  RUN_TEST(test_a_controller_that_cannot_be_opened_or_closed);
+  RUN_TEST(test_the_code_holds_every_number);
   RUN_TEST(test_rate);
   return UNITY_END();
 }

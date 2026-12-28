@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.26: V4-R8, the touch test shows what the touch chip feels
+- Heltec V4-R8: in the touch test (Settings > Advanced > Touch test) you now hold each cross until the next one shows. The last page is a
+  square code with every press, what the 12 sensors of the touch chip felt, and the settings the chip runs with. One photo of it is
+  enough for us to work out why touches land beside the finger. There is nothing personal in it.
+- Heltec V4-R8: the new zero point of 2.4.25 is gone again. A real V4-R8 showed that the old one was right, so it changed nothing.
+- Nothing changes for the Heltec V4, the LilyGo T-Deck and the ThinkNode M9.
+
 ## 2.4.25: V4-R8, the touch chip finds its zero point again
 - Heltec V4-R8: the touch chip restarts together with the screen, so it stored its zero point (what its sensors give with no finger
   there) while the screen was still dark. A lit screen shifts the sensors, and one sensor that is off far enough stops the chip from

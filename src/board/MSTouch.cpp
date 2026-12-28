@@ -39,7 +39,7 @@ void MSTouch::reset(bool pulse) {
 #ifdef MS_TOUCH_ON_BOARD_I2C
   _hold.end();
 #ifdef MS_TOUCH_SHARES_LCD_RESET
-  _zero.restart(millis());
+  _sense.restart();
 #endif
 #endif
   if (_mx) xSemaphoreGive(_mx);
@@ -81,19 +81,14 @@ bool MSTouch::begin() {
   if (!_ok && n > 0) { _addr = found[0]; _ok = true; }   // own bus: whatever answers is the touch controller
 #endif
   loadCal();
-#ifdef MS_TOUCH_ON_BOARD_I2C
-#ifdef MS_TOUCH_SHARES_LCD_RESET
-  _zero.restart(millis());
-#endif
-#endif
   return _ok;
 }
 
 #ifdef MS_TOUCH_ON_BOARD_I2C
 #ifdef MS_TOUCH_SHARES_LCD_RESET
-void MSTouch::setZero(bool on) {
+void MSTouch::senseAsk(int what) {
   if (_mx) xSemaphoreTake(_mx, portMAX_DELAY);
-  _zero.enable(on, millis());
+  if (what == 1 && _ok) _sense.settings(); else if (what == 2 && _ok) _sense.press(); else _sense.off();
   if (_mx) xSemaphoreGive(_mx);
 }
 #endif
@@ -159,12 +154,6 @@ int MSTouch::readFrame(int pts[2][2], int ids[2]) {
 bool MSTouch::readRaw(int& nx, int& ny) {
   int pts[2][2], ids[2] = { 0, 0 };
   if (_anchor_reads < 60000) _anchor_reads++;
-#ifdef MS_TOUCH_ON_BOARD_I2C
-#ifdef MS_TOUCH_SHARES_LCD_RESET
-  // a stuck contact is what a wrong zero looks like when it is off even further: then there is no quiet to wait for
-  if (_ok && _zero.step(*_wire, _addr, millis(), _stuck ? 0 : _last_contact)) { _frame_bad = false; return false; }
-#endif
-#endif
   int n = readFrame(pts, ids);
   if (n <= 0) return false;
   uint32_t now = millis();
@@ -203,9 +192,6 @@ void MSTouch::map(float rx, float ry, int& x, int& y) const {
   float sy = rx;
 #ifdef MS_TOUCH_ON_BOARD_I2C
   float ex, ey; MSTouchEdge::fix(rx, ry, ex, ey);   // Kit V2: the panel's own error near the edges
-#ifdef MS_TOUCH_SHARES_LCD_RESET
-  if (_zero.plain()) { ex = rx; ey = ry; }          // that error was a wrong zero point, now taken again
-#endif
   sx = 319.0f - ey; sy = ex;
   if (_fix_on) { sx = _fix[0] * rx + _fix[1] * ry + _fix[2]; sy = _fix[3] * rx + _fix[4] * ry + _fix[5]; }
 #endif
@@ -234,6 +220,11 @@ static const uint16_t SENS_REPRESS[3] = { 80, 0, 0 };
 bool MSTouch::read(int& x, int& y) {
   int nx, ny;
   uint8_t s = _sens > 2 ? 1 : _sens;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  if (_ok && _sense.step(*_wire, _addr, millis(), _was_down ? _tap.reports : 0, _tap.lx, _tap.ly)) { x = _ox; y = _oy; return _was_down; }   // meanwhile the press stays as it is
+#endif
+#endif
   if (!readRaw(nx, ny)) {
     if (_frame_bad && _was_down && _bad_run < SENS_BRIDGE[s]) { _bad_run++; x = _ox; y = _oy; return true; }   // a torn report is not a lift
     // one empty report is not a lift either: the panel drops a report now and then mid-press, which LVGL took as a

@@ -1,0 +1,2 @@
+Heltec V4-R8: the touch test (Settings > Advanced) now ends with a square code. Hold each cross until the next one shows, then send us a photo of the code.
+Heltec V4-R8: the code holds only touch data. It shows us why touches land beside the finger.

@@ -251,7 +251,12 @@ void test_the_code_holds_every_number() {
   for (int i = 0; i < 12; i++) p.v[i] = i & 1 ? -400 * i : 700 * i;
   for (int i = 0; i < 19; i++) c.press(239 - i, 319 - i, p);
   c.finish();
-  TEST_ASSERT_EQUAL_INT(MSTouchCode::MAX, c.n); TEST_ASSERT_TRUE_MESSAGE(c.n <= 666, "97 squares hold 666 bytes");
+  TEST_ASSERT_EQUAL_INT(MSTouchCode::MAX, c.n); TEST_ASSERT_TRUE_MESSAGE(MSTouchCode::PART <= 331, "69 squares hold 331 bytes");
+  uint8_t one[MSTouchCode::PART], two[MSTouchCode::PART], whole[MSTouchCode::MAX];   // the two pages together are the whole code
+  const int n1 = c.part(0, one), n2 = c.part(1, two);
+  TEST_ASSERT_EQUAL_INT(MSTouchCode::MAX + 6, n1 + n2); TEST_ASSERT_EQUAL_HEX8(0x21, one[2]); TEST_ASSERT_EQUAL_HEX8(0x22, two[2]);
+  memcpy(whole, one + 3, n1 - 3); memcpy(whole + n1 - 3, two + 3, n2 - 3);
+  TEST_ASSERT_EQUAL_MEMORY(c.b, whole, c.n);
   TEST_ASSERT_EQUAL_UINT16(0, MSTouchCode::crc(c.b, c.n));
   const uint8_t* b = c.b + MSTouchCode::HEAD + 2 * MSTouchCode::EACH; int at = 0;
   auto get = [&](int k) { int v = 0; while (k--) { v = v << 1 | (b[at >> 3] >> (7 - (at & 7)) & 1); at++; } return v; };

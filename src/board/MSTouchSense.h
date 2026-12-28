@@ -110,7 +110,7 @@ private:
   }
 };
 
-// The touch test's result as bytes, for the square code on its last page. Nothing in it but touch data.
+// The touch test's result as bytes, for the two square codes on its last pages. Nothing in it but touch data.
 // "MT" 1, firmware x.y.z, rotation, number of presses, controller version (2, low first), settings (204), then 23 bytes a
 // press, high bit first: x 9, y 9 (where it landed on the turned screen), rx 9, ry 9 (the place the controller gave), read 1,
 // 3 empty, and the 12 sensors / 4 with sign, 12 bits each. Last a CRC-16 (CCITT, high first). tools/touchcode.py reads it.
@@ -136,4 +136,10 @@ struct MSTouchCode {
     return c;
   }
   void finish() { uint16_t c = crc(b, n); byte(c >> 8); byte(c & 255); }
+  static const int PART = 3 + (MAX + 1) / 2;   // shown as two square codes: "MT", 0x21 or 0x22, half of the bytes
+  int part(int page, uint8_t* out) const {
+    const int half = (n + 1) / 2, from = page ? half : 0, k = page ? n - half : half;
+    out[0] = 'M'; out[1] = 'T'; out[2] = 0x21 + page; memcpy(out + 3, b + from, k);
+    return k + 3;
+  }
 };

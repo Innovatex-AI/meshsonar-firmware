@@ -39,7 +39,7 @@ static void tt_close() {
 }
 static void tt_next(bool again = false);
 static void tt_result();
-static void tt_code();
+static void tt_codes();
 
 static void tt_take() {   // this cross is done
   tt_raw[tt_i] = TOUCH.lastTap();
@@ -53,7 +53,7 @@ static void tt_take() {   // this cross is done
   }
   tt_took = true; tt_i++;
   if (tt_i < TT_N) { if (tt_feel) TOUCH.senseAsk(2); tt_next(); }
-  else if (tt_feel) tt_code(); else tt_result();
+  else if (tt_feel) tt_codes(); else tt_result();
 }
 static void tt_look() {   // has the controller answered?
   if (tt_i >= TT_N || !TOUCH.sense().got()) return;
@@ -97,42 +97,45 @@ static void tt_open(lv_event_t*) {
   tt_timer = lv_timer_create([](lv_timer_t*) { tt_look(); }, 20, nullptr);
 }
 
-// the last page: one photo of it holds the whole test
-static void tt_code() {
+// The last two pages: a photo of each holds the whole test. Two, because one code of 97 squares is too fine for a photo that is a little out of focus.
+static MSTouchCode tt_mt;
+static void tt_code(int page) {
   lv_obj_clean(tt_ov); tt_h = tt_v = tt_txt = nullptr;
-  int a = 0, b = 0, c = 0; sscanf(MS_FW_VERSION, "%d.%d.%d", &a, &b, &c);
-  static MSTouchCode code; float sum = 0, most = 0;
-  code.start(a, b, c, rot, TT_N, TOUCH.sense().version(), TOUCH.sense().bytes());
-  for (int i = 0; i < TT_N; i++) {
-    int x, y; tt_target(i, x, y);
-    const float d = hypotf(tt_at[i][0] - x, tt_at[i][1] - y); sum += d; if (d > most) most = d;
-    code.press(tt_at[i][0], tt_at[i][1], tt_sense[i]);
-  }
-  code.finish();
-  const int QS = 194, QF = QS + 16;   // 97 squares of 2 pixels and a white edge
+  uint8_t part[MSTouchCode::PART]; const int n = tt_mt.part(page, part);
+  const int QS = 207, QF = QS + 18;   // 69 squares of 3 pixels and a white edge of 3 squares
   lv_obj_t* f = box(tt_ov, QF, QF, NONE, 4);
   lv_obj_set_style_bg_color(f, lv_color_white(), 0); lv_obj_set_style_bg_opa(f, LV_OPA_COVER, 0);
   lv_obj_t* q = lv_qrcode_create(f);
   lv_qrcode_set_size(q, QS); lv_qrcode_set_dark_color(q, lv_color_black()); lv_qrcode_set_light_color(q, lv_color_white());
-  const bool ok = lv_qrcode_update(q, code.b, code.n) == LV_RESULT_OK;
+  const bool ok = lv_qrcode_update(q, part, n) == LV_RESULT_OK;
   lv_obj_center(q);
-  Serial.printf("TTEST code %d bytes ok=%d chip=%u.%u version %u\n", code.n, ok, TOUCH.sense().bytes()[0], TOUCH.sense().bytes()[1], TOUCH.sense().bytes()[3] >> 2);
+  Serial.printf("TTEST code %d of 2, %d bytes ok=%d\n", page + 1, n, ok);
   if (!ok) { lv_obj_clean(tt_ov); tt_result(); return; }
   const bool tall = SH > DW;
-  lv_obj_set_pos(f, tall ? (DW - QF) / 2 : 8, tall ? 8 : (SH - QF) / 2);
+  lv_obj_set_pos(f, tall ? (DW - QF) / 2 : 4, tall ? 4 : (SH - QF) / 2);
   tt_txt = label(tt_ov, &ms_font_13, C_TEXT, "");
   lv_obj_set_style_text_align(tt_txt, LV_TEXT_ALIGN_CENTER, 0);
-  lv_label_set_text_fmt(tt_txt, tall ? "Send us a photo of this page\nOff by %d on average, %d at most" : "Send us a\nphoto of\nthis page\n\nOff by %d,\n%d at most", (int)lroundf(sum / TT_N), (int)lroundf(most));
-  lv_obj_t* s1 = button(tt_ov, 84, 34, C_SURF_HI, C_TEXT, "Presses", [](lv_event_t*) { lv_obj_clean(tt_ov); tt_h = tt_v = nullptr; tt_result(); }, nullptr);
-  lv_obj_t* s2 = button(tt_ov, 84, 34, C_SURF_HI, C_ACCENT, "Close", [](lv_event_t*) { tt_close(); }, nullptr);
+  lv_label_set_text_fmt(tt_txt, tall ? "Send us a photo of this page\n%d of 2" : "Send us a\nphoto of\nthis page\n\n%d of 2", page + 1);
+  lv_obj_t* s1 = page ? button(tt_ov, 80, 34, C_SURF_HI, C_TEXT, "Presses", [](lv_event_t*) { lv_obj_clean(tt_ov); tt_h = tt_v = nullptr; tt_result(); }, nullptr)
+                      : button(tt_ov, 80, 34, C_SURF_HI, C_TEXT, "Next", [](lv_event_t*) { tt_code(1); }, nullptr);
+  lv_obj_t* s2 = button(tt_ov, 80, 34, C_SURF_HI, C_ACCENT, "Close", [](lv_event_t*) { tt_close(); }, nullptr);
   if (tall) {
-    lv_obj_align(tt_txt, LV_ALIGN_TOP_MID, 0, QF + 14);
-    lv_obj_align(s1, LV_ALIGN_BOTTOM_MID, -47, -8); lv_obj_align(s2, LV_ALIGN_BOTTOM_MID, 47, -8);
+    lv_obj_align(tt_txt, LV_ALIGN_TOP_MID, 0, QF + 10);
+    lv_obj_align(s1, LV_ALIGN_BOTTOM_MID, -45, -8); lv_obj_align(s2, LV_ALIGN_BOTTOM_MID, 45, -8);
   } else {
-    const int mid = 8 + QF + (DW - 8 - QF) / 2 - DW / 2;   // the free strip beside the code
+    const int mid = 4 + QF + (DW - 4 - QF) / 2 - DW / 2;   // the free strip beside the code
     lv_obj_align(tt_txt, LV_ALIGN_TOP_MID, mid, 14);
     lv_obj_align(s1, LV_ALIGN_BOTTOM_MID, mid, -54); lv_obj_align(s2, LV_ALIGN_BOTTOM_MID, mid, -12);
   }
+}
+
+static void tt_codes() {
+  int a = 0, b = 0, c = 0; sscanf(MS_FW_VERSION, "%d.%d.%d", &a, &b, &c);
+  tt_mt.start(a, b, c, rot, TT_N, TOUCH.sense().version(), TOUCH.sense().bytes());
+  for (int i = 0; i < TT_N; i++) tt_mt.press(tt_at[i][0], tt_at[i][1], tt_sense[i]);
+  tt_mt.finish();
+  Serial.printf("TTEST chip=%u.%u version %u\n", TOUCH.sense().bytes()[0], TOUCH.sense().bytes()[1], TOUCH.sense().bytes()[3] >> 2);
+  tt_code(0);
 }
 
 static void tt_result() {

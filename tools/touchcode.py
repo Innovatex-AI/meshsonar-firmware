@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Reads the square code on the last page of the V4-R8's touch test (src/ui/MSTapTest.h, src/board/MSTouchSense.h).
+"""Reads the two square codes at the end of the V4-R8's touch test (src/ui/MSTapTest.h, src/board/MSTouchSense.h).
 
-touchcode.py PHOTO      prints the presses, the sensors and the touch controller's settings (needs: pip install zxing-cpp pillow)
-touchcode.py CODE.bin   the same from the bytes of the code; --json for a machine
+touchcode.py PHOTO [PHOTO]   prints the presses, the sensors and the touch controller's settings (needs: pip install zxing-cpp pillow)
+                             With one of the two pages it prints what that page holds. --json for a machine.
 """
 import json
 import sys
@@ -25,13 +25,28 @@ def target(i, rot):
     return (12, w // 2, w - 13)[k % 3], (9, 42, h // 2, h - 43, h - 10)[k // 3]
 
 
-def read(d):
-    if d[:3] != b"MT\x01" or crc(d):
-        raise ValueError("not a whole touch test code")
-    n, rot, settings = d[7], d[6], d[10:214]
+WHOLE, HALF = 653, 327
+
+
+def join(parts):
+    """The bytes of the test from its pages {1: bytes, 2: bytes}, and which of them are known."""
+    d, have = bytearray(WHOLE), bytearray(WHOLE)
+    for page, at in ((1, 0), (2, HALF)):
+        if page in parts:
+            d[at:at + len(parts[page])] = parts[page]
+            have[at:at + len(parts[page])] = b"\1" * len(parts[page])
+    if len(d) != WHOLE or all(have) and (d[:3] != b"MT\x01" or crc(d)):
+        raise ValueError("these two pages are not from the same touch test")
+    return bytes(d), have
+
+
+def read(d, have):
+    n, rot, settings = d[7] or 19, d[6] if have[0] else 3, d[10:214]   # page 2 alone: taken as upright
     out = {"firmware": "%d.%d.%d" % tuple(d[3:6]), "rotation": rot, "chip_version": "%04x" % (d[8] | d[9] << 8),
            "panel": "%d.%d" % (settings[0], settings[1]), "settings_version": settings[3] >> 2, "settings": settings.hex(), "presses": []}
     for i in range(n):
+        if not all(have[214 + 23 * i:237 + 23 * i]):
+            continue
         v = int.from_bytes(d[214 + 23 * i:237 + 23 * i], "big")
         take = lambda at, k: v >> (184 - at - k) & ((1 << k) - 1)
         s = [take(40 + 12 * k, 12) for k in range(12)]
@@ -41,17 +56,25 @@ def read(d):
 
 
 def main():
-    path = [a for a in sys.argv[1:] if a != "--json"][0]
-    data = open(path, "rb").read()
-    if data[:2] != b"MT":
-        import zxingcpp
-        from PIL import Image
+    import zxingcpp
+    from PIL import Image, ImageFilter
+    parts = {}
+    for path in [a for a in sys.argv[1:] if a != "--json"]:
         im = Image.open(path).convert("L")
-        found = [r.bytes for s in (1, 2, 3) for r in zxingcpp.read_barcodes(im.resize((im.width * s, im.height * s)))]
-        data = next((b for b in found if b[:2] == b"MT"), None)
-        if data is None:
-            sys.exit("no touch test code found in this picture")
-    r = read(bytes(data))
+        for s in (1, 2, 0.5, 0.7, 1.5, 3):
+            big = im.resize((int(im.width * s), int(im.height * s)))
+            found = [bytes(r.bytes) for v in (big, big.filter(ImageFilter.GaussianBlur(1))) for r in zxingcpp.read_barcodes(v)]
+            found = [b for b in found if b[:2] == b"MT" and b[2] in (0x21, 0x22)]
+            if found:
+                parts[found[0][2] & 3] = found[0][3:]
+                break
+        else:
+            print("no touch test code found in", path, file=sys.stderr)
+    if not parts:
+        sys.exit(1)
+    if len(parts) == 1:
+        print("only page %d of 2" % min(parts), file=sys.stderr)
+    r = read(*join(parts))
     if "--json" in sys.argv:
         print(json.dumps(r))
         return

@@ -7,6 +7,10 @@
 // 2.4.22 brought the tester from 20 pixels off on average to 8 to 13; this version adds the middle, the right side and
 // that corner. Chosen on four of the five runs that agree and tried on the fifth, each in turn: 11 pixels became 10. The
 // sixth run lay further right as a whole and gets 2 worse.
+// 2.4.25: the shift at the top holds up to 188 instead of fading from 160 on. All runs were made upright with crosses at 12,
+// 120 and 227 only, so between 120 and 227 the fading was a guess. Backspace of the sideways keyboard lies there (172), and
+// the tester had to press it "almost in to the next row up": if the shift holds there it lands 19 too low, half its height, and now 13.
+// So this strip is worked out from that report, not measured; the 120 measured presses change by 0.1 pixel on average.
 // What is left, 8 to 10 pixels, is different at every press, so no correction and no calibration can take it out. That
 // part is met where the press is used: a press just beside a button counts for the button (MSTapReach.h, MSUI.cpp).
 #pragma once
@@ -22,7 +26,7 @@ struct MSTouchEdge {
   // the controller's place (portrait pixels, x 0..239, y 0..319) in, the finger's place out
   static void fix(float rx, float ry, float& x, float& y) {
     static const float YR[] = { 0, 33, 53, 90, 280, 302, 319 }, YT[] = { 0, 12, 43, 87, 277, 309, 319 };
-    static const float XR[] = { 0, 160, 225, 239 }, XS[] = { 25, 25, 0, 0 };         // near the top: this much too far right
+    static const float XR[] = { 0, 188, 222, 239 }, XS[] = { 25, 25, 0, 0 };         // near the top: this much too far right
     static const float RR[] = { 60, 110, 185, 212, 239 }, RS[] = { 0, 8, 8, 15, 0 }; // lower down: too far left, most at the right side
     static const float CR[] = { 150, 205 }, CS[] = { 0, 10 }, CY[] = { 268, 290, 319 }, CW[] = { 0, 1, 0 };   // the lower right corner: too high
     static const float WR[] = { 0, 55, 110 }, WT[] = { 1, 1, 0 };                    // 1 near the top, 0 from 110 down

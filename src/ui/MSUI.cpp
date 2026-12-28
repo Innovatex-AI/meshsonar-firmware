@@ -511,6 +511,27 @@ static void screen_on() {
   if (!wake_fresh) { D->turnOn(); return; }
   if (TOUCH.fingerDown()) { D->turnOn(); fresh_due = true; } else touch_fresh();
 }
+// The controller's zero point is taken again by itself once the screen is lit (MSTouchZero.h); here it is only reported.
+static void zero_watch() {
+  static bool told = false;
+  const MSTouchZero& z = TOUCH.zero();
+  if (z.lost()) {
+    Serial.println("TOUCH no normal reports after the new zero: resetting the touch controller");
+    touch_fresh();
+    TOUCH.setZero(false);
+    return;
+  }
+  if (!z.done()) { told = false; return; }
+  if (told) return;
+  told = true;
+  const MSTouchZero::Seen& s = z.seen();
+  if (s.asked) Serial.printf("TOUCH new zero point: furthest sensor was off by %d%s\n", s.before, s.shifted ? ", correction left out" : "");
+}
+void touchZero(int on) {
+  if (on >= 0) TOUCH.setZero(on);
+  const MSTouchZero& z = TOUCH.zero(); const MSTouchZero::Seen& s = z.seen();
+  Serial.printf("OK tzero %d done=%d asked=%d before=%d shifted=%d chip=%u.%u %u.%u\n", z.enabled(), z.done(), s.asked, s.before, s.shifted, s.id[0], s.id[1], s.id[2], s.id[3]);
+}
 void touchWake(int on) { if (on >= 0) wake_fresh = on ? 1 : 0; Serial.printf("OK twake %u\n", wake_fresh); }
 #else
 static void screen_on() { D->turnOn(); }
@@ -2124,6 +2145,13 @@ static int kb_key_at(int x, int y) {
   };
   int id = MSKeySnap::snap_key((int)bm->btn_cnt, rect_of, x, y, KB_SNAP_MAX);
 #ifdef MS_TOUCH_SHARES_LCD_RESET
+  // V4-R8 held sideways: the panel reads backspace too low (MSTouchEdge.h), so the top of Enter below it still counts for it
+  if (id > 0 && !portrait() && reach_mode && strcmp(lv_buttonmatrix_get_button_text(k_kb, id), LV_SYMBOL_NEW_LINE) == 0) {
+    MSKeySnap::Rect e, b;
+    for (int i = 0; i < id; i++)
+      if (strcmp(lv_buttonmatrix_get_button_text(k_kb, i), LV_SYMBOL_BACKSPACE) == 0 && rect_of(i, b) && rect_of(id, e) &&
+          b.y2 < e.y1 && y < e.y1 + MSKeySnap::DEL_MORE && x >= b.x1) return i;
+  }
   // V4-R8: between two letters of a message, the one the word goes on with (MSKeySnap.h). Off with Word suggestions.
   auto letter = [&](int i) { const char* t = lv_buttonmatrix_get_button_text(k_kb, i); return t && t[0] && !t[1] && MSPredict::digitOf(t[0]) ? (t[0] | 32) - 'a' : -1; };
   if (id >= 0 && reach_mode && k_mode == 0 && word_row_on && letter(id) >= 0) {
@@ -3087,6 +3115,9 @@ void loop() {
   MS_PROF("button", button_poll(now));
 #endif
   touch_watch();
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  if (!screen_off) zero_watch();
+#endif
   MS_PROF("kbd", MSKbd::poll(now));
 #ifdef MS_KEY_NAV
   hold_key_loop();

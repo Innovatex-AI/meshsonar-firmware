@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.25: V4-R8, the touch chip finds its zero point again
+- Heltec V4-R8: the touch chip restarts together with the screen, so it stored its zero point (what its sensors give with no finger
+  there) while the screen was still dark. A lit screen shifts the sensors, and one sensor that is off far enough stops the chip from
+  ever correcting itself. The radio now asks the chip for a new zero point once the screen is lit and nobody has touched it for 1.5
+  seconds. It happens by itself, after every start and every wake. If the old zero was that far off, our own correction for the
+  edges is left out. This comes from reading and running the chip's own program; a real V4-R8 has yet to show how much it gains.
+- Heltec V4-R8: the touch test's result shows how far the zero point was off.
+- Heltec V4-R8: held sideways, backspace only answered when pressed almost a row too high. The touch correction of 2.4.24 left out a
+  strip of the panel. That strip lies under backspace when the radio is held sideways, and near the double tick when it is held upright. Sideways, the top edge of
+  the Enter key also counts for backspace.
+- Heltec V4-R8: the double tick in Chats (mark all read) takes the whole upper right corner, and is there only while something is unread.
+- Heltec V4-R8: the touch test (Settings > Advanced > Touch test) has four more crosses, in the strips it did not cover.
+- Not run on a real V4-R8 yet.
+- Nothing changes for the Heltec V4, the LilyGo T-Deck and the ThinkNode M9.
+
 ## 2.4.24: V4-R8, touch lands on the button you meant
 - Heltec V4-R8: a second touch correction, from 90 presses on a real V4-R8. After the top of the screen (2.4.22) it now also covers
   the middle, the right side and the lower right corner.

@@ -1,9 +1,9 @@
-// V4-R8 only, included by MSUI.cpp: the touch test (Settings > Advanced > Touch test, console "ttest"). 15 crosses to
+// V4-R8 only, included by MSUI.cpp: the touch test (Settings > Advanced > Touch test, console "ttest"). 19 crosses to
 // press one after the other, edges and corners too; then the screen shows where each press landed and how far off it was.
 // The numbers go to USB as well, with the controller's own reports and the straight-line correction that fits them best.
 #pragma once
 
-static const int TT_N = 15;
+static const int TT_N = 19;
 static lv_obj_t *tt_ov = nullptr, *tt_txt = nullptr;
 static lv_obj_t *tt_h = nullptr, *tt_v = nullptr;
 static int tt_i = 0, tt_at[TT_N][2];      // where the press landed, in the pixels of the turned screen
@@ -12,7 +12,11 @@ static float tt_fit[6]; static bool tt_fit_ok = false;
 
 bool taptest_on() { return tt_ov != nullptr; }
 static void tt_target(int i, int& x, int& y) {   // first the middle, then row by row
-  static const uint8_t ORDER[TT_N] = { 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14 };
+  if (i >= 15) {   // the strips between the columns, where the 2.4.24 correction was off (MSTouchEdge.h)
+    x = i == 18 ? DW / 4 : DW * 3 / 4; y = i == 15 ? 9 : i == 16 ? 42 : SH - 10;
+    return;
+  }
+  static const uint8_t ORDER[15] = { 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14 };
   int k = ORDER[i], c = k % 3, r = k / 3;
   x = c == 0 ? 12 : c == 1 ? DW / 2 : DW - 13;
   y = r == 0 ? 9 : r == 1 ? 42 : r == 2 ? SH / 2 : r == 3 ? SH - 43 : SH - 10;
@@ -89,9 +93,12 @@ static void tt_result() {
   if (tt_fit_ok) { const float m[6] = { c.a, c.b, c.c, c.d, c.e, c.f }; memcpy(tt_fit, m, sizeof(m)); }
   Serial.printf("TTEST end average=%.1f worst=%d fit ok=%d %.4f %.4f %.1f %.4f %.4f %.1f\n", sum / TT_N, worst, tt_fit_ok, c.a, c.b, c.c, c.d, c.e, c.f);
   Serial.printf("TTEST panel first=%.1f held=%.1f\n", sum1 / TT_N, sumh / TT_N);
-  // the second line is for the photo a tester sends: what the panel itself said, at the first report and with the finger held
-  lv_label_set_text_fmt(tt_txt, "Off by %d pixels on average,\n%d at most\nPanel: first %d, held %d", (int)lroundf(sum / TT_N), worst,
-                        (int)lroundf(sum1 / TT_N), (int)lroundf(sumh / TT_N));
+  // the lines below are for the photo a tester sends: what the panel itself said, at the first report and with the finger held
+  // third line: how far the controller's zero point was off before it was taken again (-1 = not read), and which settings it has
+  const MSTouchZero::Seen& z = TOUCH.zero().seen();
+  Serial.printf("TTEST zero asked=%d before=%d shifted=%d chip=%u.%u %u.%u\n", z.asked, z.before, z.shifted, z.id[0], z.id[1], z.id[2], z.id[3]);
+  lv_label_set_text_fmt(tt_txt, "Off by %d pixels on average,\n%d at most\nPanel: first %d, held %d\nZero %d%s, chip %u.%u.%u", (int)lroundf(sum / TT_N), worst,
+                        (int)lroundf(sum1 / TT_N), (int)lroundf(sumh / TT_N), z.before, z.asked ? " new" : "", z.id[0], z.id[2], z.id[3]);
   lv_obj_align(tt_txt, LV_ALIGN_CENTER, 0, -SH / 5);
   lv_obj_t* a = button(tt_ov, 74, 34, C_SURF_HI, C_TEXT, "Again", tt_open, nullptr);
   lv_obj_t* b = button(tt_ov, 74, 34, C_SURF_HI, C_ACCENT, "Close", [](lv_event_t*) { tt_close(); }, nullptr);

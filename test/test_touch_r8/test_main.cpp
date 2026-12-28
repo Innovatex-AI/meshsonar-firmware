@@ -12,7 +12,7 @@
 // what the edge correction (MSTouchEdge.h) makes of a place the controller reports, in the base frame
 static int bx(int rx, int ry) { float x, y; MSTouchEdge::fix(rx, ry, x, y); return (int)lroundf(319.0f - y); }
 static int by(int rx, int ry) { float x, y; MSTouchEdge::fix(rx, ry, x, y); return (int)lroundf(x); }
-void setUp() {}
+void setUp() { Wire = TwoWire(); }
 void tearDown() {}
 
 static void press_at(Rig& r, int rot, int ux, int uy, bool wander) {
@@ -109,6 +109,16 @@ void test_the_measured_presses_land_closer() {
   TEST_ASSERT_TRUE_MESSAGE(hit_was <= 68 && hit >= 86, "a 44 pixel button: 68 of 90 presses before, 86 now");
 }
 
+// 2.4.25: backspace of the sideways keyboard is 41 pixels deep around 172 across the panel, 24 from its end. The tester had to
+// press it almost a row higher with 2.4.24, so the panel's shift (25 to 30) holds there. The crosses never covered it.
+void test_backspace_sideways_answers_where_it_is_pressed() {
+  Rig r(Wire, 20);
+  for (int shift : { 19, 22, 25, 28 })   // 19: only what lies between the crosses; 28: the shift holds in full
+    for (int ry : { 30, 35, 40, 45 }) {
+      r.at(172 + shift, ry); TEST_ASSERT_INT_WITHIN(12, 172, r.y); r.lift();
+    }
+}
+
 #include "../../src/ui/MSTapReach.h"
 void test_a_press_beside_a_button_counts_for_the_nearest() {
   using namespace MSTapReach;
@@ -178,6 +188,74 @@ void test_a_correction_is_only_there_while_it_is_tried() {
   r.t.setFix(nullptr); r.at(100, 200); TEST_ASSERT_EQUAL_INT(bx(100, 200), r.x); TEST_ASSERT_EQUAL_INT(by(100, 200), r.y);
 }
 
+// MSTouchZero.h: the controller took its zero while the panel was dark; it is asked for a new one once the screen is lit
+static void quiet(Rig& r, int ms) { for (int t = 0; t < ms; t += r.period) r.none(); }
+void test_a_new_zero_is_taken_when_nobody_touches() {
+  Rig r(Wire, 20);
+  Wire.off[4] = -60;
+  quiet(r, 1400); TEST_ASSERT_EQUAL_INT(0, Wire.opened); TEST_ASSERT_EQUAL_INT(0, Wire.zeroed);
+  quiet(r, 600);
+  TEST_ASSERT_TRUE(r.t.zero().done()); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed); TEST_ASSERT_FALSE(Wire.open);
+  TEST_ASSERT_EQUAL_INT(60, r.t.zero().seen().before); TEST_ASSERT_FALSE(r.t.zero().seen().shifted);
+  TEST_ASSERT_EQUAL_UINT8(16, r.t.zero().seen().id[3]);
+  r.at(150, 20); TEST_ASSERT_EQUAL_INT(bx(150, 20), r.x); TEST_ASSERT_EQUAL_INT(by(150, 20), r.y);   // small: the correction stays
+  r.lift(); quiet(r, 5000); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);                                  // once, not again and again
+  r.t.reset(false); quiet(r, 2200); TEST_ASSERT_EQUAL_INT(2, Wire.zeroed);                          // each start of the controller has its own
+}
+void test_a_zero_that_was_far_off_takes_the_correction_with_it() {
+  Rig r(Wire, 20);
+  Wire.off[7] = 130;
+  r.at(150, 20); TEST_ASSERT_EQUAL_INT(by(150, 20), r.y); r.lift();
+  quiet(r, 2200);
+  TEST_ASSERT_EQUAL_INT(130, r.t.zero().seen().before); TEST_ASSERT_TRUE(r.t.zero().plain());
+  r.at(150, 20); TEST_ASSERT_EQUAL_INT(299, r.x); TEST_ASSERT_EQUAL_INT(150, r.y); r.lift();
+  r.t.reset(false); TEST_ASSERT_FALSE(r.t.zero().plain());                                          // dark again until the next one
+}
+void test_the_new_zero_waits_for_the_finger() {
+  Rig r(Wire, 20);
+  for (int i = 0; i < 6; i++) { for (int k = 0; k < 6; k++) { r.at(100, 200); TEST_ASSERT_TRUE(r.down); } quiet(r, 700); }   // typing: every tap arrives
+  TEST_ASSERT_EQUAL_INT(0, Wire.opened + Wire.zeroed);
+  quiet(r, 1500); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);
+}
+void test_a_controller_that_does_not_know_the_message_works_on() {
+  Rig r(Wire, 20); Wire.deaf = true;
+  quiet(r, 2500); TEST_ASSERT_TRUE(r.t.zero().done()); TEST_ASSERT_EQUAL_INT(-1, r.t.zero().seen().before);
+  r.at(150, 20); TEST_ASSERT_TRUE(r.down); TEST_ASSERT_EQUAL_INT(bx(150, 20), r.x);
+}
+void test_a_controller_that_stays_open_is_given_up() {
+  Rig r(Wire, 20); Wire.never_closes = true;
+  quiet(r, 2500); TEST_ASSERT_TRUE(r.t.zero().lost()); TEST_ASSERT_FALSE(r.t.zero().plain());
+  Wire.open = false; Wire.never_closes = false; r.t.reset(false);                                   // the reset the caller does
+  TEST_ASSERT_FALSE(r.t.zero().lost()); quiet(r, 3000); TEST_ASSERT_EQUAL_INT(1, Wire.opened);       // and not tried again
+  r.at(150, 20); TEST_ASSERT_TRUE(r.down);
+}
+void test_a_finger_that_lands_meanwhile_makes_it_start_over() {
+  Rig r(Wire, 20);
+  while (!Wire.opened) r.none();
+  Wire.off[3] = 90; r.step(); r.step(); r.step(); Wire.off[3] = 180;      // a finger growing, seen as sensors only
+  for (int i = 0; i < 12; i++) r.at(100, 200);                            // and now as a touch
+  TEST_ASSERT_EQUAL_INT(0, Wire.zeroed); TEST_ASSERT_FALSE(Wire.open); TEST_ASSERT_TRUE(r.down);
+  TEST_ASSERT_FALSE(r.t.zero().done());
+  Wire.off[3] = 0; r.lift(); quiet(r, 2200);
+  TEST_ASSERT_EQUAL_INT(1, Wire.zeroed); TEST_ASSERT_FALSE(r.t.zero().seen().shifted);
+}
+void test_every_wake_decides_anew() {   // screen sleep and wake: the controller starts in the dark again
+  Rig r(Wire, 20);
+  int want[4] = { 140, 12, 180, 0 };
+  for (int far : want) {
+    r.t.reset(false); Wire.off[9] = -far; quiet(r, 2300);
+    TEST_ASSERT_EQUAL_INT(far, r.t.zero().seen().before); TEST_ASSERT_EQUAL(far > 100, r.t.zero().plain());
+    r.at(150, 20); TEST_ASSERT_EQUAL_INT(far > 100 ? 150 : by(150, 20), r.y); r.lift();   // never both, never neither
+  }
+  // woken by a finger that stays: nothing until it is gone
+  r.t.reset(false); int z = Wire.zeroed; for (int i = 0; i < 200; i++) r.at(60, 150);
+  TEST_ASSERT_EQUAL_INT(z, Wire.zeroed); r.lift(); quiet(r, 2300); TEST_ASSERT_EQUAL_INT(z + 1, Wire.zeroed);
+}
+void test_the_new_zero_can_be_switched_off() {
+  Rig r(Wire, 20); r.t.setZero(false); quiet(r, 4000); TEST_ASSERT_EQUAL_INT(0, Wire.opened + Wire.zeroed);
+  r.t.setZero(true); quiet(r, 2200); TEST_ASSERT_EQUAL_INT(1, Wire.zeroed);
+}
+
 void test_rate() {
   TEST_ASSERT_TRUE(file("src/ui/MSUI.cpp").find("#ifdef MS_TOUCH_ON_BOARD_I2C\n  TOUCH.startTask(20);") != std::string::npos);
 }
@@ -188,6 +266,7 @@ int main() {
   RUN_TEST(test_every_row_and_column_answers);
   RUN_TEST(test_the_middle_of_the_screen_moves_little);
   RUN_TEST(test_the_measured_presses_land_closer);
+  RUN_TEST(test_backspace_sideways_answers_where_it_is_pressed);
   RUN_TEST(test_a_press_beside_a_button_counts_for_the_nearest);
   RUN_TEST(test_a_drag_follows_the_finger);
   RUN_TEST(test_a_flick_is_not_held_back);
@@ -195,6 +274,14 @@ int main() {
   RUN_TEST(test_each_press_starts_new);
   RUN_TEST(test_the_last_press_is_kept_as_the_panel_sent_it);
   RUN_TEST(test_a_correction_is_only_there_while_it_is_tried);
+  RUN_TEST(test_a_new_zero_is_taken_when_nobody_touches);
+  RUN_TEST(test_a_zero_that_was_far_off_takes_the_correction_with_it);
+  RUN_TEST(test_the_new_zero_waits_for_the_finger);
+  RUN_TEST(test_a_controller_that_does_not_know_the_message_works_on);
+  RUN_TEST(test_a_controller_that_stays_open_is_given_up);
+  RUN_TEST(test_a_finger_that_lands_meanwhile_makes_it_start_over);
+  RUN_TEST(test_every_wake_decides_anew);
+  RUN_TEST(test_the_new_zero_can_be_switched_off);
   RUN_TEST(test_rate);
   return UNITY_END();
 }

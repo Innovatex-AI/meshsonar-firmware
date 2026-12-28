@@ -38,6 +38,9 @@ void MSTouch::reset(bool pulse) {
   _anchor_reads = _anchor_hits = 0;
 #ifdef MS_TOUCH_ON_BOARD_I2C
   _hold.end();
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  _zero.restart(millis());
+#endif
 #endif
   if (_mx) xSemaphoreGive(_mx);
 }
@@ -78,8 +81,23 @@ bool MSTouch::begin() {
   if (!_ok && n > 0) { _addr = found[0]; _ok = true; }   // own bus: whatever answers is the touch controller
 #endif
   loadCal();
+#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  _zero.restart(millis());
+#endif
+#endif
   return _ok;
 }
+
+#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+void MSTouch::setZero(bool on) {
+  if (_mx) xSemaphoreTake(_mx, portMAX_DELAY);
+  _zero.enable(on, millis());
+  if (_mx) xSemaphoreGive(_mx);
+}
+#endif
+#endif
 
 // One frame from the controller: up to 2 points. Layout (Kit V2 CHSC6x, read from the part): [2] point count;
 // point 1 at [3..6] = event<<6 | x hi, x lo, id<<4 | y hi, y lo; [7] checksum of [0..6]; point 2 at [9..12], same layout.
@@ -141,6 +159,12 @@ int MSTouch::readFrame(int pts[2][2], int ids[2]) {
 bool MSTouch::readRaw(int& nx, int& ny) {
   int pts[2][2], ids[2] = { 0, 0 };
   if (_anchor_reads < 60000) _anchor_reads++;
+#ifdef MS_TOUCH_ON_BOARD_I2C
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  // a stuck contact is what a wrong zero looks like when it is off even further: then there is no quiet to wait for
+  if (_ok && _zero.step(*_wire, _addr, millis(), _stuck ? 0 : _last_contact)) { _frame_bad = false; return false; }
+#endif
+#endif
   int n = readFrame(pts, ids);
   if (n <= 0) return false;
   uint32_t now = millis();
@@ -179,6 +203,9 @@ void MSTouch::map(float rx, float ry, int& x, int& y) const {
   float sy = rx;
 #ifdef MS_TOUCH_ON_BOARD_I2C
   float ex, ey; MSTouchEdge::fix(rx, ry, ex, ey);   // Kit V2: the panel's own error near the edges
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  if (_zero.plain()) { ex = rx; ey = ry; }          // that error was a wrong zero point, now taken again
+#endif
   sx = 319.0f - ey; sy = ex;
   if (_fix_on) { sx = _fix[0] * rx + _fix[1] * ry + _fix[2]; sy = _fix[3] * rx + _fix[4] * ry + _fix[5]; }
 #endif

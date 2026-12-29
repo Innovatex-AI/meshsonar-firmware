@@ -113,10 +113,11 @@ void test_the_measured_presses_land_closer() {
 // press it almost a row higher with 2.4.24, so the panel's shift (25 to 30) holds there. The crosses never covered it.
 void test_backspace_sideways_answers_where_it_is_pressed() {
   Rig r(Wire, 20); r.t.setTurn(0);
-  for (int shift : { 19, 22, 25, 28 })   // 19: only what lies between the crosses; 28: the shift holds in full
+  for (int shift : { 19, 22, 25, 28 })   // measured sideways 2026-12-28: 36 at 120, 19 at 197, so about 25 here
     for (int ry : { 30, 35, 40, 45 }) {
-      r.at(172 + shift, ry); TEST_ASSERT_INT_WITHIN(12, 172, r.y); r.lift();
+      r.at(172 + shift, ry); TEST_ASSERT_INT_WITHIN(15, 172, r.y); r.lift();   // the key reaches 20 each way
     }
+  r.at(172 + 25, 33); TEST_ASSERT_INT_WITHIN(6, 172, r.y);
 }
 
 #include "../../src/ui/MSTapReach.h"

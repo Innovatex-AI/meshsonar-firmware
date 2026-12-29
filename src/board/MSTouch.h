@@ -84,7 +84,8 @@ public:
   const MSTouchSense& sense() const { return _sense; }
   void setTurn(int r) { _turn = r; }     // how the screen is turned, 0 and 2 = sideways: the correction differs
   int8_t _turn = 1;
-  void senseAsk(int what);               // touch test: 1 = the controller's settings, 2 = the sensors at the next press, 0 = stop
+  void senseAsk(int what, int k = 0);    // touch test: 1 = the controller's settings and quiet memory, 2 = its memory at the next press (the k-th), 0 = stop
+  void senseRoom(int16_t* ram);          // (presses + 1) * MSTouchSense::WORDS numbers, null = none
 #endif
 #endif
   struct Ev { int16_t x, y; uint8_t down; };

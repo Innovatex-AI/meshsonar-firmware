@@ -651,6 +651,8 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
   (0x9000 to 0x9DFF) once with no finger there and once at each press, into PSRAM, and `MSTouchSense::find` looks for the 12 numbers that
   move with the finger. The codes carry them, the two numbers on each side, and the same with no finger there (the zero point).
   Console `tram` prints all that was read, while the test's result is on the screen.
+- The cursor (2.4.29) is an orange bar that blinks every half second while the keyboard is open (`cursor_blink`, and `cursor_in_view` for a
+  space that fills the line). LVGL's keyboard gives the focus to itself instead of the field, and an unfocused field shows no cursor.
 - A touch in the gap between keys or in the edge padding **snaps to the nearest key**; lifting more than 14 px away from
   every key types nothing (the way to cancel a press).
 - **Landscape rows are 41 px** (were 32): the top bar is one 28 px row (close, recipient, quick messages, Send) and the text

@@ -82,6 +82,8 @@ public:
   bool fixOn() const { return _fix_on; }
 #ifdef MS_TOUCH_SHARES_LCD_RESET
   const MSTouchSense& sense() const { return _sense; }
+  void setTurn(int r) { _turn = r; }     // how the screen is turned, 0 and 2 = sideways: the correction differs
+  int8_t _turn = 1;
   void senseAsk(int what);               // touch test: 1 = the controller's settings, 2 = the sensors at the next press, 0 = stop
 #endif
 #endif

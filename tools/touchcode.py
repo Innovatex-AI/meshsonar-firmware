@@ -50,7 +50,8 @@ def read(d, have):
     out = {"firmware": "%d.%d.%d" % tuple(d[3:6]), "rotation": rot, "chip_version": "%04x" % (d[8] | d[9] << 8),
            "panel": "%d.%d" % (settings[0], settings[1]), "settings_version": settings[3] >> 2, "settings": settings.hex(), "presses": []}
     if not one:   # the sensors are numbers 3 to 14 of the 16
-        out["sensors_at"], out["quiet"] = "%04x" % (d[58] | d[59] << 8), numbers(d[60:84], 0)
+        at = d[58] | d[59] << 8                       # top bit 0: every other number of the memory
+        out["sensors_at"], out["apart"], out["quiet"] = "%04x" % (at and at | 0x8000), 1 if at & 0x8000 else 2, numbers(d[60:84], 0)
     for i in range(n):
         b = d[head + each * i:head + each * (i + 1)]
         if not all(have[head + each * i:head + each * (i + 1)]):
@@ -90,7 +91,7 @@ def main():
     if "quiet" in r:
         print("sensors at %(sensors_at)s, no finger there: %(quiet)s" % r)
     for p in r["presses"]:
-        print("cross %3d,%3d landed %3d,%3d panel %3d,%3d %s" % (*p["target"], *p["landed"], *p["panel"], " ".join("%5d" % s for s in p["sensors"]) if p["read"] else "not read"))
+        print("cross %3d,%3d landed %3d,%3d panel %3d,%3d %s" % (*p["target"], *p["landed"], *p["panel"], " ".join("%5d" % s for s in p["sensors"]) + ("" if p["read"] else "  (finger gone after)")))
 
 
 if __name__ == "__main__":

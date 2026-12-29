@@ -98,7 +98,7 @@ static void tt_open(lv_event_t*) {
   tt_cross(0, 0, C_ACCENT, 9, &tt_h, &tt_v);
   Serial.printf("TTEST start %dx%d rotation %d correction %d\n", DW, SH, rot, TOUCH.fixOn());
   tt_next();
-  if (!tt_ram) tt_ram = (int16_t*)heap_caps_calloc((TT_N + 1) * MSTouchSense::WORDS, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!tt_ram) tt_ram = (int16_t*)heap_caps_calloc((TT_N + 1) * MSTouchSense::WORDS + 2 * MSTouchSense::WORK, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   TOUCH.senseRoom(tt_ram);
   TOUCH.senseAsk(1);
   tt_timer = lv_timer_create([](lv_timer_t*) { tt_look(); }, 20, nullptr);
@@ -138,15 +138,22 @@ static void tt_code(int page) {
 
 static void tt_codes() {
   int a = 0, b = 0, c = 0; sscanf(MS_FW_VERSION, "%d.%d.%d", &a, &b, &c);
-  const int k = tt_ram ? MSTouchSense::find(tt_ram, TT_N) : -1;
-  auto seen = [&](int i) -> const int16_t* { return k < 0 ? nullptr : tt_ram + i * MSTouchSense::WORDS + k - 2; };   // two numbers more on each side
-  tt_mt.start(a, b, c, rot, TT_N, TOUCH.sense().version(), TOUCH.sense().bytes(), k < 0 ? 0 : MSTouchSense::RAM + 2 * (k - 2), seen(0));
+  MSTouchSense::Found f;
+  if (tt_ram) f = MSTouchSense::find(tt_ram, TT_N, tt_sense, (float*)(tt_ram + (TT_N + 1) * MSTouchSense::WORDS));
+  auto seen = [&](int i) -> const int16_t* {   // the 12, and two numbers more on each side
+    static int16_t v[MSTouchSense::SEEN];
+    for (int j = 0; j < MSTouchSense::SEEN; j++) v[j] = tt_ram[i * MSTouchSense::WORDS + f.at + (j - 2) * f.apart];
+    return v;
+  };
+  const uint16_t where = f.at < 0 ? 0 : (MSTouchSense::RAM + 2 * (f.at - 2 * f.apart)) & (f.apart == 1 ? 0xFFFF : 0x7FFF);
+  tt_mt.start(a, b, c, rot, TT_N, TOUCH.sense().version(), TOUCH.sense().bytes(), where, f.at < 0 ? nullptr : seen(0));
   for (int i = 0; i < TT_N; i++) {
-    tt_mt.press(tt_at[i][0], tt_at[i][1], tt_sense[i], seen(i + 1));
-    if (k >= 0) { Serial.printf("TTEST %d sensors", i + 1); for (int j = 2; j < 2 + MSTouchSense::SENSORS; j++) Serial.printf(" %d", seen(i + 1)[j]); Serial.printf(" at %d,%d\n", tt_sense[i].rx, tt_sense[i].ry); }
+    const int16_t* v = f.at < 0 ? nullptr : seen(i + 1);
+    tt_mt.press(tt_at[i][0], tt_at[i][1], tt_sense[i], v);
+    if (v) { Serial.printf("TTEST %d sensors", i + 1); for (int j = 2; j < 2 + MSTouchSense::SENSORS; j++) Serial.printf(" %d", v[j]); Serial.printf(" at %d,%d\n", tt_sense[i].rx, tt_sense[i].ry); }
   }
   tt_mt.finish();
-  Serial.printf("TTEST sensors at 0x%04X chip=%u.%u version %u\n", k < 0 ? 0 : MSTouchSense::RAM + 2 * k, TOUCH.sense().bytes()[0], TOUCH.sense().bytes()[1], TOUCH.sense().bytes()[3] >> 2);
+  Serial.printf("TTEST sensors at 0x%04X, %d apart, off %.1f chip=%u.%u version %u\n", f.at < 0 ? 0 : MSTouchSense::RAM + 2 * f.at, f.apart, f.at < 0 ? 0 : f.off, TOUCH.sense().bytes()[0], TOUCH.sense().bytes()[1], TOUCH.sense().bytes()[3] >> 2);
   tt_code(0);
 }
 

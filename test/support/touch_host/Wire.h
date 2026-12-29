@@ -6,7 +6,7 @@ struct TwoWire {
   uint8_t frame[16] = {0}, addr = 0, at = 0;
   int sda = -1, scl = -1; uint32_t hz = 0;
   uint8_t sent[16] = {0}; int nsent = 0;
-  bool open = false, never_closes = false, deaf = false; int opened = 0; int16_t feel[12] = {0}; int feels = 0x91D8; uint8_t ram[0xE00] = {0}; uint8_t set[204] = {0};
+  bool open = false, never_closes = false, deaf = false; int opened = 0; int16_t feel[12] = {0}; int feels = 0x91D8; uint8_t ram[0x1E00] = {0}; uint8_t set[204] = {0};
   void begin(int d, int c, uint32_t f = 0) { sda = d; scl = c; hz = f; }
   void setClock(uint32_t f) { hz = f; }
   void beginTransmission(int a) { addr = (uint8_t)a; nsent = 0; }
@@ -32,7 +32,7 @@ struct TwoWire {
       if (a == 0x8005) return 0x02;
       if (a >= 0x9E00 && a < 0x9E00 + 204) return set[a - 0x9E00];
       if (a >= feels && a < feels + 24) { int i = a - feels; return (uint8_t)((uint16_t)feel[i / 2] >> (i & 1 ? 8 : 0)); }
-      if (a >= 0x9000 && a < 0x9E00) return ram[a - 0x9000];
+      if (a >= 0x8000 && a < 0x9E00) return ram[a - 0x8000];
       return 0;
     }
     if (open) return 0xFF;   // no touch reports in this state

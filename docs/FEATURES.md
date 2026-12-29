@@ -651,6 +651,10 @@ scan with loud state and auto-stop, passive noise trend; ideas only). No code co
   (0x9000 to 0x9DFF) once with no finger there and once at each press, into PSRAM, and `MSTouchSense::find` looks for the 12 numbers that
   move with the finger. The codes carry them, the two numbers on each side, and the same with no finger there (the zero point).
   Console `tram` prints all that was read, while the test's result is on the screen.
+  2.4.30: the first codes from 2.4.28 held return addresses instead of sensors (0x9B2E is where that program keeps them), and 0x8000 to 0x8FFF had
+  not been read. Now 0x8000 to 0x9DFF is read, 512 bytes a sample, so a cross is held for about half a second, and `find` tries every run of
+  12 numbers, side by side and every other one: a straight line from their shares to the place the controller gave, checked on each press with that
+  press left out. The best run is sent. Tried on memory images from a replay of program 0224 with leftovers in the way: right in 30 of 30.
 - The cursor (2.4.29) is an orange bar that blinks every half second while the keyboard is open (`cursor_blink`, and `cursor_in_view` for a
   space that fills the line). LVGL's keyboard gives the focus to itself instead of the field, and an unfocused field shows no cursor.
 - A touch in the gap between keys or in the edge padding **snaps to the nearest key**; lifting more than 14 px away from

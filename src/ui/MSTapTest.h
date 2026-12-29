@@ -12,6 +12,7 @@ static int tt_i = 0, tt_at[TT_N][2];      // where the press landed, in the pixe
 static MSTouch::Tap tt_raw[TT_N];
 static float tt_fit[6]; static bool tt_fit_ok = false;
 static MSTouchSense::Press tt_sense[TT_N];
+static int16_t* tt_ram = nullptr;          // the controller's memory with no finger there, then at each press
 static lv_timer_t* tt_timer = nullptr;
 static bool tt_ready = false, tt_feel = false, tt_down = false, tt_took = false;   // settings asked; sensors can be read; finger on; this press is taken
 
@@ -35,6 +36,7 @@ static void tt_cross(int x, int y, uint32_t col, int len, lv_obj_t** h, lv_obj_t
 static void tt_close() {
   if (tt_timer) { lv_timer_delete(tt_timer); tt_timer = nullptr; }
   TOUCH.senseAsk(0);
+  if (tt_ram) { TOUCH.senseRoom(nullptr); heap_caps_free(tt_ram); tt_ram = nullptr; }
   if (tt_ov) { lv_obj_delete(tt_ov); tt_ov = nullptr; }
 }
 static void tt_next(bool again = false);
@@ -48,18 +50,17 @@ static void tt_take() {   // this cross is done
   Serial.printf("TTEST %d target=%d,%d landed=%d,%d off=%+d,%+d raw first=%d,%d last=%d,%d range=%d-%d,%d-%d reports=%u\n", tt_i + 1, x, y,
                 tt_at[tt_i][0], tt_at[tt_i][1], tt_at[tt_i][0] - x, tt_at[tt_i][1] - y, r.fx, r.fy, r.lx, r.ly, r.x0, r.x1, r.y0, r.y1, r.reports);
   if (tt_feel) {
-    const MSTouchSense::Press& p = tt_sense[tt_i] = TOUCH.sense().last();
-    Serial.printf("TTEST %d sensors", tt_i + 1); for (int16_t v : p.v) Serial.printf(" %d", v); Serial.printf(" at %d,%d\n", p.rx, p.ry);
+    tt_sense[tt_i] = TOUCH.sense().last();
   }
   tt_took = true; tt_i++;
-  if (tt_i < TT_N) { if (tt_feel) TOUCH.senseAsk(2); tt_next(); }
+  if (tt_i < TT_N) { if (tt_feel) TOUCH.senseAsk(2, tt_i); tt_next(); }
   else if (tt_feel) tt_codes(); else tt_result();
 }
 static void tt_look() {   // has the controller answered?
   if (tt_i >= TT_N || !TOUCH.sense().got()) return;
-  if (!tt_ready) { tt_ready = true; tt_feel = TOUCH.sense().ok(); if (tt_feel) TOUCH.senseAsk(2); return; }
+  if (!tt_ready) { tt_ready = true; tt_feel = TOUCH.sense().ok(); if (tt_feel) TOUCH.senseAsk(2, tt_i); return; }
   if (!tt_feel || !tt_down || tt_took) return;
-  if (TOUCH.sense().last().ok) tt_take(); else TOUCH.senseAsk(2);   // not ok: lifted too soon, the same cross again
+  if (TOUCH.sense().last().ok) tt_take(); else TOUCH.senseAsk(2, tt_i);   // not ok: lifted too soon, the same cross again
 }
 static void tt_press(lv_event_t*) {
   if (tt_i >= TT_N || !tt_ready) return;
@@ -93,6 +94,8 @@ static void tt_open(lv_event_t*) {
   tt_cross(0, 0, C_ACCENT, 9, &tt_h, &tt_v);
   Serial.printf("TTEST start %dx%d rotation %d correction %d\n", DW, SH, rot, TOUCH.fixOn());
   tt_next();
+  if (!tt_ram) tt_ram = (int16_t*)heap_caps_calloc((TT_N + 1) * MSTouchSense::WORDS, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  TOUCH.senseRoom(tt_ram);
   TOUCH.senseAsk(1);
   tt_timer = lv_timer_create([](lv_timer_t*) { tt_look(); }, 20, nullptr);
 }
@@ -131,10 +134,15 @@ static void tt_code(int page) {
 
 static void tt_codes() {
   int a = 0, b = 0, c = 0; sscanf(MS_FW_VERSION, "%d.%d.%d", &a, &b, &c);
-  tt_mt.start(a, b, c, rot, TT_N, TOUCH.sense().version(), TOUCH.sense().bytes());
-  for (int i = 0; i < TT_N; i++) tt_mt.press(tt_at[i][0], tt_at[i][1], tt_sense[i]);
+  const int k = tt_ram ? MSTouchSense::find(tt_ram, TT_N) : -1;
+  auto seen = [&](int i) -> const int16_t* { return k < 0 ? nullptr : tt_ram + i * MSTouchSense::WORDS + k - 2; };   // two numbers more on each side
+  tt_mt.start(a, b, c, rot, TT_N, TOUCH.sense().version(), TOUCH.sense().bytes(), k < 0 ? 0 : MSTouchSense::RAM + 2 * (k - 2), seen(0));
+  for (int i = 0; i < TT_N; i++) {
+    tt_mt.press(tt_at[i][0], tt_at[i][1], tt_sense[i], seen(i + 1));
+    if (k >= 0) { Serial.printf("TTEST %d sensors", i + 1); for (int j = 2; j < 2 + MSTouchSense::SENSORS; j++) Serial.printf(" %d", seen(i + 1)[j]); Serial.printf(" at %d,%d\n", tt_sense[i].rx, tt_sense[i].ry); }
+  }
   tt_mt.finish();
-  Serial.printf("TTEST chip=%u.%u version %u\n", TOUCH.sense().bytes()[0], TOUCH.sense().bytes()[1], TOUCH.sense().bytes()[3] >> 2);
+  Serial.printf("TTEST sensors at 0x%04X chip=%u.%u version %u\n", k < 0 ? 0 : MSTouchSense::RAM + 2 * k, TOUCH.sense().bytes()[0], TOUCH.sense().bytes()[1], TOUCH.sense().bytes()[3] >> 2);
   tt_code(0);
 }
 
@@ -173,6 +181,13 @@ static void tt_result() {
 }
 
 void taptest_open() { wake(); tt_open(nullptr); }
+void taptest_ram() {   // console "tram" while the test's result is up: all it read, one line for 32 numbers (block 0 = no finger there)
+  if (!tt_ram) { Serial.println("OK tram: run ttest first"); return; }
+  for (int p = 0; p <= TT_N; p++) for (int i = 0; i < MSTouchSense::WORDS; i += 32) {
+    Serial.printf("TRAM %d %04X", p, MSTouchSense::RAM + 2 * i); for (int j = 0; j < 32; j++) Serial.printf(" %04X", (uint16_t)tt_ram[p * MSTouchSense::WORDS + i + j]); Serial.println();
+  }
+  Serial.println("OK tram");
+}
 // console: tfix 0 = the built-in edge correction (MSTouchEdge.h), 1 = the last test's fit, or six numbers
 // (0 -1 319 1 0 0 = exactly as the controller reports)
 void taptest_fix(const char* arg) {

@@ -191,6 +191,7 @@ void test_a_correction_is_only_there_while_it_is_tried() {
 
 // MSTouchSense.h: the touch test reads the controller's settings and what its sensors feel at a press
 static void idle(Rig& r, int ms) { for (int t = 0; t < ms; t += r.period) r.none(); }
+static int16_t ram_[20 * MSTouchSense::WORDS];
 static void fill_settings() {
   uint16_t sum = 0;
   for (int i = 0; i < 202; i++) Wire.set[i] = (uint8_t)(i * 7 + 3);
@@ -205,41 +206,69 @@ void test_the_controller_is_left_alone_without_the_test() {
 }
 void test_the_settings_are_read_whole() {
   Rig r(Wire, 20); fill_settings();
-  r.t.senseAsk(1); idle(r, 300);
+  r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 800);
   TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_TRUE(r.t.sense().ok()); TEST_ASSERT_FALSE(Wire.open);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(Wire.set, r.t.sense().bytes(), 204); TEST_ASSERT_EQUAL_UINT16(0x0224, r.t.sense().version());
-  Wire.set[100] ^= 1; r.t.senseAsk(1); idle(r, 300); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().ok());   // torn: not taken
+  Wire.set[100] ^= 1; r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 800); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().ok());   // torn: not taken
 }
-void test_a_held_press_gives_the_sensors_and_stays_one_press() {
-  Rig r(Wire, 20); fill_settings(); r.t.senseAsk(1); idle(r, 300);
+void test_a_held_press_reads_the_memory_and_stays_one_press() {
+  Rig r(Wire, 20); fill_settings(); for (int i = 0; i < 0xE00; i++) Wire.ram[i] = (uint8_t)(i * 5); r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 800);
   for (int i = 0; i < 12; i++) Wire.feel[i] = 100 * i - 300;
-  r.t.senseAsk(2); idle(r, 100); TEST_ASSERT_FALSE(r.t.sense().got());
-  int x = 0, y = 0;
-  for (int i = 0; i < 25; i++) {
+  r.t.senseAsk(2, 0); idle(r, 100); TEST_ASSERT_FALSE(r.t.sense().got());
+  int x = 0, y = 0, took = 0;
+  for (int i = 0; i < 40; i++) {
     r.at(100, 200); TEST_ASSERT_TRUE_MESSAGE(r.down, "never a lift while the finger is there");
     if (i == 0) { x = r.x; y = r.y; } TEST_ASSERT_EQUAL_INT(x, r.x); TEST_ASSERT_EQUAL_INT(y, r.y);
+    if (!r.t.sense().got()) took++;
   }
+  printf("a cross is held for %d ms\n", took * 20); TEST_ASSERT_TRUE(took < 30);
   TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(Wire.open);
   const MSTouchSense::Press p = r.t.sense().last();
   TEST_ASSERT_TRUE(p.ok); TEST_ASSERT_EQUAL_INT(100, p.rx); TEST_ASSERT_EQUAL_INT(200, p.ry);
-  for (int i = 0; i < 12; i++) TEST_ASSERT_EQUAL_INT(100 * i - 300, p.v[i]);
-  int n = Wire.opened; r.t.senseAsk(2);
-  for (int i = 0; i < 25; i++) r.at(100, 200);
+  const int16_t *q = ram_, *m = ram_ + MSTouchSense::WORDS;
+  for (int i = 0; i < MSTouchSense::WORDS; i++) {
+    const int k = i - (0x91D8 - 0x9000) / 2; const int16_t w = (int16_t)(Wire.ram[2 * i] | Wire.ram[2 * i + 1] << 8);
+    if (k >= 0 && k < 12) { TEST_ASSERT_EQUAL_INT(0, q[i]); TEST_ASSERT_EQUAL_INT(100 * k - 300, m[i]); } else { TEST_ASSERT_EQUAL_INT(w, q[i]); TEST_ASSERT_EQUAL_INT(w, m[i]); }
+  }
+  int n = Wire.opened; r.t.senseAsk(2, 1);
+  for (int i = 0; i < 40; i++) r.at(100, 200);
   TEST_ASSERT_EQUAL_INT_MESSAGE(n, Wire.opened, "the same finger is not the next press");
-  r.lift(); for (int i = 0; i < 25; i++) r.at(30, 40);
+  r.lift(); for (int i = 0; i < 40; i++) r.at(30, 40);
   TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_EQUAL_INT(30, r.t.sense().last().rx);
 }
 void test_a_press_that_ends_too_soon_does_not_count() {
-  Rig r(Wire, 20); fill_settings(); r.t.senseAsk(1); idle(r, 300); r.t.senseAsk(2); r.none(); r.none();
+  Rig r(Wire, 20); fill_settings(); r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 800); r.t.senseAsk(2, 0); r.none(); r.none();
   for (int i = 0; i < 3; i++) r.at(100, 200); r.lift(); idle(r, 400); TEST_ASSERT_FALSE(r.t.sense().got());   // a short tap: not even asked
-  for (int i = 0; i < 12; i++) Wire.feel[i] = 500;
   int n = Wire.opened;
   for (int i = 0; i < 30 && Wire.opened == n; i++) r.at(100, 200);
-  r.step(); r.step(); for (int16_t& v : Wire.feel) v = 0;       // lifted between the two looks
-  idle(r, 400); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().last().ok); TEST_ASSERT_FALSE(r.down);
+  idle(r, 800); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().last().ok); TEST_ASSERT_FALSE(r.down);   // lifted while it was read
+}
+void test_the_test_is_closed_while_the_memory_is_read() {   // nothing may be written after the room is gone
+  Rig r(Wire, 20); fill_settings(); for (auto& b : Wire.ram) b = 0x11;
+  for (int stop = 1; stop < 25; stop++) {
+    memset(ram_, 0, sizeof(ram_)); r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 20 * stop);
+    r.t.senseAsk(0); r.t.senseRoom(nullptr); memset(ram_, 0, sizeof(ram_)); idle(r, 800);
+    for (int16_t v : ram_) TEST_ASSERT_EQUAL_INT(0, v);
+    TEST_ASSERT_FALSE(Wire.open); r.at(150, 20); TEST_ASSERT_TRUE(r.down); r.lift();
+  }
+}
+void test_the_sensors_are_found_wherever_they_are() {
+  srand(5);
+  for (int at : { 2, 236, 700, 1201, MSTouchSense::WORDS - 14 }) for (int noise : { 0, 1 }) {
+    const int W = MSTouchSense::WORDS;
+    for (int p = 0; p < 20; p++) for (int i = 0; i < W; i++) ram_[p * W + i] = !noise ? 0 : i % 7 == 0 ? rand() % 65536 - 32768 : i % 5 == 0 ? 12 : rand() % 40;   // counters, constants, small changes
+    if (noise) { const int c = at < 900 ? 1500 : 300; for (int p = 1; p < 20; p++) { for (int i = 0; i < 40; i++) ram_[p * W + c + i] = i % 2 ? 240 : 320; ram_[p * W + c + 60] = 9000; } }   // places on the panel, a flag
+    for (int i = 0; i < 12; i++) ram_[at + i] = rand() % 60 - 30;
+    for (int p = 1; p < 20; p++) for (int i = 0; i < 12; i++) { const int row = p % 6, d = abs(i % 6 - row); ram_[p * W + at + i] = d == 0 ? 2500 + rand() % 400 : d == 1 ? 700 : rand() % 60; }
+    TEST_ASSERT_EQUAL_INT(at, MSTouchSense::find(ram_, 19));
+    for (int p = 0; p < 20; p++) for (int i = 0; i < 12; i++) ram_[p * W + at + i] -= 900 + 40 * i;   // a wrong zero point: found all the same
+    TEST_ASSERT_EQUAL_INT(at, MSTouchSense::find(ram_, 19));
+    for (int p = 1; p < 20; p++) for (int i = 0; i < 12; i++) ram_[p * W + at + i] = 12;
+    TEST_ASSERT_EQUAL_INT(-1, MSTouchSense::find(ram_, 19));   // nothing there: nothing is claimed
+  }
 }
 void test_a_controller_that_cannot_be_opened_or_closed() {
-  { Rig r(Wire, 20); Wire.deaf = true; r.t.senseAsk(1); idle(r, 500); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().ok());
+  { Rig r(Wire, 20); Wire.deaf = true; r.t.senseAsk(1); idle(r, 800); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().ok());
     r.at(150, 20); TEST_ASSERT_TRUE(r.down); TEST_ASSERT_EQUAL_INT(bx(150, 20), r.x); }
   Wire = TwoWire(); fill_settings();
   Rig r(Wire, 20); Wire.never_closes = true; r.t.senseAsk(1); idle(r, 600); TEST_ASSERT_TRUE(r.t.sense().lost());
@@ -247,10 +276,10 @@ void test_a_controller_that_cannot_be_opened_or_closed() {
   r.at(150, 20); TEST_ASSERT_TRUE(r.down);
 }
 void test_the_code_holds_every_number() {
-  fill_settings(); static MSTouchCode c; c.start(2, 4, 26, 3, 19, 0x0224, Wire.set);
+  int16_t quiet[16], seen[16]; for (int i = 0; i < 16; i++) { quiet[i] = 4 * i - 30; seen[i] = i & 1 ? -400 * i : 500 * i; }
+  fill_settings(); static MSTouchCode c; c.start(2, 4, 28, 3, 19, 0x0248, Wire.set, 0x9234, quiet);
   MSTouchSense::Press p = {}; p.rx = 238; p.ry = 317; p.ok = true;
-  for (int i = 0; i < 12; i++) p.v[i] = i & 1 ? -400 * i : 700 * i;
-  for (int i = 0; i < 19; i++) c.press(239 - i, 319 - i, p);
+  for (int i = 0; i < 19; i++) c.press(239 - i, 319 - i, p, seen);
   c.finish();
   TEST_ASSERT_EQUAL_INT(MSTouchCode::MAX, c.n); TEST_ASSERT_TRUE_MESSAGE(MSTouchCode::PART <= 331, "69 squares hold 331 bytes");
   uint8_t one[MSTouchCode::PART], two[MSTouchCode::PART], whole[MSTouchCode::MAX];   // the two pages together are the whole code
@@ -263,7 +292,7 @@ void test_the_code_holds_every_number() {
   auto get = [&](int k) { int v = 0; while (k--) { v = v << 1 | (b[at >> 3] >> (7 - (at & 7)) & 1); at++; } return v; };
   TEST_ASSERT_EQUAL_INT(237, get(9)); TEST_ASSERT_EQUAL_INT(317, get(9)); TEST_ASSERT_EQUAL_INT(238, get(9)); TEST_ASSERT_EQUAL_INT(317, get(9));
   TEST_ASSERT_EQUAL_INT(1, get(1)); get(3);
-  for (int i = 0; i < 12; i++) { int v = get(12); if (v > 2047) v -= 4096; TEST_ASSERT_EQUAL_INT(p.v[i] / 4, v); }
+  for (int i = 0; i < 16; i++) { int v = get(12); if (v > 2047) v -= 4096; TEST_ASSERT_EQUAL_INT(seen[i] / 4, v); }
 }
 
 void test_rate() {
@@ -311,8 +340,10 @@ int main() {
   RUN_TEST(test_a_correction_is_only_there_while_it_is_tried);
   RUN_TEST(test_the_controller_is_left_alone_without_the_test);
   RUN_TEST(test_the_settings_are_read_whole);
-  RUN_TEST(test_a_held_press_gives_the_sensors_and_stays_one_press);
+  RUN_TEST(test_a_held_press_reads_the_memory_and_stays_one_press);
   RUN_TEST(test_a_press_that_ends_too_soon_does_not_count);
+  RUN_TEST(test_the_test_is_closed_while_the_memory_is_read);
+  RUN_TEST(test_the_sensors_are_found_wherever_they_are);
   RUN_TEST(test_a_controller_that_cannot_be_opened_or_closed);
   RUN_TEST(test_the_code_holds_every_number);
   RUN_TEST(test_rate);

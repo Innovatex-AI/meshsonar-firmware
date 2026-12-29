@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.28: V4-R8, the touch test finds the sensors by itself
+- Heltec V4-R8: the touch chip in a real V4-R8 runs a newer program than the one we had read, and keeps its 12 sensors in another place. So
+  the square codes of 2.4.26 and 2.4.27 held no sensor values. The touch test now reads the chip's whole working memory and finds
+  the sensors by itself, in any version of that program. Hold each cross until the next one shows, then take a photo of each of the two codes.
+- Heltec V4-R8: corrected: the zero point shown by 2.4.25 was read from the wrong place too, so it said nothing. Whether the zero point is
+  right is open again, and this test shows it.
+- Touch itself works as in 2.4.27. Nothing changes for the Heltec V4, the LilyGo T-Deck and the ThinkNode M9.
+
 ## 2.4.27: V4-R8, touch held sideways
 - Heltec V4-R8: held sideways, touches landed too low on the screen. The touch correction was made from tests with the radio upright, and
   part of it pushed the wrong way sideways. Sideways now has its own. On the first touch test made sideways, 19 presses, it brings
@@ -11,7 +19,7 @@
 - Heltec V4-R8: in the touch test (Settings > Advanced > Touch test) you now hold each cross until the next one shows. The last two pages
   are square codes with every press, what the 12 sensors of the touch chip felt, and the settings the chip runs with. A photo of each is
   enough for us to work out why touches land beside the finger. There is nothing personal in them.
-- Heltec V4-R8: the new zero point of 2.4.25 is gone again. A real V4-R8 showed that the old one was right, so it changed nothing.
+- Heltec V4-R8: the new zero point of 2.4.25 is gone again. It made no difference on a real V4-R8. (The number it showed there was not a real reading, see 2.4.28.)
 - Nothing changes for the Heltec V4, the LilyGo T-Deck and the ThinkNode M9.
 
 ## 2.4.25: V4-R8, the touch chip finds its zero point again

@@ -86,9 +86,14 @@ bool MSTouch::begin() {
 
 #ifdef MS_TOUCH_ON_BOARD_I2C
 #ifdef MS_TOUCH_SHARES_LCD_RESET
-void MSTouch::senseAsk(int what) {
+void MSTouch::senseRoom(int16_t* ram) {
   if (_mx) xSemaphoreTake(_mx, portMAX_DELAY);
-  if (what == 1 && _ok) _sense.settings(); else if (what == 2 && _ok) _sense.press(); else _sense.off();
+  _sense.room(ram);
+  if (_mx) xSemaphoreGive(_mx);
+}
+void MSTouch::senseAsk(int what, int k) {
+  if (_mx) xSemaphoreTake(_mx, portMAX_DELAY);
+  if (what == 1 && _ok) _sense.settings(); else if (what == 2 && _ok) _sense.press(k); else _sense.off();
   if (_mx) xSemaphoreGive(_mx);
 }
 #endif

@@ -112,7 +112,7 @@ void test_the_measured_presses_land_closer() {
 // 2.4.25: backspace of the sideways keyboard is 41 pixels deep around 172 across the panel, 24 from its end. The tester had to
 // press it almost a row higher with 2.4.24, so the panel's shift (25 to 30) holds there. The crosses never covered it.
 void test_backspace_sideways_answers_where_it_is_pressed() {
-  Rig r(Wire, 20);
+  Rig r(Wire, 20); r.t.setTurn(0);
   for (int shift : { 19, 22, 25, 28 })   // 19: only what lies between the crosses; 28: the shift holds in full
     for (int ry : { 30, 35, 40, 45 }) {
       r.at(172 + shift, ry); TEST_ASSERT_INT_WITHIN(12, 172, r.y); r.lift();
@@ -269,6 +269,31 @@ void test_rate() {
   TEST_ASSERT_TRUE(file("src/ui/MSUI.cpp").find("#ifdef MS_TOUCH_ON_BOARD_I2C\n  TOUCH.startTask(20);") != std::string::npos);
 }
 
+// The first touch test made sideways (2.4.26, 2026-12-28): the cross on the screen, and what the panel reported (portrait pixels)
+static const int SIDE[19][4] = {
+    { 160, 120, 129, 140 }, { 12, 9, 21, 300 }, { 160, 9, 24, 158 }, { 307, 9, 62, 22 }, { 12, 42, 59, 297 },
+    { 160, 42, 46, 151 }, { 307, 42, 97, 18 }, { 12, 120, 138, 293 }, { 307, 120, 156, 21 }, { 12, 197, 213, 306 },
+    { 160, 197, 195, 154 }, { 307, 197, 216, 18 }, { 12, 230, 238, 309 }, { 160, 230, 219, 161 }, { 307, 230, 239, 10 },
+    { 240, 9, 26, 80 }, { 240, 42, 54, 80 }, { 240, 230, 217, 75 }, { 80, 230, 220, 242 } };
+void test_held_sideways_the_measured_presses_land_closer() {
+  Rig r(Wire, 20);
+  float upright = 0, side = 0, most = 0;
+  for (auto& p : SIDE) for (int turn : { 1, 0 }) {
+    r.t.setTurn(turn); r.at(p[2], p[3]);
+    const float d = hypotf(r.x - p[0], r.y - p[1]); r.lift();
+    if (turn) upright += d; else { side += d; if (d > most) most = d; }
+  }
+  printf("sideways %.1f -> %.1f, at most %.0f\n", upright / 19, side / 19, most);
+  TEST_ASSERT_TRUE(upright / 19 > 15); TEST_ASSERT_TRUE(side / 19 < 12); TEST_ASSERT_TRUE(most < 22);
+}
+void test_sideways_every_place_answers() {   // both ways round: never backwards, no gap wider than 2, all four edges are reached
+  for (int turn : { 0, 2 }) {
+    float x, y, last;
+    for (int ry : { 0, 30, 60, 90, 160, 250, 319 }) { last = -1; for (int rx = 0; rx < 240; rx++) { MSTouchEdge::side(rx, ry, turn == 2, x, y); TEST_ASSERT_TRUE(x >= last && (rx == 0 || x - last <= 2.1f)); if (rx == 0) TEST_ASSERT_EQUAL_FLOAT(0, x); last = x; } TEST_ASSERT_EQUAL_FLOAT(239, last); }
+    for (int rx : { 0, 60, 120, 200, 239 }) { last = -1; for (int ry = 0; ry < 320; ry++) { MSTouchEdge::side(rx, ry, turn == 2, x, y); TEST_ASSERT_TRUE(y >= last && (ry == 0 || y - last <= 2)); if (ry == 0) TEST_ASSERT_EQUAL_FLOAT(0, y); last = y; } TEST_ASSERT_EQUAL_FLOAT(319, last); }
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_corners_edges_rows_every_rotation);
@@ -290,5 +315,7 @@ int main() {
   RUN_TEST(test_a_controller_that_cannot_be_opened_or_closed);
   RUN_TEST(test_the_code_holds_every_number);
   RUN_TEST(test_rate);
+  RUN_TEST(test_held_sideways_the_measured_presses_land_closer);
+  RUN_TEST(test_sideways_every_place_answers);
   return UNITY_END();
 }

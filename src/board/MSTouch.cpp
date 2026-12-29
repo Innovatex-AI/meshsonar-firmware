@@ -192,6 +192,9 @@ void MSTouch::map(float rx, float ry, int& x, int& y) const {
   float sy = rx;
 #ifdef MS_TOUCH_ON_BOARD_I2C
   float ex, ey; MSTouchEdge::fix(rx, ry, ex, ey);   // Kit V2: the panel's own error near the edges
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  if (_turn == 0 || _turn == 2) MSTouchEdge::side(rx, ry, _turn == 2, ex, ey);
+#endif
   sx = 319.0f - ey; sy = ex;
   if (_fix_on) { sx = _fix[0] * rx + _fix[1] * ry + _fix[2]; sy = _fix[3] * rx + _fix[4] * ry + _fix[5]; }
 #endif

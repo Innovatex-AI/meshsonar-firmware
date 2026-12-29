@@ -2129,13 +2129,6 @@ static int kb_key_at(int x, int y) {
   };
   int id = MSKeySnap::snap_key((int)bm->btn_cnt, rect_of, x, y, KB_SNAP_MAX);
 #ifdef MS_TOUCH_SHARES_LCD_RESET
-  // V4-R8 held sideways: the panel reads backspace too low (MSTouchEdge.h), so the top of Enter below it still counts for it
-  if (id > 0 && !portrait() && reach_mode && strcmp(lv_buttonmatrix_get_button_text(k_kb, id), LV_SYMBOL_NEW_LINE) == 0) {
-    MSKeySnap::Rect e, b;
-    for (int i = 0; i < id; i++)
-      if (strcmp(lv_buttonmatrix_get_button_text(k_kb, i), LV_SYMBOL_BACKSPACE) == 0 && rect_of(i, b) && rect_of(id, e) &&
-          b.y2 < e.y1 && y < e.y1 + MSKeySnap::DEL_MORE && x >= b.x1) return i;
-  }
   // V4-R8: between two letters of a message, the one the word goes on with (MSKeySnap.h). Off with Word suggestions.
   auto letter = [&](int i) { const char* t = lv_buttonmatrix_get_button_text(k_kb, i); return t && t[0] && !t[1] && MSPredict::digitOf(t[0]) ? (t[0] | 32) - 'a' : -1; };
   if (id >= 0 && reach_mode && k_mode == 0 && word_row_on && letter(id) >= 0) {
@@ -2830,6 +2823,9 @@ static void apply_rotation(int r) {
   r &= 3;
   if (r == rot && DW == lv_display_get_horizontal_resolution(disp)) return;
   rot = r;
+#ifdef MS_TOUCH_SHARES_LCD_RESET
+  TOUCH.setTurn(r);
+#endif
   static const lv_display_rotation_t R[4] = { LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270 };
   bool kb_open = k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   char draft[168] = "";

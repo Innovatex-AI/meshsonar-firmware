@@ -1,0 +1,2 @@
+A blinking cursor shows where you type, from the moment the keyboard opens. A space at the end of a word can now be seen.
+The cursor stays in sight when a line is full.

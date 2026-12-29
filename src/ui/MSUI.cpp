@@ -29,6 +29,7 @@
 #include <src/core/lv_refr_private.h>
 #include <src/display/lv_display_private.h>
 #include <src/widgets/buttonmatrix/lv_buttonmatrix_private.h>   // the key rectangles, for nearest-key picking
+#include <src/widgets/textarea/lv_textarea_private.h>           // where the cursor stands
 #include "MSKeySnap.h"
 #ifdef MS_TOUCH_SHARES_LCD_RESET
 #include "MSTapReach.h"
@@ -1303,8 +1304,15 @@ static bool quick_expand(const char* in, char* out, size_t n) {
 }
 
 // Closing a message keeps what was typed as that chat's draft (it comes back when the chat's compose opens again).
+// The cursor. LVGL shows one only in a field that has the focus, and gives the focus to its keyboard instead of the field, so there was none
+// until the text was touched. It blinks while the keyboard is open and rests when it is closed.
+static void cursor_blink(bool on) {
+  for (lv_state_t st : { LV_STATE_DEFAULT, LV_STATE_FOCUSED }) lv_obj_set_style_anim_duration(k_ta, on ? 500 : 0, (lv_style_selector_t)LV_PART_CURSOR | st);
+  lv_obj_send_event(((lv_textarea_t*)k_ta)->label, LV_EVENT_STYLE_CHANGED, nullptr);   // starts or stops it
+}
 static void compose_close() {
   if (k_mode == 0 && k_for_chat && k_ta) thread_draft_save(lv_textarea_get_text(k_ta));
+  cursor_blink(false);
   lv_obj_add_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -1607,8 +1615,17 @@ static void kb_first_cb(lv_event_t* e) {
   last_activity = millis(); person_typing();
   lv_event_stop_processing(e);
 }
+// A space that fills a line puts the cursor on the next one, which LVGL does not scroll to: held sideways, with one line in sight, it was gone.
+static void cursor_in_view() {
+  const lv_textarea_t* t = (const lv_textarea_t*)k_ta;
+  lv_area_t in; lv_obj_get_content_coords(k_ta, &in);
+  lv_obj_update_layout(k_ta);
+  const int below = t->label->coords.y1 + t->cursor.area.y2 - in.y2;
+  if (below > 2) lv_obj_scroll_by(k_ta, 0, -below, LV_ANIM_OFF);
+}
 static void ta_changed_cb(lv_event_t* e) {
   (void)e;
+  cursor_in_view();
   if (k_busy) return;
   if (k_mode == 3) { command_help(); return; }
   if (!k_trimming) compose_bytes_update();
@@ -1849,6 +1866,7 @@ static void compose_open(lv_event_t* e) {
   if (sendb && lv_obj_get_child(sendb, 0)) lv_label_set_text(lv_obj_get_child(sendb, 0), k_mode == 0 || k_mode == 3 ? "Send" : (k_mode == 1 ? "Join" : "OK"));
   lv_obj_remove_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(k_overlay);
+  cursor_blink(true);
   auto_shift();
   if (k_mode == 0) { pad_case_show(); words_update(); }
 }
@@ -2229,6 +2247,14 @@ static void build_compose() {
   lv_obj_set_style_border_color(k_ta, C(C_ACCENT), 0);
   lv_obj_set_style_border_width(k_ta, BORDER_W, 0);
   lv_obj_set_style_pad_all(k_ta, por ? 5 : 4, 0);
+  for (lv_state_t st : { LV_STATE_DEFAULT, LV_STATE_FOCUSED }) {   // the cursor: a bar before the next letter
+    const lv_style_selector_t cur = (lv_style_selector_t)LV_PART_CURSOR | st;
+    lv_obj_set_style_border_side(k_ta, LV_BORDER_SIDE_LEFT, cur);
+    lv_obj_set_style_border_width(k_ta, 2, cur);
+    lv_obj_set_style_border_color(k_ta, C(C_ACCENT), cur);
+    lv_obj_set_style_pad_left(k_ta, 0, cur);
+    lv_obj_set_style_anim_duration(k_ta, 0, cur);
+  }
 
   int ky;
   // chips above the keyboard: quick messages (upright only: one tap adds the phrase, hold sends it), or what fits a command

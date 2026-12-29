@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.29: a cursor while you type
+- All radios: the text field shows a blinking cursor from the moment the keyboard opens, in messages, passwords, names and commands. Until now
+  it only came after a touch in the text, so a space at the end of a word could not be seen. Thanks to Battlehippo for the report.
+- All radios: when a space fills the line, the text moves up so the cursor stays in sight.
+
 ## 2.4.28: V4-R8, the touch test finds the sensors by itself
 - Heltec V4-R8: the touch chip in a real V4-R8 runs a newer program than the one we had read, and keeps its 12 sensors in another place. So
   the square codes of 2.4.26 and 2.4.27 held no sensor values. The touch test now reads the chip's whole working memory and finds

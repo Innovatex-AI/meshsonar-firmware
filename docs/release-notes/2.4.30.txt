@@ -1,0 +1,2 @@
+Heltec V4-R8: the touch test (Settings > Advanced) now finds the sensors of the touch chip. Hold each cross until the next one shows, then send us a photo of each of the two square codes.
+Touch itself works as before.

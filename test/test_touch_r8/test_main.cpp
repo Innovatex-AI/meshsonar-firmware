@@ -212,7 +212,7 @@ void test_the_settings_are_read_whole() {
   Wire.set[100] ^= 1; r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 800); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().ok());   // torn: not taken
 }
 void test_a_held_press_reads_the_memory_and_stays_one_press() {
-  Rig r(Wire, 20); fill_settings(); for (int i = 0; i < 0xE00; i++) Wire.ram[i] = (uint8_t)(i * 5); r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 800);
+  Rig r(Wire, 20); fill_settings(); for (int i = 0; i < 0x1E00; i++) Wire.ram[i] = (uint8_t)(i * 5); Wire.ram[4] = 0x24; Wire.ram[5] = 0x02; r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 800);
   for (int i = 0; i < 12; i++) Wire.feel[i] = 100 * i - 300;
   r.t.senseAsk(2, 0); idle(r, 100); TEST_ASSERT_FALSE(r.t.sense().got());
   int x = 0, y = 0, took = 0;
@@ -227,7 +227,7 @@ void test_a_held_press_reads_the_memory_and_stays_one_press() {
   TEST_ASSERT_TRUE(p.ok); TEST_ASSERT_EQUAL_INT(100, p.rx); TEST_ASSERT_EQUAL_INT(200, p.ry);
   const int16_t *q = ram_, *m = ram_ + MSTouchSense::WORDS;
   for (int i = 0; i < MSTouchSense::WORDS; i++) {
-    const int k = i - (0x91D8 - 0x9000) / 2; const int16_t w = (int16_t)(Wire.ram[2 * i] | Wire.ram[2 * i + 1] << 8);
+    const int k = i - (0x91D8 - MSTouchSense::RAM) / 2; const int16_t w = (int16_t)(Wire.ram[2 * i] | Wire.ram[2 * i + 1] << 8);
     if (k >= 0 && k < 12) { TEST_ASSERT_EQUAL_INT(0, q[i]); TEST_ASSERT_EQUAL_INT(100 * k - 300, m[i]); } else { TEST_ASSERT_EQUAL_INT(w, q[i]); TEST_ASSERT_EQUAL_INT(w, m[i]); }
   }
   int n = Wire.opened; r.t.senseAsk(2, 1);
@@ -245,27 +245,41 @@ void test_a_press_that_ends_too_soon_does_not_count() {
 }
 void test_the_test_is_closed_while_the_memory_is_read() {   // nothing may be written after the room is gone
   Rig r(Wire, 20); fill_settings(); for (auto& b : Wire.ram) b = 0x11;
-  for (int stop = 1; stop < 25; stop++) {
+  for (int stop = 1; stop < 32; stop++) {
     memset(ram_, 0, sizeof(ram_)); r.t.senseRoom(ram_); r.t.senseAsk(1); idle(r, 20 * stop);
     r.t.senseAsk(0); r.t.senseRoom(nullptr); memset(ram_, 0, sizeof(ram_)); idle(r, 800);
     for (int16_t v : ram_) TEST_ASSERT_EQUAL_INT(0, v);
     TEST_ASSERT_FALSE(Wire.open); r.at(150, 20); TEST_ASSERT_TRUE(r.down); r.lift();
   }
 }
-void test_the_sensors_are_found_wherever_they_are() {
-  srand(5);
-  for (int at : { 2, 236, 700, 1201, MSTouchSense::WORDS - 14 }) for (int noise : { 0, 1 }) {
-    const int W = MSTouchSense::WORDS;
-    for (int p = 0; p < 20; p++) for (int i = 0; i < W; i++) ram_[p * W + i] = !noise ? 0 : i % 7 == 0 ? rand() % 65536 - 32768 : i % 5 == 0 ? 12 : rand() % 40;   // counters, constants, small changes
-    if (noise) { const int c = at < 900 ? 1500 : 300; for (int p = 1; p < 20; p++) { for (int i = 0; i < 40; i++) ram_[p * W + c + i] = i % 2 ? 240 : 320; ram_[p * W + c + 60] = 9000; } }   // places on the panel, a flag
-    for (int i = 0; i < 12; i++) ram_[at + i] = rand() % 60 - 30;
-    for (int p = 1; p < 20; p++) for (int i = 0; i < 12; i++) { const int row = p % 6, d = abs(i % 6 - row); ram_[p * W + at + i] = d == 0 ? 2500 + rand() % 400 : d == 1 ? 700 : rand() % 60; }
-    TEST_ASSERT_EQUAL_INT(at, MSTouchSense::find(ram_, 19));
-    for (int p = 0; p < 20; p++) for (int i = 0; i < 12; i++) ram_[p * W + at + i] -= 900 + 40 * i;   // a wrong zero point: found all the same
-    TEST_ASSERT_EQUAL_INT(at, MSTouchSense::find(ram_, 19));
-    for (int p = 1; p < 20; p++) for (int i = 0; i < 12; i++) ram_[p * W + at + i] = 12;
-    TEST_ASSERT_EQUAL_INT(-1, MSTouchSense::find(ram_, 19));   // nothing there: nothing is claimed
+// 19 presses at the crosses on a panel of 6 rows, each with a sensor that is wide on the left and one that is wide on the right
+static float work_[MSTouchSense::WORK]; static MSTouchSense::Press gave_[19];
+static void leftovers() {   // what else is in the memory: return addresses, counters, small changes, places of this and the last touch
+  const int W = MSTouchSense::WORDS;
+  for (int p = 0; p < 20; p++) for (int i = 0; i < W; i++) {
+    int16_t& v = ram_[p * W + i]; const int what = i % 97;
+    v = what < 40 ? 0 : what < 60 ? i % 40 : what < 70 ? rand() % 40 : what < 80 ? (rand() % 3 ? 0x80 : 0x9B00 + 4 * (rand() % 90) - 65536) : what < 85 ? rand() % 65536 - 32768 : 12;
   }
+  for (int i = 0; i < 40; i++) for (int p = 1; p < 20; p++) ram_[p * W + 2600 + i] = i % 4 == 0 ? gave_[p - 1].rx * 2 : i % 4 == 1 ? gave_[p - 1].ry * 2 : i % 4 == 2 ? 240 : 0;
+}
+static void feel(int at, int apart, float strong, int zero) {
+  const int W = MSTouchSense::WORDS;
+  for (int i = 0; i < 12; i++) ram_[at + i * apart] = zero * (i + 1) + rand() % 20 - 10;
+  for (int p = 1; p < 20; p++) for (int i = 0; i < 12; i++) {
+    const float row = (gave_[p - 1].ry + 0.5f) / 53.33f - (i % 6 + 0.5f), share = 0.19f + 0.62f * gave_[p - 1].rx / 240, press = 0.7f + (p * 7 % 10) / 15.0f;
+    ram_[p * W + at + i * apart] = ram_[at + i * apart] + (int16_t)(strong * press * expf(-row * row * 1.4f) * (i < 6 ? 1 - share : share)) + rand() % 20 - 10;
+  }
+}
+void test_the_sensors_are_found_wherever_they_are() {
+  srand(5); const int W = MSTouchSense::WORDS;
+  for (int i = 0; i < 19; i++) { gave_[i].rx = i % 3 * 105 + 5 + rand() % 15; gave_[i].ry = i / 3 * 48 + 6 + rand() % 20; }
+  for (float strong : { 4000.0f, 1000.0f, 400.0f }) for (int zero : { 0, -900 }) for (int apart : { 1, 2 }) for (int at : { 4, 236, 1201, 2747, W - 14 * apart }) {
+    leftovers(); feel(at, apart, strong, zero);
+    const MSTouchSense::Found f = MSTouchSense::find(ram_, 19, gave_, work_);
+    TEST_ASSERT_INT_WITHIN_MESSAGE(2 * apart, at, f.at, "the code carries two numbers more on each side"); TEST_ASSERT_EQUAL_INT(apart, f.apart); TEST_ASSERT_TRUE(f.off < 60);
+  }
+  leftovers(); TEST_ASSERT_TRUE_MESSAGE(MSTouchSense::find(ram_, 19, gave_, work_).off > 60, "no sensors: nothing fits");
+  memset(ram_, 0, sizeof(ram_)); TEST_ASSERT_EQUAL_INT(-1, MSTouchSense::find(ram_, 19, gave_, work_).at);
 }
 void test_a_controller_that_cannot_be_opened_or_closed() {
   { Rig r(Wire, 20); Wire.deaf = true; r.t.senseAsk(1); idle(r, 800); TEST_ASSERT_TRUE(r.t.sense().got()); TEST_ASSERT_FALSE(r.t.sense().ok());

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.30: V4-R8, the touch test finds the right numbers
+- Heltec V4-R8: the first photos from 2.4.28 showed that the touch test had taken other numbers of the touch chip for its sensors, and had
+  read only half of its memory. It now reads all of it, and only takes the 12 numbers from which the place of your finger can be worked out.
+  Hold each cross until the next one shows, about half a second, then take a photo of each of the two codes. Thanks to Battlehippo for the photos.
+- Touch itself works as in 2.4.27. Nothing changes for the Heltec V4, the LilyGo T-Deck and the ThinkNode M9.
+
 ## 2.4.29: a cursor while you type
 - All radios: the text field shows a blinking cursor from the moment the keyboard opens, in messages, passwords, names and commands. Until now
   it only came after a touch in the text, so a space at the end of a word could not be seen. Thanks to Battlehippo for the report.

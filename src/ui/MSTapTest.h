@@ -12,6 +12,7 @@ static int tt_i = 0, tt_at[TT_N][2];      // where the press landed, in the pixe
 static MSTouch::Tap tt_raw[TT_N];
 static float tt_fit[6]; static bool tt_fit_ok = false;
 static MSTouchSense::Press tt_sense[TT_N];
+static uint8_t tt_miss = 0;                // 1: this cross was missed once, 2: twice, so presses count as they are
 static int16_t* tt_ram = nullptr;          // the controller's memory with no finger there, then at each press
 static lv_timer_t* tt_timer = nullptr;
 static bool tt_ready = false, tt_feel = false, tt_down = false, tt_took = false;   // settings asked; sensors can be read; finger on; this press is taken
@@ -59,8 +60,11 @@ static void tt_take() {   // this cross is done
 static void tt_look() {   // has the controller answered?
   if (tt_i >= TT_N || !TOUCH.sense().got()) return;
   if (!tt_ready) { tt_ready = true; tt_feel = TOUCH.sense().ok(); if (tt_feel) TOUCH.senseAsk(2, tt_i); return; }
-  if (!tt_feel || !tt_down || tt_took) return;
-  if (TOUCH.sense().last().ok) tt_take(); else TOUCH.senseAsk(2, tt_i);   // not ok: lifted too soon, the same cross again
+  if (!tt_feel) return;
+  // Not ok: lifted too soon, the same cross once more. Missed again: this controller may lose the finger whenever its memory was read, so
+  // from here on every press counts as it is (the code says which ones were not ok). Nobody gets stuck on a cross.
+  if (TOUCH.sense().last().ok || tt_miss >= 1) { if (!TOUCH.sense().last().ok) tt_miss = 2; else if (tt_miss == 1) tt_miss = 0; tt_take(); }
+  else { tt_miss = 1; TOUCH.senseAsk(2, tt_i); }
 }
 static void tt_press(lv_event_t*) {
   if (tt_i >= TT_N || !tt_ready) return;
@@ -70,7 +74,7 @@ static void tt_press(lv_event_t*) {
 static void tt_release(lv_event_t*) {
   if (tt_i >= TT_N || !tt_down) return;
   tt_look();
-  if (tt_i < TT_N && !tt_took) { if (tt_feel) tt_next(true); else tt_take(); }
+  if (tt_i < TT_N && !tt_took) { if (!tt_feel) tt_take(); else if (tt_miss < 2) tt_next(true); }
   tt_down = false;
 }
 
@@ -84,7 +88,7 @@ static void tt_next(bool again) {
 
 static void tt_open(lv_event_t*) {
   tt_close();
-  tt_i = 0; tt_fit_ok = false; tt_ready = tt_feel = tt_down = tt_took = false;
+  tt_i = 0; tt_fit_ok = false; tt_ready = tt_feel = tt_down = tt_took = false; tt_miss = 0;
   tt_ov = box(lv_layer_top(), DW, SH, C_BG);
   lv_obj_add_flag(tt_ov, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(tt_ov, tt_press, LV_EVENT_PRESSED, nullptr);

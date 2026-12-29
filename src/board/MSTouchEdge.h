@@ -41,7 +41,7 @@ struct MSTouchEdge {
   // The same with the radio held sideways (turn 0) or sideways the other way round (turn 2). Measured 2026-12-28 with 2.4.26, 19 crosses,
   // the first test made sideways. What fix() takes out below the top and in the lower right corner is how a finger meets the glass
   // upright, not the panel: sideways it pushed the wrong way. There a press lands 10 too low and 4 too far right on the screen as it is
-  // held. 15 pixels off became 11, the worst press 32 became 20; each cross tried with numbers made from the other 18: 12.
+  // held. 15 pixels off became 12, the worst press 32 became 20; each cross tried with numbers made from the other 18: 12.
   // Turn 2 has not been measured: the panel's part is the same, the finger's part is taken as on the screen in turn 0.
   static void side(float rx, float ry, bool other, float& x, float& y) {
     static const float YR[] = { 0, 33, 53, 90, 280, 302, 319 }, YT[] = { 0, 12, 43, 87, 277, 309, 319 };

@@ -3,7 +3,7 @@
 ## 2.4.27: V4-R8, touch held sideways
 - Heltec V4-R8: held sideways, touches landed too low on the screen. The touch correction was made from tests with the radio upright, and
   part of it pushed the wrong way sideways. Sideways now has its own. On the first touch test made sideways, 19 presses, it brings
-  the average from 15 pixels off to 11 and the worst press from 32 to 20. Thanks to Battlehippo for the test.
+  the average from 15 pixels off to 12 and the worst press from 32 to 20. Thanks to Battlehippo for the test.
 - Heltec V4-R8: with that, the top of the Enter key no longer counts for backspace.
 - Upright nothing changes. Nothing changes for the Heltec V4, the LilyGo T-Deck and the ThinkNode M9.
 

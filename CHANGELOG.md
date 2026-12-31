@@ -3,6 +3,7 @@
 ## 2.4.31: the T-Deck starts in 5 seconds, and its install page works in Chrome on a Mac
 - Start: 36 s down to 5 s, timed on a real T-Deck Plus. SPIFFS reads through the whole storage to say that a file is not there, and the
   start asked for dozens of such files. `src/board/MSFsNames.*` reads the names once and answers from that list. `prof` shows the counts.
+- T-Deck map: the zoom and locate buttons are 26 px, not 44, in a column on graphite (`MS_SMALL_MAP_BUTTONS`).
 - An empty card slot no longer costs seconds: a card is asked for with one command before the SD library tries three speeds (T-Deck, ThinkNode M9).
 - Install page (T-Deck, ThinkNode M9): Chrome on a Mac lost bytes while the radio was read, so Connect and Copy failed. The page now reads
   in small confirmed packets, asks again for only the 16 KB that differ, and skips empty storage by the chip's own MD5. After an install a

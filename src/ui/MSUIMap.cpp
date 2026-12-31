@@ -134,7 +134,18 @@ static void world_to_ll(double wx, double wy, int z, double& lat, double& lon) {
 }
 static inline double world_n() { return 256.0 * (double)(1 << mz); }
 static inline double view_left() { return mcx - MW / 2.0; }
-static const int MB = KEYSZ(44, 24), MB_GAP = KEYSZ(8, 4);   // map buttons, see map_align_buttons()
+// Map buttons, see map_align_buttons(). The T-Deck's map is only 135 px high and its ball reaches them too, so there they are small and
+// on graphite like the keys-only ones (Andy on his T-Deck Plus, 12-30: "fix the zoom buttons, way too big"); a finger gets 32 px.
+#if defined(MS_NO_TOUCH)
+static const int MB = 24, MB_GAP = 4;
+#elif defined(MS_SMALL_MAP_BUTTONS)
+static const int MB = 26, MB_GAP = 6;
+#else
+static const int MB = 44, MB_GAP = 8;
+#endif
+#if defined(MS_NO_TOUCH) || defined(MS_SMALL_MAP_BUTTONS)
+#define MS_MAP_BTN_QUIET
+#endif
 static int map_btns() { return paths_on() ? 2 : 3; }   // paths on the map: no "locate me", they are what is looked at
 static bool map_btn_row() { return map_btns() * (MB + MB_GAP) - MB_GAP > MH - drive_bar_height() - 10; }
 // Where the map's centre lies on the glass, from the top. Sideways the buttons lie in a row that covers the middle, so
@@ -254,10 +265,10 @@ static void map_place_buttons() {
     if (!m_btn[i]) continue;
     if (i == 3) { lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }   // options: the Drive header gear (Drive settings > Map layers)
     lv_obj_set_size(m_btn[i], MB, MB);
-    lv_obj_set_style_radius(m_btn[i], KEYSZ(10, 6), 0);
+    lv_obj_set_style_radius(m_btn[i], MB < 40 ? 6 : 10, 0);
     lv_obj_set_ext_click_area(m_btn[i], MB_GAP / 2);
     lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_COVER, 0);   // solid orange with a dark icon: they stand out over any map
-#ifdef MS_NO_TOUCH   // small, and the thin icon was hard to see on the orange: bright on graphite
+#ifdef MS_MAP_BTN_QUIET   // small, and the thin icon was hard to see on the orange: bright on graphite
     lv_obj_set_style_bg_color(m_btn[i], C(C_SURF), 0);
     lv_obj_set_style_border_color(m_btn[i], C(C_OUTLINE_V), 0);
     lv_obj_set_style_border_width(m_btn[i], 1, 0);
@@ -309,7 +320,7 @@ static void map_update_scale() {
 }
 static void style_follow_btn() {
   if (!m_btn[2]) return;
-#ifdef MS_NO_TOUCH   // graphite like the other two; its icon is green while the map follows you
+#ifdef MS_MAP_BTN_QUIET   // graphite like the other two; its icon is green while the map follows you
   lv_obj_set_style_text_color(lv_obj_get_child(m_btn[2], 0), C(opt.follow ? C_GOOD : C_TEXT), 0);
   return;
 #endif

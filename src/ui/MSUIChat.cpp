@@ -250,7 +250,8 @@ void build_chats() {
   lv_obj_set_x(c_readall_reach, SW - 58);
 #endif
   // "New message": solid in the Chats blue (v2 look), always reachable under the list
-  lv_obj_t* nb = box(p, SW - 16, KEYSZ(32, 24), C_AREA_CHATS, 16);
+  const int half = (SW - 22) / 2;   // "Add channel" has its own button: nobody found it behind "New message"
+  lv_obj_t* nb = box(p, half, KEYSZ(32, 24), C_AREA_CHATS, 16);
   lv_obj_set_style_bg_opa(nb, LV_OPA_COVER, 0);
   lv_obj_set_style_border_color(nb, C(C_AREA_CHATS), 0);
   lv_obj_set_style_border_opa(nb, LV_OPA_60, 0);
@@ -264,6 +265,13 @@ void build_chats() {
   lv_obj_center(in);
   label(in, &ms_icons_14, C_ON_ACCENT, MSI_CHATS);
   label(in, &ms_font_13, C_ON_ACCENT, "New message");
+  lv_obj_t* ab = box(p, half, KEYSZ(32, 24), C_SURF_HI, 16);
+  lv_obj_set_style_bg_opa(ab, LV_OPA_COVER, 0);
+  lv_obj_set_pos(ab, 14 + half, CH() - bar + KEYSZ(4, 3));
+  pressable(ab);
+  lv_obj_add_event_cb(ab, new_cb, LV_EVENT_CLICKED, nullptr);   // the sheet starts with "Join a #channel" and "Add a private channel"
+  lv_obj_t* al = label(ab, &ms_font_13, C_TEXT, "# Add channel");
+  lv_obj_center(al);
 }
 
 void refresh_chats() {

@@ -92,7 +92,7 @@ function fakeRadio(serial) {
         else if (a === 0x60002058) v = sim.flashId; else if (a === 0x60002000) v = 0; else if (a === 0x3fcef14c) v = 4;
         return this.reply(op, v);
       }
-      if (op === 0x09) { this.regs[u32(d, 0)] = u32(d, 4); return this.reply(op, 0); }
+      if (op === 0x09) { if (u32(d, 0) === 0x60008098) sim.dog = true; this.regs[u32(d, 0)] = u32(d, 4); return this.reply(op, 0); }
       if (op === 0x06) { this.reply(op, 0); this.stub = true; return this.send(new TextEncoder().encode('OHAI')); }
       if (op === 0x0f && this.stub) { this.reply(op, 0); this.baud = u32(d, 0); return; }
       if (!this.stub || op === 0x05 || op === 0x07 || op === 0x0f) return this.reply(op, 0);
@@ -204,6 +204,7 @@ function fakeRadio(serial) {
       await pg.evaluate(() => { sim.fault = { badWrite: 1 }; });
       let t = await press('#go-install', '#say-install', 'is installed|stopped|could');
       ok(/is installed/.test(t) && await installed(), 'every part is in place after one was written wrong: ' + t);
+      ok(await pg.evaluate(() => !!sim.dog) === !serial, serial ? 'restarted through its serial chip' : 'restarted by its watchdog');
       ok(await kept(0x9000, 0xe000) && await kept(0xc90000, 0xff0000), 'settings and storage are untouched');
       ok(await pg.evaluate(() => sim.erased.length === 0), 'nothing was erased');
       if (serial) ok(await pg.evaluate(() => sim.fast === 921600 && sim.resets > 0), 'the serial chip ran at 921600 baud');

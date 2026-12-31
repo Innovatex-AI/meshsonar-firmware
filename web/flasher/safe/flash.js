@@ -351,7 +351,16 @@ async function write(parts, id) {
 }
 
 // A radio put into install mode by hand stays in it after a plain reset over its own USB: only the chip's watchdog starts the firmware.
-async function restart() { try { await (MS.board.usb === 0x303a ? loader.chip.watchdogReset(loader) : loader.after('hard_reset')); } catch (e) { /* the owner presses reset */ } await hangUp(); radio = null; }
+// The library has no watchdog reset for the ESP32-S3, so these are esptool's own steps: unlock, 2000 ticks, on, lock.
+async function watchdog() {
+  const RTC = 0x60008000;
+  await loader.writeReg(RTC + 0xb0, 0x50d83aa1);
+  await loader.writeReg(RTC + 0x9c, 2000);
+  await loader.writeReg(RTC + 0x98, 0xd0000102 | 0);
+  await loader.writeReg(RTC + 0xb0, 0);
+  await new Promise((r) => setTimeout(r, 500));
+}
+async function restart() { try { await (MS.board.usb === 0x303a ? watchdog() : loader.after('hard_reset')); } catch (e) { /* the owner presses reset */ } await hangUp(); radio = null; }
 
 $('go-install').onclick = () => run('say-install', async () => {
   say('say-install', 'Downloading MeshSonar ' + feed.version + '…');

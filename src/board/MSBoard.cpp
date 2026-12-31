@@ -1,6 +1,7 @@
 // MeshSonar Firmware (GPL-3.0). See MSBoard.h.
 #include "MSBoard.h"
 #include "MSFsWriter.h"
+#include "MSFsNames.h"
 #include <Arduino.h>
 #include <esp_system.h>
 #include <esp_heap_caps.h>
@@ -251,6 +252,7 @@ void secPrint() {
   Serial.printf("PROF flash writer: slowest job %lu ms, waiting %lu, dropped %lu (off the main loop)\n",
                 (unsigned long)MSFs::slowestMs(), (unsigned long)MSFs::pending(), (unsigned long)MSFs::dropped());
   uint32_t rdy, steps, slow; MSFs::idleStats(&rdy, &steps, &slow);
+  MSFsNames::report(Serial);
   Serial.printf("PROF flash cleaning: %lu KB ready, %lu blocks cleaned, slowest %lu ms\n", (unsigned long)(rdy / 1024), (unsigned long)steps, (unsigned long)slow);
 }
 uint32_t loopMaxMs() { return s_max; }

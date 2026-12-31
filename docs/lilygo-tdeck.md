@@ -25,6 +25,9 @@ shows what the radio found and counts keys, ball steps and packets.
 - DIO2 switches the antenna (true), TCXO 1.8 V.
 - No radio found: the screen says so and the USB stays free, so the install page can put the old firmware back.
 
+- Start: about 5 s (timed on a T-Deck Plus, `src/board/MSFsNames.h` says why it once took 36 s).
+- `esptool` needs `--after watchdog-reset`: after its usual reset a radio that was put into download mode by hand stays there.
+
 ## Data guard (`MS_DATA_GUARD`, `src/board/MSGuard*`)
 MeshCore formats storage it can't read and makes a new identity when it finds none. The guard runs just before that, at the end of
 `radio_init()`:

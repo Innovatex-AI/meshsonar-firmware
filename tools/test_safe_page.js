@@ -73,11 +73,11 @@ function fakeRadio(serial) {
     }
     pump() {
       const r = this.wait; if (!r) return;
-      while (r.sent < r.size && r.sent - r.acked < 4 * 4096) {
+      while (r.sent < r.size && r.sent - r.acked < r.fly * r.block) {
         if (sim.fault.pull === r.at + r.sent) { sim.fault.pull = -1; return this.drop(); }
-        const p = sim.flash.slice(r.at + r.sent, r.at + Math.min(r.size, r.sent + 4096)), len = p.length;
+        const p = sim.flash.slice(r.at + r.sent, r.at + Math.min(r.size, r.sent + r.block)), len = p.length;
         if (sim.fault.flip === r.at + r.sent) { sim.fault.flip = -1; p[7] ^= 1; }
-        r.sent += len; this.send(p);
+        r.sent += len; if (sim.fault.lose && sim.fault.lose.delete(r.at + r.sent - len)) this.send(p.subarray(0, 300)); else if (!(sim.fault.gone && sim.fault.gone.delete(r.at + r.sent - len))) this.send(p);
       }
       if (r.acked >= r.size) { this.wait = null; this.send(md5(sim.flash.subarray(r.at, r.at + r.size))); }
     }
@@ -96,7 +96,7 @@ function fakeRadio(serial) {
       if (op === 0x06) { this.reply(op, 0); this.stub = true; return this.send(new TextEncoder().encode('OHAI')); }
       if (op === 0x0f && this.stub) { this.reply(op, 0); this.baud = u32(d, 0); return; }
       if (!this.stub || op === 0x05 || op === 0x07 || op === 0x0f) return this.reply(op, 0);
-      if (op === 0xd2) { this.wait = { at: u32(d, 0), size: u32(d, 4), sent: 0, acked: 0 }; this.reply(op, 0); return this.pump(); }
+      if (op === 0xd2) { this.wait = { at: u32(d, 0), size: u32(d, 4), block: u32(d, 8), fly: u32(d, 12), sent: 0, acked: 0 }; this.reply(op, 0); return this.pump(); }
       if (op === 0x13) return this.reply(op, 0, md5(sim.flash.subarray(u32(d, 0), u32(d, 0) + u32(d, 4))));
       if (op === 0xd1) { sim.erased.push(u32(d, 0)); sim.flash.fill(0xff, u32(d, 0), u32(d, 0) + u32(d, 4)); return this.reply(op, 0); }
       if (op === 0x10) { this.z = { size: u32(d, 0), blocks: u32(d, 4), at: u32(d, 12), got: [] }; return this.reply(op, 0); }
@@ -194,10 +194,10 @@ function fakeRadio(serial) {
       await pg.evaluate(() => { sim.cancel = true; });
       await press('#go-copy', '#say-copy', 'Choose where');
       ok(!(await on('#go-install')), 'no place chosen for the file: no install');
-      await pg.evaluate(() => { sim.fault = { flip: 0x304000, pull: 0x708000 }; });
+      await pg.evaluate(() => { sim.fault = { flip: 0x104000, pull: 0x188000, lose: new Set([0x20200, 0x20400, 0x1ffe00]), gone: new Set([0x54000]) }; });
       await pg.click('#go-copy'); await pg.waitForSelector('#bar-copy:not([hidden])'); await shot('2-copying');
       await pg.waitForFunction(() => /Saved as|not|could/.test(document.querySelector('#say-copy').textContent), null, { timeout: 180000 });
-      ok(await pg.evaluate(() => sim.file && sim.file.length === 0x1000000 && sim.equal(sim.file, sim.before, 0, 0x1000000) && sim.fault.flip === -1 && sim.fault.pull === -1), 'the file equals the radio, byte for byte, after a wrong byte and a pulled cable: ' + await txt('#say-copy'));
+      ok(await pg.evaluate(() => sim.file && sim.file.length === 0x1000000 && sim.equal(sim.file, sim.before, 0, 0x1000000) && sim.fault.flip === -1 && sim.fault.pull === -1 && !sim.fault.lose.size && !sim.fault.gone.size), 'the file equals the radio, byte for byte, after a wrong byte, lost bytes, a lost packet and a pulled cable: ' + await txt('#say-copy'));
       ok(await pg.evaluate(() => sim.writes === 0 && sim.equal(sim.flash, sim.before, 0, 0x1000000)), 'copying changed nothing on the radio');
       ok(/identity and contacts/.test(await txt('#keeps')) && await on('#go-install'), await txt('#keeps'));
       await shot('3-copied');

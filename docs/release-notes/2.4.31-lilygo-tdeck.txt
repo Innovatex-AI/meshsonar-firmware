@@ -1,0 +1,3 @@
+The T-Deck starts in about 5 seconds. It took more than 30.
+A blinking cursor shows where you type, from the moment the keyboard opens.
+The install page reads the radio right in Chrome on a Mac.

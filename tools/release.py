@@ -67,7 +67,7 @@ BOARDS = [
         "note": "Built for the R8's display, GPS and sound. From version 0.3.1, update once over USB.",
     },
     {
-        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "test": True, "ran": "It has not run on a real T-Deck yet.",
+        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "test": True, "ran": "It runs on one real T-Deck Plus so far.",
         "usb": 0x303A, "names": ["t-deck", "tdeck", "t_deck"],   # its USB vendor id, and what firmware for it calls it
         "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck", "keys": "touch, keyboard, trackball",
         "facts": ["T-Deck", "T-Deck Plus", "MeshCore v1.19.0", "Not for the T-Deck Pro, Max or V2"],
@@ -76,7 +76,7 @@ BOARDS = [
                    "\"USB JTAG/serial debug unit\" in the list.",
         "missing": "Hold the trackball down, press and release reset, let go of the ball, and press the button again. "
                    "If the radio is not in the list, use another cable: some only charge.",
-        "start": "Press the reset button on the side to start it.",
+        "start": "It starts by itself. If the screen stays dark, press the reset button on the side.",
         "after": ["Pair your phone over Bluetooth. The PIN is 000000 until you change it in Settings > Phone and Wi-Fi. If the "
                   "phone knew this radio before, forget it in the phone's Bluetooth settings first.",
                   "Roll the ball to move, click it to open, hold it for more. Touch works everywhere too.",

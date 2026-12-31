@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <SPIFFS.h>
+#include "MSFsNames.h"
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
 #include <target.h>
@@ -136,6 +137,7 @@ static void storage_step() {
 
 void run() {
   storage_step();
+  MSFsNames::begin();     // before the first look for a file
   Preferences pr;
   bool first = true;
   if (pr.begin("msguard", true)) { first = !pr.getBool("done", false); pr.end(); }

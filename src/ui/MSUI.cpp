@@ -3147,7 +3147,8 @@ void loop() {
   bool kb_open = !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN);
   // the screen stays on while a drive runs (2.1.0: it went dark on the road and hid the drive)
   bool driving = MSDrive::state() == MSDrive::RUNNING;
-  if (!screen_off && !calibrating && screen_timeout_ms && now - last_activity > screen_timeout_ms && !kb_open && !driving) sleep_screen();
+  // signed: a key read above can stamp last_activity later than `now`, and unsigned that read as hours idle (screen black on fast ball rolls)
+  if (!screen_off && !calibrating && screen_timeout_ms && (int32_t)(now - last_activity) > (int32_t)screen_timeout_ms && !kb_open && !driving) sleep_screen();
   brightness_loop();
   MS_PROF("imu", imu_poll());
   if (toast_until && millis() > toast_until) { toast_until = 0; if (toast_obj) lv_obj_add_flag(toast_obj, LV_OBJ_FLAG_HIDDEN); }

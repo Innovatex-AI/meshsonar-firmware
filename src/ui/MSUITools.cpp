@@ -206,7 +206,7 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
 // ------------------------------------------------------------------ Tools tab: every tool in two columns, in four groups
 enum TlId : uint8_t { TT_DISCOVER, TT_ADVERT, TT_PING, TT_TRACE, TT_LINK, TT_HEAR, TT_SCAN, TT_RADIO, TT_NOISE, TT_LOG, TT_STATS, TT_BUDGET, TT_GPS, TT_WAY, TT_SENSORS, TT_CMD, TT_FILES, TT_BACKUP, TT_VOICE, TT_HW, TT_SOS, TT_COUNT };
 struct Tool { uint8_t id; const char* icon; const char* name; };
-static const Tool G_AIR[] = { { TT_DISCOVER, MSI_DISCOVER, "Discover" }, { TT_ADVERT, MSI_ADVERT, "Advert" }, { TT_PING, MSI_SEND, "Ping" }, { TT_TRACE, MSI_TRACE, "Trace" }, { TT_LINK, MSI_ACTIVITY, "Link test" }, { TT_HEAR, MSI_BELL, "Hear me" }, { TT_SCAN, MSI_FLOOD, "Channel scan" } };
+static const Tool G_AIR[] = { { TT_DISCOVER, MSI_DISCOVER, "Discover" }, { TT_ADVERT, MSI_ADVERT, "Advert" }, { TT_PING, MSI_SEND, "Ping" }, { TT_TRACE, MSI_TRACE, "Trace" }, { TT_LINK, MSI_ACTIVITY, "Link test" }, { TT_HEAR, MSI_BELL, "Hear me" }, { TT_SCAN, MSI_FLOOD, "Scan" } };
 static const Tool G_RADIO[] = { { TT_RADIO, MSI_RADIO, "Radio" }, { TT_NOISE, MSI_CHART, "Noise floor" }, { TT_LOG, MSI_PACKETS, "Packet log" }, { TT_STATS, MSI_STATS, "Radio stats" }, { TT_BUDGET, MSI_ANTENNA, "Link budget" } };
 static const Tool G_PLACE[] = { { TT_GPS, MSI_SAT, "GPS" }, { TT_WAY, MSI_GPS, "Waypoints" }, { TT_SENSORS, MSI_SENSORS, "Sensors" } };
 static const Tool G_DEV[] = { { TT_CMD, MSI_CPU, "Commands" }, { TT_FILES, LV_SYMBOL_DIRECTORY, "Files" }, { TT_BACKUP, MSI_UPDATES, "Backup" }, { TT_VOICE, LV_SYMBOL_AUDIO, "Voice notes" }, { TT_HW, MSI_CHECKS, "Hardware" }, { TT_SOS, MSI_ALERT, "SOS" } };

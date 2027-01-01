@@ -3,6 +3,7 @@
 #ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSUIAnalyze.h"
+#include "MSUIFocus.h"
 #include "MSHeard.h"
 #include "MSUplink.h"
 #include "MSMapNet.h"
@@ -184,7 +185,7 @@ static void v_repeaters() {
     static const MSMapNet::Rpt* R_; static double la_, lo_; static bool pos_; R_ = r; la_ = la; lo_ = lo; pos_ = pos;
     std::sort(o, o + n, [](uint16_t x, uint16_t y) { if (pos_) return km_between(la_, lo_, R_[x].lat_e6 / 1e6, R_[x].lon_e6 / 1e6) < km_between(la_, lo_, R_[y].lat_e6 / 1e6, R_[y].lon_e6 / 1e6); return R_[x].heard > R_[y].heard; });
     fmt_age(a, sizeof(a), MSMapNet::overlayFetchedAt()); snprintf(s, sizeof(s), "%d repeaters, %s. Updated %s ago", MSMapNet::rptCount(), pos ? "nearest first" : "newest first", a); kit_caption(body, s);
-    for (int i = 0; i < LV_MIN(n, 60); i++) {
+    for (int i = 0; i < LV_MIN(n, 40) && !ui_mem_low(); i++) {
       const MSMapNet::Rpt& q = r[o[i]]; int k = -1; for (int j = 0; j < nn; j++) if (memcmp(N[j].k, q.key, 4) == 0) { k = j; break; }
       *d = 0; if (pos && (q.lat_e6 || q.lon_e6)) fmt_dist_m(d, sizeof(d), 1000 * km_between(la, lo, q.lat_e6 / 1e6, q.lon_e6 / 1e6));
       static const char* const ST[5] = { "Active", "Quiet", "New", "Not heard lately", "" }; fmt_age(a, sizeof(a), q.heard);
@@ -198,7 +199,7 @@ static void v_repeaters() {
   if (!n) { kit_empty(body, "No repeaters heard yet", win ? "They show up here as packets arrive." : "Nothing in the last hour. Try Day or Week.", "Discover", [](lv_event_t*) { open_discover(P_ANALYZE); }); return; }
   std::sort(it, it + n, [](const It& x, const It& y) { return x.c > y.c; });
   snprintf(s, sizeof(s), "%d heard directly, %lu packets, most first", n, (unsigned long)tot); kit_caption(body, s);
-  for (int i = 0; i < LV_MIN(n, 60); i++) {
+  for (int i = 0; i < LV_MIN(n, 40) && !ui_mem_low(); i++) {
     const MSHeard::Rpt& r = *MSHeard::rpt(it[i].i); int hits; const Nd* nd = nd_by(r.h, r.sz, &hits); id_name(r.h, r.sz, t, sizeof(t));
     *d = 0; if (pos && hits == 1 && (nd->lat || nd->lon)) fmt_dist_m(d, sizeof(d), 1000 * km_between(la, lo, nd->lat / 1e6, nd->lon / 1e6));
     fmt_age(a, sizeof(a), r.last); num(s, 16, it[i].c); char k[16]; strcpy(k, s);
@@ -244,7 +245,7 @@ static void v_links() {
   char t[64], s[64], a[40], b[40], g[16];
   if (!nlk) { kit_empty(body, "No links seen yet", win ? "Each packet that passes two repeaters shows one." : "Nothing in the last hour. Try Day or Week."); return; }
   kit_row(body, MSI_MAP, C_ACCENT, "Show on the map", nullptr, nullptr, [](lv_event_t*) { links_map = true; stale = true; refresh_analyze(); });
-  for (int i = 0; i < LV_MIN(nlk, 60); i++) {
+  for (int i = 0; i < LV_MIN(nlk, 40) && !ui_mem_low(); i++) {
     const MSHeard::Link& l = *MSHeard::link(lk[i].i); id_name(l.a, l.sz, a, sizeof(a)); if (l.me) strcpy(b, "This radio"); else id_name(l.b, l.sz, b, sizeof(b));
     int ha, hb = 0; const Nd* na = nd_by(l.a, l.sz, &ha); const Nd* nb = l.me ? nullptr : nd_by(l.b, l.sz, &hb); *t = 0; double la, lo;
     if (ha == 1 && (na->lat || na->lon)) { if (l.me && my_position(la, lo)) fmt_dist_m(t, 16, 1000 * km_between(la, lo, na->lat / 1e6, na->lon / 1e6)); else if (hb == 1 && (nb->lat || nb->lon)) fmt_dist_m(t, 16, 1000 * km_between(nb->lat / 1e6, nb->lon / 1e6, na->lat / 1e6, na->lon / 1e6)); }
@@ -387,7 +388,7 @@ static void fill() {
   kit_btn_text(b_src, site ? "MeshSonar" : "This radio"); kit_btn_text(b_win, WN[win]);
   auto show = [](lv_obj_t* o, bool on) { if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); };
   show(b_src, has_site()); show(b_win, has_win());
-  int r = 4; if (has_win()) { lv_obj_align(b_win, LV_ALIGN_TOP_RIGHT, -r, 3); r += 50; } if (has_site()) { lv_obj_align(b_src, LV_ALIGN_TOP_RIGHT, -r, 3); r += 80; } lv_obj_set_width(chips, DW - r);
+  int r = 4; if (has_win()) { lv_obj_align(b_win, LV_ALIGN_TOP_RIGHT, -r, 3); r += 50; } if (has_site()) { lv_obj_align(b_src, LV_ALIGN_TOP_RIGHT, -r, 3); r += 80; } lv_obj_set_width(chips, DW - r); lv_obj_update_layout(chips); kit_chips_set(chips, view);
   if (view == AV_LINKS) { links_sort(); if (m) { links_lines();
       if (fit && nl) { static float fx[MAX_LN * 2], fy[MAX_LN * 2]; for (int i = 0; i < nl; i++) { fx[2 * i] = L_[i].ax; fy[2 * i] = L_[i].ay; fx[2 * i + 1] = L_[i].bx; fy[2 * i + 1] = L_[i].by; } map_fit(fx, fy, nl * 2, 5); }
       fit = false; char t[48]; if (nl) snprintf(t, sizeof(t), "%d of %d links drawn · List", nl, nlk); else snprintf(t, sizeof(t), nlk ? "%d links, no positions · List" : "No links seen yet", nlk); pill_set(t); map_redraw(); } }
@@ -429,7 +430,7 @@ void refresh_analyze() {
   lv_obj_set_height(body, lv_obj_get_style_height(page, 0) - TOP);
   bool wait = site && view == AV_TRAFFIC, top = lv_obj_get_scroll_y(body) < 8;
   if (wait) { static uint8_t was = 0; const MSNetStats::Overview* o = MSNetStats::overview(win); uint8_t st = o ? o->state : 0; if (st != was) { was = st; stale = true; } }
-  if (stale || (!body_empty() ? false : !on_the_map()) || (millis() - drawn_ms > 15000 && top && !lv_indev_active() && (on_the_map() || drawn_seq != MSHeard::seq() || view >= AV_RADIO))) fill();
+  if (stale || (!body_empty() ? false : !on_the_map()) || (millis() - drawn_ms > 15000 && top && !lv_indev_active() && !focus_on() && (on_the_map() || drawn_seq != MSHeard::seq() || view >= AV_RADIO))) fill();
 }
 bool body_empty() { return body && !lv_obj_get_child_count(body); }
 void analyze_release() { if (cur_page == P_ANALYZE || !body) return; lv_obj_clean(body); stale = true; }

@@ -3,6 +3,7 @@
 #ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSUIAnalyze.h"
+#include "MSUIFocus.h"
 #include "MSMic.h"
 #include "MSSd.h"
 #include "MSFsWriter.h"
@@ -49,6 +50,11 @@ static void card_step() {
   if (end) { heap_caps_free(wj.b); wj.b = nullptr; wj.on = false; if (wj.done) wj.done(ok); }
 }
 static void stamp(char* o, size_t n) { time_t t = rtc(); struct tm l; localtime_r(&t, &l); strftime(o, n, "%Y%m%d-%H%M%S", &l); }
+// "20270101-164512..." as a day and a time; false = another name
+static bool stamp_text(const char* n, char* o, size_t cap) {
+  int y, mo, d, h, m, sc; if (sscanf(n, "%4d%2d%2d-%2d%2d%2d", &y, &mo, &d, &h, &m, &sc) != 6) return false;
+  struct tm l = {}; l.tm_year = y - 1900; l.tm_mon = mo - 1; l.tm_mday = d; l.tm_hour = h; l.tm_min = m; l.tm_isdst = -1; time_t u = mktime(&l); char c[12]; fmt_clock_ampm(c, sizeof(c), u); strftime(o, cap, "%b %e, ", &l); strlcat(o, c, cap); return true;
+}
 
 // ------------------------------------------------------------------ screenshot: a 16-bit BMP, drawn in strips as MSUI::screenshot()
 void screenshot_card() {
@@ -258,7 +264,7 @@ static void f_build() {
   f_read(f_dir);
   if (f_dir[1]) kit_row(body, LV_SYMBOL_UP, C_MUTED, "Up one folder", f_dir, nullptr, [](lv_event_t*) { char* p = strrchr(f_dir, '/'); if (p == f_dir) f_dir[1] = 0; else if (p) *p = 0; redraw(); });
   else kit_caption(body, MSSd::stateText());
-  for (int i = 0; i < nf; i++) { char z[16] = ""; if (!F[i].dir) size_text(z, sizeof(z), F[i].size); kit_row(body, F[i].dir ? LV_SYMBOL_DIRECTORY : ext(F[i].name, "wav mp3") ? LV_SYMBOL_AUDIO : ext(F[i].name, "bmp png jpg") ? LV_SYMBOL_IMAGE : LV_SYMBOL_FILE, F[i].dir ? C_ACCENT : C_MUTED, F[i].name, nullptr, z, f_menu, (void*)(intptr_t)i); }
+  for (int i = 0; i < nf; i++) { char z[16] = ""; if (!F[i].dir) size_text(z, sizeof(z), F[i].size); kit_row(body, F[i].dir ? LV_SYMBOL_DIRECTORY : ext(F[i].name, "wav mp3") ? LV_SYMBOL_AUDIO : ext(F[i].name, "bmp png jpg") ? LV_SYMBOL_IMAGE : MSI_PACKETS, F[i].dir ? C_ACCENT : C_MUTED, F[i].name, nullptr, z, f_menu, (void*)(intptr_t)i); }
   if (!nf) kit_empty(body, "Empty folder", nullptr); if (f_more) para("There are more files here than this list shows.");
 }
 
@@ -292,7 +298,8 @@ static void bk_build() {
   f_read(BDIR); int n = 0;
   for (int i = nf - 1; i >= 0; i--) {
     if (F[i].dir || !ext(F[i].name, "json")) continue; if (!n++) kit_caption(body, "On the card. Tap one to restore it"); char z[16]; size_text(z, sizeof(z), F[i].size);
-    kit_row(body, LV_SYMBOL_FILE, C_MUTED, F[i].name, nullptr, z, [](lv_event_t* e) { int i = (int)(intptr_t)lv_event_get_user_data(e); if (i >= nf || bk) return; snprintf(bk_path, sizeof(bk_path), "%s/%s", BDIR, F[i].name);
+    char t[40]; if (strncmp(F[i].name, "backup-", 7) || !stamp_text(F[i].name + 7, t, sizeof(t))) utf8_copy(t, F[i].name, sizeof(t));
+    kit_row(body, MSI_PACKETS, C_MUTED, t, nullptr, z, [](lv_event_t* e) { int i = (int)(intptr_t)lv_event_get_user_data(e); if (i >= nf || bk) return; snprintf(bk_path, sizeof(bk_path), "%s/%s", BDIR, F[i].name);
       askHold("Restore this backup?", "Settings and channels in the file replace the ones here. Contacts are added or updated, none are removed. Then the radio restarts.", "restore", bk_restore, nullptr); }, (void*)(intptr_t)i);
   }
 }
@@ -338,7 +345,7 @@ static void v_build() {
   f_read(VDIR); int n = 0;
   for (int i = nf - 1; i >= 0; i--) {
     Fe& q = F[i]; if (q.dir || !ext(q.name, "wav")) continue; n++; char t[40], s[56], v[12]; int y, mo, d, h, m, sc; float la = 0, lo = 0; int g = sscanf(q.name, "%4d%2d%2d-%2d%2d%2d_%f_%f", &y, &mo, &d, &h, &m, &sc, &la, &lo);
-    if (g >= 6) { struct tm l = {}; l.tm_year = y - 1900; l.tm_mon = mo - 1; l.tm_mday = d; l.tm_hour = h; l.tm_min = m; l.tm_isdst = -1; time_t u = mktime(&l); char ck[12]; fmt_clock_ampm(ck, sizeof(ck), u); strftime(t, sizeof(t), "%b %e, ", &l); strlcat(t, ck, sizeof(t)); } else utf8_copy(t, q.name, sizeof(t));
+    if (!stamp_text(q.name, t, sizeof(t))) utf8_copy(t, q.name, sizeof(t));
     if (g >= 8) snprintf(s, sizeof(s), "%.4f, %.4f", la, lo); else strcpy(s, "No position"); int z = q.size / (MSMic::RATE * 2); snprintf(v, sizeof(v), "%d:%02d", z / 60, z % 60);
     kit_row(body, LV_SYMBOL_AUDIO, C_ACCENT, t, s, v, [](lv_event_t* e) {
       v_sel = (int)(intptr_t)lv_event_get_user_data(e); if (v_sel >= nf || v_st) return; float la, lo; bool p = sscanf(F[v_sel].name, "%*d-%*d_%f_%f", &la, &lo) == 2; KAct a[3]; int n = 0; a[n++] = { 1, MSI_PLAY, "Play", K_MAIN }; if (p) a[n++] = { 2, MSI_MAP, "On the map", K_NORMAL }; a[n++] = { 3, LV_SYMBOL_TRASH, "Delete", K_DANGER };
@@ -364,7 +371,7 @@ void build_tool2() { page = pages[P_TOOL2] = make_page(false); body = scroll_lis
 void refresh_tool2() {
   if (!page) return;
   if (shown != mode) { if (shown >= 0) lv_obj_delete(lv_obj_get_child(page, 0)); head(); shown = mode; stale = true; lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF); }
-  if (mode == T2_WAY && millis() - f_lag > 5000 && lv_obj_get_scroll_y(body) < 8 && !lv_indev_active()) { f_lag = millis(); stale = true; }   // distances as you move
+  if (mode == T2_WAY && millis() - f_lag > 5000 && lv_obj_get_scroll_y(body) < 8 && !lv_indev_active() && !focus_on()) { f_lag = millis(); stale = true; }   // distances as you move
   if (stale) {
     stale = false; int y = lv_obj_get_scroll_y(body); v_time = nullptr; lv_obj_clean(body);
     switch (mode) { case T2_LINK: lt_build(); break; case T2_WAY: w_build(); break; case T2_FILES: f_build(); break; case T2_BACKUP: bk_build(); break; case T2_VOICE: v_build(); break; }

@@ -58,7 +58,7 @@ void packet(const uint8_t* raw, size_t len, int8_t snr4, int8_t rssi, uint32_t t
   else if (type == PAYLOAD_TYPE_ADVERT && pk.payload_len > PUB_KEY_SIZE + 4 + SIGNATURE_SIZE && (pk.payload[PUB_KEY_SIZE + 4 + SIGNATURE_SIZE] & 15) == ADV_TYPE_REPEATER) { from = pk.payload; fs = 3; }
   if (!from) return;
   Rpt* r = rpt_for(from, fs, ts); r->last = ts; r->snr4 = r->c.day.sum(ts / 86400) ? (int8_t)((r->snr4 * 3 + snr4) / 4) : snr4; if (snr4 > r->best4) r->best4 = snr4; r->rssi = rssi; r->c.add(ts);
-  for (int i = 0; i + 1 < hops; i++) link_add(pk.path + i * sz, pk.path + (i + 1) * sz, sz, ts);
+  for (int i = LV_MAX(0, hops - 16); i + 1 < hops; i++) link_add(pk.path + i * sz, pk.path + (i + 1) * sz, sz, ts);
   if (hops) link_add(from, nullptr, sz, ts);
 }
 static void on_raw(const uint8_t* raw, size_t len, int8_t snr4) { packet(raw, len, snr4, MSUplink::lastRawRssi(), rtc_clock.getCurrentTime()); }

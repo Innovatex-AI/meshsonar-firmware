@@ -335,7 +335,9 @@ static void map_place_buttons() {
 static uint32_t m_used = 0; static uint8_t m_fade = 255; static bool mk_btns = false;
 static void map_used() { m_used = millis(); }
 static void map_fade(uint32_t now) {
+  static Page was = P_COUNT; if (was != cur_page) { was = cur_page; map_used(); now = m_used; }
   uint32_t q = now - m_used;
+  if (q > 4300 && m_card && lv_obj_has_flag(m_card, LV_OBJ_FLAG_HIDDEN)) mk_btns = false;
   uint8_t o = q < 4000 || mk_btns || paths_on() ? 255 : q < 4150 ? 170 : q < 4300 ? 90 : 0;
   if (o == m_fade) return;
   m_fade = o;
@@ -1435,6 +1437,7 @@ static void opts_show() {
   int w = (kit_sheet_w() - 12) / 4;
   lv_obj_t* g = box(l, kit_sheet_w(), LV_SIZE_CONTENT, NONE); flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   for (int i = 0; i < LY_N; i++) ly_t[i] = kit_btn(g, w, nullptr, N[i], ly_on(i) ? K_MAIN : i >= LY_LOOK ? K_PLAIN : K_NORMAL, ly_cb, (void*)(intptr_t)i);
+  lv_obj_set_style_bg_opa(lv_obj_get_parent(lv_obj_get_parent(l)), LV_OPA_TRANSP, 0);   // the map above stays as it is, to see what changes
   static const char* const S[3] = { "Automatic", "Offline", "Online" };
   ly_src = kit_chips(l, kit_sheet_w(), S, 3, optt.src, [](int i) {
     if (i == 2 && !MSWifi::connected()) toast("Online map", "Needs Wi-Fi. Offline until then", -1);
@@ -1887,7 +1890,6 @@ void map_attach(Page p) {
   bool moved = lv_obj_get_parent(m_host) != pages[p];
   if (moved) { legend_close(); card_close(); lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN); lv_obj_set_parent(m_host, pages[p]); lv_obj_set_parent(m_opts, pages[p]); }
   lv_obj_move_to_index(m_host, 0);
-  map_used();
   if (p == P_MAP) lv_obj_remove_flag(m_host, LV_OBJ_FLAG_HIDDEN);
   if (p == P_MAP && !paths_on()) map_set_viewport(0, 0, DW, lv_obj_get_style_height(pages[p], 0));   // Drive and Analyze set their own
   if (moved) map_bottom_changed();

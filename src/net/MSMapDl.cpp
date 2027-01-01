@@ -344,7 +344,7 @@ static void do_card() {
     if (status == 416) { c_again = true; while (c_again && !c_stop) vTaskDelay(1); ok = false; }
     if (ok && len > 0 && from + (uint32_t)len != cr.size) { c_err = "The file on the server has another size. Load the list again."; c_fail = true; ok = false; }
     if (!ok && status != 416 && status >= 400 && status < 500) { c_err = "The server does not have this map."; c_fail = true; }
-    while (ok && c_done + cbuf_n < cr.size && card_wait()) {
+    while (ok && card_wait() && c_done < cr.size) {
       size_t n = 0;
       while (n < CARD_CHUNK) { int r = esp_http_client_read(c, (char*)cbuf + n, CARD_CHUNK - n); if (r <= 0) { ok = false; break; } n += r; }
       if (c_done + n > cr.size) { c_err = "More data than the list says."; c_fail = true; break; }
@@ -482,6 +482,7 @@ void loop() {
     free(list_keep); list_keep = nullptr;
   }
   if (cs == CS_NONE) return;
+  if (!MSSd::mounted()) { if (cs == CS_CHECK) { card_end("The card was taken out.", false); return; } c_err = "The card was taken out."; c_fail = true; cbuf_n = 0; c_again = false; if (c_ended) card_end(c_err, false); return; }
   if (cs == CS_GET) {
     if (c_again) {                                       // start over
       char p[72]; card_path(p, sizeof(p), cr.file, ".part");
@@ -492,7 +493,9 @@ void loop() {
     if (cbuf_n && !c_fail && !c_stop) {
       MSSd::lock(); size_t w = cf.write(cbuf, cbuf_n); MSSd::unlock();
       if (w != cbuf_n) { c_err = "The card is full or was taken out."; c_fail = true; }
-      else { c_done = c_done + w; prog = (int)((uint64_t)c_done * 100 / cr.size); cbuf_n = 0; }
+      else {
+        if ((c_done >> 18) != ((c_done + w) >> 18)) { MSSd::lock(); cf.flush(); MSSd::unlock(); }   // what is there survives a power cut
+        c_done = c_done + w; prog = (int)((uint64_t)c_done * 100 / cr.size); cbuf_n = 0; }
     }
     if (!c_ended) return;
     if (c_stop) { card_end("Download canceled.", true); return; }

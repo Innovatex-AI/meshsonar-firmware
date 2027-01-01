@@ -159,7 +159,8 @@ static uint32_t sig_now() {
 static void tick() {
   bool w = MSMapDl::state() != MSMapDl::IDLE;
   if (w) {
-    char t[80]; int p = MSMapDl::progress(); snprintf(t, sizeof(t), MSMapDl::state() == MSMapDl::LISTING ? "Loading the list" : "%s, %d%%", MSMapDl::stateText(), p);
+    char t[80]; int p = MSMapDl::progress(); const char* w0 = MSMapDl::stateText(); if (!strncmp(w0, "Downloading ", 12)) w0 += 12;
+    snprintf(t, sizeof(t), MSMapDl::state() == MSMapDl::LISTING ? "Loading the list" : "%s, %d%%", w0, p);
     lbl_set(pk_text, t); kit_progress_set(pk_bar, p); lv_obj_remove_flag(pk_work, LV_OBJ_FLAG_HIDDEN);
   } else lv_obj_add_flag(pk_work, LV_OBJ_FLAG_HIDDEN);
   int top = 60 + (w ? 32 : 0);

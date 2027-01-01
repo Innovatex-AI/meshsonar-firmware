@@ -1325,9 +1325,9 @@ static uint32_t ck_ans_ver = 0xFFFFFFFF;
 
 int drive_bar_height() { return paths_on() ? paths_panel_h() : cur_page == P_DRIVE ? CK_STRIP + CK_LINE : 0; }
 
-static lv_obj_t* ck_btn(lv_obj_t* p, int x, const char* icon, const char* text, KStyle st, lv_event_cb_t cb) {
-  lv_obj_t* b = kit_btn(p, 33, icon, nullptr, st, cb);
-  lv_obj_set_size(b, 33, CK_STRIP - 6); lv_obj_set_pos(b, x, 3);
+static lv_obj_t* ck_btn(lv_obj_t* p, int x, int w, const char* icon, const char* text, KStyle st, lv_event_cb_t cb) {
+  lv_obj_t* b = kit_btn(p, w, icon, nullptr, st, cb);
+  lv_obj_set_size(b, w, CK_STRIP - 6); lv_obj_set_pos(b, x, 3);
   lv_obj_align(lv_obj_get_child(b, 0), LV_ALIGN_TOP_MID, 0, 8);
   lv_obj_t* l = label(b, &ms_font_11, C_TEXT, text); lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -4);
   kit_btn_style(b, st);
@@ -1420,7 +1420,7 @@ static void ck_answers() {
     bool hp = e.point >= 0 && MSDrive::point(e.point, pt);
     char nm[32], sub[48] = "", d[20] = "", db[16]; const char* kn = rpt_name(r.hex); snprintf(nm, sizeof(nm), "%s", kn ? kn : r.hex);
     if (hp) { dist_to_rpt(r.hex, pt.lat_e6, pt.lon_e6, d, sizeof(d)); fmt_clock_ampm(sub, sizeof(sub), pt.ts); strlcat(sub, d, sizeof(sub)); }
-    snprintf(db, sizeof(db), "%.0f dB", e.snr4 / 4.0f);
+    snprintf(db, sizeof(db), "%ld dB", lroundf(e.snr4 / 4.0f));
     lv_obj_t* row = kit_row(ck_ans, MSI_TOWER, snr3_color(e.snr4), nm, sub, db, nullptr); (void)row;
     k++;
   }
@@ -1438,7 +1438,7 @@ static void ck_tick(bool force, bool touching) {
   if (best >= 0) {
     double la, lo; char d[20] = ""; const char* nm = rpt_name(le[best].hex); char nb[24]; snprintf(nb, sizeof(nb), "%s", nm ? nm : le[best].hex);
     if (my_position(la, lo) && my_position_source() == POS_GPS) dist_to_rpt(le[best].hex, (int32_t)(la * 1e6), (int32_t)(lo * 1e6), d, sizeof(d));
-    snprintf(keep, sizeof(keep), "%s answered, %.0f dB%s", nb, le[best].snr4 / 4.0f, d); kcol = snr_color(le[best].snr4);
+    snprintf(keep, sizeof(keep), "%s answered, %ld dB%s", nb, lroundf(le[best].snr4 / 4.0f), d); kcol = snr_color(le[best].snr4);
   } else if (ne == 0 && !listening) { snprintf(keep, sizeof(keep), "No answer to the last ping"); kcol = C_DANGER; }
   else if (ne < 0 || !keep[0]) { snprintf(keep, sizeof(keep), "%s", on ? "No pings yet" : "Not driving"); kcol = C_MUTED; }
   uint32_t nc = C_MUTED; const char* nx = on ? next_text(lv, stt, nc, u, sizeof(u)) : "";
@@ -1455,7 +1455,7 @@ static void ck_tick(bool force, bool touching) {
     snprintf(t, sizeof(t), "%u of %u heard", (unsigned)st.heard, (unsigned)st.pings); lbl_set(ck_f[1], t);
     int nn; bool have = new_cells(nn);
     if (have) snprintf(t, sizeof(t), "%d new area%s", nn, nn == 1 ? "" : "s"); else snprintf(t, sizeof(t), "%d repeater%s", st.repeaters, st.repeaters == 1 ? "" : "s");
-    if (best >= 0) { char w[80]; snprintf(w, sizeof(w), "%.0f dB, %s", le[best].snr4 / 4.0f, t); strlcpy(t, w, sizeof(t)); }
+    if (best >= 0) { char w[80]; snprintf(w, sizeof(w), "%ld dB, %s", lroundf(le[best].snr4 / 4.0f), t); strlcpy(t, w, sizeof(t)); }
     lbl_set(ck_f[2], t);
     lbl_set(lv_obj_get_child(ck_b[0], 0), MSDrive::paused() ? MSI_PLAY : MSI_PAUSE); lbl_set(lv_obj_get_child(ck_b[0], 1), MSDrive::paused() ? "Go" : "Pause");
     lv_obj_align(lv_obj_get_child(ck_b[0], 1), LV_ALIGN_BOTTOM_MID, 0, -4);
@@ -1475,7 +1475,7 @@ static void ck_tick(bool force, bool touching) {
     if (speed_mps(mps)) MSUnits::speed(sp, sizeof(sp), mps); lbl_set(ck_v[2], sp);
     if (st.pings) snprintf(t, sizeof(t), "%u%%", st.heard_pct); else strcpy(t, "-"); lbl_set(ck_v[3], t); lbl_color(ck_v[3], st.pings ? (st.heard_pct >= 50 ? C_GOOD : C_BEACON) : C_TEXT);
     snprintf(t, sizeof(t), "%u", (unsigned)st.pings); lbl_set(ck_v[4], t);
-    if (best >= 0) snprintf(t, sizeof(t), "%.0f dB", le[best].snr4 / 4.0f); else strcpy(t, "-"); lbl_set(ck_v[5], t); lbl_color(ck_v[5], best >= 0 ? snr_color(le[best].snr4) : C_TEXT);
+    if (best >= 0) snprintf(t, sizeof(t), "%ld dB", lroundf(le[best].snr4 / 4.0f)); else strcpy(t, "-"); lbl_set(ck_v[5], t); lbl_color(ck_v[5], best >= 0 ? snr_color(le[best].snr4) : C_TEXT);
     snprintf(t, sizeof(t), "%d", st.repeaters); lbl_set(ck_v[6], t);
     int nn; if (new_cells(nn)) snprintf(t, sizeof(t), "%d", nn); else strcpy(t, "-"); lbl_set(ck_v[7], t);
     snprintf(t, sizeof(t), "%d", MSDrive::markCount()); lbl_set(ck_v[8], t);
@@ -1510,12 +1510,13 @@ void drive_ui_build(lv_obj_t* page) {
   lv_label_set_long_mode(ck_next, LV_LABEL_LONG_CLIP);
   ck_strip = box(page, SW, CK_STRIP, C_SURF); lv_obj_set_pos(ck_strip, 0, H - CK_STRIP);
   lv_obj_remove_flag(ck_line, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(ck_strip, LV_OBJ_FLAG_SCROLLABLE);
-  const int fw = SW - 5 * 35 - 10, l11 = lh(&ms_font_11), l15 = lh(&ms_font_15b), y0 = (CK_STRIP - l15 - 2 * l11) / 2;
+  const int fw = SW - 198, l11 = lh(&ms_font_11), l15 = lh(&ms_font_15b), y0 = (CK_STRIP - l15 - 2 * l11) / 2;
   for (int i = 0; i < 3; i++) { ck_f[i] = small_label(ck_strip, i ? &ms_font_11 : &ms_font_15b, i ? C_MUTED : C_TEXT, "", fw); lv_obj_set_pos(ck_f[i], 6, i ? y0 + l15 + (i - 1) * l11 : y0); }
   static const char* const IC[5] = { MSI_PAUSE, MSI_ANTENNA, MSI_GPS, LV_SYMBOL_STOP, MSI_DOTS };
   static const char* const TX[5] = { "Pause", "Ping", "Mark", "Stop", "More" };
   static const lv_event_cb_t CB[5] = { pause_cb, ping_cb, [](lv_event_t*) { ck_mark(); }, [](lv_event_t*) { drive_start_stop(); }, ck_more };
-  for (int i = 0; i < 5; i++) ck_b[i] = ck_btn(ck_strip, SW - 2 - (5 - i) * 35, IC[i], TX[i], i == 3 ? K_DANGER : K_NORMAL, CB[i]);
+  static const uint8_t BW[5] = { 41, 33, 35, 33, 34 };
+  for (int i = 4, x = SW - 2; i >= 0; i--) { x -= BW[i] + 2; ck_b[i] = ck_btn(ck_strip, x, BW[i], IC[i], TX[i], i == 3 ? K_DANGER : K_NORMAL, CB[i]); }
   ck_idle = box(ck_strip, SW - 40, CK_STRIP, NONE); lv_obj_remove_flag(ck_idle, LV_OBJ_FLAG_SCROLLABLE);
   ck_reg = small_label(ck_idle, &ms_font_15b, C_TEXT, "", 150); lv_obj_set_pos(ck_reg, 6, y0);
   ck_gps = small_label(ck_idle, &ms_font_11, C_MUTED, "", 150); lv_obj_set_pos(ck_gps, 6, y0 + l15);

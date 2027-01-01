@@ -1972,7 +1972,7 @@ void map_loop(uint32_t now) {
   if (MSWeb::busy() || MSHandoff::mapBusy()) PACK.close();   // never read tiles while the pack is being rewritten (Wi-Fi or Bluetooth)
 #ifdef MS_TDECK_UI
   if (MSWeb::takePackChanged() | MSHandoff::takePackChanged()) { builtin_read(); pack_pick(now, true); }
-  MSMapDl::loop(); MSMapLib::loop(now); region_loop(now); pack_pick(now, false); packs_loop(now);
+  MSMapDl::loop(); MSMapLib::loop(now); region_cross_loop(now); pack_pick(now, false); packs_loop(now);
 #else
   if (MSWeb::takePackChanged() | MSHandoff::takePackChanged()) { PACK.open(); reset_tiles(); list_dirty = true; }
 #endif

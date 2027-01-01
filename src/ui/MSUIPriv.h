@@ -393,7 +393,7 @@ void map_opts_open();
 bool drive_key(uint8_t c);                 // keys of the Drive cockpit, before the map's
 void packs_loop(uint32_t now);
 bool packs_key(uint8_t c);                 // typing on Map packs searches
-void region_loop(uint32_t now); void region_name(const char* slug, char* out, int n);
+void region_cross_loop(uint32_t now); void region_name(const char* slug, char* out, int n);
 void map_pack_now(char* name, int n, bool& card); bool map_builtin(char* name, int n, uint32_t& bytes, double& lat, double& lon);
 void map_show_area(double lat, double lon);
 #endif

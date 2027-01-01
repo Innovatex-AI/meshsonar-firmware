@@ -23,7 +23,7 @@ void region_name(const char* slug, char* out, int n) {
   if (d.name[0] && !strcasecmp(d.slug, slug)) { snprintf(out, n, "%s", d.name); return; }
   int i = 0; for (; slug[i] && i < n - 1; i++) out[i] = toupper((unsigned char)slug[i]); out[i] = 0;
 }
-void region_loop(uint32_t now) {
+void region_cross_loop(uint32_t now) {
   static uint32_t last = 0;
   if (now - last < 2000) return;
   last = now;

@@ -3264,6 +3264,7 @@ bool keyInput(uint8_t c) {
   if ((cur_page == P_NODES || cur_page == P_NEWCHAT) && !compose_text() && !lock_active() && !yn_ov && !pk_ov && !hd_ov && !kit_sheet_is_open() && !quick_is_open() &&
       (cur_page == P_NODES ? nodes_key(c) : newchat_key(c))) return true;   // typing on a list of people looks for a name
   if (cur_page == P_PACKS && !compose_text() && !lock_active() && !yn_ov && !hd_ov && !pk_ov && packs_key(c)) return true;   // typing there searches
+  if (cur_page == P_SETTINGS && !compose_text() && !lock_active() && !yn_ov && !hd_ov && !pk_ov && !kit_sheet_is_open() && !quick_is_open() && settings_key(c)) return true;
   if (c == K_DEL && !compose_text() && !lock_active()) c = K_BACK;   // Backspace goes back when nothing is being written
   if (c == K_BACK && kit_sheet_is_open()) { kit_sheet_close(); return true; }
   if (c == K_BACK && sb_gone && map_page(cur_page)) { status_hide(false); return true; }

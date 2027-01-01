@@ -4,6 +4,7 @@
 #include "MSUplink.h"
 #include "MSBoard.h"
 #include "MSUIPriv.h"
+#include "MSKit.h"
 #include "MSIcons.h"
 void ble_apply_pin(uint32_t pin);   // UITask.cpp: set the pairing PIN now (BLE builds)
 #include "MSCmd.h"
@@ -323,7 +324,10 @@ void lock_show() {
 }
 
 // ------------------------------------------------------------------ settings page
-#ifdef MS_HW_CHECK
+#ifdef MS_TDECK_UI
+static const int ST_N = 64;   // 50 and up: T-Deck only (td_cb)
+extern uint8_t pl_wake, pl_auto; extern bool pl_light; void pl_save(); uint8_t key_light(); void key_light_set(uint8_t v);
+#elif defined(MS_HW_CHECK)
 static const int ST_N = 49;   // 46 Invert colors, 47 Reverse trackball (T-Deck), 48 Hardware check
 #elif defined(MS_TOUCH_SHARES_LCD_RESET)
 static const int ST_N = 50;   // 49 Touch test (V4-R8)
@@ -413,6 +417,45 @@ static void send_other(NodePrefs* p) {
 }
 
 static int st_pressed = -1; static uint32_t st_pressed_at = 0;   // the setting tapped last
+#ifdef MS_TDECK_UI
+static const char* const PL_AUTO[5] = { "Never", "When the screen turns off", "1 minute after that", "5 minutes after that", "15 minutes after that" };
+static const char* const PL_WAKE[3] = { "Any key, twice", "Alt + L", "Hold Space" };
+static const char* const KL[4] = { "Off", "Low", "Medium", "High" }; static const uint8_t KLV[4] = { 0, 60, 140, 255 };
+static int kl_now() { int k = 0; for (int i = 0; i < 4; i++) if (key_light() >= KLV[i]) k = i; return k; }
+static void profile_set(int i) {
+  if (i < 0) return;
+  static const struct { uint32_t off; uint8_t bright, lock; bool banners; } P[4] = { { 60000, 192, 3, true }, { 600000, 255, 0, true }, { 30000, 70, 2, true }, { 60000, 110, 1, false } };
+  screen_timeout_ms = P[i].off; set_brightness(P[i].bright); pl_auto = P[i].lock; channel_banners = P[i].banners; pl_save();
+  if (i == 2) key_light_set(0);
+  save_settings(); refresh_page(P_SETTINGS, false);
+  static const char* const T[4] = { "Everyday", "Driving", "Longest battery", "Quiet" };
+  static const char* const S[4] = { "Screen off after 1 min, locks 5 min later", "Bright, stays on 10 min, no pocket lock", "Dim, off after 30 s, key light off", "Dim, locks with the screen, no channel banners" };
+  toast(T[i], S[i], -1);
+}
+static void map_opts_open_from_settings() { showPage(P_MAP); map_opts_open(); }
+static bool td_cb(int id) {
+  auto again = [](int) {}; (void)again;
+  switch (id) {
+    case 50: showPage(P_LOOK); return true;
+    case 51: showPage(P_KEYS); return true;
+    case 52: showPage(P_PACKS); return true;
+    case 53: showPage(P_PEOPLE); return true;
+    case 54: pickList("Pocket lock by itself", PL_AUTO, 5, pl_auto, [](int i) { if (i >= 0) { pl_auto = i; pl_save(); refresh_page(P_SETTINGS, false); } }); return true;
+    case 55: pickList("What opens it", PL_WAKE, MSKeysTDeck::rawKeys() ? 3 : 2, pl_wake, [](int i) { if (i >= 0) { pl_wake = i; pl_save(); refresh_page(P_SETTINGS, false); } }); return true;
+    case 56: pl_light = !pl_light; pl_save(); break;
+    case 57: pickList("Keyboard light", KL, 4, kl_now(), [](int i) { if (i >= 0) { key_light_set(KLV[i]); refresh_page(P_SETTINGS, false); } }); return true;
+    case 58: pocket_lock(); return true;
+    case 59: { static const char* const N[4] = { "Everyday", "Driving", "Longest battery", "Quiet" }; pickList("Profile", N, 4, -1, profile_set); return true; }
+    case 60: map_opts_open_from_settings(); return true;
+    case 61: promptText("Name others see", T->prefs()->node_name, [](const char* t) { if (!t || !*t) return; char c[48]; snprintf(c, sizeof(c), "set name %s", t); MSCmd::localCli(c); refresh_page(P_SETTINGS, false); }); return true;
+    case 62: MSKeysTDeck::keyboardAsk(); toast("Keyboard", "Press a few keys, then look here again", -1); return true;
+    case 63: showPage(P_GPS); return true;
+    default: return false;
+  }
+  refresh_page(P_SETTINGS, false);
+  return true;
+}
+#endif
 static void st_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   st_pressed = id; st_pressed_at = millis();
@@ -516,6 +559,11 @@ static void st_cb(lv_event_t* e) {
       return;
     }
     case 34: {   // colour theme: a list, since the names say what each is for
+#ifdef MS_TDECK_UI
+      static const char* const TD[5] = { "Dark", "Amber night", "High contrast", "Light", "Red night" };
+      pickList("Theme", TD, 5, theme_id, [](int i) { if (i >= 0 && i != theme_id) theme_set(i); });
+      return;
+#endif
       static const char* const TH[3] = { "Dark", "Amber night (red and amber, no blue)", "High contrast (white on black)" };
       pickList("Theme", TH, 3, theme_id, [](int i) { if (i >= 0 && i != theme_id) theme_set(i); });
       return;
@@ -583,7 +631,13 @@ static int st_rh1 = 44, st_rh2 = 46;
 static lv_obj_t* st_grp = nullptr;   // the group card rows are added to (nullptr: the next row starts one)
 static int rw() { return SW - 12 - 2 * BORDER_W; }   // row width inside a group card
 
+#ifdef MS_TDECK_UI
+extern bool st_finding();
+#endif
 static void section(lv_obj_t* body, const char* t) {
+#ifdef MS_TDECK_UI
+  if (st_finding()) return;
+#endif
   lv_obj_t* l = label(body, &ms_font_11, C_MUTED, t);
   lv_obj_set_style_text_letter_space(l, 1, 0);
   lv_obj_set_style_pad_top(l, 8, 0);
@@ -598,7 +652,15 @@ static lv_obj_t* group(lv_obj_t* body) {
   flex(st_grp, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   return st_grp;
 }
+#ifdef MS_TDECK_UI
+static char st_find[24] = "";            // typed on the Settings page: only the settings whose name holds it
+static int st_found = 0;
+#endif
 static void row(lv_obj_t* body, int id, const char* title, bool is_switch = false) {
+#ifdef MS_TDECK_UI
+  if (st_find[0] && !strcasestr(title, st_find)) return;
+  st_found++;
+#endif
   lv_obj_t* g = group(body);
   bool first = lv_obj_get_child_count(g) == 0;
   lv_obj_t* r = box(g, rw(), st_rh1, NONE);
@@ -677,7 +739,13 @@ static void fit_row(int id) {
     lv_obj_align(st_val[id], LV_ALIGN_RIGHT_MID, -10, 0);
   }
 }
+#ifdef MS_TDECK_UI
+bool st_finding() { return st_find[0]; }
+#endif
 static lv_obj_t* note(lv_obj_t* body, const char* t) {
+#ifdef MS_TDECK_UI
+  if (st_find[0]) return nullptr;
+#endif
   lv_obj_t* l = label(body, &ms_font_11, C_MUTED, t);
   lv_obj_set_width(l, SW - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_pad_left(l, 4, 0);
@@ -691,6 +759,18 @@ static lv_obj_t* st_about;
 // is still here, grouped by what it is about. Row ids are stable (st_cb / refresh_settings use them). Each tile shows the
 // group's current values (refresh_settings, st_tile_values), worked out from the same prefs the rows show.
 struct StCat { const char* title; const char* short_title; const char* icon; uint32_t* color; };
+#ifdef MS_TDECK_UI
+static const StCat CATS[] = {
+  { "My radio",              "My radio",  MSI_USER,      &C_ACCENT },
+  { "Radio",                 "Radio",     MSI_ANTENNA,   &C_ACCENT },
+  { "Connections",           "Connect",   MSI_BLUETOOTH, &C_ACCENT },
+  { "Messages and contacts", "Messages",  MSI_CHATS,     &C_ACCENT },
+  { "Screen and look",       "Look",      MSI_BRIGHT,    &C_ACCENT },
+  { "Lock and keys",         "Lock",      MSI_LOCK,      &C_ACCENT },
+  { "Maps and MeshSonar",    "Maps",      MSI_MAP,       &C_ACCENT },
+  { "Device",                "Device",    MSI_CPU,       &C_ACCENT },
+};
+#else
 static const StCat CATS[] = {
   { "Phone and Wi-Fi",      "Phone",     MSI_BLUETOOTH, &C_ACCENT },
   { "Radio",                "Radio",     MSI_ANTENNA,   &C_ACCENT },
@@ -700,6 +780,7 @@ static const StCat CATS[] = {
   { "Device",               "Device",    MSI_CPU,       &C_ACCENT },
   { "Advanced",             "Advanced",  MSI_TOOLS,     &C_MUTED },
 };
+#endif
 static const int NCATS = sizeof(CATS) / sizeof(CATS[0]);
 static lv_obj_t* st_tv[NCATS];   // each tile's value line
 static void st_cat_cb(lv_event_t* e) { st_cat = (int)(intptr_t)lv_event_get_user_data(e); st_fill(); refresh_page(P_SETTINGS, false); }
@@ -779,6 +860,30 @@ static void st_hdr_cb(lv_event_t* e) {
   st_fill(); refresh_page(P_SETTINGS, false);
   lv_obj_scroll_to_y(st_body, y, LV_ANIM_OFF);
 }
+#ifdef MS_TDECK_UI
+// Eight groups, each with what it is set to now; a group opens its own page. Typing looks through all of them.
+static void st_list(lv_obj_t* body) {
+  if (st_find[0]) {
+    char b[48]; snprintf(b, sizeof(b), "Looking for \"%s\"", st_find); kit_caption(body, b);
+    st_found = 0; for (int i = 0; i < NCATS; i++) st_build_cat(body, i);
+    if (!st_found) kit_empty(body, "Nothing by that name", "Backspace clears it.");
+    return;
+  }
+  for (int i = 0; i < NCATS; i++) {
+    lv_obj_t* r = kit_row(body, CATS[i].icon, *CATS[i].color, CATS[i].title, " ", LV_SYMBOL_RIGHT, st_cat_cb, (void*)(intptr_t)i);
+    st_tv[i] = kit_row_sub(r);
+  }
+}
+bool settings_key(uint8_t c) {
+  size_t n = strlen(st_find);
+  if (c == 0x08) { if (!n) return false; st_find[n - 1] = 0; }
+  else if (c == 0x1B) { if (!n) return false; st_find[0] = 0; }
+  else if (c > 0x20 && c < 0x7F || (c == 0x20 && n)) { if (n + 1 >= sizeof(st_find)) return true; st_find[n] = c; st_find[n + 1] = 0; }
+  else return false;
+  st_cat = -1; st_fill(); refresh_page(P_SETTINGS, false);
+  return true;
+}
+#else
 static void st_list(lv_obj_t* body) {
   st_open_load();
   int l11 = lv_font_get_line_height(&ms_font_11), l15 = lv_font_get_line_height(&ms_font_15b);
@@ -806,6 +911,7 @@ static void st_list(lv_obj_t* body) {
     if (st_open[i]) { st_grp = nullptr; st_build_cat(body, i); st_grp = nullptr; }
   }
 }
+#endif
 static void st_fill() {
   if (st_back_btn) { if (st_cat < 0) lv_obj_add_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(st_back_btn, LV_OBJ_FLAG_HIDDEN); }   // landscape: Settings is a rail tab
   // the title moves left when there is no back arrow (it stayed indented where the hidden arrow was)
@@ -823,6 +929,35 @@ static void st_fill() {
 
 // one category's rows (its own page, or opened under its header in the list)
 static void st_build_cat(lv_obj_t* body, int cat) {
+#ifdef MS_TDECK_UI
+  switch (cat) {
+    case 0: row(body, 61, "Name"); row(body, 7, "Share position in adverts", true); row(body, 63, "GPS and position"); row(body, 17, "MeshSonar account"); row(body, 59, "Profile"); break;
+    case 1:
+      row(body, 36, "Radio settings"); row(body, 31, "Flood scope (region)"); row(body, 29, "Path hash size (outgoing)");
+      row(body, 30, "Repeat packets (act as a repeater)", true); row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain"); break;
+    case 2: row(body, 5, "Bluetooth", true); row(body, 6, "Pairing PIN"); row(body, 37, "Wi-Fi"); note(body, "Any MeshCore app connects over Bluetooth."); break;
+    case 3:
+      row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true); row(body, 35, "Auto-retry DMs", true); row(body, 45, "Word suggestions", true);
+      row(body, 8, "Add new contacts"); row(body, 53, "Manage contacts and blocked people");
+      section(body, "WHO GETS MY TELEMETRY"); row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors"); break;
+    case 4:
+      row(body, 50, "Look"); row(body, 34, "Theme"); row(body, 18, "Text size"); row(body, 0, "Brightness"); row(body, 1, "Screen turns off after");
+      row(body, 19, "Lock screen"); row(body, 44, "Messages on the lock screen", true); row(body, 42, "Distances"); row(body, 14, "24-hour clock", true); row(body, 46, "Invert colors", true); break;
+    case 5:
+      section(body, "POCKET LOCK"); row(body, 58, "Lock now"); row(body, 54, "Locks by itself"); row(body, 55, "Opens with"); row(body, 56, "A message lights the clock", true);
+      note(body, "Locked: the screen is dark, and touch and the ball do nothing.");
+      section(body, "PIN"); row(body, 4, "Lock screen PIN", true);
+      section(body, "KEYS"); row(body, 51, "Shortcuts"); row(body, 57, "Keyboard light"); row(body, 47, "Reverse trackball", true); row(body, 28, "Touch sensitivity"); row(body, 62, "Check the keyboard again"); break;
+    case 6: row(body, 52, "Map packs"); row(body, 60, "Map layers"); row(body, 32, "Region"); row(body, 33, "Refresh region data"); row(body, 38, "Sharing"); break;
+    case 7:
+      row(body, 39, "Updates"); row(body, 41, "Device info"); row(body, 20, "Clock"); row(body, 3, "Time zone"); row(body, 48, "Hardware check");
+      section(body, "BATTERY SCALE"); row(body, 21, "Battery empty at"); row(body, 22, "Battery full at"); row(body, 23, "Calibrate full");
+      section(body, ""); row(body, 15, "Restart the radio");
+      if (st_find[0]) break;
+      st_about = label(body, &ms_font_11, C_MUTED, ""); lv_obj_set_width(st_about, SW - 20); lv_label_set_long_mode(st_about, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_top(st_about, 8, 0); lv_obj_set_style_pad_left(st_about, 4, 0);
+      break;
+  }
+#else
   switch (cat) {
     case 0:   // Phone and Wi-Fi
       row(body, 5, "Bluetooth", true); row(body, 6, "Pairing PIN"); row(body, 37, "Wi-Fi");
@@ -889,6 +1024,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
 #endif
       break;
   }
+#endif
 }
 
 // A rebuild (rotation, theme, text size, units) made the list new, at its top: whoever turned the screen had to scroll back
@@ -919,6 +1055,9 @@ void build_settings() {
   int l13 = lv_font_get_line_height(&ms_font_13);
   st_rh1 = KEYSZ(l13 + 16 < 44 ? 44 : l13 + 16, l13 + 14);
   st_rh2 = KEYSZ(2 * l13 + 14 < 46 ? 46 : 2 * l13 + 14, 2 * l13 + 8);
+#ifdef MS_TDECK_UI
+  st_rh1 = LV_MAX(kit_row_h(), l13 + 10); st_rh2 = LV_MAX(st_rh1, 2 * l13 + 8);
+#endif
   lv_obj_t* p = pages[P_SETTINGS] = make_page(false);   // v2: a tab (the bar stays)
   lv_obj_t* hd = header(p, "Settings", st_back, nullptr, &st_title, nullptr);
   st_back_btn = lv_obj_get_child(hd, 0);
@@ -938,14 +1077,21 @@ static void svf(int id, const char* fmt, ...) {
 // The tiles' value lines: the same prefs and modules the category rows read, never a stored copy.
 static void st_tile_values() {
   if (!st_tv[0]) return;   // a category page is open
+#ifdef MS_TDECK_UI
+  lv_obj_t** tv = st_tv; static const uint8_t AT[7] = { 2, 1, 3, 4, 6, 7, 5 };   // the older groups' lines on the T-Deck's
+#define st_tv_(i) tv[AT[i]]
+  lbl_set(tv[0], T->prefs()->node_name);
+#else
+#define st_tv_(i) st_tv[i]
+#endif
   NodePrefs* p = T->prefs();
   char b[64];
   // Radio: frequency and transmit power
-  snprintf(b, sizeof(b), "%.3f · %d dBm", p->freq, p->tx_power_dbm); lbl_set(st_tv[1], b);
+  snprintf(b, sizeof(b), "%.3f · %d dBm", p->freq, p->tx_power_dbm); lbl_set(st_tv_(1), b);
   // Phone and Wi-Fi: Bluetooth link, Wi-Fi state
   snprintf(b, sizeof(b), "%s · %s", !T->bleOn() ? "BT off" : (T->appConnected() ? "BT linked" : "BT on"),
            !MSWifi::enabled() ? "Wi-Fi off" : (MSWifi::connected() ? "Wi-Fi on" : "Wi-Fi joining"));
-  lbl_set(st_tv[0], b);
+  lbl_set(st_tv_(0), b);
   // Messages, sounds: auto-retry, then the notification settings (MSUINotify saves them in NVS "msntf"; read at most every 5 s)
   {
     static uint32_t read_at = 0; static bool alerts = true;
@@ -959,10 +1105,10 @@ static void st_tile_values() {
       read_at = millis() ? millis() : 1;
     }
     snprintf(b, sizeof(b), "Retry %s · %s", T->autoRetry() ? "on" : "off", !alerts ? "muted" : (notify_quiet_now() ? "quiet hours now" : "alerts on"));
-    lbl_set(st_tv[2], b);
+    lbl_set(st_tv_(2), b);
   }
   // Screen: theme and brightness
-  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), brightness_pct(), MSUnits::metric() ? "km" : "mi"); lbl_set(st_tv[3], b);
+  snprintf(b, sizeof(b), "%s · %d%% · %s", theme_name(theme_id), brightness_pct(), MSUnits::metric() ? "km" : "mi"); lbl_set(st_tv_(3), b);
   // MeshSonar: region code and whether packets are shared
   if (MSUplink::shareOn()) {
     const MSNetStats::Data& d = MSNetStats::data();
@@ -972,13 +1118,15 @@ static void st_tile_values() {
     else if (code && code[0] && w) snprintf(b, sizeof(b), "%s · %lu waiting", code, (unsigned long)w);
     else if (code && code[0]) snprintf(b, sizeof(b), "%s · sharing", code); else snprintf(b, sizeof(b), "Sharing on");
   } else snprintf(b, sizeof(b), "Sharing off");
-  lbl_set(st_tv[4], b);
+  lbl_set(st_tv_(4), b);
   // Device: firmware version and battery
-  snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv[5], b);
-#ifdef MS_BOARD_M9
-  lbl_set(st_tv[6], "Telemetry, battery");
+  snprintf(b, sizeof(b), "%s · %d%%", MS_FW_VERSION, batt_pct()); lbl_set(st_tv_(5), b);
+#ifdef MS_TDECK_UI
+  snprintf(b, sizeof(b), "Pocket lock: %s", pl_auto ? "on" : "by hand, Alt + L"); lbl_set(tv[5], b);
+#elif defined(MS_BOARD_M9)
+  lbl_set(st_tv_(6), "Telemetry, battery");
 #else
-  lbl_set(st_tv[6], "Telemetry, touch");
+  lbl_set(st_tv_(6), "Telemetry, touch");
 #endif
 }
 
@@ -1075,6 +1223,11 @@ void refresh_settings() {
 #endif
 #ifdef MS_TOUCH_SHARES_LCD_RESET
   sv(49, LV_SYMBOL_RIGHT);
+#endif
+#ifdef MS_TDECK_UI
+  for (int i : { 50, 51, 52, 53, 58, 59, 60, 62 }) sv(i, LV_SYMBOL_RIGHT);
+  sv(54, PL_AUTO[pl_auto % 5]); sv(55, PL_WAKE[pl_wake % 3]); sw_set(56, pl_light); sv(57, KL[kl_now()]); sv(61, p->node_name);
+  sv(63, !p->gps_enabled ? "Off" : T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid() ? "Fix" : "On, no fix yet");
 #endif
   for (int i = 0; i < ST_N; i++) fit_row(i);
   st_tile_values();

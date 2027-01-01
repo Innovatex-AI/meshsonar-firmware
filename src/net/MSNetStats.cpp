@@ -9,6 +9,7 @@
 #include "MSJson.h"
 #include "MSJOut.h"
 #endif
+#include "MSJson.h"
 #include <esp_http_client.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
@@ -387,6 +388,54 @@ static bool fetch_name() {
   return true;
 }
 #endif
+#ifdef MS_TDECK_UI
+static Overview* ovs = nullptr;         // [3] shown, [3] = the task's copy (PSRAM)
+static volatile int ov_want = -1, ov_mode = -1;
+const Overview* overview(int w) {
+  if (!ovs) ovs = (Overview*) heap_caps_calloc(4, sizeof(Overview), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return ovs && w >= 0 && w < 3 ? &ovs[w] : nullptr;
+}
+void requestOverview(int w) {
+  if (!overview(w) || ov_want == w || ov_mode == w) return;
+  static uint32_t tried[3] = { 0 };
+  uint32_t t = rtc_clock.getCurrentTime();
+  if (ovs[w].state == 3 && t >= ovs[w].at && t - ovs[w].at < 300) return;
+  if (tried[w] && millis() - tried[w] < 60000 && ovs[w].state != 0) return;   // one try a minute
+  tried[w] = millis() | 1;
+  ov_want = w; if (ovs[w].state != 3) ovs[w].state = 1;
+}
+static bool fetch_overview() {
+  Overview& o = ovs[3]; memset(&o, 0, sizeof(o)); o.state = 5;
+  static const char* W[3] = { "1h", "24h", "7d" };
+  char url[140]; snprintf(url, sizeof(url), "%s/v1/insights/overview?region=%s&window=%s", HOST, work.slug, W[ov_mode]);
+  Body b = {}; sbuf[0] = 0;
+  if (http_get(url, body_chunk, &b) != 200 || b.over) return false;
+  const char* e = sbuf + b.len; const char* d = MSJson::get(sbuf, e, "data"); if (!d) return false;
+  const char* st = MSJson::get(d, e, "stats"); if (!st) return false;
+  o.packets = (int32_t)MSJson::getNum(st, e, "transmissions", 0); o.nodes = (int32_t)MSJson::getNum(st, e, "uniqueNodes", 0);
+  const char* x = MSJson::get(st, e, "snr"); o.snr = x ? (float)MSJson::getNum(x, e, "mean", 0) : 0;
+  x = MSJson::get(st, e, "rssi"); o.rssi = x ? (float)MSJson::getNum(x, e, "mean", 0) : 0;
+  const char* pb = MSJson::get(d, e, "perBucket"); const char* rows = pb ? MSJson::get(pb, e, "rows") : nullptr;
+  for (const char* r = rows ? MSJson::first(rows, e) : nullptr; r; r = MSJson::next(r, e)) {
+    const char* c = MSJson::first(r, e); c = c ? MSJson::next(c, e) : nullptr; double v = 0;   // [at, packets, observations]
+    if (!c || !MSJson::num(c, e, v)) continue;
+    if (o.nper == 30) { memmove(o.per, o.per + 1, 29 * sizeof(o.per[0])); o.nper--; }
+    o.per[o.nper++] = (uint32_t)v;
+  }
+  const char* hd = MSJson::get(d, e, "hopDistribution");
+  for (const char* r = hd ? MSJson::first(hd, e) : nullptr; r; r = MSJson::next(r, e)) {
+    const char* a = MSJson::first(r, e); const char* c = a ? MSJson::next(a, e) : nullptr; double h = 0, v = 0;
+    if (c && MSJson::num(a, e, h) && MSJson::num(c, e, v)) o.hops[h > 8 ? 8 : h < 0 ? 0 : (int)h] += (uint32_t)v;
+  }
+  const char* tm = MSJson::get(d, e, "typeMix");
+  for (const char* r = tm ? MSJson::first(tm, e) : nullptr; r && o.ntype < 8; r = MSJson::next(r, e)) {
+    MSJson::getStr(r, e, "type", o.type[o.ntype].name, sizeof(o.type[0].name)); o.type[o.ntype].n = (uint32_t)MSJson::getNum(r, e, "packets", 0); o.ntype++;
+  }
+  o.at = rtc_clock.getCurrentTime(); o.state = 3;
+  return true;
+}
+#endif
+
 static void fetch_task(void*) {
   MSTlsWdt::begin();   // see MSTlsWdt.h
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
@@ -399,6 +448,9 @@ static void fetch_task(void*) {
   if (fn_mode) ok = fetch_name(); else
 #endif
   if (nf_mode) ok = fetch_facts();
+#ifdef MS_TDECK_UI
+  else if (ov_mode >= 0) ok = fetch_overview();
+#endif
   else {
     if (need_region || !work.slug[0] || table_old) { ok = resolve_region(); if (ok) need_region = false; }
     if (ok) ok = fetch_summary();
@@ -433,6 +485,14 @@ void loop() {
     if (memcmp(nfw->pub, nf.pub, 32) == 0) { uint32_t sq = nf.seq; nf = *nfw; nf.seq = sq + 1; }
     Serial.printf("NETSTATS facts state=%u stack_free=%u\n", (unsigned) nf.state, (unsigned) task_hw);
   }
+#ifdef MS_TDECK_UI
+  if (task_done && ov_mode >= 0) {
+    task_done = false; task_running = false; done_ms = now;
+    if (task_ok) ovs[ov_mode] = ovs[3]; else if (ovs[ov_mode].state != 3) ovs[ov_mode].state = 5;
+    Serial.printf("NETSTATS overview %d %s stack_free=%u\n", (int)ov_mode, task_ok ? "ok" : "failed", (unsigned)task_hw);
+    ov_mode = -1;
+  }
+#endif
   if (task_done) {
     task_done = false; task_running = false; done_ms = now;
     if (task_ok) {
@@ -490,6 +550,20 @@ void loop() {
     }
     return;
   }
+#ifdef MS_TDECK_UI
+  if (ov_want >= 0 && cur.slug[0] && !need_region && !(done_ms && now - done_ms < 5000)) {
+    if (!sbuf) sbuf = (char*) heap_caps_malloc(SBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!rbuf) rbuf = (char*) heap_caps_malloc(1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    bool room = sbuf && rbuf && wk && MSUplink::makeRoom(STACK + 1536);
+    if (!room && sbuf && rbuf && wk && MSUplink::roomComing()) return;
+    int w = ov_want; ov_want = -1;
+    if (!room) { if (ovs[w].state != 3) ovs[w].state = 5; return; }
+    work = cur; ov_mode = w; task_running = true;
+    MSUplink::jobStart();
+    if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 0, nullptr, 0) != pdPASS) { MSUplink::jobEnd(); task_running = false; ov_mode = -1; if (ovs[w].state != 3) ovs[w].state = 5; }
+    return;
+  }
+#endif
   if (!wifi_since) { wifi_since = now; if (!force) next_ms = now + 10000; }   // let Wi-Fi and time settle first
   if (!force && (int32_t)(now - next_ms) < 0) return;
   if (done_ms && now - done_ms < 5000) return;   // the previous task's memory is released by the idle task first

@@ -58,7 +58,11 @@ void theme_set(int t) {
 
 // the map palette, recoloured once per theme / pack palette
 const uint16_t* theme_map_pal(const uint16_t* pal16) {
+  #ifdef MS_TDECK_UI
+  if (!pal16 || (theme_id != MSTheme::AMBER && theme_id != MSTheme::RED)) return pal16;
+#else
   if (!pal16 || theme_id != MSTheme::AMBER) return pal16;
+#endif
   static uint16_t out[16], src[16]; static int made_for = -1;
   if (made_for != theme_id || memcmp(src, pal16, sizeof(src)) != 0) {
     memcpy(src, pal16, sizeof(src));

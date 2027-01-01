@@ -119,7 +119,7 @@ void StatsPush::build(bool everything) {
   _report.clear();
   _kind = KIND_REPORT;
   uint16_t want = _prefs.fields;
-  bool slow = everything || !_slow_sent || (millis() - _last_slow_at) >= (unsigned long)_prefs.slow_hours * 3600000UL;
+  bool slow = STATS_PUSH_ALWAYS_FULL || everything || !_slow_sent || (millis() - _last_slow_at) >= (unsigned long)_prefs.slow_hours * 3600000UL;
 
   if (want & fieldBit(SEC_BASIC)) {
     Basic b = {};

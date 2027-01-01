@@ -3,9 +3,10 @@
 #   build.sh <meshcore-dir> <platformio-env> [extra -D flags]
 # e.g. build.sh ~/MeshCore heltec_v4_repeater_observer_mqtt
 #      build.sh ~/MeshCore RAK_4631_repeater
-# Test builds may report every 15 minutes: build.sh <dir> <env> -D STATS_PUSH_MIN_MINUTES=15
+# Test builds may report every 10 minutes, with everything in every report:
+#   build.sh <dir> <env> -D STATS_PUSH_MIN_MINUTES=10 -D STATS_PUSH_ALWAYS_FULL=1
 set -euo pipefail
-[ $# -ge 2 ] || { sed -n 2,7p "$0"; exit 1; }
+[ $# -ge 2 ] || { sed -n 2,8p "$0"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$1 env=$2
 shift 2

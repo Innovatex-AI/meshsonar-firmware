@@ -13,6 +13,9 @@
 #ifndef STATS_PUSH_DEFAULT_MINUTES
   #define STATS_PUSH_DEFAULT_MINUTES 360
 #endif
+#ifndef STATS_PUSH_ALWAYS_FULL
+  #define STATS_PUSH_ALWAYS_FULL 0        // 1 = neighbors, radio and regions in every report (test builds)
+#endif
 #define STATS_PUSH_MAX_NEIGHBOURS 50
 #define STATS_PUSH_MAX_HOPS 3
 

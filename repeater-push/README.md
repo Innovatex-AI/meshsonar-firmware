@@ -10,6 +10,11 @@ MeshSonar decodes it and shows it on the repeater's page. No companion login, no
 `apply.py` copies five files into `examples/simple_repeater` and adds six small blocks to `MyMesh`, all behind
 `WITH_STATS_PUSH`. No `platformio.ini` changes.
 
+## Settings page
+
+Firmware with the observer web page (`start webconfig`, then open the address it prints) gets a **Push** tab with the same
+settings as switches. `apply.py` adds it from `webui-panel.html`; it runs the commands below.
+
 ## Owner commands (repeater CLI, admin)
 
 | Command | Does | Default |

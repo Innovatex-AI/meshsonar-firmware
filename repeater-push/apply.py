@@ -61,6 +61,14 @@ def main():
                    block("  } else if (stats_push.handleCommand(command, reply)) {"), after=False)
         c = insert(c, "  mesh::Mesh::loop();\n", block("  stats_push.loop();"), after=True)
         source.write_text(c)
+    # observer forks have a web settings page: give it a panel for these settings
+    web = pathlib.Path(sys.argv[1]) / "webui" / "index.html"
+    if web.is_file():
+        w = web.read_text()
+        if MARK not in w:
+            w = insert(w, "</body>", (HERE / "webui-panel.html").read_text(), after=False)
+            web.write_text(w)
+            print("settings panel added to the web page")
     print("stats push added to %s" % target)
 
 

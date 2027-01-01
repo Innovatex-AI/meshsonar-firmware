@@ -508,7 +508,7 @@ static char n_search[24] = ""; static bool n_finding = false;
 static ContactInfo* n_cache = nullptr; static int n_count = 0;
 static int16_t* n_idx = nullptr; static float* n_km = nullptr;   // PSRAM: sort order, distance (km, -1 unknown)
 static uint8_t (*sel)[32] = nullptr; static int sel_n = 0;       // chosen with a hold
-static const int ROWS_MAX = 60;
+static const int ROWS_MAX = 150;
 Page discover_back = P_NODES;
 static void dv_begin();
 void open_discover(Page back_to) { discover_back = back_to; discover_ack_new(); dv_begin(); showPage(P_DISCOVER); }
@@ -624,7 +624,58 @@ static void heard_tap(lv_event_t* e) {
 }
 void nodes_release() { if (cur_page != P_NODES && n_list) { lv_obj_clean(n_list); sel_n = 0; if (n_view == 1) heard().seenAll(); } }
 
-static void fill_heard(bool me, double la, double lo) {
+// A long list is made in small pieces: what is in view now, the rest a few rows at a time, so a tap is never kept waiting. The list is
+// left alone while nothing shown on it changed.
+static int lz_i = 0, lz_n = 0, lz_left = 0, lz_used = 0; static uint32_t lz_sig = 0;
+static uint32_t lz_mix(uint32_t h, const void* d, size_t n) { const uint8_t* b = (const uint8_t*)d; while (n--) h = (h ^ *b++) * 16777619u; return h; }
+static int nodes_row_h() { return look_.row == 2 ? 0 : LV_MAX((CH() - 60) / 6, lv_font_get_line_height(&ms_font_13) + 7); }   // six in view
+static void lz_row(int j) {
+  char r[48];
+  if (n_view) {
+    const MSPeople::Heard& x = heard().at(n_idx[j]); fmt_right(r, sizeof(r), x.hops == 0xFF ? -1 : x.hops, n_km[n_idx[j]], x.last);
+    bool in = is_contact(x.key);
+    who_row(type_icon(x.type), x.seen ? (in ? type_area(x.type) : C_MUTED) : C_GOOD, x.key, x.name, false, r, x.last, heard_tap, j, in ? nullptr : "Add", heard_add_tap);
+    return;
+  }
+  int i = n_idx[j]; ContactInfo& ci = n_cache[i]; bool on = sel_n && sel_at(ci.id.pub_key) >= 0;
+  fmt_right(r, sizeof(r), path_hops(ci), n_km[i], ci.lastmod);
+  const MSPeople::Rec* pr = people().find(ci.id.pub_key);
+  lv_obj_t* o = who_row(on ? MSI_CHECK : type_icon(ci.type), on ? C_ACCENT : pr && pr->blocked ? C_DANGER : type_area(ci.type), ci.id.pub_key, ci.name, ci.isFav(), r, ci.lastmod, contact_tap, i);
+  lv_obj_add_event_cb(o, contact_tap, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
+  if (on) { lv_obj_set_style_bg_color(o, C(C_SURF_HI), 0); lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0); }
+}
+static uint32_t lz_hash(int j) {
+  char r[48]; uint32_t h = 2166136261u;
+  if (n_view) { const MSPeople::Heard& x = heard().at(n_idx[j]); fmt_right(r, sizeof(r), x.hops, n_km[n_idx[j]], x.last); uint8_t f[2] = { x.seen, (uint8_t)is_contact(x.key) }; h = lz_mix(h, x.key, 6); h = lz_mix(h, f, 2); const char* n = person_name(x.key, x.name); h = lz_mix(h, n, strlen(n)); }
+  else { int i = n_idx[j]; ContactInfo& c = n_cache[i]; fmt_right(r, sizeof(r), path_hops(c), n_km[i], c.lastmod); const MSPeople::Rec* pr = people().find(c.id.pub_key);
+    uint8_t f[4] = { (uint8_t)c.isFav(), (uint8_t)(sel_n && sel_at(c.id.pub_key) >= 0), (uint8_t)(pr && pr->blocked), c.type }; h = lz_mix(h, c.id.pub_key, 6); h = lz_mix(h, f, 4); h = lz_mix(h, &i, sizeof(i)); const char* n = person_name(c.id.pub_key, c.name); h = lz_mix(h, n, strlen(n)); }
+  return lz_mix(h, r, strlen(r));
+}
+static void lz_step(int rows) {
+  kit_row_fit(nodes_row_h());
+  while (lz_i < lz_n && rows-- > 0) { if (ui_mem_low()) { lz_left += lz_n - lz_i; lz_n = lz_i; break; } lz_row(lz_i++); }
+  kit_row_fit(0);
+  if (lz_i < lz_n || lz_n < 0) return;
+  char t[64]; if (lz_left > 0) { snprintf(t, sizeof(t), "%d more: type a name", lz_left); kit_caption(n_list, t); }
+  if (!n_view) { snprintf(t, sizeof(t), "%d of %d. Hold one to choose several.", lz_used, MAX_CONTACTS); lbl_color(kit_caption(n_list, t), C_MUTED); }
+  lz_n = -1;   // done
+}
+// true: the list on the screen already shows this
+static bool lz_same(int shown, int total) {
+  uint32_t h = 2166136261u; int v[9] = { shown, total, n_view, n_mode, n_sort, lz_used, look_.row, theme_id, look_.accent }; h = lz_mix(h, v, sizeof(v)); h = lz_mix(h, n_search, strlen(n_search));
+  for (int j = 0; j < shown; j++) { uint32_t x = lz_hash(j); h = lz_mix(h, &x, 4); }
+  if (h == lz_sig && lv_obj_get_child_count(n_list)) return true;
+  lz_sig = h; return false;
+}
+static void lz_start(int shown, int total, int y) {
+  static lv_timer_t* t = nullptr;
+  lz_i = 0; lz_n = shown; lz_left = total - shown;
+  lz_step((y + CH()) / LV_MAX(nodes_row_h(), 20) + 2);
+  if (!t) t = lv_timer_create([](lv_timer_t* q) { if (lz_n < 0 || cur_page != P_NODES || !n_list || !lv_obj_get_child_count(n_list)) { lv_timer_pause(q); return; } lz_step(5); }, 20, nullptr);
+  lv_timer_resume(t);
+}
+
+static void fill_heard(bool me, double la, double lo, int y) {
   MSPeople::HeardList& h = heard(); int n = 0;
   for (int i = 0; i < h.count() && n < MAX_CONTACTS; i++) {
     const MSPeople::Heard& x = h.at(i); if (!type_fits(x.type) || !name_fits(x.key, x.name)) continue;
@@ -635,14 +686,11 @@ static void fill_heard(bool me, double la, double lo) {
   else if (n_sort == 2) std::stable_sort(n_idx, n_idx + n, [](int16_t a, int16_t b) { float x = n_km[a], y = n_km[b]; return (x < 0) != (y < 0) ? y < 0 : x < y; });
   else if (n_sort == 3) std::stable_sort(n_idx, n_idx + n, [](int16_t a, int16_t b) { return H->at(a).hops < H->at(b).hops; });
   int shown = LV_MIN(n, n_finding ? 20 : ROWS_MAX);
-  for (int j = 0; j < shown; j++) {
-    if (ui_mem_low()) { shown = j; break; }
-    const MSPeople::Heard& x = h.at(n_idx[j]); char r[48]; fmt_right(r, sizeof(r), x.hops == 0xFF ? -1 : x.hops, n_km[n_idx[j]], x.last);
-    bool in = is_contact(x.key);
-    who_row(type_icon(x.type), x.seen ? (in ? type_area(x.type) : C_MUTED) : C_GOOD, x.key, x.name, false, r, x.last, heard_tap, j, in ? nullptr : "Add", heard_add_tap);
-  }
-  if (!n) kit_empty(n_list, n_search[0] ? "Nobody by that name" : "Nothing heard yet", n_search[0] ? "Only names heard in an advert are here." : "Everyone whose advert reaches this radio is listed here, in your contacts or not.");
-  else if (n > shown) { char t[40]; snprintf(t, sizeof(t), "%d more: type a name", n - shown); kit_caption(n_list, t); }
+  if (lz_same(shown, n)) return;
+  lv_obj_clean(n_list);
+  if (!n) { lz_n = -1; kit_empty(n_list, n_search[0] ? "Nobody by that name" : "Nothing heard yet", n_search[0] ? "Only names heard in an advert are here." : "Everyone whose advert reaches this radio is listed here, in your contacts or not."); }
+  else lz_start(shown, n, y);
+  lv_obj_update_layout(n_list); lv_obj_scroll_to_y(n_list, y, LV_ANIM_OFF);
 }
 void refresh_nodes() {
   if (!n_list || !n_cache || !n_idx || !n_km) return;
@@ -663,10 +711,9 @@ void refresh_nodes() {
   show(lv_obj_get_child(n_chips, 1), !n_view);   // nobody in Heard is a favorite
   kit_chips_set(n_seg, n_view); kit_chips_set(n_chips, n_mode);
   snprintf(t, sizeof(t), n_search[0] ? "%s_" : "Type a name", n_search); lbl_set(n_findt, t); lbl_color(n_findt, n_search[0] ? C_TEXT : C_MUTED);
-  int y = lv_obj_get_scroll_y(n_list); lv_obj_clean(n_list);
+  int y = lv_obj_get_scroll_y(n_list); lz_used = used;
   double la, lo; bool me = my_position(la, lo);
-  kit_row_fit(look_.row == 2 ? 0 : LV_MAX((CH() - 60) / 6, lv_font_get_line_height(&ms_font_13) + 7));   // six in view
-  if (n_view) { fill_heard(me, la, lo); kit_row_fit(0); lv_obj_update_layout(n_list); lv_obj_scroll_to_y(n_list, y, LV_ANIM_OFF); return; }
+  if (n_view) { fill_heard(me, la, lo, y); return; }
   for (int i = 0; i < n_count; i++) { n_idx[i] = i; n_km[i] = me && has_pos(n_cache[i]) ? (float) km_between(la, lo, n_cache[i].gps_lat / 1e6, n_cache[i].gps_lon / 1e6) : -1.0f; }
   // sort an index, not the 150-byte contacts; unknown distance / no path go last
   switch (n_sort) {
@@ -675,29 +722,21 @@ void refresh_nodes() {
     case 3: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) { int x = path_hops(n_cache[a]), y = path_hops(n_cache[b]); if ((x < 0) != (y < 0)) return y < 0; return x == y ? n_cache[a].lastmod > n_cache[b].lastmod : x < y; }); break;
     default: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) { return n_cache[a].lastmod > n_cache[b].lastmod; }); break;
   }
+  int shown = LV_MIN(n_count, n_finding ? 20 : ROWS_MAX);   // the rest is reached by typing: 350 rows would be 2,000 objects
+  if (lz_same(shown, n_count)) return;
+  lv_obj_clean(n_list);
+  kit_row_fit(nodes_row_h());
   if (used >= MAX_CONTACTS * 9 / 10 && !n_finding) {
     snprintf(t, sizeof(t), used >= MAX_CONTACTS ? "Full: %d of %d" : "Nearly full: %d of %d", used, MAX_CONTACTS);
     lv_obj_t* r = kit_row(n_list, MSI_ALERT, C_BEACON, t, nullptr, "Clean up", [](lv_event_t*) { people_page(1); }); lbl_color(kit_row_right(r), C_ACCENT);
   }
-  int shown = LV_MIN(n_count, n_finding ? 20 : ROWS_MAX);   // the rest is reached by typing: 350 rows would be 2,000 objects
-  for (int j = 0; j < shown; j++) {
-    if (ui_mem_low()) { shown = j; break; }
-    int i = n_idx[j]; ContactInfo& ci = n_cache[i]; char r[48]; bool on = sel_n && sel_at(ci.id.pub_key) >= 0;
-    fmt_right(r, sizeof(r), path_hops(ci), n_km[i], ci.lastmod);
-    const MSPeople::Rec* pr = people().find(ci.id.pub_key);
-    lv_obj_t* o = who_row(on ? MSI_CHECK : type_icon(ci.type), on ? C_ACCENT : pr && pr->blocked ? C_DANGER : type_area(ci.type), ci.id.pub_key, ci.name, ci.isFav(), r, ci.lastmod, contact_tap, i);
-    lv_obj_add_event_cb(o, contact_tap, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
-    if (on) { lv_obj_set_style_bg_color(o, C(C_SURF_HI), 0); lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0); }
-  }
   kit_row_fit(0);
   if (!n_count) {
+    lz_n = -1;
     if (n_search[0]) kit_empty(n_list, "No contact by that name", "Look among everyone this radio has heard.", "Search Heard", [](lv_event_t*) { view_set(1); n_mode = 0; refresh_nodes(); });
     else if (n_mode == 1) kit_empty(n_list, "No favorites yet", "Hold a contact and press the star. Favorites are never replaced or cleaned up.");
     else kit_empty(n_list, "None here yet", "Contacts come from adverts. You can add anyone from Heard, by key or by link.", "Add contact", [](lv_event_t*) { add_contact_sheet(); });
-  } else {
-    if (n_count > shown) { snprintf(t, sizeof(t), "%d more: type a name", n_count - shown); kit_caption(n_list, t); }
-    snprintf(t, sizeof(t), "%d of %d. Hold one to choose several.", used, MAX_CONTACTS); lbl_color(kit_caption(n_list, t), C_MUTED);
-  }
+  } else lz_start(shown, n_count, y);
   lv_obj_update_layout(n_list); lv_obj_scroll_to_y(n_list, y, LV_ANIM_OFF);
 }
 

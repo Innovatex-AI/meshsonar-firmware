@@ -1514,6 +1514,9 @@ void refresh_sensors() {
     char nm[40], v[48];
     int mv = T->board()->getBattMilliVolts();
     snprintf(v, sizeof(v), "%.2f V · %d %%", mv / 1000.0f, batt_percent(mv));
+#ifdef MS_USB_ABOVE_MV
+    if (on_usb()) strcpy(v, "On USB");   // the reading is the USB voltage then
+#endif
     sn_put("Battery", v);
     bool have_temp = false;
     CayenneLPP lpp(160);

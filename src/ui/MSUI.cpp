@@ -809,11 +809,11 @@ void nav_cb(lv_event_t* e) { showPage((Page)(intptr_t)lv_event_get_user_data(e))
 static Page NAV_PAGES[7] = { P_CHATS, P_NODES, P_MAP, P_DRIVE, P_ANALYZE, P_TOOLS, P_SETTINGS };   // in the order of Settings > Look
 static const int NAV_N = 7;
 bool map_page(Page p) { return p == P_MAP || p == P_DRIVE || p == P_ANALYZE; }
-static uint32_t rail_at = 0; static bool rail_stay = false, sb_gone = false; static lv_obj_t *status_bar = nullptr, *rail_edge = nullptr, *status_lock = nullptr;
+static uint32_t rail_at = 0; static int rail_for = 0; static bool rail_stay = false, sb_gone = false; static lv_obj_t *status_bar = nullptr, *rail_edge = nullptr, *status_lock = nullptr;
 bool rail_shown() { return nav && !lv_obj_has_flag(nav, LV_OBJ_FLAG_HIDDEN); }
 static void rail_hide() { if (!nav) return; lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); if (rail_edge) { lv_obj_remove_flag(rail_edge, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(rail_edge); } }
-void rail_show(bool stay) { if (!nav) return; rail_at = millis() | 1; rail_stay = stay; lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(nav); if (rail_edge) lv_obj_add_flag(rail_edge, LV_OBJ_FLAG_HIDDEN); }
-static void rail_loop(uint32_t now) { if (map_page(cur_page) && look_.map_rail_s && !rail_stay && rail_shown() && (int32_t)(now - rail_at) > look_.map_rail_s * 1000) rail_hide(); }
+void rail_show(bool stay) { if (!nav) return; rail_at = millis() | 1; rail_for = look_.map_rail_s * 1000; rail_stay = stay; lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(nav); if (rail_edge) lv_obj_add_flag(rail_edge, LV_OBJ_FLAG_HIDDEN); }
+static void rail_loop(uint32_t now) { if (map_page(cur_page) && look_.map_rail_s && !rail_stay && rail_shown() && (int32_t)(now - rail_at) > rail_for) rail_hide(); }
 bool status_hidden() { return sb_gone; }
 void status_hide(bool on) {   // full screen: the page takes the status bar's 18 px too
   if (sb_gone == on || !status_bar) return;
@@ -875,7 +875,7 @@ static void show_page(Page p, bool push) {
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
   bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS || p == P_CMD);
   #ifdef MS_TDECK_UI
-  if (!map_page(p) || p != cur_page) rail_show();
+  if (!map_page(p) || p != cur_page) { rail_show(); if (map_page(p)) rail_for = LV_MIN(rail_for, 1200); }   // on a map: seen to slide away, then the map is whole
 #endif
 #ifdef MS_TDECK_UI
   if (p == P_HOME) { lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); if (rail_edge) lv_obj_add_flag(rail_edge, LV_OBJ_FLAG_HIDDEN); } else   // the clock has the whole screen
@@ -955,13 +955,22 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   lv_obj_set_style_border_side(h, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_set_style_border_color(h, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(h, 1, 0);
+#ifdef MS_TDECK_UI
+  lv_obj_t* b = kit_icon_btn(h, LV_SYMBOL_LEFT, K_PLAIN, back_cb, back_ud); lv_obj_align(b, LV_ALIGN_LEFT_MID, 2, 0);
+#else
   lv_obj_t* b = button(h, KEYSZ(44, 32), KEYSZ(34, 28), C_SURF, C_TEXT, LV_SYMBOL_LEFT, back_cb, back_ud);
   lv_obj_align(b, LV_ALIGN_LEFT_MID, 0, 0);
+#endif
   if (building) reach_later(page, b);
   // title and subtitle from the top edge (17 + 15 px at the v2 fonts fill the 33 px above the border; centred, the
   // subtitle's lower edge was cut by the bar, uiaudit 2026-12-06). A header with no subtitle centres the title.
-  lv_obj_t* col = box(h, SW - KEYSZ(52, 44), 33, NONE);
-  lv_obj_align(col, LV_ALIGN_TOP_LEFT, KEYSZ(46, 38), 0);
+#ifdef MS_TDECK_UI
+  const int tx = 36;
+#else
+  const int tx = KEYSZ(46, 38);
+#endif
+  lv_obj_t* col = box(h, SW - tx - 6, 33, NONE);
+  lv_obj_align(col, LV_ALIGN_TOP_LEFT, tx, 0);
   flex(col, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
   lv_obj_t* t = label(col, &ms_font_15b, C_TEXT, title);
   lv_obj_t* s = label(col, &ms_font_11, C_MUTED, "");
@@ -973,6 +982,9 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
     lv_obj_set_style_text_font(t, &ms_font_13, 0); lv_obj_set_height(t, lv_font_get_line_height(&ms_font_13));
   }
   if ((int)lv_text_get_width(title, strlen(title), &ms_font_15b, 0) > SW - 52) lv_obj_set_style_text_font(t, &ms_font_13, 0);   // a long title in portrait
+#ifdef MS_TDECK_UI
+  if (sub_out) { lv_obj_set_style_text_font(t, &ms_font_13, 0); lv_obj_set_height(t, lv_font_get_line_height(&ms_font_13)); }   // two lines need air above them
+#endif
   if (title_out) *title_out = t;
   if (sub_out) *sub_out = s; else lv_obj_add_flag(s, LV_OBJ_FLAG_HIDDEN);   // hidden: the title sits in the middle of the bar
   return h;
@@ -3015,7 +3027,7 @@ static void build_ui() {
   DW = lv_display_get_horizontal_resolution(disp);
   SH = lv_display_get_vertical_resolution(disp);
 #ifdef MS_TDECK_UI
-  RAIL = look_.rail_names ? 48 : 34;
+  RAIL = look_.rail_names ? 52 : 34;
 #else
   RAIL = DW > SH ? KEYSZ(48, 50) : 0;   // landscape: nav rail on the left (v2: 48 px, 5 items)
 #endif

@@ -2869,6 +2869,7 @@ static void build_sonar() {
 
 static void refresh_sonar() {
   for (int i = 0; i < MSBrokers::slots(); i++) {
+    if (!s_brk_lbl[i]) continue;
     int pi = MSBrokers::slotPreset(i);
     lv_label_set_text_fmt(s_brk_lbl[i], "Also share with%s: %s", MSBrokers::slots() > 1 ? (i ? " (2)" : " (1)") : "",
                           pi < 0 ? "Off" : MSBrokers::preset(pi).label);

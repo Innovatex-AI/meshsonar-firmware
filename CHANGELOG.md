@@ -8,6 +8,8 @@ LilyGo T-Deck and T-Deck Plus only; needs one USB install (bigger app slots, not
 - Map: buttons that fade, layers, map packs from MeshSonar over Wi-Fi, more of them on a card. Drive and Analyze are tabs of their own.
 - Tools: link test, waypoints, files, backup, voice notes, screenshots. Settings in eight groups with search; Look changes every page.
 - Themes Light and Red night.
+- Fixed on the radios with 8 MB of fast memory (T-Deck, V4-R8, ThinkNode M9): opening the MeshSonar sharing page restarted the radio. Thanks
+  to cdp1337 for the report.
 
 ## 2.4.31: the T-Deck starts in 5 seconds, and its install page works in Chrome on a Mac
 - Start: 36 s down to 5 s, timed on a real T-Deck Plus. SPIFFS reads through the whole storage to say that a file is not there, and the

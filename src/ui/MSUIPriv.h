@@ -388,7 +388,15 @@ lv_obj_t* map_host();
 void map_set_viewport(int x, int y, int w, int h);
 void map_center_place(char* out, size_t n);
 bool drive_snr_weak(int8_t snr4);
-void map_opts_open();   // the map's layer options (from Drive settings)
+void map_opts_open();
+#ifdef MS_TDECK_UI
+bool drive_key(uint8_t c);                 // keys of the Drive cockpit, before the map's
+void packs_loop(uint32_t now);
+bool packs_key(uint8_t c);                 // typing on Map packs searches
+void region_loop(uint32_t now); void region_name(const char* slug, char* out, int n);
+void map_pack_now(char* name, int n, bool& card); bool map_builtin(char* name, int n, uint32_t& bytes, double& lat, double& lon);
+void map_show_area(double lat, double lon);
+#endif
 // Drive v2 (0.4): the dock at the bottom of the Drive map changed height (drive_bar_height()): the map moves its
 // attribution, scale bar and node card above it
 void map_bottom_changed();

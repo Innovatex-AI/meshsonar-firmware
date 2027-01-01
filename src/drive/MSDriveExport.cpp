@@ -87,6 +87,9 @@ int csvHeader(char* out, size_t n) {
 }
 static void csv_pos(W& w, int32_t la, int32_t lo) { if (la || lo) { w.e6(la); w.c(','); w.e6(lo); } else w.c(','); }
 int csvRows(char* out, size_t n, const Ping& p) {
+#ifdef MS_TDECK_UI
+  if (p.mark) { if (n) out[0] = 0; return 0; }   // the CSV layout has pings only
+#endif
   W w(out, n);
   char t[24]; isoTime(t, p.ts);
   auto lead = [&](int status) { w.s(t); w.c(','); w.e6(p.lat_e6); w.c(','); w.e6(p.lon_e6); w.c(','); w.i(status); w.c(','); };
@@ -123,6 +126,12 @@ int gpxHeader(char* out, size_t n, const DriveMeta& m) {
 int gpxPoint(char* out, size_t n, const Ping& p) {
   W w(out, n);
   char t[24]; isoTime(t, p.ts);
+#ifdef MS_TDECK_UI
+  if (p.mark) {
+    w.s("<trkpt lat=\""); w.e6(p.lat_e6); w.s("\" lon=\""); w.e6(p.lon_e6); w.s("\"><time>"); w.s(t); w.s("</time><name>Mark "); w.i(p.mark); w.s("</name></trkpt>\n");
+    return w.done();
+  }
+#endif
   w.s("<trkpt lat=\""); w.e6(p.lat_e6); w.s("\" lon=\""); w.e6(p.lon_e6); w.s("\"><time>"); w.s(t); w.s("</time>");
   w.s("<extensions><ms:heard>"); w.i(p.n); w.s("</ms:heard>");
   if (p.n > 0) {
@@ -158,6 +167,13 @@ int kmlHeader(char* out, size_t n, const DriveMeta& m) {
 int kmlPlacemark(char* out, size_t n, const Ping& p) {
   W w(out, n);
   char t[24]; isoTime(t, p.ts);
+#ifdef MS_TDECK_UI
+  if (p.mark) {
+    w.s("<Placemark><name>Mark "); w.i(p.mark); w.s("</name><TimeStamp><when>"); w.s(t); w.s("</when></TimeStamp><Point><coordinates>");
+    w.e6(p.lon_e6); w.c(','); w.e6(p.lat_e6); w.s("</coordinates></Point></Placemark>\n");
+    return w.done();
+  }
+#endif
   Band b = band(p);
   w.s("<Placemark><name>"); w.s(t + 11); w.s("</name><TimeStamp><when>"); w.s(t); w.s("</when></TimeStamp><styleUrl>#");
   w.s(STYLE_ID[b]); w.s("</styleUrl><description>");

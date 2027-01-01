@@ -3253,6 +3253,7 @@ bool keyInput(uint8_t c) {
   if (c == K_HINTS) { shortcuts_help(); return true; }
   if (c == K_HINTS_OFF) { kit_sheet_close(); return true; }
   if (c >= K_ALT0 && c < K_ALT0 + 26) { if (lock_active() || yn_ov || hd_ov) return true; return shortcut('a' + c - K_ALT0); }
+  if (cur_page == P_PACKS && !compose_text() && !lock_active() && !yn_ov && !hd_ov && !pk_ov && packs_key(c)) return true;   // typing there searches
   if (c == K_DEL && !compose_text() && !lock_active()) c = K_BACK;   // Backspace goes back when nothing is being written
   if (c == K_BACK && kit_sheet_is_open()) { kit_sheet_close(); return true; }
   if (c == K_BACK && sb_gone && map_page(cur_page)) { status_hide(false); return true; }

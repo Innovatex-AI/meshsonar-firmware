@@ -1087,6 +1087,9 @@ void toast(const char* title, const char* text, int kind, const uint8_t* key, co
 }
 
 void onIncoming(const MSMessage* m) {
+#ifdef MS_TDECK_UI
+  if (msg_blocked(m)) return;
+#endif
   int ck0 = (m->kind == MK_CH_IN) ? 1 : 0;
   if (chat_muted(ck0, m->key)) return;                       // muted: counted as unread, no banner, no sound, screen stays as it is
   bool mention = ck0 == 1 && notify_is_mention(m->text);
@@ -1104,7 +1107,12 @@ void onIncoming(const MSMessage* m) {
   int ck = (m->kind == MK_CH_IN) ? 1 : 0;
   if (thread_is_open(ck, m->key)) return;
   char title[64];
+#ifdef MS_TDECK_UI
+  if (ck == 1) snprintf(title, sizeof(title), "%s · %s", m->peer, m->sender[0] ? sender_shown(m->sender) : "?");
+  else if (const char* nk = person_name(m->key, nullptr)) snprintf(title, sizeof(title), "%s", nk);
+#else
   if (ck == 1) snprintf(title, sizeof(title), "%s · %s", m->peer, m->sender[0] ? m->sender : "?");
+#endif
   else snprintf(title, sizeof(title), "%s", m->peer);
   char rb[48];
   toast(title, MSReact::shown(m->text, rb, sizeof(rb)), ck, m->key, m->peer);
@@ -3253,6 +3261,8 @@ bool keyInput(uint8_t c) {
   if (c == K_HINTS) { shortcuts_help(); return true; }
   if (c == K_HINTS_OFF) { kit_sheet_close(); return true; }
   if (c >= K_ALT0 && c < K_ALT0 + 26) { if (lock_active() || yn_ov || hd_ov) return true; return shortcut('a' + c - K_ALT0); }
+  if ((cur_page == P_NODES || cur_page == P_NEWCHAT) && !compose_text() && !lock_active() && !yn_ov && !pk_ov && !hd_ov && !kit_sheet_is_open() && !quick_is_open() &&
+      (cur_page == P_NODES ? nodes_key(c) : newchat_key(c))) return true;   // typing on a list of people looks for a name
   if (c == K_DEL && !compose_text() && !lock_active()) c = K_BACK;   // Backspace goes back when nothing is being written
   if (c == K_BACK && kit_sheet_is_open()) { kit_sheet_close(); return true; }
   if (c == K_BACK && sb_gone && map_page(cur_page)) { status_hide(false); return true; }

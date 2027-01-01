@@ -72,6 +72,13 @@ inline int FH() { return SH - 18; }        // full page height
 inline bool portrait() { return SH > SW; }
 extern lv_obj_t* scr;
 #ifdef MS_TDECK_UI
+// people: nicknames, notes, blocks, the heard list (MSUIPeople.cpp, MSPeople.h)
+const char* person_name(const uint8_t* key6, const char* real);   // the nickname, else real
+const char* sender_shown(const char* real);      // the same for a channel message, which carries only a name
+bool msg_blocked(const MSMessage* m);
+void heard_add(const ContactInfo& c, uint8_t path_len);
+void people_loop(uint32_t now);
+bool nodes_key(uint8_t c); bool newchat_key(uint8_t c);
 // T-Deck pages of their own: each module gives build_x() (makes pages[P_X] with make_page) and refresh_x() (every 2 s and when shown)
 void build_drive(); void refresh_drive();        // MSUIDrive.cpp: the cockpit
 void build_analyze(); void refresh_analyze(); void analyze_release();    // MSUIAnalyze.cpp

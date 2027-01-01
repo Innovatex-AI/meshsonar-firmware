@@ -41,6 +41,8 @@ int kit_row_h() {
   int need = lv_font_get_line_height(&ms_font_13) + lv_font_get_line_height(&ms_font_11) + 2, h = H[look_.row];
   return look_.row == 0 ? LV_MAX(h, lv_font_get_line_height(&ms_font_13) + 8) : LV_MAX(h, need);
 }
+static int row_fit = 0;
+void kit_row_fit(int h) { row_fit = h; }
 static int lh(const lv_font_t* f) { return lv_font_get_line_height(f); }
 static bool is_icon(const char* s) { return s && ((uint8_t)s[0] == 0xEE || (uint8_t)s[0] == 0xEF); }
 static bool in_tabler(const char* s) { if (!s || strlen(s) != 3) return false; const uint8_t* u = (const uint8_t*)s; uint32_t cp = (u[0] & 15) << 12 | (u[1] & 63) << 6 | (u[2] & 63); lv_font_glyph_dsc_t g; return lv_font_get_glyph_dsc(&ms_icons_14, &g, cp, 0) && !g.is_placeholder && g.resolved_font == &ms_icons_14; }
@@ -85,9 +87,9 @@ lv_obj_t* kit_icon_btn(lv_obj_t* parent, const char* icon, KStyle st, lv_event_c
 
 // ------------------------------------------------------------------ rows: children are icon box, title, sub, right
 lv_obj_t* kit_row(lv_obj_t* list, const char* icon, uint32_t color, const char* title, const char* sub, const char* right, lv_event_cb_t cb, void* ud) {
-  int w = lv_obj_get_style_width(list, 0) - lv_obj_get_style_pad_left(list, 0) - lv_obj_get_style_pad_right(list, 0), h = kit_row_h();
+  int w = lv_obj_get_style_width(list, 0) - lv_obj_get_style_pad_left(list, 0) - lv_obj_get_style_pad_right(list, 0), h = row_fit ? row_fit : kit_row_h();
   if (w < 60 || w > 320) w = SW;
-  bool one = !sub || !*sub || look_.row == 0;
+  bool one = !sub || !*sub || (row_fit ? h < lh(&ms_font_13) + lh(&ms_font_11) : look_.row == 0);
   lv_obj_t* r = box(list, w, h, NONE);
   if (cb) { pressable(r); lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, ud); }
   lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0); lv_obj_set_style_border_color(r, C(C_SURF_HI), 0); lv_obj_set_style_border_width(r, 1, 0);

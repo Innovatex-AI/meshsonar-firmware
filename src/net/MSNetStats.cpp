@@ -5,6 +5,10 @@
 #include "MSUplink.h"
 #include "MSMapNet.h"
 #include "MSRegions.h"
+#ifdef MS_TDECK_UI
+#include "MSJson.h"
+#include "MSJOut.h"
+#endif
 #include <esp_http_client.h>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
@@ -40,6 +44,19 @@ static NodeFacts nf = {};               // shown
 static NodeFacts* nfw = nullptr;        // the task's copy (PSRAM)
 static volatile bool nf_want = false, nf_mode = false;
 const NodeFacts& nodeFacts() { return nf; }
+#ifdef MS_TDECK_UI
+static NameHit* fn_hits = nullptr; static int fn_n = 0; static char fn_name[32], fn_job[32];
+static volatile bool fn_want = false, fn_mode = false; static FindState fn_state = FIND_NONE; static uint32_t fn_since = 0;
+void findName(const char* name) {
+  strlcpy(fn_name, name, sizeof(fn_name));
+  if (!MSWifi::connected()) { fn_state = FIND_NO_WIFI; return; }
+  if (strlen(fn_name) < 2) { if (!task_running) fn_n = 0; fn_state = task_running ? FIND_FAILED : FIND_DONE; return; }   // the site searches from two letters on
+  fn_state = FIND_BUSY; fn_want = true; fn_since = millis();
+}
+void findStop() { fn_want = false; fn_state = FIND_NONE; }
+FindState findState() { return fn_state; }
+int findHits(const NameHit** out) { *out = fn_hits; return fn_state == FIND_DONE && fn_hits ? fn_n : 0; }
+#endif
 void requestNodeFacts(const uint8_t* pub32) {
   uint32_t t = rtc_clock.getCurrentTime();
   bool same = memcmp(nf.pub, pub32, 32) == 0;
@@ -337,6 +354,39 @@ static bool fetch_facts() {
   return true;
 }
 
+#ifdef MS_TDECK_UI
+// "2027-01-01T18:04:11.769Z" -> seconds since 1970, 0 when it is not that
+static uint32_t iso_time(const char* s) {
+  int y, m, d, h, mi, se; if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &m, &d, &h, &mi, &se) != 6 || y < 2020) return 0;
+  y -= m <= 2; int era = y / 400, yoe = y - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return (uint32_t)(era * 146097 + doe - 719468) * 86400u + h * 3600 + mi * 60 + se;
+}
+static bool fetch_name() {
+  fn_n = 0;
+  char q[100]; int o = 0;
+  for (const uint8_t* s = (const uint8_t*)fn_job; *s && o < (int)sizeof(q) - 4; s++) { if (isalnum(*s) || *s == '-' || *s == '_' || *s == '.') q[o++] = *s; else o += snprintf(q + o, 4, "%%%02X", *s); }
+  q[o] = 0;
+  char url[220];
+  if (cur.slug[0]) snprintf(url, sizeof(url), "%s/v1/nodes?region=%s&role=companion&q=%s&limit=10", HOST, cur.slug, q);
+  else snprintf(url, sizeof(url), "%s/v1/nodes?role=companion&q=%s&limit=10", HOST, q);
+  Body b = {}; sbuf[0] = 0;
+  if (http_get(url, body_chunk, &b) != 200) return false;
+  const char* e = sbuf + b.len; const char* d = MSJson::get(sbuf, e, "data");
+  size_t n = strlen(fn_job);
+  for (const char* p = d ? MSJson::first(d, e) : nullptr; p && fn_n < 10; p = MSJson::next(p, e)) {
+    NameHit& h = fn_hits[fn_n]; char k[68], t[32];
+    if (!MSJson::getStr(p, e, "key", k, sizeof(k)) || strlen(k) != 64 || !MSJson::getStr(p, e, "name", h.name, sizeof(h.name))) continue;
+    if (strcmp(h.name, fn_job) && !(n >= 20 && strlen(h.name) > 23 && !strncmp(h.name, fn_job, n))) continue;   // a name of over 23 bytes is kept shortened with a message
+    if (!MSWeb::hexTo(k, h.key, 32)) continue;
+    h.last = MSJson::getStr(p, e, "lastHeardAt", t, sizeof(t)) ? iso_time(t) : 0;
+    h.lat = h.lon = 0;
+    const char* ps = MSJson::get(p, e, "position");
+    if (ps && *MSJson::ws(ps, e) == '{') { h.lat = (int32_t)lround(MSJson::getNum(ps, e, "lat", 0) * 1e6); h.lon = (int32_t)lround(MSJson::getNum(ps, e, "lon", 0) * 1e6); }
+    fn_n++;
+  }
+  return true;
+}
+#endif
 static void fetch_task(void*) {
   MSTlsWdt::begin();   // see MSTlsWdt.h
   bool gated = MSNetGate::take();   // one background HTTPS job at a time (internal RAM)
@@ -345,6 +395,9 @@ static void fetch_task(void*) {
   // the region list is also read when the radio's saved copy (MSRegions) is missing or a day old
   uint32_t t = rtc_clock.getCurrentTime();
   bool table_old = MSRegions::count() == 0 || (t > 1700000000 && t - MSRegions::savedAt() > 86400);
+#ifdef MS_TDECK_UI
+  if (fn_mode) ok = fetch_name(); else
+#endif
   if (nf_mode) ok = fetch_facts();
   else {
     if (need_region || !work.slug[0] || table_old) { ok = resolve_region(); if (ok) need_region = false; }
@@ -368,6 +421,13 @@ void loop() {
     bool trusted = cur.slug[0] && !need_region && (manual[0] ? man_ok : !region_by_code);
     MSUplink::setRegion(cur.code, cur.bbox, trusted, manual[0] != 0);
   }
+#ifdef MS_TDECK_UI
+  if (task_done && fn_mode) {
+    task_done = false; task_running = false; done_ms = now; fn_mode = false;
+    if (fn_state == FIND_BUSY && !fn_want) fn_state = task_ok ? FIND_DONE : FIND_FAILED;
+    Serial.printf("NETSTATS name search %s, %d\n", task_ok ? "done" : "failed", fn_n);
+  }
+#endif
   if (task_done && nf_mode) {
     task_done = false; task_running = false; done_ms = now; nf_mode = false;
     if (memcmp(nfw->pub, nf.pub, 32) == 0) { uint32_t sq = nf.seq; nf = *nfw; nf.seq = sq + 1; }
@@ -388,12 +448,31 @@ void loop() {
     }
     Serial.printf("NETSTATS %s region=%s stack_free=%u\n", task_ok ? "ok" : state, cur.slug, (unsigned)task_hw);
   }
+#ifdef MS_TDECK_UI
+  if (fn_want && now - fn_since > 25000) { fn_want = false; fn_state = FIND_FAILED; }
+#endif
   if (task_running) return;
   if (!MSWifi::connected()) {
     wifi_since = 0; if (!cur.fetched_at) snprintf(state, sizeof(state), "Waiting for Wi-Fi");
     if (nf_want && nf.state == 2) { nf.state = 1; nf.seq++; }
     return;
   }
+#ifdef MS_TDECK_UI
+  if (fn_want && !(done_ms && now - done_ms < 2500)) {   // somebody waits for it: before everything else
+    if (!fn_hits) fn_hits = (NameHit*) heap_caps_calloc(10, sizeof(NameHit), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!sbuf) sbuf = (char*) heap_caps_malloc(SBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!rbuf) rbuf = (char*) heap_caps_malloc(1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (fn_hits && sbuf && rbuf && !MSUplink::makeRoom(STACK + 1536) && MSUplink::roomComing()) return;
+    fn_want = false;
+    if (!fn_hits || !sbuf || !rbuf || !MSUplink::makeRoom(STACK + 1536)) { fn_state = FIND_FAILED; return; }
+    strlcpy(fn_job, fn_name, sizeof(fn_job));
+    fn_mode = true; task_running = true;
+    MSUplink::jobStart();
+    if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 0, nullptr, 0) != pdPASS) { MSUplink::jobEnd(); task_running = false; fn_mode = false; fn_state = FIND_FAILED; }
+    return;
+  }
+  if (fn_want) return;
+#endif
   // the repeater on the screen goes before the hourly figures
   if (nf_want && !(done_ms && now - done_ms < 5000)) {
     if (!nfw) nfw = (NodeFacts*) heap_caps_calloc(1, sizeof(NodeFacts), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

@@ -139,6 +139,8 @@ pair_sig   333f27fd8894418af75e4a661f5843e4e576a3b87f6e2e5c7c7bab5e8a5dc196258d0
 | GET / POST | `/settings` | name, brightness, screen timeout, sounds |
 | POST | `/lock` | lock screen PIN |
 | GET / POST | `/owner`, `/owner/clear` | MeshSonar account link |
+| GET / POST | `/people` | nicknames, notes and blocks (T-Deck, 2.5.0) |
+| GET | `/heard` | nodes heard with their full keys (T-Deck, 2.5.0) |
 
 ### GET /info (open)
 ```json
@@ -247,6 +249,19 @@ and MeshSonar shows the person who proved that radio an offer under My observers
 radio's own key (400). `POST /owner/clear` removes it. Both reconnect the uplink at once. Server side this is behind the
 `OWNER_HINTS` flag (off on production as of Nov 27 2026).
 
+### People and heard (T-Deck, 2.5.0)
+Kept on the radio apart from MeshCore's contacts: an advert never changes them. Other boards answer 404.
+
+- `GET /people?off=0` -> `{"v":1,"total":3,"items":[{"key":"a1b2c3d4e5f6","nick":"Dad","note":"red truck","blocked":false}],"next":-1}`.
+  `key` is the first 6 bytes of the public key. `next` is the `off` of the next page, -1 at the end. A page is about 1.5 KB.
+- `POST /people` `key=<12 or 64 hex>&nick=&note=&blocked=0|1`: a field left out stays as it is, an empty one is cleared. Answers the
+  item as it is now. `nick` is up to 31 bytes and `note` up to 80 (400 when longer); 507 when the radio has no room (400 records).
+  A record with no nickname, no note and no block is dropped. Messages from a blocked person are kept but not shown or counted.
+- `GET /heard?off=0&name=<optional>` -> `{"v":1,"total":120,"items":[{"key":"<64 hex>","name":"Ann","type":1,"last":1798837200,"hops":2,
+  "lat":39.96,"lon":-83.0,"contact":false}],"next":7}`. Newest first, the last 300 nodes whose advert was heard, in the contacts or not.
+  `type` is MeshCore's advert type (1 person, 2 repeater, 3 room, 4 sensor), `last` is when it was heard by the radio's clock, `lat` and
+  `lon` are 0 when it shares no position. `name` gives only the nodes with exactly that name (upper or lower case does not matter).
+
 ## 4b. The same calls over Bluetooth (2.4.6)
 A radio on firmware 2.4.6 or newer answers these calls on its Bluetooth companion link. No Wi-Fi and no token: the link
 is already paired with the radio's PIN. Older radios, and any other MeshCore radio, answer `0xF4` with the normal
@@ -260,7 +275,7 @@ is already paired with the radio's PIN. Older radios, and any other MeshCore rad
 - One request at a time: a new `id` ends the one before it. Parts come in order; anything else answers 400. After a lost
   link start again from part 0. 503 means the radio was busy for 3 seconds: ask again.
 - Paths: `/info`, `/status`, `/settings`, `/lock`, `/uplink`, `/owner`, `/owner/clear`, `/ota`, `/ota/check`, `/ota/install`,
-  `/ota/channel`, `/ota/auto`, `/ota/restart`, `/maps`, `/log`, `/log/records`. Anything else answers 404. Pairing and tokens
+  `/ota/channel`, `/ota/auto`, `/ota/restart`, `/maps`, `/log`, `/log/records`, and on the T-Deck `/people` and `/heard`. Anything else answers 404. Pairing and tokens
   belong to Wi-Fi. Files (map packs, firmware, the packet log) use the file transfer frames.
 - Checking for and downloading an update still needs the radio on Wi-Fi.
 - MeshCore's own companion commands and answers are unchanged, and a radio never sends `0xFC` unasked. The Wi-Fi

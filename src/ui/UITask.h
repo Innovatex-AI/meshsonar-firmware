@@ -106,6 +106,10 @@ public:
   // (same eviction and order as 1.18's advert_paths) and builds the advert the way 1.18 did.
   int getRecentlyHeard(AdvertPath dest[], int max_num);
   bool sendAdvert();
+#ifdef MS_TDECK_UI
+  void appContactAdded(const uint8_t* pub);
+  void touched() { _seq++; }   // names, blocks or pins changed: lists are drawn again
+#endif
 
   // AbstractUITask
   void notify(UIEventType t = UIEventType::none) override;

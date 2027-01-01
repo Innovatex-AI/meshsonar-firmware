@@ -42,4 +42,13 @@ namespace MSNetStats {
   };
   void requestNodeFacts(const uint8_t* pub32);  // ask now (again if older than 2 minutes)
   const NodeFacts& nodeFacts();
+#ifdef MS_TDECK_UI
+  // Who has this exact name? (a channel message carries no key) GET /v1/nodes?region=..&role=companion&q=<name>&limit=10
+  struct NameHit { uint8_t key[32]; char name[32]; uint32_t last; int32_t lat, lon; };
+  enum FindState : uint8_t { FIND_NONE, FIND_BUSY, FIND_DONE, FIND_FAILED, FIND_NO_WIFI };
+  void findName(const char* name);              // the newest question replaces the one before
+  void findStop();
+  FindState findState();
+  int findHits(const NameHit** out);
+#endif
 }

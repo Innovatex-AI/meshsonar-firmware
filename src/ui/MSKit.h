@@ -30,6 +30,7 @@ const char* look_accent_name(int i); uint32_t look_accent(int i);
 
 // ---- sizes
 int kit_row_h();                          // 28 / 34 / 42
+void kit_row_fit(int h);                  // rows made from now on have this height (long lists of people); 0 = the one from Look
 static const int KIT_R = 7;               // every button and card
 static const int KIT_BTN_H = 30;
 static const int KIT_CHIP_H = 24;

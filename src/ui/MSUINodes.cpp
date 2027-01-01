@@ -12,6 +12,11 @@
 #include "MSUplink.h"
 #include "MSNetStats.h"
 #include "MSIcons.h"
+#ifdef MS_TDECK_UI
+#include "MSKit.h"
+#include "MSUIPeople.h"
+#include "MSUIFocus.h"
+#endif
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <Preferences.h>
@@ -222,6 +227,7 @@ static lv_obj_t* node_item(lv_obj_t* list, const NodeItem& it) {
   return k;
 }
 
+#ifndef MS_TDECK_UI
 // ------------------------------------------------------------------ list
 static lv_obj_t *n_list, *n_chip[6], *n_title, *n_live, *n_sortb, *n_seg[2];
 static int n_seg_i = 0;          // v2 Contacts: 0 People (chat contacts), 1 Nodes (repeaters, rooms, sensors)
@@ -491,10 +497,217 @@ void refresh_nodes() {
 }
 
 
+#else
+// ------------------------------------------------------------------ list (T-Deck): one page, Contacts | Heard
+static lv_obj_t *n_list = nullptr, *n_bar, *n_bar2, *n_selt, *n_seg, *n_chips, *n_find, *n_findt;
+static int n_view = 0;            // 0 contacts, 1 heard
+static int n_mode = 0;            // 0 all, 1 favorites, 2 people, 3 repeaters, 4 rooms, 5 sensors
+static int n_sort = 0;            // 0 last heard, 1 name, 2 distance, 3 hops (NVS msnodes/sort)
+static char n_search[24] = ""; static bool n_finding = false;
+static ContactInfo* n_cache = nullptr; static int n_count = 0;
+static int16_t* n_idx = nullptr; static float* n_km = nullptr;   // PSRAM: sort order, distance (km, -1 unknown)
+static uint8_t (*sel)[32] = nullptr; static int sel_n = 0;       // chosen with a hold
+static const int ROWS_MAX = 60;
+Page discover_back = P_NODES;
+static void dv_begin();
+void open_discover(Page back_to) { discover_back = back_to; discover_ack_new(); dv_begin(); showPage(P_DISCOVER); }
+
+static void sort_load() { Preferences p; if (p.begin("msnodes", true)) { n_sort = p.getUChar("sort", 0) % 4; p.end(); } }
+static void sort_save() { Preferences p; if (p.begin("msnodes", false)) { p.putUChar("sort", n_sort); p.end(); } }
+static void view_set(int v) { if (n_view == 1 && v != 1) heard().seenAll(); n_view = v; sel_n = 0; if (v == 1 && n_mode == 1) n_mode = 0; }
+void nodes_view(int v) { view_set(v); n_search[0] = 0; n_finding = false; if (cur_page != P_NODES) showPage(P_NODES); else { refresh_nodes(); lv_obj_scroll_to_y(n_list, 0, LV_ANIM_OFF); } }
+void nodes_segment(int s) { view_set(0); n_mode = s ? 3 : 0; if (pages[P_NODES] && cur_page == P_NODES) refresh_nodes(); }
+void contacts_find() { view_set(0); n_mode = 0; n_search[0] = 0; n_finding = true; if (cur_page != P_NODES) { nav_root(P_NODES); showPage(P_NODES); } else refresh_nodes(); }
+static void top() { lv_obj_scroll_to_y(n_list, 0, LV_ANIM_OFF); refresh_nodes(); }
+static int sel_at(const uint8_t* k) { for (int i = 0; i < sel_n; i++) if (!memcmp(sel[i], k, 32)) return i; return -1; }
+static void sel_flip(const uint8_t* k) {
+  if (!sel) sel = (uint8_t (*)[32]) heap_caps_calloc(MAX_CONTACTS, 32, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!sel) return;
+  int i = sel_at(k); if (i >= 0) { memcpy(sel[i], sel[sel_n - 1], 32); sel_n--; } else if (sel_n < MAX_CONTACTS) memcpy(sel[sel_n++], k, 32);
+  refresh_nodes();
+}
+// typing looks for a name; Backspace takes a letter off, then closes the search
+bool nodes_key(uint8_t c) {
+  if (sel_n && (c == K_DEL || c == K_BACK)) { sel_n = 0; refresh_nodes(); return true; }
+  size_t n = strlen(n_search);
+  if (c == K_DEL && n) { n_search[n - 1] = 0; top(); return true; }
+  if ((c == K_DEL || c == K_BACK) && n_finding) { n_search[0] = 0; n_finding = false; top(); return true; }
+  if (c < 0x20 || c >= 0x7F || (c == ' ' && !n)) return false;
+  if (n < sizeof(n_search) - 1) { n_search[n] = c; n_search[n + 1] = 0; }
+  n_finding = true; top();
+  return true;
+}
+static void sort_ask(lv_event_t*) {
+  static const KAct K[4] = { { 0, MSI_CLOCK, "Last heard", K_NORMAL }, { 1, MSI_USER, "Name", K_NORMAL }, { 2, MSI_GPS, "Distance", K_NORMAL }, { 3, MSI_TRACE, "Hops", K_NORMAL } };
+  KAct k[4]; memcpy(k, K, sizeof(k)); k[n_sort].st = K_MAIN;
+  kit_sheet("Sort by", nullptr, k, 4, [](int i) { n_sort = i; sort_save(); top(); });
+}
+void build_nodes() {
+  lv_obj_t* p = pages[P_NODES] = make_page(false);
+  n_bar = kit_bar(p, SW, "", false);
+  kit_bar_btn(n_bar, LV_SYMBOL_PLUS, K_MAIN, [](lv_event_t*) { add_contact_sheet(); });
+  kit_bar_btn(n_bar, LV_SYMBOL_LIST, K_NORMAL, sort_ask);
+  static const char* const V[2] = { "Contacts", "Heard" };
+  n_seg = kit_chips(n_bar, SW - 74, V, 2, n_view, [](int i) { nodes_view(i); }); lv_obj_set_pos(n_seg, 0, -1);
+  n_bar2 = kit_bar(p, SW, "", false, &n_selt);
+  kit_bar_btn(n_bar2, LV_SYMBOL_CLOSE, K_NORMAL, [](lv_event_t*) { sel_n = 0; refresh_nodes(); });
+  kit_bar_btn(n_bar2, LV_SYMBOL_TRASH, K_DANGER, [](lv_event_t*) { contacts_op(sel, sel_n, OP_REMOVE); sel_n = 0; refresh_nodes(); });
+  kit_bar_btn(n_bar2, MSI_STAR, K_NORMAL, [](lv_event_t*) {
+    bool all = true; for (int i = 0; i < sel_n; i++) { ContactInfo* c = the_mesh.lookupContactByPubKey(sel[i], 32); if (c && !c->isFav()) all = false; }
+    contacts_op(sel, sel_n, all ? OP_UNFAV : OP_FAV); char t[40]; snprintf(t, sizeof(t), "%d contact%s", sel_n, sel_n == 1 ? "" : "s"); toast(all ? "No longer favorites" : "Favorites", t, -1); sel_n = 0; refresh_nodes();
+  });
+  static const char* const names[6] = { "All", "Favorites", "People", "Repeaters", "Rooms", "Sensors" };
+  n_chips = kit_chips(p, SW, names, 6, n_mode, [](int i) { n_mode = i; top(); }); lv_obj_set_pos(n_chips, 0, 30);
+  n_find = box(p, SW - 12, 24, C_SURF_HI, KIT_R); lv_obj_set_pos(n_find, 6, 33); lv_obj_set_style_border_width(n_find, 1, 0); lv_obj_set_style_border_color(n_find, C(C_ACCENT), 0);
+  n_findt = label(n_find, &ms_font_13, C_TEXT, ""); lv_obj_set_size(n_findt, SW - 60, lv_font_get_line_height(&ms_font_13)); lv_label_set_long_mode(n_findt, LV_LABEL_LONG_DOT); lv_obj_align(n_findt, LV_ALIGN_LEFT_MID, 8, 0);
+  lv_obj_t* x = kit_icon_btn(n_find, LV_SYMBOL_CLOSE, K_PLAIN, [](lv_event_t*) { n_search[0] = 0; n_finding = false; top(); }); lv_obj_set_height(x, 20); lv_obj_align(x, LV_ALIGN_RIGHT_MID, 0, 0);
+  sort_load();
+  n_list = scroll_list(p, SW, CH() - 60); lv_obj_set_pos(n_list, 0, 60);
+  if (!n_cache) n_cache = (ContactInfo*) heap_caps_calloc(MAX_CONTACTS, sizeof(ContactInfo), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!n_idx) n_idx = (int16_t*) heap_caps_calloc(MAX_CONTACTS, sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!n_km) n_km = (float*) heap_caps_calloc(MAX_CONTACTS, sizeof(float), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!ns) { ns = (NodeSig*) heap_caps_calloc(NS_MAX, sizeof(NodeSig), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); MSUplink::addRawListener(heard_raw); MSUplink::setTapForced(true, 3); }   // every advert heard updates its node's signal
+}
+static bool type_fits(int t) { static const int TY[6] = { 0, 0, ADV_TYPE_CHAT, ADV_TYPE_REPEATER, ADV_TYPE_ROOM, ADV_TYPE_SENSOR }; return n_mode < 2 || t == TY[n_mode]; }
+static bool name_fits(const uint8_t* k, const char* real) { return !n_search[0] || strcasestr(real, n_search) || strcasestr(person_name(k, ""), n_search); }
+// "2 hops · 3.4 mi · 5m"
+static void fmt_right(char* out, size_t n, int hops, float km, uint32_t at) {
+  char a[12] = ""; if (at) fmt_age(a, sizeof(a), at); int o = 0; out[0] = 0;
+  if (km >= 0 && n_sort == 2) { char d[16]; fmt_dist(d, sizeof(d), km); o += snprintf(out + o, n - o, "%s · ", d); }
+  else if (hops >= 0) { if (hops) o += snprintf(out + o, n - o, "%d hop%s · ", hops, hops == 1 ? "" : "s"); else o += snprintf(out + o, n - o, "direct · "); }
+  snprintf(out + o, n - o, "%s", a[0] ? a : "never");
+}
+// one person, repeater or room. btn: a button at the right end
+static lv_obj_t* who_row(const char* icon, uint32_t col, const uint8_t* key, const char* real, bool fav, const char* right, uint32_t at, lv_event_cb_t cb, int i, const char* btn = nullptr, lv_event_cb_t bcb = nullptr) {
+  const char* shown = person_name(key, real); char t[72];
+  if (shown != real) snprintf(t, sizeof(t), "%s · %s", shown, real); else snprintf(t, sizeof(t), "%s", real[0] ? real : "No name");
+  lv_obj_t* r = kit_row(n_list, icon, col, t, nullptr, right, cb, (void*)(intptr_t)i);
+  lv_obj_t *tl = kit_row_title(r), *v = kit_row_right(r); int cut = 0, vw = lv_obj_get_style_width(v, 0);
+  lbl_color(v, age_color(at));
+  if (btn) { lv_obj_t* b = kit_btn(r, 44, nullptr, btn, K_MAIN, bcb, (void*)(intptr_t)i); lv_obj_set_height(b, 21); lv_obj_align(b, LV_ALIGN_RIGHT_MID, -5, 0); lv_obj_align(v, LV_ALIGN_RIGHT_MID, -55, 0); cut += 48; }
+  if (fav) { lv_obj_t* s = label(r, &ms_icons_14, C_BEACON, MSI_STAR); lv_obj_align(s, LV_ALIGN_RIGHT_MID, -(vw + 13), 0); cut += 17; }
+  if (cut) lv_obj_set_width(tl, lv_obj_get_style_width(tl, 0) - cut);
+  return r;
+}
+static void contact_tap(lv_event_t* e) {
+  static uint32_t held = 0;
+  int i = (int)(intptr_t) lv_event_get_user_data(e); if (i < 0 || i >= n_count) return;
+  if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { held = millis(); sel_flip(n_cache[i].id.pub_key); return; }
+  if (millis() - held < 900) { held = 0; return; }   // the finger of the hold goes up
+  if (sel_n) sel_flip(n_cache[i].id.pub_key); else open_contact(n_cache[i].id.pub_key);
+}
+static Who h_who;
+static bool h_get(lv_event_t* e) {
+  int i = (int)(intptr_t) lv_event_get_user_data(e); if (i < 0 || i >= heard().count()) return false;
+  const MSPeople::Heard& h = heard().at(n_idx[i]); memset(&h_who, 0, sizeof(h_who)); memcpy(h_who.key, h.key, 32); strlcpy(h_who.name, h.name, 32); h_who.type = h.type; h_who.hops = h.hops; h_who.last = h.last; h_who.lat = h.lat; h_who.lon = h.lon; h_who.src = 1;
+  return true;
+}
+static void heard_add_tap(lv_event_t* e) { if (h_get(e)) who_add(h_who, false); }
+static void heard_tap(lv_event_t* e) {
+  if (!h_get(e)) return;
+  if (is_contact(h_who.key)) { open_contact(h_who.key); return; }
+  char s[80], a[12], k[13]; fmt_age(a, sizeof(a), h_who.last); hex6(h_who.key, k); k[8] = 0;
+  snprintf(s, sizeof(s), "%s · heard %s%s · key %s", type_name(h_who.type), a, strcmp(a, "now") ? " ago" : "", k);
+  bool chat = h_who.type == ADV_TYPE_CHAT || h_who.type == ADV_TYPE_ROOM;
+  const MSPeople::Rec* r = people().find(h_who.key); KAct A[5]; int n = 0;
+  A[n++] = { 0, LV_SYMBOL_PLUS, "Add contact", K_MAIN };
+  if (chat) A[n++] = { 1, MSI_CHATS, "Add and message", K_NORMAL };
+  if (h_who.lat || h_who.lon) A[n++] = { 2, MSI_MAP, "Show on map", K_NORMAL };
+  A[n++] = { 3, LV_SYMBOL_EDIT, "Nickname", K_NORMAL };
+  if (chat) A[n++] = { 4, LV_SYMBOL_CLOSE, r && r->blocked ? "Unblock" : "Block", K_DANGER };
+  kit_sheet(person_name(h_who.key, h_who.name), s, A, n, [](int i) {
+    if (i < 2) who_add(h_who, i == 1);
+    else if (i == 2) map_show_point(h_who.lat / 1e6, h_who.lon / 1e6, h_who.name);
+    else if (i == 3) ask_nick(h_who.key, h_who.name); else ask_block(h_who.key, h_who.name);
+  });
+}
+void nodes_release() { if (cur_page != P_NODES && n_list) { lv_obj_clean(n_list); sel_n = 0; if (n_view == 1) heard().seenAll(); } }
+
+static void fill_heard(bool me, double la, double lo) {
+  MSPeople::HeardList& h = heard(); int n = 0;
+  for (int i = 0; i < h.count() && n < MAX_CONTACTS; i++) {
+    const MSPeople::Heard& x = h.at(i); if (!type_fits(x.type) || !name_fits(x.key, x.name)) continue;
+    n_km[i] = me && (x.lat || x.lon) ? (float) km_between(la, lo, x.lat / 1e6, x.lon / 1e6) : -1.0f; n_idx[n++] = i;
+  }
+  static MSPeople::HeardList* H; H = &h;
+  if (n_sort == 1) std::stable_sort(n_idx, n_idx + n, [](int16_t a, int16_t b) { return strcasecmp(H->at(a).name, H->at(b).name) < 0; });
+  else if (n_sort == 2) std::stable_sort(n_idx, n_idx + n, [](int16_t a, int16_t b) { float x = n_km[a], y = n_km[b]; return (x < 0) != (y < 0) ? y < 0 : x < y; });
+  else if (n_sort == 3) std::stable_sort(n_idx, n_idx + n, [](int16_t a, int16_t b) { return H->at(a).hops < H->at(b).hops; });
+  int shown = LV_MIN(n, n_finding ? 20 : ROWS_MAX);
+  for (int j = 0; j < shown; j++) {
+    if (ui_mem_low()) { shown = j; break; }
+    const MSPeople::Heard& x = h.at(n_idx[j]); char r[48]; fmt_right(r, sizeof(r), x.hops == 0xFF ? -1 : x.hops, n_km[n_idx[j]], x.last);
+    bool in = is_contact(x.key);
+    who_row(type_icon(x.type), x.seen ? (in ? type_area(x.type) : C_MUTED) : C_GOOD, x.key, x.name, false, r, x.last, heard_tap, j, in ? nullptr : "Add", heard_add_tap);
+  }
+  if (!n) kit_empty(n_list, n_search[0] ? "Nobody by that name" : "Nothing heard yet", n_search[0] ? "Only names heard in an advert are here." : "Everyone whose advert reaches this radio is listed here, in your contacts or not.");
+  else if (n > shown) { char t[40]; snprintf(t, sizeof(t), "%d more: type a name", n - shown); kit_caption(n_list, t); }
+}
+void refresh_nodes() {
+  if (!n_list || !n_cache || !n_idx || !n_km) return;
+  auto show = [](lv_obj_t* o, bool on) { if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); };
+  show(n_bar, !sel_n); show(n_bar2, sel_n); show(n_chips, !n_finding); show(n_find, n_finding);
+  char t[64];
+  if (sel_n) { snprintf(t, sizeof(t), "%d selected", sel_n); lbl_set(n_selt, t); }
+  int used = 0;
+  n_count = 0; ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo c;
+  while (it.hasNext(&the_mesh, c)) {
+    if ((c.type == ADV_TYPE_NONE && !c.name[0]) || contact_going(c.id.pub_key)) continue;   // MeshCore's temporary entry for a region request
+    used++;
+    if (n_view || n_count >= MAX_CONTACTS || (n_mode == 1 && !c.isFav()) || !type_fits(c.type) || !name_fits(c.id.pub_key, c.name)) continue;
+    n_cache[n_count++] = c;
+  }
+  snprintf(t, sizeof(t), "Contacts %d", used); kit_chips_text(n_seg, 0, t);
+  int un = heard().unseen(); if (un) snprintf(t, sizeof(t), "Heard %d new", un); else strcpy(t, "Heard"); kit_chips_text(n_seg, 1, t);
+  show(lv_obj_get_child(n_chips, 1), !n_view);   // nobody in Heard is a favorite
+  kit_chips_set(n_seg, n_view); kit_chips_set(n_chips, n_mode);
+  snprintf(t, sizeof(t), n_search[0] ? "%s_" : "Type a name", n_search); lbl_set(n_findt, t); lbl_color(n_findt, n_search[0] ? C_TEXT : C_MUTED);
+  int y = lv_obj_get_scroll_y(n_list); lv_obj_clean(n_list);
+  double la, lo; bool me = my_position(la, lo);
+  kit_row_fit(look_.row == 2 ? 0 : LV_MAX((CH() - 60) / 6, lv_font_get_line_height(&ms_font_13) + 7));   // six in view
+  if (n_view) { fill_heard(me, la, lo); kit_row_fit(0); lv_obj_update_layout(n_list); lv_obj_scroll_to_y(n_list, y, LV_ANIM_OFF); return; }
+  for (int i = 0; i < n_count; i++) { n_idx[i] = i; n_km[i] = me && has_pos(n_cache[i]) ? (float) km_between(la, lo, n_cache[i].gps_lat / 1e6, n_cache[i].gps_lon / 1e6) : -1.0f; }
+  // sort an index, not the 150-byte contacts; unknown distance / no path go last
+  switch (n_sort) {
+    case 1: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) { return strcasecmp(person_name(n_cache[a].id.pub_key, n_cache[a].name), person_name(n_cache[b].id.pub_key, n_cache[b].name)) < 0; }); break;
+    case 2: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) { float x = n_km[a], y = n_km[b]; if ((x < 0) != (y < 0)) return y < 0; return x < 0 ? n_cache[a].lastmod > n_cache[b].lastmod : x < y; }); break;
+    case 3: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) { int x = path_hops(n_cache[a]), y = path_hops(n_cache[b]); if ((x < 0) != (y < 0)) return y < 0; return x == y ? n_cache[a].lastmod > n_cache[b].lastmod : x < y; }); break;
+    default: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) { return n_cache[a].lastmod > n_cache[b].lastmod; }); break;
+  }
+  if (used >= MAX_CONTACTS * 9 / 10 && !n_finding) {
+    snprintf(t, sizeof(t), used >= MAX_CONTACTS ? "Full: %d of %d" : "Nearly full: %d of %d", used, MAX_CONTACTS);
+    lv_obj_t* r = kit_row(n_list, MSI_ALERT, C_BEACON, t, nullptr, "Clean up", [](lv_event_t*) { people_page(1); }); lbl_color(kit_row_right(r), C_ACCENT);
+  }
+  int shown = LV_MIN(n_count, n_finding ? 20 : ROWS_MAX);   // the rest is reached by typing: 350 rows would be 2,000 objects
+  for (int j = 0; j < shown; j++) {
+    if (ui_mem_low()) { shown = j; break; }
+    int i = n_idx[j]; ContactInfo& ci = n_cache[i]; char r[48]; bool on = sel_n && sel_at(ci.id.pub_key) >= 0;
+    fmt_right(r, sizeof(r), path_hops(ci), n_km[i], ci.lastmod);
+    const MSPeople::Rec* pr = people().find(ci.id.pub_key);
+    lv_obj_t* o = who_row(on ? MSI_CHECK : type_icon(ci.type), on ? C_ACCENT : pr && pr->blocked ? C_DANGER : type_area(ci.type), ci.id.pub_key, ci.name, ci.isFav(), r, ci.lastmod, contact_tap, i);
+    lv_obj_add_event_cb(o, contact_tap, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
+    if (on) { lv_obj_set_style_bg_color(o, C(C_SURF_HI), 0); lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0); }
+  }
+  kit_row_fit(0);
+  if (!n_count) {
+    if (n_search[0]) kit_empty(n_list, "No contact by that name", "Look among everyone this radio has heard.", "Search Heard", [](lv_event_t*) { view_set(1); n_mode = 0; refresh_nodes(); });
+    else if (n_mode == 1) kit_empty(n_list, "No favorites yet", "Hold a contact and press the star. Favorites are never replaced or cleaned up.");
+    else kit_empty(n_list, "None here yet", "Contacts come from adverts. You can add anyone from Heard, by key or by link.", "Add contact", [](lv_event_t*) { add_contact_sheet(); });
+  } else {
+    if (n_count > shown) { snprintf(t, sizeof(t), "%d more: type a name", n_count - shown); kit_caption(n_list, t); }
+    snprintf(t, sizeof(t), "%d of %d. Hold one to choose several.", used, MAX_CONTACTS); lbl_color(kit_caption(n_list, t), C_MUTED);
+  }
+  lv_obj_update_layout(n_list); lv_obj_scroll_to_y(n_list, y, LV_ANIM_OFF);
+}
+
+#endif
 // ------------------------------------------------------------------ contact page
 static uint8_t cd_pub[32]; static bool cd_valid = false;
 static lv_obj_t *cd_ms, *cd_ms_head, *cd_ms_lbl;   // what MeshSonar knows (repeaters and rooms)
 static uint32_t cd_seen_ms = 0;
+#ifdef MS_TDECK_UI
+static bool cd_top = true;   // another contact: its page starts at the top
+#endif
 static lv_obj_t *cd_title, *cd_sub, *cd_facts, *cd_actions, *cd_res, *cd_res_lbl, *cd_res_btns, *cd_admin, *cd_admin_grid, *cd_more, *cd_trace_vis;
 enum View { V_NONE, V_LOGIN, V_STATUS, V_TELEMETRY, V_NEIGHBOURS, V_TRACE, V_CONSOLE, V_OWNER };
 static int cd_view = V_NONE;
@@ -505,7 +718,14 @@ static uint8_t ack_wait_cmd = 0; static uint32_t ack_wait_seq = 0, ack_wait_t0 =
 
 enum Act { A_MSG, A_LOGIN, A_STATUS, A_TELEM, A_NEIGH, A_TRACE, A_MAP, A_CMD, A_RESET, A_SHARE, A_FAV, A_REMOVE,
            A_NB_MORE, A_MORE, A_ADMIN,
-           AD_CLOCK, AD_SYNC, AD_ADVERT, AD_ZEROHOP, AD_VER, AD_RADIO, AD_TX, AD_REPEAT, AD_POS, AD_OWNER, AD_CLEAR, AD_REBOOT };
+           AD_CLOCK, AD_SYNC, AD_ADVERT, AD_ZEROHOP, AD_VER, AD_RADIO, AD_TX, AD_REPEAT, AD_POS, AD_OWNER, AD_CLEAR, AD_REBOOT
+#ifdef MS_TDECK_UI
+           , T_PATH, T_PING, T_PERM, T_NICK, T_NOTE, T_BLOCK, T_SHARE, T_DEL, T_QUICK
+#endif
+           };
+#ifdef MS_TDECK_UI
+static void path_sheet(); static void perm_sheet(); static void quick_sheet();
+#endif
 
 static bool cd_more_open = false, cd_admin_open = false;   // the folded buttons
 static ContactInfo* cd_contact() { return cd_valid ? the_mesh.lookupContactByPubKey(cd_pub, 32) : nullptr; }
@@ -514,7 +734,12 @@ static bool cd_admin_now() { bool a = false; return MSCmd::loggedIn(cd_pub, &a) 
 void open_contact(const uint8_t* prefix) {
   ContactInfo* c = the_mesh.lookupContactByPubKey(prefix, 6);
   if (!c) return;
-  if (!cd_valid || memcmp(cd_pub, c->id.pub_key, 32) != 0) { cd_view = V_NONE; cd_more_open = cd_admin_open = false; }
+  if (!cd_valid || memcmp(cd_pub, c->id.pub_key, 32) != 0) {
+    cd_view = V_NONE; cd_more_open = cd_admin_open = false;
+#ifdef MS_TDECK_UI
+    cd_top = true;
+#endif
+  }
   memcpy(cd_pub, c->id.pub_key, 32); cd_valid = true;
   cd_sig = 0;   // rebuild the buttons for this contact
   if (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_ROOM) MSNetStats::requestNodeFacts(c->id.pub_key);
@@ -616,6 +841,17 @@ static void action_cb(lv_event_t* e) {
     case A_SHARE: MSCmd::shareContact(cd_pub); wait_ack(MSCmd::C_SHARE_CONTACT, "Shared", "Contact sent to nodes in direct range"); break;
     case A_FAV: MSCmd::setFavourite(*c, !c->isFav()); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Favorite", c->isFav() ? "Removed from favorites" : "Added to favorites"); break;
     case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its path and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
+#ifdef MS_TDECK_UI
+    case T_PATH: path_sheet(); return;
+    case T_PING: ping_repeater(cd_pub); open_cmdline(cd_pub); return;   // the answer is a line there
+    case T_PERM: perm_sheet(); return;
+    case T_QUICK: quick_sheet(); return;
+    case T_NICK: ask_nick(cd_pub, c->name); return;
+    case T_NOTE: ask_note(cd_pub, c->name); return;
+    case T_BLOCK: ask_block(cd_pub, c->name); return;
+    case T_SHARE: share_sheet(cd_pub); return;
+    case T_DEL: { uint8_t k[1][32]; memcpy(k[0], cd_pub, 32); contacts_op(k, 1, OP_REMOVE); cd_valid = false; nav_back(); return; }
+#endif
     case AD_CLOCK: cli_send("clock"); return;
     case AD_SYNC: cli_send("clock sync"); return;
     case AD_ADVERT: cli_send("advert"); return;
@@ -660,6 +896,7 @@ static void action_cb(lv_event_t* e) {
   refresh_contact();
 }
 
+#ifndef MS_TDECK_UI
 void build_contact() {
   lv_obj_t* p = pages[P_CONTACT] = make_page(true);
   header(p, "", cd_back, nullptr, &cd_title, &cd_sub);
@@ -723,6 +960,35 @@ static lv_obj_t* add_btn(lv_obj_t* parent, int id, const char* txt, bool primary
   return b;
 }
 
+#else
+static lv_obj_t *cd_body, *cd_rows; static lv_obj_t* cd_star;
+void build_contact() {
+  lv_obj_t* p = pages[P_CONTACT] = make_page(true);
+  lv_obj_t* h = kit_bar(p, SW, "", true, &cd_title);
+  cd_star = kit_bar_btn(h, MSI_STAR, K_PLAIN, action_cb, (void*)(intptr_t)A_FAV);
+  lv_obj_t* body = cd_body = scroll_list(p, SW, FH() - 30); lv_obj_set_pos(body, 0, 30);
+  lv_obj_set_style_pad_row(body, 0, 0); lv_obj_set_style_pad_top(body, 4, 0);
+  auto para = [&](lv_obj_t*& l, uint32_t col) { l = label(body, &ms_font_11, col, ""); lv_obj_set_width(l, SW); lv_obj_set_style_pad_hor(l, 8, 0); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); };
+  para(cd_sub, C_MUTED); para(cd_facts, C_TEXT);
+  cd_actions = box(body, SW, 42, NONE); lv_obj_set_style_pad_hor(cd_actions, 6, 0);
+  flex(cd_actions, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  auto card = [&](lv_obj_t*& c) { lv_obj_t* o = box(body, SW, LV_SIZE_CONTENT, NONE); lv_obj_set_style_pad_hor(o, 6, 0); lv_obj_set_style_pad_bottom(o, 5, 0); c = box(o, SW - 12, LV_SIZE_CONTENT, C_SURF, KIT_R); lv_obj_set_style_pad_all(c, 7, 0); flex(c, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START); };
+  // answer card: the current request (pending with a countdown, the answer, or "No answer")
+  card(cd_res);
+  cd_res_lbl = label(cd_res, &ms_font_11, C_TEXT, ""); lv_obj_set_width(cd_res_lbl, SW - 28); lv_label_set_long_mode(cd_res_lbl, LV_LABEL_LONG_WRAP);
+  cd_trace_vis = trace_vis_create(cd_res, SW - 28);
+  cd_res_btns = box(cd_res, SW - 28, LV_SIZE_CONTENT, NONE); flex(cd_res_btns, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  cd_rows = box(body, SW, LV_SIZE_CONTENT, NONE); flex(cd_rows, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  // last, because it arrives seconds after the page opens and must not move the rows under a finger
+  card(cd_ms);
+  cd_ms_head = label(cd_ms, &ms_font_11, C_ACCENT, "From MeshSonar");
+  cd_ms_lbl = label(cd_ms, &ms_font_11, C_TEXT, ""); lv_obj_set_width(cd_ms_lbl, SW - 31); lv_label_set_long_mode(cd_ms_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_add_flag(lv_obj_get_parent(cd_ms), LV_OBJ_FLAG_HIDDEN);
+  cd_sig = 0; cd_res_sig = 0;
+}
+static void card_show(lv_obj_t* c, bool on) { lv_obj_t* o = lv_obj_get_parent(c); if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
+
+#endif
 // newest answer about repeating: "> on" / "> off" to "get repeat", or "OK - repeat is now ON/OFF" (CommonCLI.cpp)
 static int repeat_state() {
   int seen = 0;
@@ -935,8 +1201,16 @@ static void refresh_ms(const ContactInfo* c) {
   bool show = c && (c->type == ADV_TYPE_REPEATER || c->type == ADV_TYPE_ROOM);
   const MSNetStats::NodeFacts& k = MSNetStats::nodeFacts();
   cd_seen_ms = k.seq;
-  if (!show || memcmp(k.pub, c->id.pub_key, 32) != 0 || k.state == 0) { lv_obj_add_flag(cd_ms, LV_OBJ_FLAG_HIDDEN); return; }
+  if (!show || memcmp(k.pub, c->id.pub_key, 32) != 0 || k.state == 0) {
+#ifdef MS_TDECK_UI
+    card_show(cd_ms, false); return;
+  }
+  card_show(cd_ms, true);
+#else
+    lv_obj_add_flag(cd_ms, LV_OBJ_FLAG_HIDDEN); return;
+  }
   lv_obj_clear_flag(cd_ms, LV_OBJ_FLAG_HIDDEN);
+#endif
   char t[280];
   switch (k.state) {
     case 1: snprintf(t, sizeof(t), "Waiting for Wi-Fi"); break;
@@ -949,6 +1223,7 @@ static void refresh_ms(const ContactInfo* c) {
   lv_obj_set_style_text_color(cd_ms_lbl, C(k.state == 3 ? C_TEXT : C_MUTED), 0);
 }
 
+#ifndef MS_TDECK_UI
 void refresh_contact() {
   ContactInfo* c = cd_contact();
   if (!c) { lv_label_set_text(cd_title, "Contact removed"); lv_label_set_text(cd_sub, ""); return; }
@@ -1101,6 +1376,165 @@ void refresh_contact() {
   if (more) lv_obj_remove_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN);
 }
 
+#else
+// ---- path: the repeaters by name, reset, or chosen by hand
+static uint8_t pk_path[64]; static int pk_n = 0, pk_sz = 1; static lv_obj_t* pk_lbl = nullptr; static uint8_t (*pk_keys)[32] = nullptr;
+static void path_text(char* out, size_t n, const uint8_t* path, int hops, int sz, const char* sep) {
+  int o = 0; out[0] = 0;
+  for (int i = 0; i < hops && o < (int)n - 62; i++) { char nm[56]; hop_name(&path[i * sz], sz, nm, sizeof(nm)); o += snprintf(out + o, n - o, "%s%s", i ? sep : "", nm); }
+}
+static void pk_show() {
+  static char t[420]; if (!pk_n) strcpy(t, "You > them, no repeater between"); else { int o = snprintf(t, sizeof(t), "You > "); path_text(t + o, sizeof(t) - o - 10, pk_path, pk_n, pk_sz, " > "); strlcat(t, " > them", sizeof(t)); }
+  lbl_set(pk_lbl, t);
+}
+static void path_pick() {
+  if (!pk_keys) pk_keys = (uint8_t (*)[32]) heap_caps_calloc(40, 32, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!pk_keys) return;
+  pk_n = 0; pk_sz = the_mesh.getNodePrefs()->path_hash_mode + 1; if (pk_sz > 3) pk_sz = 1;
+  lv_obj_t* l = kit_sheet_open("Choose the path", "In order, the one nearest to you first", 184);
+  pk_lbl = label(l, &ms_font_11, C_ACCENT, ""); lv_obj_set_width(pk_lbl, kit_sheet_w()); lv_label_set_long_mode(pk_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_t* g = box(l, kit_sheet_w(), 32, NONE); flex(g, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  kit_btn(g, 0, LV_SYMBOL_BACKSPACE, "Take one off", K_NORMAL, [](lv_event_t*) { if (pk_n) pk_n--; pk_show(); });
+  kit_btn(g, 0, MSI_CHECK, "Use this path", K_MAIN, [](lv_event_t*) {
+    ContactInfo* c = cd_contact(); kit_sheet_close(); if (!c) return;
+    MSCmd::setRoute(*c, (uint8_t)(pk_n | (pk_sz - 1) << 6), pk_path); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Path", "Messages go this way now"); cd_sig = 0;
+  });
+  pk_show();
+  // the 40 repeaters heard last
+  static uint32_t at[40]; int n = 0; ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo c;
+  while (it.hasNext(&the_mesh, c)) {
+    if (c.type != ADV_TYPE_REPEATER) continue;
+    int i = n < 40 ? n++ : 39; if (i == 39 && n == 40 && at[39] > c.lastmod && at[39]) continue;
+    while (i > 0 && at[i - 1] < c.lastmod) { at[i] = at[i - 1]; memcpy(pk_keys[i], pk_keys[i - 1], 32); i--; }
+    at[i] = c.lastmod; memcpy(pk_keys[i], c.id.pub_key, 32);
+  }
+  for (int i = 0; i < n && !ui_mem_low(); i++) {
+    ContactInfo* r = the_mesh.lookupContactByPubKey(pk_keys[i], 32); if (!r) continue;
+    char a[12]; fmt_age(a, sizeof(a), at[i]);
+    kit_row(l, MSI_TOWER, C_AREA_RADIO, person_name(pk_keys[i], r->name), nullptr, a, [](lv_event_t* e) {
+      const uint8_t* k = pk_keys[(int)(intptr_t)lv_event_get_user_data(e)];
+      if ((pk_n + 1) * pk_sz > 64) { toast("Path", "It cannot be longer", -1); return; }
+      memcpy(&pk_path[pk_n++ * pk_sz], k, pk_sz); pk_show();
+    }, (void*)(intptr_t)i);
+  }
+  if (!n) kit_empty(l, "No repeaters in your contacts", nullptr);
+}
+static void path_sheet() {
+  ContactInfo* c = cd_contact(); if (!c) return; int hops = path_hops(*c), sz = path_sz(*c);
+  lv_obj_t* l = kit_sheet_open("Path", person_name(c->id.pub_key, c->name), LV_MIN(150, 64 + LV_MAX(1, hops) * 17));
+  lv_obj_set_style_pad_row(l, 7, 0);
+  static char t[1400];
+  if (hops < 0) strcpy(t, "Not known yet. Messages go by flood until one is answered."); else if (!hops) strcpy(t, "Direct: no repeater between you."); else path_text(t, sizeof(t), c->out_path, hops, sz, "\n");
+  lv_obj_t* p = label(l, &ms_font_13, C_TEXT, t); lv_obj_set_width(p, kit_sheet_w()); lv_label_set_long_mode(p, LV_LABEL_LONG_WRAP);
+  lv_obj_t* g = box(l, kit_sheet_w(), 32, NONE); flex(g, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  int w = (kit_sheet_w() - 6) / 2;
+  set_enabled(kit_btn(g, w, MSI_REFRESH, "Reset path", K_NORMAL, [](lv_event_t*) { kit_sheet_close(); MSCmd::resetPath(cd_pub); wait_ack(MSCmd::C_RESET_PATH, "Path", "Path reset: the next message goes by flood"); }), hops >= 0);
+  kit_btn(g, w, MSI_TRACE, "Choose path", K_NORMAL, [](lv_event_t*) { path_pick(); });
+}
+// ---- what this contact may read from this radio (MeshCore's contact flags; the first bit is the favorite)
+static void perm_sheet() {
+  ContactInfo* c = cd_contact(); if (!c) return;
+  lv_obj_t* l = kit_sheet_open("May read from this radio", person_name(c->id.pub_key, c->name), 3 * kit_row_h() + 54); lv_obj_set_style_pad_row(l, 0, 0);
+  static const char* const N[3] = { "Battery", "Position", "Sensors" }; static const char* const I[3] = { MSI_BATTERY, MSI_GPS, MSI_SENSORS };
+  for (int i = 0; i < 3; i++) kit_switch_row(l, I[i], N[i], nullptr, c->flags & (2 << i), [](lv_event_t* e) {
+    ContactInfo* c = cd_contact(); if (!c) return; int bit = 2 << (int)(intptr_t)lv_event_get_user_data(e);
+    ContactInfo n = *c; n.flags ^= bit; if (!MSCmd::putContact(n)) { toast("Permissions", "The radio is busy. Try again", -1); return; }
+    kit_switch_set((lv_obj_t*)lv_event_get_current_target(e), n.flags & bit);
+  }, (void*)(intptr_t)i);
+  lv_obj_t* t = label(l, &ms_font_11, C_MUTED, "These count when Settings > Privacy lets chosen contacts ask for telemetry."); lv_obj_set_width(t, kit_sheet_w()); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_top(t, 8, 0);
+}
+static void quick_sheet() {
+  ContactInfo* c = cd_contact(); if (!c) return; int st = repeat_state(); KAct A[12]; int n = 0;
+  A[n++] = { AD_CLOCK, MSI_CLOCK, "Clock", K_NORMAL }; if (clock_ok()) A[n++] = { AD_SYNC, MSI_REFRESH, "Set its clock", K_NORMAL };
+  A[n++] = { AD_ADVERT, MSI_ADVERT, "Flood advert", K_NORMAL }; A[n++] = { AD_ZEROHOP, MSI_ADVERT, "Zero hop advert", K_NORMAL };
+  A[n++] = { AD_VER, MSI_INFO, "Version", K_NORMAL }; A[n++] = { AD_RADIO, MSI_RADIO, "Radio", K_NORMAL }; A[n++] = { AD_TX, MSI_FLOOD, "TX power", K_NORMAL };
+  if (c->type == ADV_TYPE_REPEATER) A[n++] = { AD_REPEAT, MSI_TOWER, st < 0 ? "Repeat?" : st ? "Repeat: on" : "Repeat: off", st == 0 ? K_MAIN : K_NORMAL };
+  A[n++] = { AD_POS, MSI_GPS, "Set position", K_NORMAL }; A[n++] = { AD_OWNER, MSI_USER, "Owner info", K_NORMAL };
+  A[n++] = { AD_CLEAR, LV_SYMBOL_TRASH, "Clear stats", K_NORMAL }; A[n++] = { AD_REBOOT, MSI_POWER, "Reboot", K_DANGER };
+  kit_sheet("Quick commands", person_name(c->id.pub_key, c->name), A, n, [](int id) {   // the same actions as the buttons had
+    lv_obj_t* o = lv_obj_create(nullptr); lv_obj_add_event_cb(o, action_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id); lv_obj_send_event(o, LV_EVENT_CLICKED, nullptr); lv_obj_delete(o);
+  });
+}
+
+void refresh_contact() {
+  ContactInfo* c = cd_contact();
+  if (!c) { lbl_set(cd_title, "Contact deleted"); lbl_set(cd_sub, ""); return; }
+  cd_seen_seq = MSCmd::seq(); cd_seen_tseq = T->changeSeq();
+  const char* shown = person_name(c->id.pub_key, c->name); bool nick = strcmp(shown, c->name) != 0;
+  set_text(cd_title, shown[0] ? shown : "No name");
+  bool rpt = c->type == ADV_TYPE_REPEATER, room = c->type == ADV_TYPE_ROOM, can_login = rpt || room || c->type == ADV_TYPE_SENSOR;
+  uint8_t role = 0; uint32_t age_s = 0; bool stale = false, known = MSCmd::loginInfo(cd_pub, &role, &age_s, &stale), li = known && !stale, admin = li && role == 3;
+  const MSPeople::Rec* pr = people().find(cd_pub); bool blocked = pr && pr->blocked;
+  char sub[160]; int o = 0;
+  if (nick) o += snprintf(sub + o, sizeof(sub) - o, "%s · ", c->name);
+  o += snprintf(sub + o, sizeof(sub) - o, "%s", type_name(c->type));
+  if (can_login) o += snprintf(sub + o, sizeof(sub) - o, " · %s", !known ? "not logged in" : stale ? "log in again" : MSCmd::roleName(role));
+  if (blocked) snprintf(sub + o, sizeof(sub) - o, " · blocked");
+  set_text(cd_sub, sub); lbl_color(cd_sub, blocked ? C_DANGER : admin ? C_ACCENT : C_MUTED);
+
+  int hops = path_hops(*c), sz = path_sz(*c);
+  static char facts[420]; char age[12], h[20], d[40] = "", s1[28] = "";
+  fmt_age(age, sizeof(age), c->lastmod);
+  if (hops < 0) strcpy(h, "no path yet"); else if (!hops) strcpy(h, "direct"); else snprintf(h, sizeof(h), "%d hop%s", hops, hops == 1 ? "" : "s");
+  double la, lo; if (has_pos(*c) && my_position(la, lo)) { char k[16]; double x = c->gps_lat / 1e6, y = c->gps_lon / 1e6; fmt_dist(k, sizeof(k), km_between(la, lo, x, y)); snprintf(d, sizeof(d), " · %s %s", k, compass(bearing_deg(la, lo, x, y))); }
+  int s4; if (node_snr(cd_pub, s4)) snprintf(s1, sizeof(s1), " · SNR %.1f dB", s4 / 4.0f);
+  char k[13]; hex6(cd_pub, k); k[8] = 0;
+  o = c->lastmod ? snprintf(facts, sizeof(facts), !strcmp(age, "now") ? "Heard just now" : "Heard %s ago", age) : snprintf(facts, sizeof(facts), "Never heard");
+  o += snprintf(facts + o, sizeof(facts) - o, " · %s%s\nKey %s%s", h, d, k, s1);
+  if (pr && pr->note[0]) snprintf(facts + o, sizeof(facts) - o, "\nNote: %s", pr->note);
+  set_text(cd_facts, facts);
+  refresh_ms(c);
+
+  bool req_ok = !MSCmd::busy() && !ping_active(cd_pub), trace_ok = !T->traceWaiting() && hops >= 0 && (rpt || hops > 0);
+  uint32_t sig = action_sig(c, li, admin, req_ok, trace_ok);
+  for (const char* q : { pr ? pr->nick : "", pr ? pr->note : "" }) for (; *q; q++) sig = (sig ^ (uint8_t)*q) * 16777619u;
+  for (int i = 0; i < hops * sz; i++) sig = (sig ^ c->out_path[i]) * 16777619u;
+  sig = (sig ^ (blocked | c->flags << 1)) * 16777619u;
+  if (sig != cd_sig) {
+    cd_sig = sig; int y = cd_top ? 0 : lv_obj_get_scroll_y(cd_body); cd_top = false;
+    kit_btn_style(cd_star, K_PLAIN); lbl_color(lv_obj_get_child(cd_star, 0), c->isFav() ? C_BEACON : C_MUTED);
+    lv_obj_clean(cd_actions); lv_obj_clean(cd_rows);
+    auto big = [&](int id, const char* ic, const char* t, KStyle st, bool on) { set_enabled(kit_btn(cd_actions, (SW - 22) / 3, ic, t, st, action_cb, (void*)(intptr_t)id), on); };
+    if (rpt || c->type == ADV_TYPE_SENSOR) big(A_LOGIN, MSI_LOCK, li ? "Log in again" : "Log in", li ? K_NORMAL : K_MAIN, req_ok); else big(A_MSG, MSI_CHATS, "Message", K_MAIN, true);
+    big(T_NICK, LV_SYMBOL_EDIT, "Nickname", K_NORMAL, true);
+    big(A_MAP, MSI_MAP, "Map", K_NORMAL, has_pos(*c));
+    auto row = [&](int id, const char* ic, const char* t, const char* sb, const char* r, bool on = true) { lv_obj_t* x = kit_row(cd_rows, ic, NONE, t, sb, r, on ? action_cb : nullptr, (void*)(intptr_t)id); if (!on) lbl_color(kit_row_title(x), C_MUTED); return x; };
+    row(A_FAV, MSI_STAR, "Favorite", "Stays when contacts are cleaned up", c->isFav() ? "on" : "off");
+    if (can_login) {
+      kit_caption(cd_rows, "Manage");
+      if (room) row(A_LOGIN, MSI_LOCK, li ? "Log in again" : "Log in", "To read and post", li ? MSCmd::roleName(role) : nullptr, req_ok);
+      if (rpt || room) row(A_STATUS, MSI_CHART, "Status", "Battery, uptime, packets", nullptr, req_ok);
+      if (rpt) row(A_NEIGH, MSI_NODES, "Neighbors", "Who it hears", nullptr, req_ok);
+      row(A_CMD, LV_SYMBOL_KEYBOARD, "Command line", admin ? "You are admin" : "Needs an admin login", nullptr);
+      if ((rpt || room) && admin) row(T_QUICK, MSI_TOOLS, "Quick commands", "Clock, adverts, radio, reboot", nullptr);
+    }
+    kit_caption(cd_rows, "Link");
+    static char pt[200]; if (hops < 0) strcpy(pt, "Messages go by flood"); else if (!hops) strcpy(pt, "No repeater between you"); else path_text(pt, sizeof(pt), c->out_path, hops, sz, " > ");
+    row(T_PATH, MSI_TRACE, "Path", pt, h);
+    row(A_TRACE, MSI_ACTIVITY, "Trace", hops == 0 && !rpt ? "Direct: nothing to trace" : hops < 0 ? "Needs a path first" : "Signal at every hop", nullptr, trace_ok);
+    if (rpt) row(T_PING, MSI_SEND, "Ping", "Is it there, and how long it takes", nullptr, req_ok);
+    row(A_TELEM, MSI_SENSORS, "Telemetry", "Battery and sensors, if shared", nullptr, req_ok);
+    kit_caption(cd_rows, "Contact");
+    if (!rpt && !room) row(T_PERM, MSI_LOCK, "Permissions", "What they may read from you", nullptr);
+    row(T_SHARE, MSI_ADVERT, "Share", "QR code or zero hop", nullptr);
+    row(T_NOTE, LV_SYMBOL_EDIT, "Note", pr && pr->note[0] ? pr->note : "Only on this radio", nullptr);
+    if (!rpt) row(T_BLOCK, LV_SYMBOL_CLOSE, blocked ? "Unblock" : "Block", blocked ? "Their messages are hidden" : "Hides their messages", nullptr);
+    lbl_color(kit_row_title(row(T_DEL, LV_SYMBOL_TRASH, "Delete contact", "Its chat stays", nullptr)), C_DANGER);
+    lv_obj_update_layout(cd_body); lv_obj_scroll_to_y(cd_body, y, LV_ANIM_OFF);
+  }
+
+  static char* buf = nullptr; if (!buf) buf = (char*) heap_caps_malloc(3000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!buf) return;
+  bool more = false, any = render_result(buf, 3000, &more), was = !lv_obj_has_flag(lv_obj_get_parent(cd_res), LV_OBJ_FLAG_HIDDEN);
+  if (any) { set_text(cd_res_lbl, buf); trace_vis_update(cd_trace_vis, cd_view == V_TRACE ? cd_pub : nullptr); }
+  card_show(cd_res, any);
+  if (any && !was) lv_obj_scroll_to_y(cd_body, 0, LV_ANIM_OFF);   // the answer shows at the top
+  uint32_t rsig = (uint32_t)more << 1 | (uint32_t)req_ok;
+  if (rsig != cd_res_sig) { cd_res_sig = rsig; lv_obj_clean(cd_res_btns); if (more) kit_btn(cd_res_btns, 0, nullptr, "More", K_NORMAL, action_cb, (void*)(intptr_t)A_NB_MORE); }
+  if (more) lv_obj_remove_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN);
+}
+
+#endif
 // seconds shown on the answer card, so the countdown ticks without rebuilding anything
 static int cd_countdown() {
   switch (cd_view) {

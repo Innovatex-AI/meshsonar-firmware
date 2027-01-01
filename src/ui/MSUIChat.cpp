@@ -485,7 +485,7 @@ void refresh_chats() {
   int un = 0; for (int i = 0; i < conv_n; i++) un += convs[i].unread;
   char t[24]; snprintf(t, sizeof(t), un ? "Unread %d" : "Unread", un); kit_chips_text(cv_chips, 1, t);
   int y = lv_obj_get_scroll_y(c_list); lv_obj_clean(c_list);
-  kit_row_fit(look_.row == 2 ? 0 : (CH() - 30) / 6);   // six in view
+  kit_row_fit(look_.row == 2 ? 0 : LV_MAX((CH() - 30) / 6, lv_font_get_line_height(&ms_font_13) + lv_font_get_line_height(&ms_font_11)));   // six in view, five with large text
   int shown = 0;
   for (int pass = 0; pass < 2; pass++) for (int i = 0; i < conv_n; i++) {
     MSConv& c = convs[i]; bool pin = pin_at(c.kind, c.key) >= 0; if (pin != (pass == 0)) continue;

@@ -1,0 +1,12 @@
+# MeshSonar T-Deck layout (1 Jan 2027). Two 4 MB app slots, for the bigger T-Deck program. nvs, otadata, app0, spiffs (MeshCore
+# identity, contacts, settings) and coredump start where they always did, so the radio's data survives the one USB install this
+# needs. The built-in map is smaller (3 MB): bigger and more maps live on the SD card.
+# Name,   Type, SubType,  Offset,   Size,     Flags
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xe000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x400000,
+app1,     app,  ota_1,    0x410000, 0x400000,
+maps,     data, 0x40,     0x810000, 0x300000,
+mslog,    data, 0x41,     0xB10000, 0x180000,
+spiffs,   data, spiffs,   0xc90000, 0x360000,
+coredump, data, coredump, 0xff0000, 0x10000,

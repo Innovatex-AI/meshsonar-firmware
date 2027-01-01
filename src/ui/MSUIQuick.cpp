@@ -85,7 +85,7 @@ static void q_bright_cb(lv_event_t* e) {
 void quick_open() {
   quick_close();
   ui_wake();
-  int x0 = RAIL, w = SW;
+  int x0 = DW - SW, w = SW;
   q_ov = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(q_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(q_ov, LV_OPA_50, 0);
   lv_obj_add_flag(q_ov, LV_OBJ_FLAG_CLICKABLE);

@@ -7,6 +7,7 @@
 // Where a zoom level has no tile the parent tile is shown enlarged (up to 4 levels), so the map never goes blank
 // inside the pack's wider coverage.
 #include "MSUIPriv.h"
+#include "MSKit.h"
 #include "MSUIFocus.h"
 #include "MSUnits.h"
 #include "MSMapPack.h"
@@ -92,6 +93,13 @@ struct Mark { int node; lv_obj_t* o; lv_obj_t* lbl; };   // node -1 = you
 struct Pulse { float nx, ny; uint32_t t0; uint32_t color; uint16_t dur; uint8_t size; bool on; };
 struct RawEv { uint8_t type; uint8_t hops; uint8_t hsz; uint8_t last[3]; bool adv; int32_t alat, alon; };
 struct XY { float nx, ny; };
+#ifdef MS_TDECK_UI
+static inline bool on_map() { return map_page(cur_page); }
+static inline bool on_drive() { return cur_page == P_DRIVE; }
+#else
+static inline bool on_map() { return cur_page == P_MAP; }
+static inline bool on_drive() { return cur_page == P_MAP; }
+#endif
 enum DrvKind : uint8_t { DK_TRAIL = 0, DK_HEARD, DK_MISSED, DK_PENDING, DK_WEAK };
 struct Mem {
   Node nodes[MAX_NODES]; int n_nodes;
@@ -851,7 +859,7 @@ static void ovl_draw_cb(lv_event_t* e) {
 
 // ------------------------------------------------------------------ pulses
 static void pulse_at(double lat, double lon, uint32_t color, uint8_t size = 44, uint16_t dur = 1400, bool force = false) {
-  if (!M || (!opt.pulses && !force) || cur_page != P_MAP || paths_on()) return;
+  if (!M || (!opt.pulses && !force) || !on_map() || paths_on()) return;
   int slot = 0; uint32_t oldest = 0xFFFFFFFF;
   for (int i = 0; i < MAX_PULSES; i++) {
     if (!M->pulses[i].on) { slot = i; oldest = 0; break; }
@@ -1207,7 +1215,7 @@ static void opts_fill();
 static void opts_close(lv_event_t* e) { (void)e; lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN); release_pages(); }
 void map_release() {
   if (!m_opts || !m_opts_list) return;
-  if (cur_page != P_MAP) lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
+  if (!on_map()) lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
   if (lv_obj_has_flag(m_opts, LV_OBJ_FLAG_HIDDEN)) lv_obj_clean(m_opts_list);
 }
 static bool opt_look = false;   // the second page: icons, names and the rest
@@ -1458,7 +1466,10 @@ void build_map() {
   lv_obj_add_flag(m_card, LV_OBJ_FLAG_CLICKABLE);   // taps on the card stay on the card
   lv_obj_add_flag(m_card, LV_OBJ_FLAG_HIDDEN);
   card_kind = -1;
-  drive_ui_build(p);   // Drive tab: control strip and sheet over the map
+#ifndef MS_TDECK_UI
+  drive_ui_build(p);
+#endif
+  // Drive tab: control strip and sheet over the map
   // options sheet: the whole page
   m_opts = box(p, SW, CH(), C_BG);
   lv_obj_add_flag(m_opts, LV_OBJ_FLAG_CLICKABLE);
@@ -1530,7 +1541,7 @@ static void make_marker(int node, double nx, double ny) {
 // arrows go to the buttons, and Back returns to the map.
 static bool mk_btns = false; static lv_obj_t* mk_cross = nullptr;
 bool map_key_view() {
-  if (cur_page != P_MAP) { mk_btns = false; return false; }
+  if (!on_map()) { mk_btns = false; return false; }
   lv_area_t a; lv_obj_get_coords(m_view, &a);
   bool open = false;
   for (lv_obj_t* o = focus_at(a.x1 + MW / 2 + 1, a.y1 + view_mid() + 1); o; o = lv_obj_get_parent(o)) if (o == m_view) open = true;
@@ -1573,7 +1584,7 @@ static bool map_open_middle() {
   return false;
 }
 bool map_key(uint8_t c) {
-  if (cur_page != P_MAP) return false;
+  if (!on_map()) return false;
   bool was = focus_on(), view = map_key_view();
   if (!was) { focus_key(K_UP); view = map_key_view(); if (view && c >= 0x80) return true; }   // the first key shows the cross
   if (!view) {
@@ -1623,7 +1634,7 @@ void refresh_map() {
     double a, b; ll_norm(c.gps_lat / 1e6, c.gps_lon / 1e6, a, b); nd.nx = (float)a; nd.ny = (float)b;
     strncpy(nd.name, c.name, sizeof(nd.name) - 1); nd.name[sizeof(nd.name) - 1] = 0;
     for (int j = 0; j < old_n; j++)
-      if (memcmp(oldkey[j], nd.key, 3) == 0) { if (nd.lastmod > oldmod[j] && cur_page == P_MAP) pulse_at(nd.lat / 1e6, nd.lon / 1e6, C_BEACON); break; }
+      if (memcmp(oldkey[j], nd.key, 3) == 0) { if (nd.lastmod > oldmod[j] && on_map()) pulse_at(nd.lat / 1e6, nd.lon / 1e6, C_BEACON); break; }
   }
   M->n_nodes = nn;
 
@@ -1683,6 +1694,18 @@ static bool update_link() {
 }
 
 lv_obj_t* map_host() { return m_host; }
+#ifdef MS_TDECK_UI
+// One map view for the three map pages: it moves to the page that is shown, under everything else on it.
+void map_attach(Page p) {
+  if (!m_host || !pages[p]) return;
+  bool moved = lv_obj_get_parent(m_host) != pages[p];
+  if (moved) { legend_close(); card_close(); lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN); lv_obj_set_parent(m_host, pages[p]); lv_obj_set_parent(m_opts, pages[p]); }
+  lv_obj_move_to_index(m_host, 0);
+  if (p == P_MAP) lv_obj_remove_flag(m_host, LV_OBJ_FLAG_HIDDEN);
+  if (p == P_MAP && !paths_on()) map_set_viewport(0, 0, DW, lv_obj_get_style_height(pages[p], 0));   // Drive and Analyze set their own
+  if (moved) map_bottom_changed();
+}
+#endif
 void map_opts_open() { opts_show(); }
 // top edge of the scale's text, counted from the bottom of the map
 int map_scale_top() { return 25 + drive_bar_height() + 8 + lv_font_get_line_height(&ms_font_11); }
@@ -1725,9 +1748,9 @@ void map_center_place(char* out, size_t n) {
 void map_loop(uint32_t now) {
   if (MSWeb::busy() || MSHandoff::mapBusy()) PACK.close();   // never read tiles while the pack is being rewritten (Wi-Fi or Bluetooth)
   if (MSWeb::takePackChanged() | MSHandoff::takePackChanged()) { PACK.open(); reset_tiles(); list_dirty = true; }
-  bool visible = cur_page == P_MAP && m_view && m_host && !lv_obj_has_flag(m_host, LV_OBJ_FLAG_HIDDEN);   // Drive: Live tab only
-  drive_coverage_loop(now, cur_page == P_MAP);   // Drive sheet "Coverage now": listens while the Drive tab is open
-  if (cur_page == P_MAP) drive_ui_tick(false);
+  bool visible = on_map() && m_view && m_host && !lv_obj_has_flag(m_host, LV_OBJ_FLAG_HIDDEN);   // Drive: Live tab only
+  drive_coverage_loop(now, on_drive());   // Drive sheet "Coverage now": listens while the Drive tab is open
+  if (on_drive()) drive_ui_tick(false);
   if (fb_job_on && visible) fb_step();   // the tile frame buffer, a few tiles per pass
 
   // finished online tile: into the cache, then lay the view out again

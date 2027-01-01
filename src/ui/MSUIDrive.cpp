@@ -486,7 +486,11 @@ static lv_obj_t *dk_bv[4], *dk_bk[4], *dk_tw, *dk_b[3], *dk_bl[3], *dk_start_e;
 static int dk_hc = 36, dk_he = 92, dk_press_y = 0;
 static const int DK_HANDLE = 10;
 
+#ifdef MS_TDECK_UI
+int drive_bar_height() { return paths_on() ? paths_panel_h() : cur_page != P_DRIVE ? 0 : dk_open ? dk_he : dk_hc; }
+#else
 int drive_bar_height() { return paths_on() ? paths_panel_h() : dk_open ? dk_he : dk_hc; }   // plain numbers: the map asks while it is being rebuilt
+#endif
 
 static void dk_apply() {
   if (!dk) return;
@@ -1310,7 +1314,11 @@ void drive_dock_show(bool on) {
   if (l_place && !on) lv_obj_add_flag(l_place, LV_OBJ_FLAG_HIDDEN);
 }
 void drive_release() {   // rows of the tabs and the sheet that are not shown; each is filled again when it is opened
+  #ifdef MS_TDECK_UI
+  bool away = cur_page != P_DRIVE;
+#else
   bool away = cur_page != P_MAP;
+#endif
   if (!d_sheet || !d_list || !r_list || !h_list) return;
   if (away || lv_obj_has_flag(d_sheet, LV_OBJ_FLAG_HIDDEN)) {
     while (lv_obj_get_child_count(d_list) > 1) lv_obj_delete(lv_obj_get_child(d_list, 1));   // all but "Coverage now"
@@ -1439,4 +1447,8 @@ void drive_ui_tick(bool force) {
   if (sheet_open && now - d_sheet_at > 2000 && !touching) drive_sheet_fill();
 }
 
+#ifdef MS_TDECK_UI
+void build_drive() { pages[P_DRIVE] = make_page(false); drive_ui_build(pages[P_DRIVE]); }
+void refresh_drive() { map_set_viewport(0, d_y0, SW, d_ch); drive_ui_tick(true); }
+#endif
 }  // namespace MSUI

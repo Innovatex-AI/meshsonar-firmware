@@ -6,7 +6,9 @@ namespace MSUI {
 // Keys as the screens know them. Letters, digits and signs are plain ASCII.
 enum : uint8_t { K_OK = 0x0D, K_BACK = 0x1B, K_DEL = 0x08, K_TAB = 0x09, K_LEFT = 0xB4, K_UP = 0xB5, K_DOWN = 0xB6, K_RIGHT = 0xB7,
                  K_CHATS = 0x81, K_HOME = 0x82, K_MENU = 0x83, K_PLACE = 0x84, K_MAP = 0x85, K_CLEAR = 0x89, K_QUICK = 0x90,
-                 K_HELD = 0xB8, K_CLICK = 0xB9 };   // T-Deck trackball (MSKeysTDeck.h): held = menu key, click = OK
+                 K_HELD = 0xB8, K_CLICK = 0xB9,
+                 K_ALT0 = 0xC0, K_ALTL = 0xCB, K_RAIL = 0xDA, K_HINTS = 0xDB, K_HINTS_OFF = 0xDC };   // T-Deck: Alt + a..z, Alt alone, Alt held, let go
+//   // T-Deck trackball (MSKeysTDeck.h): held = menu key, click = OK
 static const lv_obj_flag_t KEY_SKIP = LV_OBJ_FLAG_USER_2;   // answers a finger, but the arrows pass it by
 
 bool focus_key(uint8_t c);        // arrows, OK, menu key

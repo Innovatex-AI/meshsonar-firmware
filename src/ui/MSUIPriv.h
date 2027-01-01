@@ -71,6 +71,16 @@ inline int CH() { return SH - 18 - (RAIL ? 0 : NAV_H); }   // page height with t
 inline int FH() { return SH - 18; }        // full page height
 inline bool portrait() { return SH > SW; }
 extern lv_obj_t* scr;
+#ifdef MS_TDECK_UI
+// T-Deck pages of their own: each module gives build_x() (makes pages[P_X] with make_page) and refresh_x() (every 2 s and when shown)
+void build_drive(); void refresh_drive();        // MSUIDrive.cpp: the cockpit
+void build_analyze(); void refresh_analyze(); void analyze_release();    // MSUIAnalyze.cpp
+void build_packs(); void refresh_packs();        // MSUIPacks.cpp: map packs
+void build_tool2(); void refresh_tool2();        // MSUITools2.cpp: link test, waypoints, backup, files...
+void build_look(); void refresh_look();          // MSUILook.cpp
+void build_keys(); void refresh_keys();          // MSUIShortcuts.cpp
+void build_people(); void refresh_people();      // MSUIPeople.cpp: heard people, block list, clean-up
+#endif
 extern lv_obj_t* pages[P_COUNT];
 extern Page cur_page;
 extern bool list_dirty;

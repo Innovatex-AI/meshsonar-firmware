@@ -2,6 +2,7 @@
 // data, unit-tested for contrast); this file holds the current colours every screen reads (C_BG, C_TEXT ...), loads and
 // saves the choice (NVS "msui"/"theme") and rebuilds the UI when it changes (the same path as the text size).
 #include "MSUIPriv.h"
+#include "MSKit.h"
 #include "MSThemePal.h"
 #include <Preferences.h>
 
@@ -32,9 +33,15 @@ void theme_apply(int t) {
   C_M_CHAT = p.chat; C_M_ROOM = p.room; C_M_SENSOR = p.sensor; C_M_ACK = p.ack; C_M_CHAN = p.chan;
   C_CHART_BAR = p.chart_bar;
   BORDER_W = p.border;
+#ifdef MS_TDECK_UI
+  look_colors();
+#endif
 }
 
 void theme_load() {
+#ifdef MS_TDECK_UI
+  look_load();
+#endif
   Preferences p;
   uint8_t t = MSTheme::DARK;
   if (p.begin("msui", true)) { if (p.isKey("theme")) t = p.getUChar("theme", MSTheme::DARK); p.end(); }

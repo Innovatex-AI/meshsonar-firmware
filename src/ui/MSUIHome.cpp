@@ -240,7 +240,11 @@ static void tile_go(int id) {
   nav_root(id == LT_SHARE ? P_SETTINGS : P_TOOLS);   // the tabs below set their own
   switch (id) {
     case LT_HEARD: showPage(P_NODES); break;
+    #ifdef MS_TDECK_UI
+    case LT_PHONE: settings_open(2); break;   // Connections
+#else
     case LT_PHONE: settings_open(0); break;
+#endif
     case LT_SHARE: showPage(P_SONAR); break;
     case LT_DRIVE: showPage(P_MAP); break;
     case LT_BATT: showPage(P_SENSORS); break;

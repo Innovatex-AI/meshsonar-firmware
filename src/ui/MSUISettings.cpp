@@ -1,6 +1,7 @@
 // Settings (screen and text, notifications, Bluetooth, radio, position and privacy, clock, battery, device), GPS, own sensors,
 // the lock screen and per-chat mute. Mesh settings go through MeshCore's companion commands (MSCmd), so
 // MeshCore saves them itself; display, lock and notification settings are ours and live in NVS "msui".
+#include "MSBig.h"
 #include "MSUplink.h"
 #include "MSBoard.h"
 #include "MSUIPriv.h"
@@ -418,7 +419,7 @@ static void send_other(NodePrefs* p) {
 
 static int st_pressed = -1; static uint32_t st_pressed_at = 0;   // the setting tapped last
 #ifdef MS_TDECK_UI
-static const char* const PL_AUTO[5] = { "Never", "When the screen turns off", "1 minute after that", "5 minutes after that", "15 minutes after that" };
+static const char* const PL_AUTO[5] = { "Never", "When the screen turns off", "1 min after screen off", "5 min after screen off", "15 min after screen off" };
 static const char* const PL_WAKE[3] = { "Any key, twice", "Alt + L", "Hold Space" };
 static const char* const KL[4] = { "Off", "Low", "Medium", "High" }; static const uint8_t KLV[4] = { 0, 60, 140, 255 };
 static int kl_now() { int k = 0; for (int i = 0; i < 4; i++) if (key_light() >= KLV[i]) k = i; return k; }
@@ -433,6 +434,7 @@ static void profile_set(int i) {
   toast(T[i], S[i], -1);
 }
 static void map_opts_open_from_settings() { showPage(P_MAP); map_opts_open(); }
+void setup_sheet();
 static bool td_cb(int id) {
   auto again = [](int) {}; (void)again;
   switch (id) {
@@ -450,15 +452,38 @@ static bool td_cb(int id) {
     case 61: promptText("Name others see", T->prefs()->node_name, [](const char* t) { if (!t || !*t) return; char c[48]; snprintf(c, sizeof(c), "set name %s", t); MSCmd::localCli(c); refresh_page(P_SETTINGS, false); }); return true;
     case 62: MSKeysTDeck::keyboardAsk(); toast("Keyboard", "Press a few keys, then look here again", -1); return true;
     case 63: showPage(P_GPS); return true;
+    case 49: setup_sheet(); return true;
     default: return false;
   }
   refresh_page(P_SETTINGS, false);
   return true;
 }
+static void st_cb(lv_event_t* e);
+// Set up: the five things a new radio needs, on one sheet. Shown once by itself on a radio with nobody in it; My radio > Set up later.
+void setup_sheet() {
+  lv_obj_t* l = kit_sheet_open("Set up this radio", "Everything here is in Settings too", 184);
+  char b[40]; NodePrefs* p = T->prefs();
+  auto R = [&](const char* ic, const char* t, const char* v, int id) { kit_row(l, ic, C_ACCENT, t, nullptr, v, [](lv_event_t* e) { kit_sheet_close(); st_cb(e); }, (void*)(intptr_t)id); };
+  R(MSI_USER, "Your name", p->node_name, 61);
+  snprintf(b, sizeof(b), "%.3f MHz", p->freq); R(MSI_ANTENNA, "Radio settings", b, 36);
+  R(MSI_CLOCK, "Time zone", TZ_NAMES[tz_idx], 3);
+  snprintf(b, sizeof(b), "PIN %06u", (unsigned)the_mesh.getBLEPin()); R(MSI_BLUETOOTH, "Phone app", b, 6);
+  R(MSI_WIFI, "Wi-Fi", nullptr, 37);
+  R(MSI_BRIGHT, "Look", nullptr, 50);
+}
+void setup_first() {   // from the loop, once
+  static bool done = false; if (done || millis() < 4000) return; done = true;
+  Preferences p; if (!p.begin("msui", false)) return;
+  bool seen = p.getBool("setup", false); if (!seen) p.putBool("setup", true); p.end();
+  if (!seen && !the_mesh.getNumContacts() && !T->messageCount() && !lock_active()) setup_sheet();
+}
 #endif
 static void st_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   st_pressed = id; st_pressed_at = millis();
+#ifdef MS_TDECK_UI
+  if (td_cb(id)) return;
+#endif
   NodePrefs* p = T->prefs();
   NodePrefs n = *p;   // changed copy; MeshCore applies and saves it when the command runs
   switch (id) {
@@ -469,7 +494,7 @@ static void st_cb(lv_event_t* e) {
       else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
       break;
     case 3: {   // each zone with the time there now, so the right one is easy to see
-      static char rows[TZ_N][48]; static const char* L[TZ_N]; int cur = 0;
+      MS_BIG(char, rows, [TZ_N][48]); static const char* L[TZ_N]; int cur = 0;
       uint32_t t = rtc_clock.getCurrentTime();
       for (int i = 0; i < TZ_N; i++) {
         int z = TZ_SHOW[i]; if (z == tz_idx) cur = i;
@@ -629,7 +654,11 @@ static lv_obj_t *st_ttl[ST_N], *st_row[ST_N], *st_sw[ST_N];
 static int8_t st_two[ST_N];
 static int st_rh1 = 44, st_rh2 = 46;
 static lv_obj_t* st_grp = nullptr;   // the group card rows are added to (nullptr: the next row starts one)
+#ifdef MS_TDECK_UI
+static int rw() { return SW; }   // plain rows from edge to edge, as on every other page
+#else
 static int rw() { return SW - 12 - 2 * BORDER_W; }   // row width inside a group card
+#endif
 
 #ifdef MS_TDECK_UI
 extern bool st_finding();
@@ -637,6 +666,9 @@ extern bool st_finding();
 static void section(lv_obj_t* body, const char* t) {
 #ifdef MS_TDECK_UI
   if (st_finding()) return;
+  st_grp = nullptr;
+  if (*t) { char c[40]; snprintf(c, sizeof(c), "%s", t); if (strlen(c) > 3) for (char* q = c + 1; *q; q++) *q = tolower(*q); kit_caption(body, c); }
+  return;
 #endif
   lv_obj_t* l = label(body, &ms_font_11, C_MUTED, t);
   lv_obj_set_style_text_letter_space(l, 1, 0);
@@ -646,6 +678,11 @@ static void section(lv_obj_t* body, const char* t) {
 }
 static lv_obj_t* group(lv_obj_t* body) {
   if (st_grp) return st_grp;
+#ifdef MS_TDECK_UI
+  st_grp = box(body, SW, LV_SIZE_CONTENT, NONE);
+  flex(st_grp, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  return st_grp;
+#endif
   st_grp = card(body, SW - 12, LV_SIZE_CONTENT);
   lv_obj_set_style_radius(st_grp, 10, 0);
   lv_obj_set_style_clip_corner(st_grp, true, 0);   // a pressed first or last row keeps the rounded corners
@@ -665,6 +702,10 @@ static void row(lv_obj_t* body, int id, const char* title, bool is_switch = fals
   bool first = lv_obj_get_child_count(g) == 0;
   lv_obj_t* r = box(g, rw(), st_rh1, NONE);
   pressable(r);
+#ifdef MS_TDECK_UI
+  (void)first; lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0); lv_obj_set_style_border_color(r, C(C_SURF_HI), 0); lv_obj_set_style_border_width(r, 1, 0);
+  first = true;
+#endif
   if (!first) {   // hairline separator above every row but the first of its group
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP, 0);
     lv_obj_set_style_border_color(r, C(C_OUTLINE_V), 0);
@@ -673,7 +714,11 @@ static void row(lv_obj_t* body, int id, const char* title, bool is_switch = fals
   }
   lv_obj_add_event_cb(r, st_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   st_ttl[id] = label(r, &ms_font_13, C_TEXT, title);
+#ifdef MS_TDECK_UI
+  st_val[id] = label(r, &ms_font_11, C_MUTED, "");
+#else
   st_val[id] = label(r, &ms_font_13, C_ACCENT, "");
+#endif
   lv_obj_align(st_val[id], LV_ALIGN_RIGHT_MID, -10, 0);
   st_row[id] = r; st_two[id] = -1; st_sw[id] = nullptr;
   if (is_switch) {
@@ -716,6 +761,21 @@ static void sw_set(int id, bool on, bool show = true) {
 static void fit_row(int id) {
   lv_obj_t* r = st_row[id];
   if (!r) return;
+#ifdef MS_TDECK_UI
+  lv_label_set_long_mode(st_ttl[id], LV_LABEL_LONG_CLIP); lv_label_set_long_mode(st_val[id], LV_LABEL_LONG_CLIP);   // a label that ends in dots holds the dots in its text
+  {   // sizes given outright, every time: name and value share the line, or the value goes under the name
+    const char *t = lv_label_get_text(st_ttl[id]), *v = lv_label_get_text(st_val[id]);
+    int in = rw() - 18, a = lv_font_get_line_height(&ms_font_13), b = lv_font_get_line_height(&ms_font_11), swt = st_sw[id] && !lv_obj_has_flag(st_sw[id], LV_OBJ_FLAG_HIDDEN);
+    int tw = lv_text_get_width(t, strlen(t), &ms_font_13, 0) + 1, vw = swt ? 44 : LV_MIN(in, (int)lv_text_get_width(v, strlen(v), &ms_font_11, 0) + 1);
+    bool two = !swt && tw + vw + 8 > in; int h = two ? LV_MAX(st_rh1, a + b + 6) : st_rh1;
+    lv_obj_set_height(r, h);
+    lv_obj_set_size(st_ttl[id], two ? in : in - vw - 8, a);
+    lv_obj_set_size(st_val[id], vw, b);
+    lv_obj_set_align(st_ttl[id], LV_ALIGN_TOP_LEFT); lv_obj_set_align(st_val[id], LV_ALIGN_TOP_LEFT);
+    int y = two ? (h - a - b) / 2 : (h - a) / 2; lv_obj_set_pos(st_ttl[id], 8, y); lv_obj_set_pos(st_val[id], two ? 8 : rw() - 10 - vw, two ? y + a : (h - b) / 2);
+    return;
+  }
+#endif
   if (st_sw[id]) return;   // switch rows were sized when built (the title wraps beside the switch)
   int inner = rw() - 20;
   const char* t = lv_label_get_text(st_ttl[id]); const char* v = lv_label_get_text(st_val[id]);
@@ -931,20 +991,20 @@ static void st_fill() {
 static void st_build_cat(lv_obj_t* body, int cat) {
 #ifdef MS_TDECK_UI
   switch (cat) {
-    case 0: row(body, 61, "Name"); row(body, 7, "Share position in adverts", true); row(body, 63, "GPS and position"); row(body, 17, "MeshSonar account"); row(body, 59, "Profile"); break;
+    case 0: row(body, 61, "Name"); row(body, 7, "Share position in adverts", true); row(body, 63, "GPS and position"); row(body, 17, "MeshSonar account"); row(body, 59, "Profile"); row(body, 49, "Set up"); break;
     case 1:
-      row(body, 36, "Radio settings"); row(body, 31, "Flood scope (region)"); row(body, 29, "Path hash size (outgoing)");
-      row(body, 30, "Repeat packets (act as a repeater)", true); row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain"); break;
+      row(body, 36, "Radio settings"); row(body, 31, "Flood scope (region)"); row(body, 29, "Path hash size");
+      row(body, 30, "Repeat packets", true); row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain"); break;
     case 2: row(body, 5, "Bluetooth", true); row(body, 6, "Pairing PIN"); row(body, 37, "Wi-Fi"); note(body, "Any MeshCore app connects over Bluetooth."); break;
     case 3:
       row(body, 16, "Sounds and quiet hours"); row(body, 13, "Channel message banners", true); row(body, 35, "Auto-retry DMs", true); row(body, 45, "Word suggestions", true);
-      row(body, 8, "Add new contacts"); row(body, 53, "Manage contacts and blocked people");
+      row(body, 8, "Add new contacts"); row(body, 53, "Manage contacts");
       section(body, "WHO GETS MY TELEMETRY"); row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors"); break;
     case 4:
       row(body, 50, "Look"); row(body, 34, "Theme"); row(body, 18, "Text size"); row(body, 0, "Brightness"); row(body, 1, "Screen turns off after");
-      row(body, 19, "Lock screen"); row(body, 44, "Messages on the lock screen", true); row(body, 42, "Distances"); row(body, 14, "24-hour clock", true); row(body, 46, "Invert colors", true); break;
+      row(body, 19, "Lock screen"); row(body, 44, "Messages when locked", true); row(body, 42, "Distances"); row(body, 14, "24-hour clock", true); row(body, 46, "Invert colors", true); break;
     case 5:
-      section(body, "POCKET LOCK"); row(body, 58, "Lock now"); row(body, 54, "Locks by itself"); row(body, 55, "Opens with"); row(body, 56, "A message lights the clock", true);
+      section(body, "POCKET LOCK"); row(body, 58, "Lock now"); row(body, 54, "Locks by itself"); row(body, 55, "Opens with"); row(body, 56, "Message lights the clock", true);
       note(body, "Locked: the screen is dark, and touch and the ball do nothing.");
       section(body, "PIN"); row(body, 4, "Lock screen PIN", true);
       section(body, "KEYS"); row(body, 51, "Shortcuts"); row(body, 57, "Keyboard light"); row(body, 47, "Reverse trackball", true); row(body, 28, "Touch sensitivity"); row(body, 62, "Check the keyboard again"); break;
@@ -1063,8 +1123,10 @@ void build_settings() {
   st_back_btn = lv_obj_get_child(hd, 0);
   st_body = scroll_list(p, SW, CH() - 34);
   lv_obj_set_pos(st_body, 0, 34);
+#ifndef MS_TDECK_UI
   lv_obj_set_style_pad_all(st_body, 6, 0);
   lv_obj_set_style_pad_row(st_body, 4, 0);
+#endif
   st_fill();
 }
 
@@ -1225,7 +1287,7 @@ void refresh_settings() {
   sv(49, LV_SYMBOL_RIGHT);
 #endif
 #ifdef MS_TDECK_UI
-  for (int i : { 50, 51, 52, 53, 58, 59, 60, 62 }) sv(i, LV_SYMBOL_RIGHT);
+  for (int i : { 49, 50, 51, 52, 53, 58, 59, 60, 62 }) sv(i, LV_SYMBOL_RIGHT);
   sv(54, PL_AUTO[pl_auto % 5]); sv(55, PL_WAKE[pl_wake % 3]); sw_set(56, pl_light); sv(57, KL[kl_now()]); sv(61, p->node_name);
   sv(63, !p->gps_enabled ? "Off" : T->sensors() && T->sensors()->getLocationProvider() && T->sensors()->getLocationProvider()->isValid() ? "Fix" : "On, no fix yet");
 #endif

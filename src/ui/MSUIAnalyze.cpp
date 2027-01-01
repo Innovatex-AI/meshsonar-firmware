@@ -1,6 +1,7 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: the Analyze tab. One line of controls (views, source, time) over the map or a page of
 // figures, from what this radio heard (MSHeard, MSDrive, the message store) and, with Wi-Fi, from MeshSonar's region data.
 #ifdef MS_TDECK_UI
+#include "MSBig.h"
 #include "MSKit.h"
 #include "MSUIAnalyze.h"
 #include "MSUIFocus.h"
@@ -390,7 +391,7 @@ static void fill() {
   show(b_src, has_site()); show(b_win, has_win());
   int r = 4; if (has_win()) { lv_obj_align(b_win, LV_ALIGN_TOP_RIGHT, -r, 3); r += 50; } if (has_site()) { lv_obj_align(b_src, LV_ALIGN_TOP_RIGHT, -r, 3); r += 80; } lv_obj_set_width(chips, DW - r); lv_obj_update_layout(chips); kit_chips_set(chips, view);
   if (view == AV_LINKS) { links_sort(); if (m) { links_lines();
-      if (fit && nl) { static float fx[MAX_LN * 2], fy[MAX_LN * 2]; for (int i = 0; i < nl; i++) { fx[2 * i] = L_[i].ax; fy[2 * i] = L_[i].ay; fx[2 * i + 1] = L_[i].bx; fy[2 * i + 1] = L_[i].by; } map_fit(fx, fy, nl * 2, 5); }
+      if (fit && nl) { MS_BIG(float, fx, [MAX_LN * 2]); MS_BIG(float, fy, [MAX_LN * 2]); for (int i = 0; i < nl; i++) { fx[2 * i] = L_[i].ax; fy[2 * i] = L_[i].ay; fx[2 * i + 1] = L_[i].bx; fy[2 * i + 1] = L_[i].by; } map_fit(fx, fy, nl * 2, 5); }
       fit = false; char t[48]; if (nl) snprintf(t, sizeof(t), "%d of %d links drawn · List", nl, nlk); else snprintf(t, sizeof(t), nlk ? "%d links, no positions · List" : "No links seen yet", nlk); pill_set(t); map_redraw(); } }
   if (view == AV_COVERAGE) { char t[72]; coverage_pill(t, sizeof(t)); pill_set(t); }
   if (m) return;

@@ -1,5 +1,6 @@
 // Chats: conversation list (filters, unread counts), the thread (bubbles, delivery, resend, rooms) and starting new chats
 // (message a contact, join a #hashtag channel, add a private channel).
+#include "MSBig.h"
 #include "MSUIPriv.h"
 #include "MSReact.h"
 #include "MSCmd.h"
@@ -638,7 +639,7 @@ static void show_details(const MSMessage* m) {
   lv_obj_set_scroll_dir(c, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(c, LV_SCROLLBAR_MODE_AUTO);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  static char v[1400]; char w[48];   // a long path: 24 repeaters with full names
+  MS_BIG(char, v, [1400]); char w[48];   // a long path: 24 repeaters with full names
   lv_obj_t* tx = label(c, &ms_font_13, C_TEXT, msg_shown(m));
   lv_obj_set_width(tx, LV_PCT(100)); lv_label_set_long_mode(tx, LV_LABEL_LONG_WRAP);
   rc_each(m->id, [](void* u, const char* emoji, const char* people, int) { d_row((lv_obj_t*) u, emoji, people); }, c);

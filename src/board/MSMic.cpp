@@ -1,5 +1,6 @@
 // MeshSonar Firmware (GPL-3.0). See MSMic.h.
 #ifdef MS_TDECK_UI
+#include "MSBig.h"
 #include "MSMic.h"
 #include "MSBuzzer.h"
 #include <Arduino.h>
@@ -25,7 +26,7 @@ static bool codec() {
 static void codec_off() { wr(0x4B, 0xFF); wr(0x4C, 0xFF); wr(0x01, 0x7F); wr(0x06, 0x07); }
 
 static void rec_task(void*) {
-  static int16_t b[256 * 2]; int peak = 0; uint32_t n = 0, skip = RATE / 5;   // the first 0.2 s is the microphone settling
+  MS_BIG(int16_t, b, [256 * 2]); int peak = 0; uint32_t n = 0, skip = RATE / 5;   // the first 0.2 s is the microphone settling
   while (!rec_end && got < cap) {
     size_t r = 0; if (i2s_read(I2S_NUM_1, b, sizeof(b), &r, pdMS_TO_TICKS(200)) != ESP_OK || !r) continue;
     int k = r / 4;
@@ -63,7 +64,7 @@ static void play_task(void*) {
   i2s_pin_config_t p = {}; p.mck_io_num = I2S_PIN_NO_CHANGE; p.bck_io_num = PIN_I2S_BCK; p.ws_io_num = PIN_I2S_WS; p.data_out_num = PIN_I2S_DATA; p.data_in_num = I2S_PIN_NO_CHANGE;
   for (int i = 0; i < 40 && MSBuzzer::busy(); i++) vTaskDelay(pdMS_TO_TICKS(50));     // a sound ends first, the port is shared
   if (i2s_driver_install(I2S_NUM_0, &c, 0, nullptr) == ESP_OK) {
-    i2s_set_pin(I2S_NUM_0, &p); static int16_t o[128 * 2];
+    i2s_set_pin(I2S_NUM_0, &p); MS_BIG(int16_t, o, [128 * 2]);
     while (!ply_end && done < cap) {
       uint32_t k = loaded - done; if (!k) { vTaskDelay(pdMS_TO_TICKS(10)); continue; } if (k > 128) k = 128;
       for (uint32_t i = 0; i < k; i++) { int x = buf[done + i] * 2; if (x > 32767) x = 32767; if (x < -32768) x = -32768; o[2 * i] = o[2 * i + 1] = x; }

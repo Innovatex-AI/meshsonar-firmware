@@ -877,6 +877,9 @@ static void show_page(Page p, bool push) {
   #ifdef MS_TDECK_UI
   if (!map_page(p) || p != cur_page) rail_show();
 #endif
+#ifdef MS_TDECK_UI
+  if (p == P_HOME) { lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); if (rail_edge) lv_obj_add_flag(rail_edge, LV_OBJ_FLAG_HIDDEN); } else   // the clock has the whole screen
+#endif
   if (full && !RAIL) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   // each tab has its own colour (Chats blue, Contacts purple, Map green, Tools amber, Settings teal), shown on the
   // open tab as a tinted pill with coloured icon and name; the others stay grey (v2 look, 2026-12-06)
@@ -3349,7 +3352,7 @@ void loop() {
   if (!screen_off) MS_PROF("focus", focus_loop());
 #endif
 #ifdef MS_TDECK_UI
-  pl_loop(now); rail_loop(now); kit_undo_loop(now);
+  pl_loop(now); setup_first(); rail_loop(now); kit_undo_loop(now);
 #endif
   MS_PROF("notify", notify_loop(now));
   MS_PROF("clock", clock_watch(now));

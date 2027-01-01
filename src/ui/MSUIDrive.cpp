@@ -7,6 +7,7 @@
 //     10-minute chart), current drive in numbers, repeaters that repeated you, settings, upload and key state, past drives.
 // The engine is src/drive/MSDrive.* (pings on #wardriving, echoes, SPIFFS log, upload to MeshSonar with the radio's
 // own driver key); this file only shows it.
+#include "MSBig.h"
 #include "MSUIPriv.h"
 #include "MSUnits.h"
 #include "MSDrive.h"
@@ -842,7 +843,7 @@ static void analyse() {
   }
   an.total_m = an.n ? an_p[an.n - 1].cum_m - an_p[0].cum_m : 0;
   // signal spread: every echo SNR of the drive
-  static uint16_t cnt[256]; memset(cnt, 0, sizeof(cnt));
+  MS_BIG(uint16_t, cnt, [256]); memset(cnt, 0, sizeof(cnt));
   int ne = MSDrive::echoCount(), tot = 0;
   for (int i = 0; i < 64; i++) { an.reach_m[i] = 0; an.reach_known[i] = false; }
   int32_t rla[64], rlo[64]; int8_t rpos[64];   // -1 unknown, 0 not looked up, 1 known
@@ -867,7 +868,7 @@ static void analyse() {
   // two-way: median of in - out
   an.tw_n = MSDrive::twoWayCount();
   if (an.tw_n) {
-    static uint16_t dc[512]; memset(dc, 0, sizeof(dc));
+    MS_BIG(uint16_t, dc, [512]); memset(dc, 0, sizeof(dc));
     for (int i = 0; i < an.tw_n; i++) { MSDrive::TwoWay t; if (MSDrive::twoWayAt(i, t)) dc[t.in4 - t.out4 + 256]++; }
     int acc = 0;
     for (int d = 0; d < 512; d++) { acc += dc[d]; if (acc > an.tw_n / 2) { an.tw_med_db = (d - 256) / 4.0f; break; } }

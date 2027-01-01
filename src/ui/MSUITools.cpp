@@ -1,5 +1,6 @@
 // Tools: the launcher entries (shared with the Home grid), the Tools tab grid, Packets (every packet heard, decoded header, filter chips), radio statistics, and the radio / node settings
 // (name, preset, frequency, bandwidth, spreading factor, coding rate, TX power, adverts).
+#include "MSBig.h"
 #include "MSBoard.h"
 #include "MSUIPriv.h"
 #include "MSDrive.h"
@@ -458,7 +459,7 @@ static void pa_show() {
   lv_obj_set_scroll_dir(c, LV_DIR_VER);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 #endif
-  static char v[1400];
+  MS_BIG(char, v, [1400]);
   time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), (clock_24 ? "%a %b %d, %H:%M:%S" : lt.tm_hour % 12 && lt.tm_hour % 12 < 10 ? "%a %b %d,%l:%M:%S %p" : "%a %b %d, %I:%M:%S %p"), &lt);
   pa_row(c, "Heard", p.ts > 1700000000UL ? v : "Time not set");
   pa_row(c, "Route", PA_ROUTE[route]);

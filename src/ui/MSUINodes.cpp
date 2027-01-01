@@ -5,6 +5,7 @@
 //
 // Every request to another node goes through MSCmd's queue (MeshCore keeps one pending request), so the request buttons
 // are disabled while one is queued or on the air, and the answer card shows a countdown until MSCmd's deadline.
+#include "MSBig.h"
 #include "MSRfMath.h"
 #include "MSUIPriv.h"
 #include "MSUnits.h"
@@ -1384,7 +1385,7 @@ static void path_text(char* out, size_t n, const uint8_t* path, int hops, int sz
   for (int i = 0; i < hops && o < (int)n - 62; i++) { char nm[56]; hop_name(&path[i * sz], sz, nm, sizeof(nm)); o += snprintf(out + o, n - o, "%s%s", i ? sep : "", nm); }
 }
 static void pk_show() {
-  static char t[420]; if (!pk_n) strcpy(t, "You > them, no repeater between"); else { int o = snprintf(t, sizeof(t), "You > "); path_text(t + o, sizeof(t) - o - 10, pk_path, pk_n, pk_sz, " > "); strlcat(t, " > them", sizeof(t)); }
+  MS_BIG(char, t, [420]); if (!pk_n) strcpy(t, "You > them, no repeater between"); else { int o = snprintf(t, sizeof(t), "You > "); path_text(t + o, sizeof(t) - o - 10, pk_path, pk_n, pk_sz, " > "); strlcat(t, " > them", sizeof(t)); }
   lbl_set(pk_lbl, t);
 }
 static void path_pick() {
@@ -1423,7 +1424,7 @@ static void path_sheet() {
   ContactInfo* c = cd_contact(); if (!c) return; int hops = path_hops(*c), sz = path_sz(*c);
   lv_obj_t* l = kit_sheet_open("Path", person_name(c->id.pub_key, c->name), LV_MIN(150, 64 + LV_MAX(1, hops) * 17));
   lv_obj_set_style_pad_row(l, 7, 0);
-  static char t[1400];
+  MS_BIG(char, t, [1400]);
   if (hops < 0) strcpy(t, "Not known yet. Messages go by flood until one is answered."); else if (!hops) strcpy(t, "Direct: no repeater between you."); else path_text(t, sizeof(t), c->out_path, hops, sz, "\n");
   lv_obj_t* p = label(l, &ms_font_13, C_TEXT, t); lv_obj_set_width(p, kit_sheet_w()); lv_label_set_long_mode(p, LV_LABEL_LONG_WRAP);
   lv_obj_t* g = box(l, kit_sheet_w(), 32, NONE); flex(g, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
@@ -1441,7 +1442,7 @@ static void perm_sheet() {
     ContactInfo n = *c; n.flags ^= bit; if (!MSCmd::putContact(n)) { toast("Permissions", "The radio is busy. Try again", -1); return; }
     kit_switch_set((lv_obj_t*)lv_event_get_current_target(e), n.flags & bit);
   }, (void*)(intptr_t)i);
-  lv_obj_t* t = label(l, &ms_font_11, C_MUTED, "They count where telemetry in Settings is set to chosen contacts."); lv_obj_set_width(t, kit_sheet_w()); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_top(t, 8, 0);
+  lv_obj_t* t = label(l, &ms_font_11, C_MUTED, "They count where telemetry in Settings is set to allowed contacts."); lv_obj_set_width(t, kit_sheet_w()); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_top(t, 8, 0);
 }
 static void quick_sheet() {
   ContactInfo* c = cd_contact(); if (!c) return; int st = repeat_state(); KAct A[12]; int n = 0;
@@ -1473,7 +1474,7 @@ void refresh_contact() {
   set_text(cd_sub, sub); lbl_color(cd_sub, blocked ? C_DANGER : admin ? C_ACCENT : C_MUTED);
 
   int hops = path_hops(*c), sz = path_sz(*c);
-  static char facts[420]; char age[12], h[20], d[40] = "", s1[28] = "";
+  MS_BIG(char, facts, [420]); char age[12], h[20], d[40] = "", s1[28] = "";
   fmt_age(age, sizeof(age), c->lastmod);
   if (hops < 0) strcpy(h, "no path yet"); else if (!hops) strcpy(h, "direct"); else snprintf(h, sizeof(h), "%d hop%s", hops, hops == 1 ? "" : "s");
   double la, lo; if (has_pos(*c) && my_position(la, lo)) { char k[16]; double x = c->gps_lat / 1e6, y = c->gps_lon / 1e6; fmt_dist(k, sizeof(k), km_between(la, lo, x, y)); snprintf(d, sizeof(d), " · %s %s", k, compass(bearing_deg(la, lo, x, y))); }

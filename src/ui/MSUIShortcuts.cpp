@@ -13,8 +13,8 @@ namespace MSUI {
 uint8_t pl_wake = 0, pl_auto = 3; bool pl_light = false;   // pocket lock: key that opens, when it locks by itself, a message lights the clock
 enum Act : uint8_t { A_NONE, A_CHATS, A_CONTACTS, A_MAP, A_DRIVE, A_ANALYZE, A_TOOLS, A_SETTINGS, A_LOCK, A_NEW, A_UNREAD, A_FIND, A_RUN, A_ADVERT, A_QUIET, A_QUICK, A_ME,
   A_GPS, A_SHOT, A_LAYERS, A_WIFI, A_HELP, A_IN, A_OUT, A_FULL, A_LIGHT, A_HOME, A_SOS, A_COUNT };
-static const char* const AN[A_COUNT] = { "Nothing", "Chats", "Contacts", "Map", "Drive", "Analyze", "Tools", "Settings", "Pocket lock", "New message", "Next unread", "Find", "Start or stop a drive",
-  "Send advert", "Quiet on or off", "Quick panel", "Me on the map", "GPS", "Screenshot", "Map layers", "Wi-Fi", "This list", "Zoom in", "Zoom out", "Full-screen map", "Key light", "Clock", "SOS page" };
+static const char* const AN[A_COUNT] = { "Nothing", "Chats", "Contacts", "Map", "Drive", "Analyze", "Tools", "Settings", "Pocket lock", "Message", "Next unread", "Find", "Start drive",
+  "Send advert", "Quiet hours", "Quick panel", "My position", "GPS", "Screenshot", "Map layers", "Wi-Fi", "This list", "Zoom in", "Zoom out", "Full-screen map", "Key light", "Clock", "SOS page" };
 //                                    a          b        c        d        e       f       g      h       i     j     k       l       m      n      o         p           q
 static const uint8_t DEF[26] = { A_ANALYZE, A_LIGHT, A_CHATS, A_DRIVE, A_NONE, A_FIND, A_GPS, A_HELP, A_IN, A_ME, A_HOME, A_LOCK, A_MAP, A_NEW, A_LAYERS, A_CONTACTS, A_QUIET,
 //   r      s           t        u         v         w       x        y       z
@@ -70,7 +70,7 @@ bool shortcut(char c) {
 }
 void shortcuts_help() {
   load();
-  lv_obj_t* l = kit_sheet_open("Alt + letter", MSKeysTDeck::rawKeys() ? "Change them in Settings > Shortcuts" : "Your keyboard reports only Alt + C, which locks", 190);
+  lv_obj_t* l = kit_sheet_open("Alt + letter", MSKeysTDeck::rawKeys() ? "Change them in Settings > Shortcuts" : "This keyboard: only Alt + C, to lock", 190);
   lv_obj_t* g = box(l, kit_sheet_w(), LV_SIZE_CONTENT, NONE); flex(g, LV_FLEX_FLOW_ROW_WRAP, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   int w = (kit_sheet_w() - 6) / 3;
   for (int i = 0; i < 26; i++) {

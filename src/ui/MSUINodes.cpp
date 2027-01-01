@@ -1441,7 +1441,7 @@ static void perm_sheet() {
     ContactInfo n = *c; n.flags ^= bit; if (!MSCmd::putContact(n)) { toast("Permissions", "The radio is busy. Try again", -1); return; }
     kit_switch_set((lv_obj_t*)lv_event_get_current_target(e), n.flags & bit);
   }, (void*)(intptr_t)i);
-  lv_obj_t* t = label(l, &ms_font_11, C_MUTED, "These count when Settings > Privacy lets chosen contacts ask for telemetry."); lv_obj_set_width(t, kit_sheet_w()); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_top(t, 8, 0);
+  lv_obj_t* t = label(l, &ms_font_11, C_MUTED, "They count where telemetry in Settings is set to chosen contacts."); lv_obj_set_width(t, kit_sheet_w()); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_top(t, 8, 0);
 }
 static void quick_sheet() {
   ContactInfo* c = cd_contact(); if (!c) return; int st = repeat_state(); KAct A[12]; int n = 0;

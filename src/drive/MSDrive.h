@@ -23,6 +23,9 @@ struct Point {             // one ping (or a position-only trail point when ping
   uint8_t repeaters;       // how many distinct repeaters were heard repeating it
   int8_t best_snr4;        // best SNR x4 of what came back (only when heard)
   uint8_t brk;             // 1: a pause (or the start) lies between the point before and this one: no distance driven
+#ifdef MS_TDECK_UI
+  uint8_t mark;            // 1..255: a mark the driver dropped here (ping == 0)
+#endif
 };
 
 enum State { IDLE = 0, RUNNING = 1, PAUSED = 2 };   // PAUSED: a phone app connected mid-drive (no pings until it leaves)
@@ -44,6 +47,10 @@ bool start(const char* label = nullptr);   // false: refused, statusText() says 
 void stop();                               // a ping on the air finishes its listen window first
 bool paused();                             // paused by the user (0.4): no pings, distance or trail; time left out of the duration
 bool setPaused(bool on);                   // false when not driving
+#ifdef MS_TDECK_UI
+int mark();                                // drops a mark where the radio is now: its number, 0 = no fresh GPS fix or not driving
+int markCount();
+#endif
 bool pingNow();                            // manual ping while driving; false: skipped or not possible (statusText says why)
 
 // ---- settings (NVS "msdrive"), clamped to the ranges below; changes apply at once, also mid-drive

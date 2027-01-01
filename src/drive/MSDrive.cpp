@@ -319,10 +319,20 @@ static bool alloc_ws() {
   if (!idx) idx = (Idx*) ps_alloc(sizeof(Idx) * MAX_DRIVES);
   return pts && snrs && tws && reps && P && cur_hdr && idx;
 }
-static void ws_clear() { npts = nsnr = nreps = ntw = 0; brk_next = true; s_pings = s_heard = s_dist = s_end = s_skipped = 0; s_tw_asked = s_tw_ok = 0; s_tw_known = true; ver++; }
+#ifdef MS_TDECK_UI
+static int n_marks = 0;
+#endif
+static void ws_clear() {
+#ifdef MS_TDECK_UI
+  n_marks = 0;
+#endif
+  npts = nsnr = nreps = ntw = 0; brk_next = true; s_pings = s_heard = s_dist = s_end = s_skipped = 0; s_tw_asked = s_tw_ok = 0; s_tw_known = true; ver++; }
 static void add_point(int32_t lat, int32_t lon, uint32_t ts, uint8_t ping, uint8_t heard, uint8_t nrep, int8_t best) {
   if (npts >= MAX_POINTS) return;
   pts[npts++] = { lat, lon, ts, ping, heard, nrep, best, (uint8_t)(brk_next ? 1 : 0) };
+#ifdef MS_TDECK_UI
+  pts[npts - 1].mark = 0;
+#endif
   brk_next = false;
   ver++;
 }
@@ -387,6 +397,9 @@ static uint32_t load_drive(uint32_t id, uint32_t* pings, uint32_t* heard) {
     } else if (t == R_TRAIL) {
       TrailRec r; if (f.read((uint8_t*)&r, sizeof(r)) != sizeof(r)) break;
       add_point(r.lat_e6, r.lon_e6, r.ts, 0, 0, 0, -128);
+#ifdef MS_TDECK_UI
+      if (r.pad[0] && npts < MAX_POINTS) { pts[npts - 1].mark = r.pad[0]; n_marks++; }
+#endif
       if (have_prev) dist += hav_m(pla, plo, r.lat_e6, r.lon_e6);
       pla = r.lat_e6; plo = r.lon_e6; have_prev = true;
       last_ts = r.ts;
@@ -638,6 +651,9 @@ static void finish_stop() {
   s_end = end;
   st = IDLE; stopping = false; listening = false; joining = false; ch_idx = -1;
   MSUplink::setTapForced(false);
+#ifdef MS_TDECK_UI
+  if (s_pings == 0 && n_marks && i >= 0) { idx[i].flags |= F_ENDSENT; idx_save(); set_status("Drive saved: %d marks, no pings", n_marks); return; }
+#endif
   if (s_pings == 0 && i >= 0 && !(job_busy() && job_id() == cur_id)) {   // nothing was pinged: keep no empty drive
     remove_drive(i); idx_save();
     cur_id = 0; ws_clear();
@@ -999,6 +1015,22 @@ static void listen_step(uint32_t now) {
   finish_ping();
 }
 
+#ifdef MS_TDECK_UI
+// A mark is a trail record with its number in the spare bytes: older firmware reads it as a plain point of the trail.
+int markCount() { return n_marks; }
+int mark() {
+  int32_t lat, lon;
+  if (st == IDLE || !get_fix(lat, lon) || !fix_fresh() || rtc_now() < CLOCK_MIN) return 0;
+  uint8_t no = n_marks < 255 ? n_marks + 1 : 255;
+  if (trail_n >= 16) flush_trail();
+  TrailRec r = { R_TRAIL, { no, 0, 0 }, rtc_now(), lat, lon };
+  trail_q[trail_n++] = r;
+  flush_trail();                       // on storage at once
+  if (npts < MAX_POINTS) { add_point(lat, lon, r.ts, 0, 0, 0, -128); pts[npts - 1].mark = no; }
+  n_marks++;
+  return no;
+}
+#endif
 bool pingNow() {
   if (st == IDLE) { set_status("Not driving"); return false; }
   if (st == PAUSED) { set_status("Phone app connected: paused"); return false; }
@@ -1484,7 +1516,12 @@ static void load_last() {
     if (!(idx[i].flags & F_RUNNING)) continue;
     uint32_t np = 0, nh = 0;
     uint32_t last = load_drive(idx[i].id, &np, &nh);
+#ifdef MS_TDECK_UI
+    if (np == 0 && n_marks) idx[i].flags |= F_ENDSENT;   // only marks: kept here, nothing to send
+    if (np == 0 && !n_marks) { remove_drive(i); i--; fixed = true; continue; }
+#else
     if (np == 0) { remove_drive(i); i--; fixed = true; continue; }   // nothing was pinged: keep no empty drive
+#endif
     if (idx[i].start < CLOCK_MIN) idx[i].start = cur_hdr->start;
     idx[i].pings = np; idx[i].heard = nh; idx[i].end = last ? last : idx[i].start; idx[i].dist_m = s_dist;
     if (idx[i].synced > np) idx[i].synced = np;
@@ -1645,7 +1682,18 @@ bool exportNext(void* cur, MSDriveExport::Ping& o) {
       }
       if (r.flags & PF_HASH) hex(o.hash, r.hash, 8);
       return true;
-    } else if (t == R_TRAIL) { c->off += sizeof(TrailRec); c->f.seek(c->off); }
+    } else if (t == R_TRAIL) {
+#ifdef MS_TDECK_UI
+      TrailRec r;
+      if (c->f.read((uint8_t*)&r, sizeof(r)) != sizeof(r)) return false;
+      c->off += sizeof(r);
+      if (r.pad[0] && !MSDriveExport::inHomeZone(c->home_r, c->hla, c->hlo, r.lat_e6, r.lon_e6)) {
+        memset(&o, 0, sizeof(o)); o.ts = r.ts; o.lat_e6 = r.lat_e6; o.lon_e6 = r.lon_e6; o.mark = r.pad[0]; return true;
+      }
+#else
+      c->off += sizeof(TrailRec); c->f.seek(c->off);
+#endif
+    }
     else if (t == R_END) { c->off += sizeof(EndRec); c->f.seek(c->off); }
     else return false;   // a record cut off by a restart, or damage: what came before is exported
   }

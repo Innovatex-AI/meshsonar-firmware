@@ -27,6 +27,10 @@
 #include "MSPlaceLabels.h"
 #include "MSBoard.h"
 #include "MSMapLook.h"
+#ifdef MS_TDECK_UI
+#include "MSMapLib.h"
+#include "MSMapDl.h"
+#endif
 #include <math.h>
 #include <new>
 #include <helpers/AdvertDataHelpers.h>
@@ -87,6 +91,18 @@ static MSPlaceLabels::Box m_unl[9]; static int m_unl_n = 0;   // screen tiles wi
 // radio that saved options before it existed. Never reuse or rename a key.
 struct Opts { bool online, markers, pulses, coverage, rpts, follow, trail, places; };
 static Opts opt = { true, true, true, true, true, false, true, true };
+#ifdef MS_TDECK_UI
+struct OptsT { bool rooms, scale; uint8_t src; };      // src: 0 automatic (the pack, and MeshSonar where it has nothing), 1 offline, 2 online first
+static OptsT optt = { true, true, 0 };
+static inline bool node_shown(uint8_t type) { return type == ADV_TYPE_REPEATER ? opt.rpts : type == ADV_TYPE_ROOM ? optt.rooms : opt.markers; }
+#define MARKS_ON true
+#define RPTS_ON (opt.rpts || optt.rooms)
+#define RPT_SHOWN(r) ((r).role ? optt.rooms : opt.rpts)
+#else
+#define MARKS_ON opt.markers
+#define RPTS_ON opt.rpts
+#define RPT_SHOWN(r) true
+#endif
 
 struct Node { uint8_t key[6]; uint8_t type; uint8_t hops; int32_t lat, lon; uint32_t lastmod; float nx, ny; char name[20]; };
 struct Mark { int node; lv_obj_t* o; lv_obj_t* lbl; };   // node -1 = you
@@ -100,7 +116,7 @@ static inline bool on_drive() { return cur_page == P_DRIVE; }
 static inline bool on_map() { return cur_page == P_MAP; }
 static inline bool on_drive() { return cur_page == P_MAP; }
 #endif
-enum DrvKind : uint8_t { DK_TRAIL = 0, DK_HEARD, DK_MISSED, DK_PENDING, DK_WEAK };
+enum DrvKind : uint8_t { DK_TRAIL = 0, DK_HEARD, DK_MISSED, DK_PENDING, DK_WEAK, DK_MARK };
 struct Mem {
   Node nodes[MAX_NODES]; int n_nodes;
   Mark marks[MAX_MARKS + 1]; int n_marks;
@@ -144,7 +160,9 @@ static inline double world_n() { return 256.0 * (double)(1 << mz); }
 static inline double view_left() { return mcx - MW / 2.0; }
 // Map buttons, see map_align_buttons(). The T-Deck's map is only 135 px high and its ball reaches them too, so there they are small and
 // on graphite like the keys-only ones (Andy on his T-Deck Plus, 12-30: "fix the zoom buttons, way too big"); a finger gets 32 px.
-#if defined(MS_NO_TOUCH)
+#if defined(MS_TDECK_UI)
+static const int MB = 28, MB_GAP = 4;
+#elif defined(MS_NO_TOUCH)
 static const int MB = 24, MB_GAP = 4;
 #elif defined(MS_SMALL_MAP_BUTTONS)
 static const int MB = 26, MB_GAP = 6;
@@ -154,7 +172,11 @@ static const int MB = 44, MB_GAP = 8;
 #if defined(MS_NO_TOUCH) || defined(MS_SMALL_MAP_BUTTONS)
 #define MS_MAP_BTN_QUIET
 #endif
+#ifdef MS_TDECK_UI
+static int map_btns() { return paths_on() ? 2 : 4; }   // with the layers button
+#else
 static int map_btns() { return paths_on() ? 2 : 3; }   // paths on the map: no "locate me", they are what is looked at
+#endif
 static bool map_btn_row() { return map_btns() * (MB + MB_GAP) - MB_GAP > MH - drive_bar_height() - 10; }
 // Where the map's centre lies on the glass, from the top. Sideways the buttons lie in a row that covers the middle, so
 // the centre (you, a node opened on the map, what a zoom keeps in place) is the middle of the part above them.
@@ -229,6 +251,13 @@ static void opts_load() {
   opt.trail = p.getBool("trail", true);   // added after the first release: older radios have no key and get On
   p.end();
   MSMapLook::load();
+#ifdef MS_TDECK_UI
+  if (p.begin("msmap", true)) {
+    optt.rooms = p.getBool("rooms", true); optt.scale = p.getBool("scale", true); optt.src = p.getUChar("src", opt.online ? 0 : 1); p.end();
+    if (optt.src > 2) optt.src = 0;
+    opt.online = optt.src != 1;
+  }
+#endif
 }
 static void opts_save() {
   Preferences p;
@@ -236,6 +265,9 @@ static void opts_save() {
   p.putBool("online", opt.online); p.putBool("marks", opt.markers); p.putBool("pulses", opt.pulses);
   p.putBool("cov", opt.coverage); p.putBool("rpts", opt.rpts); p.putBool("follow", opt.follow);
   p.putBool("trail", opt.trail); p.putBool("places", opt.places);
+#ifdef MS_TDECK_UI
+  p.putBool("rooms", optt.rooms); p.putBool("scale", optt.scale); p.putUChar("src", optt.src);
+#endif
   p.end();
 }
 
@@ -259,7 +291,11 @@ static int map_chip_room() { return MB + 8; }
 static void map_align_buttons() {
   int b = drive_bar_height() + 6;
   bool row = map_btn_row();
+#ifdef MS_TDECK_UI
+  for (int i = 0; i < 4; i++) {
+#else
   for (int i = 0; i < 3; i++) {
+#endif
     if (!m_btn[i]) continue;
     if (i >= map_btns()) { lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }
     lv_obj_remove_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN);
@@ -271,7 +307,9 @@ static void map_align_buttons() {
 static void map_place_buttons() {
   for (int i = 0; i < 4; i++) {
     if (!m_btn[i]) continue;
+#ifndef MS_TDECK_UI
     if (i == 3) { lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }   // options: the Drive header gear (Drive settings > Map layers)
+#endif
     lv_obj_set_size(m_btn[i], MB, MB);
     lv_obj_set_style_radius(m_btn[i], MB < 40 ? 6 : 10, 0);
     lv_obj_set_ext_click_area(m_btn[i], MB_GAP / 2);
@@ -281,6 +319,9 @@ static void map_place_buttons() {
     lv_obj_set_style_border_color(m_btn[i], C(C_OUTLINE_V), 0);
     lv_obj_set_style_border_width(m_btn[i], 1, 0);
     lv_obj_set_style_text_color(lv_obj_get_child(m_btn[i], 0), C(C_TEXT), 0);
+#ifdef MS_TDECK_UI
+    lv_obj_set_style_bg_opa(m_btn[i], LV_OPA_60, 0);   // the map shows through
+#endif
 #else
     lv_obj_set_style_bg_color(m_btn[i], C(C_ACCENT), 0);
     lv_obj_set_style_border_width(m_btn[i], 0, 0);
@@ -289,6 +330,23 @@ static void map_place_buttons() {
   }
   map_align_buttons();
 }
+#ifdef MS_TDECK_UI
+// The buttons fade after 4 s without a touch, ball or key on the map, and come back with the next one.
+static uint32_t m_used = 0; static uint8_t m_fade = 255; static bool mk_btns = false;
+static void map_used() { m_used = millis(); }
+static void map_fade(uint32_t now) {
+  static Page was = P_COUNT; if (was != cur_page) { was = cur_page; map_used(); now = m_used; }
+  uint32_t q = now - m_used;
+  if (q > 4300 && m_card && lv_obj_has_flag(m_card, LV_OBJ_FLAG_HIDDEN)) mk_btns = false;
+  uint8_t o = q < 4000 || mk_btns || paths_on() ? 255 : q < 4150 ? 170 : q < 4300 ? 90 : 0;
+  if (o == m_fade) return;
+  m_fade = o;
+  for (int i = 0; i < map_btns(); i++) if (m_btn[i]) {
+    lv_obj_set_style_opa(m_btn[i], o, 0);
+    if (o) lv_obj_remove_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(m_btn[i], LV_OBJ_FLAG_HIDDEN);
+  }
+}
+#endif
 static void map_update_chip() {
   if (!m_chip) return;
   char s[96], src[40];
@@ -312,6 +370,10 @@ static void map_update_chip() {
 // scale bar at the centre latitude: the longest round distance that fits in 90 px
 static void map_update_scale() {
   if (!m_scale) return;
+#ifdef MS_TDECK_UI
+  if (!optt.scale || paths_on()) { lv_obj_add_flag(m_scale, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(m_scale_lbl, LV_OBJ_FLAG_HIDDEN); m_scale_px = -1; return; }
+  lv_obj_remove_flag(m_scale, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(m_scale_lbl, LV_OBJ_FLAG_HIDDEN);
+#endif
   double lat, lon; world_to_ll(mcx, mcy, mz, lat, lon);
   double m_per_px = 40075016.686 * cos(lat * M_PI / 180.0) / world_n();
   // the radio's units (Settings > Display > Distances): feet then miles, or metres then km
@@ -345,12 +407,21 @@ static inline bool hits(const lv_area_t& a, const lv_area_t& clip) {
 }
 
 // What lies on the map and must stay readable: buttons, chips, scale, and you. In map view pixels.
+#ifdef MS_TDECK_UI
+static const int MAX_ON_MAP = 18;
+#else
 static const int MAX_ON_MAP = 15;
+#endif
 static int things_on_map(lv_area_t* out, int max) {
   int n = 0; lv_area_t v; lv_obj_get_coords(m_view, &v);
   for (uint32_t i = 0; i < lv_obj_get_child_count(m_host) && n < max - 1; i++) {
     lv_obj_t* o = lv_obj_get_child(m_host, i);
+#ifdef MS_TDECK_UI
+    bool b = false; for (int k = 0; k < map_btns(); k++) b |= o == m_btn[k];   // faded buttons come back: no name there
+    if (o == m_view || o == m_card || (!b && lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN))) continue;
+#else
     if (o == m_view || o == m_card || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) continue;
+#endif
     lv_area_t q; lv_obj_get_coords(o, &q);
     if (lv_area_get_width(&q) > MW * 3 / 4) continue;   // a layer over the whole map, not a thing on it
     out[n++] = { q.x1 - v.x1 - 2, q.y1 - v.y1 - 2, q.x2 - v.x1 + 2, q.y2 - v.y1 + 2 };
@@ -613,6 +684,9 @@ static bool update_drive_xy() {
     double a, b; ll_norm(pt.lat_e6 / 1e6, pt.lon_e6 / 1e6, a, b);
     M->drv_xy[n] = { (float)a, (float)b };
     M->drv_kind[n] = !pt.ping ? DK_TRAIL : pt.heard == 1 ? (drive_snr_weak(pt.best_snr4) ? DK_WEAK : DK_HEARD) : pt.heard == 2 ? DK_PENDING : DK_MISSED;
+#ifdef MS_TDECK_UI
+    if (pt.mark) M->drv_kind[n] = DK_MARK;
+#endif
     n++;
   }
   M->n_drv = n;
@@ -668,6 +742,13 @@ static void draw_drive(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
     if (px < -r || py < -r || px > W + r || py > H + r) continue;
     lv_area_t a = { (int32_t)(oa.x1 + px - r), (int32_t)(oa.y1 + py - r), (int32_t)(oa.x1 + px + r), (int32_t)(oa.y1 + py + r) };
     if (!hits(a, clip)) continue;
+#ifdef MS_TDECK_UI
+    if (M->drv_kind[i] == DK_MARK) {   // a mark: a square with a light edge
+      lv_draw_rect_dsc_t q = d; q.radius = 2; q.bg_color = C(C_ACCENT); q.border_color = C(C_TEXT); q.border_width = 2;
+      a = { (int32_t)(oa.x1 + px - 5), (int32_t)(oa.y1 + py - 5), (int32_t)(oa.x1 + px + 5), (int32_t)(oa.y1 + py + 5) };
+      lv_draw_rect(layer, &q, &a); continue;
+    }
+#endif
     d.bg_color = C(drv_color(M->drv_kind[i]));
     lv_draw_rect(layer, &d, &a);
   }
@@ -702,7 +783,7 @@ static void rpt_status(const MSMapNet::Rpt& r, uint8_t& st, uint8_t& ring) {
   }
 }
 static bool is_contact_key4(const uint8_t* k4) {
-  if (!opt.markers) return false;
+  if (!MARKS_ON) return false;
   for (int i = 0; i < M->n_marks; i++) {
     int nd = M->marks[i].node;
     if (nd >= 0 && memcmp(M->nodes[nd].key, k4, 4) == 0) return true;
@@ -720,7 +801,7 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
   float sc = MSMapLook::scale();
   NameJob jobs[MAX_NAME_JOBS]; int nj = 0; int budget = name_budget();
   // MeshSonar repeaters (not the ones that are also your contacts: those are drawn once, as contacts)
-  if (rpts && opt.rpts && M->n_rpt_xy > 0 && M->n_rpt_xy == MSMapNet::rptCount()) {
+  if (rpts && RPTS_ON && M->n_rpt_xy > 0 && M->n_rpt_xy == MSMapNet::rptCount()) {
     const MSMapNet::Rpt* r = MSMapNet::rpts();
     bool small = mz < 10;   // a whole region: quiet dots, as the site draws a far view
     int reach = 40;
@@ -729,7 +810,7 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
     for (int i = 0; i < M->n_rpt_xy; i++) {
       int px = (int)lround(M->rpt_xy[i].nx * n - left), py = (int)lround(M->rpt_xy[i].ny * n - top);
       if (px < -reach || py < -reach || px > W + reach || py > H + reach) continue;
-      if (is_contact_key4(r[i].key)) continue;
+      if (!RPT_SHOWN(r[i]) || is_contact_key4(r[i].key)) continue;
       lv_area_t a = { (int32_t)(oa.x1 + px - reach), (int32_t)(oa.y1 + py - reach * 2), (int32_t)(oa.x1 + px + reach), (int32_t)(oa.y1 + py + reach) };
       uint8_t st, ring; rpt_status(r[i], st, ring);
       uint8_t role = r[i].role ? MSMapLook::ROLE_ROOM : MSMapLook::ROLE_REPEATER;
@@ -743,7 +824,7 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
     static int rq[MAX_NAME_JOBS]; static int rqn; rqn = 0;
     for (int a = 0; a < nn; a++) { int b = a; for (int k = a + 1; k < nn; k++) if (near_d[k] < near_d[b]) b = k; int ti = near_idx[a], td = near_d[a]; near_idx[a] = near_idx[b]; near_d[a] = near_d[b]; near_idx[b] = ti; near_d[b] = td; rq[rqn++] = near_idx[a]; }
     // contacts (drawn over MeshSonar's repeaters)
-    if (opt.markers) {
+    if (MARKS_ON) {
       for (int i = 0; i < M->n_marks; i++) {
         int nd = M->marks[i].node; if (nd < 0) continue;
         const Node& N = M->nodes[nd];
@@ -764,7 +845,7 @@ static void draw_nodes(lv_layer_t* layer, const lv_area_t& clip, const lv_area_t
       uint8_t role = R.role ? MSMapLook::ROLE_ROOM : MSMapLook::ROLE_REPEATER;
       jobs[nj++] = { (int16_t)px, (int16_t)(py - MSMapLook::headLift(role, sc)), (int16_t)MSMapLook::headRadius(role, sc), st, { R.key[0], R.key[1] }, true, R.name[0] ? R.name : "Repeater" };
     }
-  } else if (opt.markers) {
+  } else if (MARKS_ON) {
     for (int i = 0; i < M->n_marks; i++) {
       int nd = M->marks[i].node; if (nd < 0) continue;
       const Node& N = M->nodes[nd];
@@ -1100,7 +1181,11 @@ static void card_show(int kind, int idx) {
   if (sy < 28) sy = 28;
   lv_obj_t* s = label(m_card, &ms_font_11, C_MUTED, sub);
   lv_obj_set_width(s, W - 20); lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP); lv_obj_set_pos(s, 10, sy);
+#ifdef MS_TDECK_UI
+  lv_obj_t* x = kit_icon_btn(m_card, LV_SYMBOL_CLOSE, K_PLAIN, card_btn_cb, (void*)0);
+#else
   lv_obj_t* x = button(m_card, KEYSZ(34, 28), KEYSZ(30, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_CLOSE, card_btn_cb, (void*)0);
+#endif
   lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -4, 4);
   // buttons share the card width (3 fit in portrait at 240 px); the card grows with the text, never past the map
   int nb = (can_open ? 1 : 0) + (can_msg ? 1 : 0) + (can_tr ? 1 : 0) + (can_clear ? 1 : 0);
@@ -1109,7 +1194,12 @@ static void card_show(int kind, int idx) {
   bool narrow = bw < 90;   // no room for the icons
   int bx = 10;
   auto add_btn = [&](int id, const char* txt, bool primary) {
+#ifdef MS_TDECK_UI
+    static const char* const KN[] = { "", "Open", "Message", "Trace", "Clear" };
+    lv_obj_t* b = kit_btn(m_card, bw, nullptr, KN[id], primary ? K_MAIN : K_NORMAL, card_btn_cb, (void*)(intptr_t)id); (void)txt;
+#else
     lv_obj_t* b = button(m_card, bw, KEYSZ(32, 24), primary ? C_ACCENT : C_SURF_HI, primary ? C_ON_ACCENT : C_TEXT, txt, card_btn_cb, (void*)(intptr_t)id);
+#endif
     lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, bx, -6); bx += bw + 6;
   };
   if (can_open) add_btn(1, "Open", false);
@@ -1135,10 +1225,11 @@ static void mark_cb(lv_event_t* e) {
 
 // nearest MeshSonar repeater under a tap (x, y in the view), -1 = none
 static int rpt_hit(int x, int y) {
-  if (!M || !opt.rpts) return -1;
+  if (!M || !RPTS_ON) return -1;
   double n = world_n(), left = view_left(), top = view_top();
   int best = -1, bd = 18 * 18;
   for (int i = 0; i < M->n_rpt_xy && i < MSMapNet::rptCount(); i++) {
+    if (!RPT_SHOWN(MSMapNet::rpts()[i])) continue;
     int lift = mz < 10 ? 0 : MSMapLook::headLift(MSMapNet::rpts()[i].role ? MSMapLook::ROLE_ROOM : MSMapLook::ROLE_REPEATER, MSMapLook::scale());
     int px = (int)lround(M->rpt_xy[i].nx * n - left) - x, py = (int)lround(M->rpt_xy[i].ny * n - top) - lift - y;
     int d = px * px + py * py;
@@ -1151,6 +1242,9 @@ static int rpt_hit(int x, int y) {
 static void map_view_cb(lv_event_t* e) {
   lv_event_code_t code = lv_event_get_code(e);
   lv_indev_t* in = lv_indev_active();
+#ifdef MS_TDECK_UI
+  if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING) map_used();
+#endif
   if (code == LV_EVENT_PRESSED) { m_drag = 0; m_follow_dropped = false; }
   else if (code == LV_EVENT_PRESSING && in) {
     lv_point_t v; lv_indev_get_vect(in, &v);
@@ -1197,8 +1291,15 @@ static void center_me(bool follow) {
   list_dirty = true;
 }
 
+#ifdef MS_TDECK_UI
+static void map_goto(double lat, double lon);
+static void builtin_read(); static void src_apply(); static void pack_pick(uint32_t now, bool force);
+#endif
 static void opts_show();
 static void map_btn_cb(lv_event_t* e) {
+#ifdef MS_TDECK_UI
+  map_used();
+#endif
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   if (id == 0) map_zoom(+1, MW / 2, view_mid());
   else if (id == 1) map_zoom(-1, MW / 2, view_mid());
@@ -1302,6 +1403,72 @@ static void opts_fill() {
   }
 }
 
+#ifdef MS_TDECK_UI
+// ------------------------------------------------------------------ layers: a sheet over the lower part of the map, which changes at once
+enum { LY_COV = 0, LY_RPT, LY_ROOM, LY_CONTACT, LY_DRIVE, LY_LIVE, LY_TOWN, LY_SCALE, LY_FOLLOW, LY_LOOK, LY_PACKS, LY_FULL, LY_N };
+static lv_obj_t* ly_t[LY_N]; static lv_obj_t* ly_src = nullptr;
+static bool ly_on(int i) {
+  switch (i) {
+    case LY_COV: return opt.coverage; case LY_RPT: return opt.rpts; case LY_ROOM: return optt.rooms; case LY_CONTACT: return opt.markers;
+    case LY_DRIVE: return opt.trail; case LY_LIVE: return opt.pulses; case LY_TOWN: return opt.places; case LY_SCALE: return optt.scale;
+    case LY_FOLLOW: return opt.follow;
+  }
+  return false;
+}
+static void look_show();
+static void ly_cb(lv_event_t* e) {
+  int i = (int)(intptr_t)lv_event_get_user_data(e);
+  switch (i) {
+    case LY_COV: opt.coverage = !opt.coverage; break; case LY_RPT: opt.rpts = !opt.rpts; break; case LY_ROOM: optt.rooms = !optt.rooms; break;
+    case LY_CONTACT: opt.markers = !opt.markers; break; case LY_DRIVE: opt.trail = !opt.trail; break; case LY_LIVE: opt.pulses = !opt.pulses; break;
+    case LY_TOWN: opt.places = !opt.places; reset_tiles(); break; case LY_SCALE: optt.scale = !optt.scale; break;
+    case LY_FOLLOW: if (!opt.follow) center_me(true); else opt.follow = false; style_follow_btn(); break;
+    case LY_LOOK: look_show(); return;
+    case LY_PACKS: kit_sheet_close(); showPage(P_PACKS); return;
+    case LY_FULL: kit_sheet_close(); status_hide(!status_hidden()); return;
+  }
+  opts_save(); refresh_map();
+  for (int k = 0; k <= LY_FOLLOW; k++) if (ly_t[k]) kit_btn_style(ly_t[k], ly_on(k) ? K_MAIN : K_NORMAL);
+}
+static void opts_show() {
+  card_close(); legend_close();
+  lv_obj_t* l = kit_sheet_open("Map layers", nullptr, 3 * (KIT_BTN_H + 4) + KIT_CHIP_H + 4, [] { for (auto& t : ly_t) t = nullptr; ly_src = nullptr; map_used(); });
+  static const char* const N[LY_N] = { "Coverage", "Repeaters", "Rooms", "Contacts", "Drives", "Live traffic", "Towns", "Scale", "Follow me", "Look", "Map packs", "Full screen" };
+  int w = (kit_sheet_w() - 12) / 4;
+  lv_obj_t* g = box(l, kit_sheet_w(), LV_SIZE_CONTENT, NONE); flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  for (int i = 0; i < LY_N; i++) ly_t[i] = kit_btn(g, w, nullptr, N[i], ly_on(i) ? K_MAIN : i >= LY_LOOK ? K_PLAIN : K_NORMAL, ly_cb, (void*)(intptr_t)i);
+  lv_obj_set_style_bg_opa(lv_obj_get_parent(lv_obj_get_parent(l)), LV_OPA_TRANSP, 0);   // the map above stays as it is, to see what changes
+  static const char* const S[3] = { "Automatic", "Offline", "Online" };
+  ly_src = kit_chips(l, kit_sheet_w(), S, 3, optt.src, [](int i) {
+    if (i == 2 && !MSWifi::connected()) toast("Online map", "Needs Wi-Fi. Offline until then", -1);
+    optt.src = i; opt.online = i != 1; opts_save(); src_apply(); map_set_zoom(mz); map_layout();
+    if (ly_src) kit_chips_set(ly_src, i);
+  });
+}
+// how the map's icons and names look: each row steps to the next choice, the map above shows it
+static lv_obj_t* lk_r[8]; static lv_obj_t* lk_l = nullptr;
+static const char* look_value(int i) {
+  using namespace MSMapLook;
+  switch (i) { case 0: return setName(look.set); case 1: return sizeName(look.icon); case 2: return showName(look.show); case 3: return styleName(look.style);
+               case 4: return fontName(look.font); case 5: return inkName(look.ink); case 6: return sizeName(look.name); }
+  return "";
+}
+static void look_cb(lv_event_t* e) {
+  using namespace MSMapLook;
+  switch ((int)(intptr_t)lv_event_get_user_data(e)) {
+    case 0: pickSet((look.set + 1) % SET_COUNT); break; case 1: look.icon = (look.icon + 1) % SIZE_COUNT; break; case 2: look.show = (look.show + 1) % SHOW_COUNT; break;
+    case 3: look.style = (look.style + 1) % STYLE_COUNT; break; case 4: look.font = (look.font + 1) % FONT_COUNT; break; case 5: look.ink = (look.ink + 1) % INK_COUNT; break;
+    case 6: look.name = (look.name + 1) % 3; break; case 7: reset(); break;
+  }
+  save(); refresh_map();
+  if (lk_l) for (int i = 0; i < 7; i++) lbl_set(kit_row_right(lk_r[i]), look_value(i));
+}
+static void look_show() {
+  lk_l = kit_sheet_open("Look", nullptr, 3 * (kit_row_h() + 4), [] { lk_l = nullptr; });
+  static const char* const N[8] = { "Icons", "Icon size", "Names", "Name style", "Name font", "Name color", "Name size", "Back to the first look" };
+  for (int i = 0; i < 8; i++) lk_r[i] = kit_row(lk_l, nullptr, C_TEXT, N[i], nullptr, i < 7 ? look_value(i) : nullptr, look_cb, (void*)(intptr_t)i);
+}
+#else
 static void opts_show() {
   if (!m_opts) return;
   card_close();
@@ -1311,6 +1478,7 @@ static void opts_show() {
   lv_obj_remove_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(m_opts);
 }
+#endif
 
 // ------------------------------------------------------------------ legend (tap the chip)
 // Made on the first tap and deleted on close: it is rarely open, so its ~50 objects are not kept around.
@@ -1450,7 +1618,11 @@ void build_map() {
   lv_obj_set_style_bg_opa(m_scale_lbl, LV_OPA_60, 0);
   lv_obj_set_style_pad_hor(m_scale_lbl, 3, 0);
   lv_obj_align(m_scale_lbl, LV_ALIGN_BOTTOM_LEFT, 10, -25 - drive_bar_height() - 8);
+  #ifdef MS_TDECK_UI
+  static const char* syms[4] = { LV_SYMBOL_PLUS, LV_SYMBOL_MINUS, LV_SYMBOL_GPS, LV_SYMBOL_LIST };
+#else
   static const char* syms[4] = { LV_SYMBOL_PLUS, LV_SYMBOL_MINUS, LV_SYMBOL_GPS, LV_SYMBOL_SETTINGS };
+#endif
   for (int i = 0; i < 4; i++) {
     lv_obj_t* b = m_btn[i] = button(m_host, 40, 40, C_SURF, C_TEXT, syms[i], map_btn_cb, (void*)(intptr_t)i);
     lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0);
@@ -1484,7 +1656,11 @@ void build_map() {
 
   if (!m_init) {
     opts_load();
+#ifdef MS_TDECK_UI
+    builtin_read(); src_apply();
+#else
     PACK.open();
+#endif
     MSUplink::addRawListener(raw_listener);
     if (!MSMapNet::region()[0]) {
       char r[8]; const char* ia = MSUplink::iata(); int o = 0;
@@ -1539,7 +1715,10 @@ static void make_marker(int node, double nx, double ny) {
 // Arrows move the map a quarter of the screen, + and - (or i and o) zoom, c centers on the radio, l opens the layers. OK
 // opens the contact, repeater or path nearest the cross in the middle; with nothing there, or with the menu key, the
 // arrows go to the buttons, and Back returns to the map.
-static bool mk_btns = false; static lv_obj_t* mk_cross = nullptr;
+#ifndef MS_TDECK_UI
+static bool mk_btns = false;
+#endif
+static lv_obj_t* mk_cross = nullptr;
 bool map_key_view() {
   if (!on_map()) { mk_btns = false; return false; }
   lv_area_t a; lv_obj_get_coords(m_view, &a);
@@ -1585,6 +1764,10 @@ static bool map_open_middle() {
 }
 bool map_key(uint8_t c) {
   if (!on_map()) return false;
+#ifdef MS_TDECK_UI
+  map_used(); map_fade(millis());
+  if (on_drive() && drive_key(c)) return true;
+#endif
   bool was = focus_on(), view = map_key_view();
   if (!was) { focus_key(K_UP); view = map_key_view(); if (view && c >= 0x80) return true; }   // the first key shows the cross
   if (!view) {
@@ -1605,6 +1788,9 @@ bool map_key(uint8_t c) {
     case '-': case '_': case 'o': case 'O': map_zoom(-1, MW / 2, view_mid()); map_update_chip(); return true;
     case 'c': case 'C': center_me(true); map_update_chip(); return true;
     case 'l': case 'L': opts_show(); return true;
+#ifdef MS_TDECK_UI
+    case 'f': case 'F': status_hide(!status_hidden()); return true;
+#endif
     case K_OK: {
       bool got = map_open_middle(); mk_btns = true;
       if (got && !lv_obj_has_flag(m_card, LV_OBJ_FLAG_HIDDEN)) focus_first(m_card); else if (!got) focus_set(m_btn[0]);
@@ -1642,9 +1828,12 @@ void refresh_map() {
   lv_obj_clean(m_marks);
   M->n_marks = 0;
   if (card_kind == 0) card_close();   // node indexes change
-  if (opt.markers) {
+  if (MARKS_ON) {
     double n = world_n(), left = view_left() - MW, top = view_top() - MH;
     for (int i = 0; i < nn && M->n_marks < MAX_MARKS; i++) {
+#ifdef MS_TDECK_UI
+      if (!node_shown(M->nodes[i].type)) continue;
+#endif
       double px = M->nodes[i].nx * n - left, py = M->nodes[i].ny * n - top;
       if (px < 0 || py < 0 || px > 3 * MW || py > 3 * MH) continue;
       make_marker(i, 0, 0);
@@ -1745,9 +1934,48 @@ void map_center_place(char* out, size_t n) {
 }
 
 // ------------------------------------------------------------------ loop
+#ifdef MS_TDECK_UI
+// ------------------------------------------------------------------ which pack the map shows (MSMapLib)
+static struct { bool ok; char name[25]; uint32_t bytes; double lat, lon; } bi = {};
+static void builtin_read() {
+  bi.ok = PACK.openBuiltIn();
+  if (bi.ok) { snprintf(bi.name, sizeof(bi.name), "%s", PACK.name()); bi.bytes = PACK.bytes(); bi.lat = PACK.centerLat(); bi.lon = PACK.centerLon(); }
+}
+bool map_builtin(char* name, int n, uint32_t& bytes, double& lat, double& lon) { snprintf(name, n, "%s", bi.name); bytes = bi.bytes; lat = bi.lat; lon = bi.lon; return bi.ok; }
+void map_pack_now(char* file, int n, bool& card) {   // "" = the one in the radio
+  const char* p = PACK.isOpen() ? PACK.cardPath() : ""; const char* b = strrchr(p, '/');
+  card = p[0] && PACK.isOpen(); snprintf(file, n, "%s", b ? b + 1 : "");
+}
+static void src_apply() { PACK.onlineFrom(optt.src == 2 && online_on() ? ONLINE_MIN_Z : 99); PACK.dropTiles(); reset_tiles(); }
+static void pack_pick(uint32_t now, bool force) {
+  static uint32_t last = 0, ver = 0; static char bad[40] = "";
+  if (MSWeb::busy() || MSHandoff::mapBusy()) return;
+  if (!force && ver == MSMapLib::version() && now - last < 5000) return;
+  if (MSMapLib::scanning() && !force) return;
+  last = now; if (ver != MSMapLib::version()) bad[0] = 0; ver = MSMapLib::version();
+  double la = 0, lo = 0; bool have = my_position(la, lo) && my_position_source() != POS_MAP_PACK, card;
+  char cur[40]; map_pack_now(cur, sizeof(cur), card);
+  int w = MSMapLib::want(have, la, lo, MSMapNet::region(), cur, bi.ok, bi.lat, bi.lon);
+  const MSMapLib::Pack* p = MSMapLib::pack(w);
+  if (p && !strcmp(p->file, bad)) p = nullptr;       // that file did not open: not again until the list changes
+  if (!force && PACK.isOpen() && !strcmp(p ? p->file : "", cur)) return;
+  if (!force && !p && !bi.ok && !PACK.isOpen()) return;
+  bool ok = false;
+  if (p) { char path[72]; MSMapLib::path(w, path, sizeof(path)); ok = PACK.openCard(path); if (!ok) snprintf(bad, sizeof(bad), "%s", p->file); }
+  if (!ok) PACK.openBuiltIn();
+  src_apply(); list_dirty = true;
+  if (on_map()) { map_set_zoom(mz); map_layout(); map_update_chip(); }
+}
+void map_show_area(double lat, double lon) { int z = mz; if (z > 12) z = 12; map_goto(lat, lon); map_set_zoom(z < map_min_zoom() ? map_min_zoom() : z); refresh_map(); }
+#endif
 void map_loop(uint32_t now) {
   if (MSWeb::busy() || MSHandoff::mapBusy()) PACK.close();   // never read tiles while the pack is being rewritten (Wi-Fi or Bluetooth)
+#ifdef MS_TDECK_UI
+  if (MSWeb::takePackChanged() | MSHandoff::takePackChanged()) { builtin_read(); pack_pick(now, true); }
+  MSMapDl::loop(); MSMapLib::loop(now); region_cross_loop(now); pack_pick(now, false); packs_loop(now);
+#else
   if (MSWeb::takePackChanged() | MSHandoff::takePackChanged()) { PACK.open(); reset_tiles(); list_dirty = true; }
+#endif
   bool visible = on_map() && m_view && m_host && !lv_obj_has_flag(m_host, LV_OBJ_FLAG_HIDDEN);   // Drive: Live tab only
   drive_coverage_loop(now, on_drive());   // Drive sheet "Coverage now": listens while the Drive tab is open
   if (on_drive()) drive_ui_tick(false);
@@ -1766,12 +1994,18 @@ void map_loop(uint32_t now) {
   bool on = online_on();
   if (on != m_was_online) {
     m_was_online = on;
+#ifdef MS_TDECK_UI
+    src_apply();
+#endif
     reset_tiles();   // also when the map is not on screen: it redraws and asks for online tiles when it next shows
     if (visible) { map_set_zoom(mz); map_layout(); map_update_chip(); }
   }
 
   pulses_poll(visible);
   paths_loop();
+#ifdef MS_TDECK_UI
+  if (visible) map_fade(now);
+#endif
   if (!visible) return;
 
   static uint32_t last_anim = 0, last_follow = 0, last_chip = 0, last_ovv = 0, last_auto = 0;

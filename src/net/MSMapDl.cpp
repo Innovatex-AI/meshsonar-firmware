@@ -11,6 +11,11 @@
 #include <esp_heap_caps.h>
 #include <mbedtls/sha256.h>
 #include <math.h>
+#ifdef MS_TDECK_UI
+#include "MSMapCat.h"
+#include "MSSd.h"
+#include <FS.h>
+#endif
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Arduino's WiFiClientSecure shadows the header)
 
 #ifndef MS_FW_VERSION
@@ -145,6 +150,10 @@ static esp_http_client_handle_t http_open_retry(const char* url, int& status, in
 static void http_end(esp_http_client_handle_t c) { esp_http_client_close(c); esp_http_client_cleanup(c); }
 
 // ------------------------------------------------------------------ list
+#ifdef MS_TDECK_UI
+static int parse_list(const char* buf, size_t len) { return MSMapCat::parse(buf, len, R, MAX_REGIONS); }
+static char* volatile list_keep = nullptr; static volatile size_t list_keep_n = 0;   // the list as text, for the card (loop() writes it)
+#else
 // copies field k (0-based, '|' separated) of line [a, b) into out
 static bool field(const char* a, const char* b, int k, char* out, size_t n) {
   for (int i = 0; i < k; i++) { while (a < b && *a != '|') a++; if (a >= b) return false; a++; }
@@ -175,6 +184,8 @@ static int parse_list(const char* buf, size_t len) {
   return n;
 }
 
+#endif
+
 static void do_list() {
   set_text("Loading the list of map regions...");
   char* buf = (char*)ps_alloc(LIST_MAX + 1);
@@ -190,6 +201,9 @@ static void do_list() {
   buf[n] = 0;
   list_ok = false;
   int k = parse_list(buf, n);
+#ifdef MS_TDECK_UI
+  if (k > 0 && MSSd::mounted() && !list_keep) { list_keep_n = n; list_keep = buf; } else
+#endif
   free(buf);
   n_regions = k;
   list_ok = k > 0;
@@ -289,14 +303,76 @@ static void do_download(int i) {
   changed = true;
 }
 
+#ifdef MS_TDECK_UI
+// ------------------------------------------------------------------ download to the card
+static const size_t CARD_CHUNK = 8192;                  // about 20 ms at the card's 4 MHz
+enum CardStep : uint8_t { CS_NONE, CS_GET, CS_CHECK };
+static volatile CardStep cs = CS_NONE;
+static Region cr;                                        // what is being downloaded
+static uint8_t* cbuf = nullptr; static volatile size_t cbuf_n = 0;      // task -> loop(): bytes to write
+static volatile bool c_again = false, c_stop = false, c_fail = false, c_got_all = false, c_ended = false;   // c_again: the server sends from the start
+static volatile uint32_t c_done = 0;
+static const char* volatile c_err = nullptr;
+static File cf; static mbedtls_sha256_context* c_sha = nullptr; static uint32_t c_checked = 0;
+static bool c_changed = false;
+
+const char* cardFile() { return cs != CS_NONE ? cr.file : ""; }
+bool takeCardChanged() { bool c = c_changed; c_changed = false; return c; }
+uint32_t space() { const esp_partition_t* p = maps_part(); return p ? p->size : 0; }
+static void card_path(char* out, size_t n, const char* file, const char* more = "") { snprintf(out, n, "%s/%s%s", DIR, file, more); }
+
+static bool card_wait() {                                // the loop has written what was handed over
+  while (cbuf_n && !c_stop && !c_fail) vTaskDelay(1);
+  return !c_stop && !c_fail;
+}
+static void do_card() {
+  char url[120]; snprintf(url, sizeof(url), "%s%s", BASE_URL, cr.file);
+  c_err = "The connection dropped. Start it again to go on.";
+  for (int turn = 0; turn < 6 && !c_stop && !c_fail && c_done < cr.size; turn++) {
+    if (turn) vTaskDelay(pdMS_TO_TICKS(2000 * turn));
+    uint32_t from = c_done;
+    esp_http_client_config_t cfg = {};
+    cfg.url = url; cfg.crt_bundle_attach = esp_crt_bundle_attach; cfg.timeout_ms = 20000; cfg.buffer_size = 1536; cfg.buffer_size_tx = 768;
+    cfg.user_agent = "MeshSonar-FW/" MS_FW_VERSION " (maps)";
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) continue;
+    if (from) { char r[32]; snprintf(r, sizeof(r), "bytes=%lu-", (unsigned long)from); esp_http_client_set_header(c, "Range", r); }
+    if (esp_http_client_open(c, 0) != ESP_OK) { esp_http_client_cleanup(c); continue; }
+    int len = esp_http_client_fetch_headers(c), status = esp_http_client_get_status_code(c);
+    bool ok = status == 206 || status == 200;
+    if (status == 200 && from) { c_again = true; while (c_again && !c_stop) vTaskDelay(1); from = 0; }   // no resume there: from the start
+    if (status == 416) { c_again = true; while (c_again && !c_stop) vTaskDelay(1); ok = false; }
+    if (ok && len > 0 && from + (uint32_t)len != cr.size) { c_err = "The file on the server has another size. Load the list again."; c_fail = true; ok = false; }
+    if (!ok && status != 416 && status >= 400 && status < 500) { c_err = "The server does not have this map."; c_fail = true; }
+    while (ok && card_wait() && c_done < cr.size) {
+      size_t n = 0;
+      while (n < CARD_CHUNK) { int r = esp_http_client_read(c, (char*)cbuf + n, CARD_CHUNK - n); if (r <= 0) { ok = false; break; } n += r; }
+      if (c_done + n > cr.size) { c_err = "More data than the list says."; c_fail = true; break; }
+      cbuf_n = n;
+    }
+    card_wait();
+    http_end(c);
+  }
+  c_got_all = !c_stop && !c_fail && c_done == cr.size;
+}
+#endif
+
 static void dl_task(void* arg) {
   MSTlsWdt::begin();
   bool gated = MSNetGate::take();
   int job = (int)(intptr_t)arg;
+#ifdef MS_TDECK_UI
+  if (job == -2) do_card(); else
+#endif
   if (job < 0) do_list(); else do_download(job);
-  st = IDLE;
-  set_text("");
+#ifdef MS_TDECK_UI
+  if (job != -2)   // the card download ends in loop()
+#endif
+  { st = IDLE; set_text(""); }
   task = nullptr;
+#ifdef MS_TDECK_UI
+  if (job == -2) c_ended = true;
+#endif
   if (gated) MSNetGate::give();
   MSTlsWdt::end();
   vTaskDelete(nullptr);
@@ -325,6 +401,131 @@ bool install(int i) {
   if (!at(i)) { snprintf(result, sizeof(result), "Load the region list first."); return false; }
   return start(i);
 }
+
+#ifdef MS_TDECK_UI
+static void card_end(const char* text, bool drop) {
+  char p[72];
+  MSSd::lock();
+  if (cf) cf.close();
+  if (drop && MSSd::fs()) { card_path(p, sizeof(p), cr.file, ".part"); MSSd::fs()->remove(p); }
+  MSSd::unlock();
+  if (c_sha) { mbedtls_sha256_free(c_sha); free(c_sha); c_sha = nullptr; }
+  free(cbuf); cbuf = nullptr; cbuf_n = 0;
+  cs = CS_NONE; if (st == TO_CARD) st = IDLE;
+  snprintf(result, sizeof(result), "%s", text);
+  Serial.printf("MAPDL card %s: %s\n", cr.slug, text);
+}
+bool installToCard(int i) {
+  const Region* r = at(i);
+  if (!r) { snprintf(result, sizeof(result), "Load the list first."); return false; }
+  if (!MSSd::mounted()) { snprintf(result, sizeof(result), "Needs a card."); return false; }
+  if (task || st != IDLE || cs != CS_NONE) { snprintf(result, sizeof(result), "A map download is already running."); return false; }
+  cr = *r;
+  cbuf = (uint8_t*)ps_alloc(CARD_CHUNK);
+  if (!cbuf) { snprintf(result, sizeof(result), "Not enough memory to download the map."); return false; }
+  c_again = c_stop = c_fail = c_got_all = c_ended = false; c_err = nullptr; cbuf_n = 0; c_done = 0;
+  char p[72]; card_path(p, sizeof(p), cr.file, ".part");
+  fs::FS* f = MSSd::fs();
+  MSSd::lock();
+  f->mkdir("/meshsonar"); f->mkdir(DIR);
+  if (f->exists(p)) { File o = f->open(p, FILE_READ); if (o) { c_done = o.size(); o.close(); } }
+  if (c_done > cr.size) { f->remove(p); c_done = 0; }
+  cf = f->open(p, FILE_APPEND);
+  MSSd::unlock();
+  prog = (int)((uint64_t)c_done * 100 / cr.size);
+  if (!cf) { card_end("The card cannot be written.", false); return false; }
+  if (!start(-2)) { char keep[140]; strcpy(keep, result); card_end(keep, false); return false; }
+  st = TO_CARD; cs = CS_GET;
+  char t[64]; snprintf(t, sizeof(t), "Downloading %s", cr.name); set_text(t);
+  return true;
+}
+void cancelCard() {
+  if (cs == CS_CHECK) card_end("Download canceled.", true);
+  else if (cs == CS_GET) c_stop = true;
+}
+// an older version of the pack that just arrived is not needed any more
+static void drop_old() {
+  fs::FS* f = MSSd::fs(); File d = f->open(DIR); if (!d) return;
+  char old[4][40]; int n = 0;
+  for (File e = d.openNextFile(); e; e = d.openNextFile()) {
+    const char* nm = strrchr(e.name(), '/'); nm = nm ? nm + 1 : e.name();
+    size_t l = strlen(nm);
+    if (n < 4 && l < 40 && l > 5 && !strcmp(nm + l - 5, ".msmp") && MSMapCat::newerOf(nm, cr.slug, cr.file)) strcpy(old[n++], nm);
+    e.close();
+  }
+  d.close();
+  char p[72]; for (int i = 0; i < n; i++) { card_path(p, sizeof(p), old[i]); f->remove(p); }
+}
+static void load_saved() {                               // the list of the last time, so the page works without Wi-Fi
+  char p[40]; snprintf(p, sizeof(p), "%s/index.txt", DIR);
+  MSSd::lock();
+  fs::FS* f = MSSd::fs();
+  if (f->exists(p)) {
+    File i = f->open(p, FILE_READ); size_t n = i ? i.size() : 0;
+    char* b = n && n <= LIST_MAX ? (char*)ps_alloc(n + 1) : nullptr;
+    if (!R) R = (Region*)ps_alloc(sizeof(Region) * MAX_REGIONS);
+    if (b && R && i.read((uint8_t*)b, n) == (int)n) { b[n] = 0; n_regions = parse_list(b, n); list_ok = n_regions > 0; }
+    free(b); if (i) i.close();
+  }
+  MSSd::unlock();
+}
+void loop() {
+  static bool tried = false;
+  if (!tried && MSSd::mounted() && !task) { tried = true; if (!list_ok) load_saved(); }
+  if (list_keep && MSSd::mounted()) {
+    char p[40], q[44]; snprintf(p, sizeof(p), "%s/index.txt", DIR); snprintf(q, sizeof(q), "%s.new", p);
+    fs::FS* f = MSSd::fs();
+    MSSd::lock(); f->mkdir("/meshsonar"); f->mkdir(DIR);
+    File o = f->open(q, FILE_WRITE); bool ok = o && o.write((const uint8_t*)list_keep, list_keep_n) == list_keep_n; if (o) o.close();
+    if (ok) { if (f->exists(p)) f->remove(p); f->rename(q, p); }
+    MSSd::unlock();
+    free(list_keep); list_keep = nullptr;
+  }
+  if (cs == CS_NONE) return;
+  if (!MSSd::mounted()) { if (cs == CS_CHECK) { card_end("The card was taken out.", false); return; } c_err = "The card was taken out."; c_fail = true; cbuf_n = 0; c_again = false; if (c_ended) card_end(c_err, false); return; }
+  if (cs == CS_GET) {
+    if (c_again) {                                       // start over
+      char p[72]; card_path(p, sizeof(p), cr.file, ".part");
+      MSSd::lock(); cf.close(); cf = MSSd::fs()->open(p, FILE_WRITE); MSSd::unlock();
+      c_done = 0; c_again = false;
+      if (!cf) { c_err = "The card cannot be written."; c_fail = true; }
+    }
+    if (cbuf_n && !c_fail && !c_stop) {
+      MSSd::lock(); size_t w = cf.write(cbuf, cbuf_n); MSSd::unlock();
+      if (w != cbuf_n) { c_err = "The card is full or was taken out."; c_fail = true; }
+      else {
+        if ((c_done >> 18) != ((c_done + w) >> 18)) { MSSd::lock(); cf.flush(); MSSd::unlock(); }   // what is there survives a power cut
+        c_done = c_done + w; prog = (int)((uint64_t)c_done * 100 / cr.size); cbuf_n = 0; }
+    }
+    if (!c_ended) return;
+    if (c_stop) { card_end("Download canceled.", true); return; }
+    if (!c_got_all) { card_end(c_err ? c_err : "The download stopped.", false); return; }
+    char p[72]; card_path(p, sizeof(p), cr.file, ".part");
+    MSSd::lock(); cf.close(); cf = MSSd::fs()->open(p, FILE_READ); MSSd::unlock();
+    c_sha = (mbedtls_sha256_context*)ps_alloc(sizeof(mbedtls_sha256_context));
+    if (!cf || !c_sha) { card_end("The card cannot be read.", false); return; }
+    mbedtls_sha256_init(c_sha); mbedtls_sha256_starts_ret(c_sha, 0);
+    c_checked = 0; prog = 0; cs = CS_CHECK;
+    char t[64]; snprintf(t, sizeof(t), "Checking %s", cr.name); set_text(t);
+    return;
+  }
+  MSSd::lock(); int n = cf.read(cbuf, CARD_CHUNK); MSSd::unlock();
+  if (n > 0) { mbedtls_sha256_update_ret(c_sha, cbuf, n); c_checked += n; prog = (int)((uint64_t)c_checked * 100 / cr.size); if (c_checked < cr.size) return; }
+  uint8_t d[32]; char hx[65]; mbedtls_sha256_finish_ret(c_sha, d);
+  for (int k = 0; k < 32; k++) sprintf(hx + k * 2, "%02x", d[k]);
+  set_text("");
+  if (c_checked != cr.size || strcasecmp(hx, cr.sha) != 0) { card_end("The download is damaged. Try again.", true); return; }
+  char p[72], q[72]; card_path(p, sizeof(p), cr.file, ".part"); card_path(q, sizeof(q), cr.file);
+  MSSd::lock();
+  cf.close(); if (MSSd::fs()->exists(q)) MSSd::fs()->remove(q);
+  bool ok = MSSd::fs()->rename(p, q);
+  if (ok) drop_old();
+  MSSd::unlock();
+  c_changed = true;
+  char t[72]; snprintf(t, sizeof(t), ok ? "%s is on the card." : "The card cannot be written.", cr.name);
+  card_end(t, false);
+}
+#endif
 
 void consoleStatus() {
   Serial.printf("MAPDL state=%d list=%d regions=%d progress=%d text=\"%s\" result=\"%s\" region=%s\n", (int)st, (int)list_ok,

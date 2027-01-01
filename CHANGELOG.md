@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.0: a new T-Deck (not released)
+LilyGo T-Deck and T-Deck Plus only; needs one USB install (bigger app slots, nothing is erased).
+- Pocket lock: dark screen, touch and ball do nothing, opens with keys. Alt + letter shortcuts, all changeable.
+- Chats: add or message anyone you see in a channel, block, pin, delete with Undo. Contacts: nickname, note, color, path, permissions, and a
+  Heard list of everyone whose advert came in.
+- Map: buttons that fade, layers, map packs from MeshSonar over Wi-Fi, more of them on a card. Drive and Analyze are tabs of their own.
+- Tools: link test, waypoints, files, backup, voice notes, screenshots. Settings in eight groups with search; Look changes every page.
+- Themes Light and Red night.
+
 ## 2.4.31: the T-Deck starts in 5 seconds, and its install page works in Chrome on a Mac
 - Start: 36 s down to 5 s, timed on a real T-Deck Plus. SPIFFS reads through the whole storage to say that a file is not there, and the
   start asked for dozens of such files. `src/board/MSFsNames.*` reads the names once and answers from that list. `prof` shows the counts.

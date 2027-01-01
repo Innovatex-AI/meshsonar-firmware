@@ -14,8 +14,33 @@ Heltecs; `src/board/MSTouch.cpp` stays the V4's and R8's alone).
 | #% next to Send | signs the keyboard lacks: % & < = > [ ] { } ^ ~ \| \\ ` |
 | Touch | everything, as on the other radios |
 
-Settings > Screen > **Invert colors** (some panels come reversed). Settings > Advanced > **Reverse trackball**. Settings > Device > **Hardware check**
-shows what the radio found and counts keys, ball steps and packets.
+| Alt + letter | a shortcut; hold Alt for the list, change them in Settings > Lock and keys > Shortcuts |
+| Alt alone, on a map | brings the tabs back, or puts them away |
+| Backspace, nothing typed | back |
+
+Alt needs keyboard firmware from June 2025 or later. An older keyboard reports only Alt + C, which locks; Settings > Lock and keys > Check the
+keyboard again, and the Keyboard line in the hardware check, say which one it is.
+
+**Pocket lock:** Alt + L, the lock in the status bar, or by itself after the screen went off. Dark screen; touch and ball do nothing. It opens
+with any key twice, Alt + L or a held Space (Settings > Lock and keys).
+
+**Settings** has eight groups; typing on the page looks for a setting. Settings > Device > **Hardware check** shows what the radio found.
+
+## The T-Deck's own screens (`MS_TDECK_UI`, 2.5.0)
+Everything in this section is compiled for the T-Deck only. The other radios keep their screens.
+- `src/ui/MSKit.*`: the one set of parts (rows, chips, buttons, sheets, bubbles) and the `Look` choices. A page takes its colors, heights and
+  radii from there and never its own, so Settings > Look changes every page at once.
+- Tabs: Chats, Contacts, Map, Drive, Analyze, Tools, Settings (`build_rail` in `MSUI.cpp`). Map pages are 320 px wide and the tabs slide over them.
+- Contacts and people: `MSUINodes.cpp`, `MSUIPeople.*`, `MSPeople.*`. A nickname, note, color or block is a record on the radio, separate from
+  MeshCore's contact, because an advert overwrites a contact's name. Other apps see MeshCore's own contacts, unchanged.
+- Drive (`MSUIDrive.cpp`), change of region (`MSUIRegion.cpp`), map packs (`MSMapLib.*`, `MSUIPacks.cpp`), Analyze (`MSUIAnalyze.cpp`, `MSHeard.*`),
+  link test, waypoints, files, backup and voice notes (`MSUITools2.cpp`, `MSMic.*`).
+- Large scratch arrays go to PSRAM with `MS_BIG` (`src/board/MSBig.h`): internal memory is what Bluetooth and Wi-Fi need.
+
+## Storage
+`partitions_tdeck_16MB.csv`: two 3.1 MB app slots and 4.75 MB for the built-in map. Identity, contacts, settings and messages keep their places.
+**2.4.31 and older have smaller app slots, so 2.5.0 cannot arrive over the air: it takes one USB install, without erasing** (bootloader,
+partitions, boot_app0 and app). The map has to be loaded again. 121 of the 211 map packs fit without a card.
 
 ## How it works
 - Screen, memory card and LoRa share one SPI bus (`MS_ONE_SPI_BUS`): one host, one lock, drawing in small pieces.

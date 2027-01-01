@@ -15,10 +15,12 @@ static const char CHANNEL_NAME[] = "#meshsonar-stats";
 static const uint8_t VERSION = 1;
 enum Kind : uint8_t { KIND_REPORT = 0, KIND_ALERT = 1 };
 
-static const int MAX_DATA = 165;            // MeshCore's MAX_GROUP_DATA_LENGTH
+// MeshCore would carry 165, but a companion radio hands on only packets up to 173 bytes (MAX_FRAME_SIZE 176 less 3), so an observer built on
+// one never uploads a longer one. 157 makes a full packet 165 bytes and leaves 8 for the path.
+static const int MAX_DATA = 157;
 static const int HEADER_LEN = 12;
 static const int SIG_LEN = 64;
-static const int MAX_BODY = MAX_DATA - HEADER_LEN - SIG_LEN;  // 89 bytes of sections per part
+static const int MAX_BODY = MAX_DATA - HEADER_LEN - SIG_LEN;  // 81 bytes of sections per part
 static const int MAX_PARTS = 3;
 
 enum Section : uint8_t {

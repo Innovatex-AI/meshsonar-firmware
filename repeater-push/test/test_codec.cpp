@@ -61,8 +61,12 @@ int main() {
   // a section too big for what is left is refused whole
   Part p;
   uint8_t big[100] = {};
-  assert(!p.add(SEC_REGIONS, big, 88));
-  assert(p.add(SEC_REGIONS, big, 87) && p.room() == 0);
+  assert(!p.add(SEC_REGIONS, big, MAX_BODY - 1));
+  assert(p.add(SEC_REGIONS, big, MAX_BODY - 2) && p.room() == 0);
+
+  // a full packet on the air: header, path length, channel hash, MAC, then type, length and data in 16-byte blocks
+  int air = 2 + 1 + 2 + (3 + MAX_DATA + 15) / 16 * 16;
+  assert(air + 8 <= 173);   // what a companion radio hands on, with 8 bytes of path
 
   Report alert;
   assert(alert.addAlert(ALERT_BATTERY_LOW, 3420));

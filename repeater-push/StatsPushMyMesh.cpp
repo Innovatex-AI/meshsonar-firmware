@@ -137,7 +137,7 @@ bool MyMesh::spWifi(int8_t& rssi, bool& connected) {
 #if defined(WITH_MQTT_BRIDGE) && defined(ESP32)
   if (WiFi.status() != WL_CONNECTED) return false;
   rssi = clamp8(WiFi.RSSI());
-  connected = bridge && bridge->isAnySlotConnected();
+  connected = bridge && bridge->connectedSlotCount() > 0;
   return true;
 #else
   return false;

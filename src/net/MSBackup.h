@@ -19,5 +19,13 @@ class WebServer;
 namespace MSBackup {
   void registerRoutes(WebServer& server);   // MSWeb::begin()
   void serviceUI();                         // UI loop: runs the web task's backup / restore step
+#ifdef MS_TDECK_UI
+  // the same file made for, and read back from, the memory card (MSUITools2.cpp). One step per pass of the UI loop:
+  // 0 = more to do, 1 = done, -1 = failed.
+  bool cardSaveBegin();
+  int  cardSaveStep(char** file, size_t* len, int* channels, int* contacts);   // on 1 the file is the caller's (heap_caps_free)
+  bool cardRestoreBegin(char* file, size_t len);                                // takes the file; false = not a backup (the caller keeps it)
+  int  cardRestoreStep(int* settings, int* channels, int* contacts);            // on 1 the radio restarts by itself when settings changed
+#endif
   void console(const char* arg);            // "backup": what a backup holds now; "backup settings": print that part
 }

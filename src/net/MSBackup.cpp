@@ -258,6 +258,59 @@ static bool run(uint8_t kind, uint32_t timeout_ms) {
   }
 }
 
+#ifdef MS_TDECK_UI
+static bool ensure_items();
+static char* cf = nullptr; static size_t cf_n = 0, cf_cap = 0; static int cf_at = 0, cf_cur = 0, cf_tot = 0, cf_ch = 0, cf_ct = 0, cf_set = 0; static const char* cf_x = nullptr;
+static bool cf_add(const char* t, size_t n) {
+  if (cf_n + n + 1 > cf_cap) { size_t c = cf_cap + n + 65536; char* q = (char*) heap_caps_realloc(cf, c, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!q) return false; cf = q; cf_cap = c; }
+  memcpy(cf + cf_n, t, n); cf_n += n; cf[cf_n] = 0; return true;
+}
+static int cf_fail() { free(cf); cf = nullptr; cf_at = 0; return -1; }
+bool cardSaveBegin() {
+  if (cf || job.state != S_IDLE || !ensure_items()) return false;
+  cf_cap = 65536; cf = (char*)ps_alloc(cf_cap); if (!cf) return false;
+  cf_n = 0; cf_at = 0; cf_cur = cf_tot = cf_ch = cf_ct = 0; return true;
+}
+int cardSaveStep(char** file, size_t* len, int* channels, int* contacts) {
+  if (!cf || job.state != S_IDLE) return cf ? 0 : -1;    // the web page is making a backup: wait
+  static char* piece = nullptr; if (!piece) piece = (char*)ps_alloc(6144); if (!piece) return cf_fail();
+  job.o.init(piece, 6144); job.ok = 0;
+  if (cf_at == 0) { if (!step_head() || !cf_add(piece, job.o.n) || !cf_add(",\"channels\":[", 13)) return cf_fail(); cf_at = 1; return 0; }
+  job.cursor = cf_cur; job.n_items = cf_tot; job.next = -1;
+  if (cf_at == 1) step_channels(); else step_contacts();
+  if (!cf_add(piece, job.o.n)) return cf_fail();
+  cf_tot += job.ok; cf_cur = job.next;
+  if (job.next >= 0 && job.ok) return 0;
+  if (cf_at == 1) { cf_ch = cf_tot; cf_tot = cf_cur = 0; cf_at = 2; return cf_add("],\"contacts\":[", 14) ? 0 : cf_fail(); }
+  cf_ct = cf_tot; if (!cf_add("]}", 2)) return cf_fail();
+  *file = cf; *len = cf_n; *channels = cf_ch; *contacts = cf_ct; cf = nullptr; return 1;
+}
+bool cardRestoreBegin(char* file, size_t len) {
+  char f[24] = ""; if (cf || job.state != S_IDLE || !ensure_items() || !MSJson::getStr(file, file + len, "format", f, sizeof(f)) || strcmp(f, FORMAT)) return false;
+  cf = file; cf_n = len; cf_at = 0; cf_ch = cf_ct = cf_set = 0; cf_x = nullptr; return true;
+}
+int cardRestoreStep(int* settings, int* channels, int* contacts) {
+  if (!cf) return -1; const char* e = cf + cf_n; *settings = cf_set; *channels = cf_ch; *contacts = cf_ct;
+  if (cf_at == 0) { const char* q = MSJson::get(cf, e, "settings"); NvsStore st; int sk = 0; if (q) cf_set = readSettings(q, e, (1u << G_COUNT) - 1, st, &sk); cf_at = 1; return 0; }
+  if (cf_at == 1 || cf_at == 3) { const char* q = MSJson::get(cf, e, cf_at == 1 ? "channels" : "contacts"); cf_x = q ? MSJson::first(q, e) : nullptr; cf_at++; return 0; }
+  for (int k = 0; k < 4 && cf_x && MSCmd::queueFree() > 1; k++) {     // a few each pass, as the queue to MeshCore has room
+    if (cf_at == 2) { Channel& c = *(Channel*)items; if (readChannel(cf_x, e, c) && c.idx < MAX_GROUP_CHANNELS) { MSCmd::setChannel(c.idx, c.name, c.key); cf_ch++; } }
+    else {
+      Contact& q = *(Contact*)items; if (readContact(cf_x, e, q)) {
+        ContactInfo ci; memset(&ci, 0, sizeof(ci)); memcpy(ci.id.pub_key, q.pub, 32); strlcpy(ci.name, q.name, sizeof(ci.name));
+        ci.type = q.type; ci.flags = q.flags; ci.out_path_len = q.path_len; memcpy(ci.out_path, q.path, sizeof(ci.out_path)); ci.gps_lat = q.lat; ci.gps_lon = q.lon; ci.last_advert_timestamp = q.advert_ts; ci.lastmod = q.lastmod;
+        if (!MSCmd::putContact(ci)) return 0; cf_ct++;
+      }
+    }
+    cf_x = MSJson::next(cf_x, e);
+  }
+  if (cf_x) return 0;
+  if (cf_at == 2) { cf_at = 3; return 0; }
+  free(cf); cf = nullptr; *channels = cf_ch; *contacts = cf_ct; if (cf_set) restart_at = millis() + 10000;    // contacts are saved 5 s after the last one
+  return 1;
+}
+#endif
+
 // ------------------------------------------------------------------ web routes (web task)
 static uint8_t bad_codes = 0; static uint32_t locked_until = 0;
 static void send_text(int status, const char* t) { srv->sendHeader("Cache-Control", "no-store"); srv->send(status, "text/plain; charset=utf-8", t); }

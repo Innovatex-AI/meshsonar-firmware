@@ -17,8 +17,40 @@
 #include "MSBand.h"
 #include "MSUnits.h"
 #include <Preferences.h>
+#ifdef MS_TDECK_UI
+#include "MSKit.h"
+#include "MSUIAnalyze.h"
+#include "MSUIHwCheck.h"
+#include "MSRfTools.h"
+#include "MSSd.h"
+#endif
 
 namespace MSUI {
+
+#ifdef MS_TDECK_UI
+// the T-Deck's page parts (MSKit.h) for the pages made here: one bar of 30 px with the live line at its right, buttons of one shape
+#undef KEYSZ
+#define KEYSZ(touch, keys) (keys)
+static const int HDR = 30;
+static lv_obj_t* tool_header(lv_obj_t* page, const char* title, lv_event_cb_t, void*, lv_obj_t** title_out, lv_obj_t** sub_out) {
+  lv_obj_t* t; lv_obj_t* h = kit_bar(page, SW, title, true, &t); if (title_out) *title_out = t;
+  if (sub_out) {
+    int tw = lv_text_get_width(title, strlen(title), &ms_font_15b, 0) + 6;
+    lv_obj_t* s = *sub_out = label(h, &ms_font_11, C_MUTED, ""); lv_obj_set_size(s, SW - 44 - tw - 8, lv_font_get_line_height(&ms_font_11));
+    lv_label_set_long_mode(s, LV_LABEL_LONG_DOT); lv_obj_set_style_text_align(s, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(s, LV_ALIGN_RIGHT_MID, -8, 1);
+  }
+  return h;
+}
+static lv_obj_t* tool_button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const char* txt, lv_event_cb_t cb, void* ud) {
+  lv_obj_t* b = button(parent, w, h, bg, fg, txt, cb, ud); lv_obj_set_style_radius(b, KIT_R, 0);
+  if (bg != C_ACCENT) { lv_obj_set_style_border_width(b, BORDER_W, 0); lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0); }
+  return b;
+}
+#define header tool_header
+#define button tool_button
+#else
+static const int HDR = 34;
+#endif
 
 static const char* PTYPE[16] = { "Request", "Response", "Text", "ACK", "Advert", "Channel", "Chan data", "Anon req",
                                  "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw" };
@@ -55,6 +87,13 @@ static void adv_pick(lv_event_t* e) {
 }
 static void adv_open() {
   adv_close();
+#ifdef MS_TDECK_UI
+  static const KAct A[2] = { { 1, MSI_ADVERT, "Zero hop", K_MAIN }, { 2, MSI_FLOOD, "Flood", K_NORMAL } };
+  kit_sheet("Send an advert", "Zero hop: direct range. Flood: the whole mesh.", A, 2, [](int k) {
+    MSCmd::advert(k == 2); toast("Advert", k == 2 ? "Sent across the mesh" : "Sent to radios in direct range", -1);
+  });
+  return;
+#endif
   adv_pop = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(adv_pop, lv_color_black(), 0); lv_obj_set_style_bg_opa(adv_pop, LV_OPA_50, 0);
   lv_obj_add_flag(adv_pop, LV_OBJ_FLAG_CLICKABLE);
@@ -71,6 +110,9 @@ static void adv_open() {
 
 static void show_stats() {   // Radio stats: ask the radio, open Tools and bring the stats card into view
   MSCmd::stats(1); MSCmd::stats(2); MSCmd::stats(0);
+#ifdef MS_TDECK_UI
+  analyze_open(AV_RADIO); return;   // the figures are on Analyze, with their history
+#endif
   if (cur_page != P_TOOLS) showPage(P_TOOLS);
   if (tl_body && tl_stats) { lv_obj_update_layout(tl_body); lv_obj_scroll_to_view(tl_stats, LV_ANIM_ON); }
 }
@@ -160,6 +202,84 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
   }
 }
 
+#ifdef MS_TDECK_UI
+// ------------------------------------------------------------------ Tools tab: every tool in two columns, in four groups
+enum TlId : uint8_t { TT_DISCOVER, TT_ADVERT, TT_PING, TT_TRACE, TT_LINK, TT_HEAR, TT_SCAN, TT_RADIO, TT_NOISE, TT_LOG, TT_STATS, TT_BUDGET, TT_GPS, TT_WAY, TT_SENSORS, TT_CMD, TT_FILES, TT_BACKUP, TT_VOICE, TT_HW, TT_SOS, TT_COUNT };
+struct Tool { uint8_t id; const char* icon; const char* name; };
+static const Tool G_AIR[] = { { TT_DISCOVER, MSI_DISCOVER, "Discover" }, { TT_ADVERT, MSI_ADVERT, "Advert" }, { TT_PING, MSI_SEND, "Ping" }, { TT_TRACE, MSI_TRACE, "Trace" }, { TT_LINK, MSI_ACTIVITY, "Link test" }, { TT_HEAR, MSI_BELL, "Hear me" }, { TT_SCAN, MSI_FLOOD, "Channel scan" } };
+static const Tool G_RADIO[] = { { TT_RADIO, MSI_RADIO, "Radio" }, { TT_NOISE, MSI_CHART, "Noise floor" }, { TT_LOG, MSI_PACKETS, "Packet log" }, { TT_STATS, MSI_STATS, "Radio stats" }, { TT_BUDGET, MSI_ANTENNA, "Link budget" } };
+static const Tool G_PLACE[] = { { TT_GPS, MSI_SAT, "GPS" }, { TT_WAY, MSI_GPS, "Waypoints" }, { TT_SENSORS, MSI_SENSORS, "Sensors" } };
+static const Tool G_DEV[] = { { TT_CMD, MSI_CPU, "Commands" }, { TT_FILES, LV_SYMBOL_DIRECTORY, "Files" }, { TT_BACKUP, MSI_UPDATES, "Backup" }, { TT_VOICE, LV_SYMBOL_AUDIO, "Voice notes" }, { TT_HW, MSI_CHECKS, "Hardware" }, { TT_SOS, MSI_ALERT, "SOS" } };
+static lv_obj_t* tt_st[TT_COUNT];
+static uint8_t tt_for = 0; static uint8_t (*tt_keys)[32] = nullptr;
+// a tool that needs a node: the repeaters first heard last, then open the tool with the chosen one
+static void tt_pick(uint8_t tool) {
+  struct R { ContactInfo c; }; static const int MX = 40; static char (*nm)[40] = nullptr; static const char* rows[MX];
+  if (!tt_keys) { tt_keys = (uint8_t (*)[32]) heap_caps_malloc(MX * 32, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); nm = (char (*)[40]) heap_caps_malloc(MX * 40, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+  if (!tt_keys || !nm) return;
+  tt_for = tool; static uint32_t at[MX]; int n = 0;
+  ContactsIterator it = the_mesh.startContactsIterator(); ContactInfo c;
+  while (it.hasNext(&the_mesh, c)) {
+    if (c.type != ADV_TYPE_REPEATER && !(c.type == ADV_TYPE_ROOM && tool != TT_LINK)) continue;
+    int i = n < MX ? n++ : MX; while (i > 0 && at[i - 1] < c.lastmod) { if (i < MX) { at[i] = at[i - 1]; memcpy(tt_keys[i], tt_keys[i - 1], 32); memcpy(nm[i], nm[i - 1], 40); } i--; }
+    if (i < MX) { at[i] = c.lastmod; memcpy(tt_keys[i], c.id.pub_key, 32); char a[12]; fmt_age(a, sizeof(a), c.lastmod); char s[28]; utf8_copy(s, c.name, sizeof(s)); snprintf(nm[i], 40, "%s · %s", s, a); }
+  }
+  for (int i = 0; i < n; i++) rows[i] = nm[i];
+  if (!n) { toast("Tools", "No repeaters in your contacts yet. Use Discover first.", -1); return; }
+  pickList(tool == TT_PING ? "Ping which repeater?" : tool == TT_TRACE ? "Trace to which repeater?" : "Command line of which repeater?", rows, n, -1, [](int i) {
+    if (i < 0) return; const uint8_t* k = tt_keys[i];
+    if (tt_for == TT_PING) { open_cmdline(k); ping_repeater(k); } else if (tt_for == TT_TRACE) trace_contact(k); else open_cmdline(k);
+  });
+}
+static void adv_open();
+static void tt_cb(lv_event_t* e) {
+  uint8_t id = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+  switch (id) {
+    case TT_DISCOVER: launch_go(L_DISCOVER); break;  case TT_ADVERT: adv_open(); break;
+    case TT_PING: case TT_TRACE: case TT_CMD: tt_pick(id); break;
+    case TT_LINK: tool2_open(T2_LINK); break;        case TT_HEAR: rftools_open(2); break;
+    case TT_SCAN: rftools_open(1); break;            case TT_RADIO: showPage(P_RADIO); break;
+    case TT_NOISE: rftools_open(0); break;           case TT_LOG: showPage(P_RFMON); break;
+    case TT_STATS: launch_go(L_STATS); break;        case TT_BUDGET: rftools_open(3); break;
+    case TT_GPS: showPage(P_GPS); break;             case TT_WAY: tool2_open(T2_WAY); break;
+    case TT_SENSORS: showPage(P_SENSORS); break;     case TT_FILES: tool2_open(T2_FILES); break;
+    case TT_BACKUP: tool2_open(T2_BACKUP); break;    case TT_VOICE: tool2_open(T2_VOICE); break;
+    case TT_HW: hwcheck_open(); break;               case TT_SOS: sos_go(); break;
+  }
+}
+static void tt_group(const char* name, const Tool* t, int n) {
+  kit_caption(tl_body, name);
+  lv_obj_t* g = box(tl_body, SW, LV_SIZE_CONTENT, NONE); lv_obj_set_style_pad_hor(g, 6, 0); flex(g, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START); lv_obj_set_style_pad_row(g, 5, 0);
+  int w = (SW - 12 - 5) / 2, h = kit_row_h() + 4, l13 = lv_font_get_line_height(&ms_font_13), l11 = lv_font_get_line_height(&ms_font_11); bool two = h >= l13 + l11;
+  for (int i = 0; i < n; i++) {
+    lv_obj_t* b = box(g, w, h, C_SURF, KIT_R); pressable(b); lv_obj_set_style_border_width(b, BORDER_W, 0); lv_obj_set_style_border_color(b, C(C_SURF_HI), 0);
+    lv_obj_add_event_cb(b, tt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t[i].id);
+    const char* ic = t[i].icon; lv_obj_t* k = label(b, (uint8_t)ic[0] == 0xEF && (uint8_t)ic[1] >= 0x80 && ic != MSI_DISCOVER && ic != MSI_ANTENNA && ic != MSI_FLOOD && ic != MSI_TOWER ? &ms_font_15b : &ms_icons_14, t[i].id == TT_SOS ? C_DANGER : C_ACCENT, ic);
+    lv_obj_align(k, LV_ALIGN_LEFT_MID, 7, 0);
+    lv_obj_t* m = label(b, &ms_font_13, C_TEXT, t[i].name); lv_obj_set_size(m, w - 30, l13); lv_label_set_long_mode(m, LV_LABEL_LONG_DOT);
+    lv_obj_t* s = tt_st[t[i].id] = label(b, &ms_font_11, C_MUTED, ""); lv_obj_set_size(s, w - 30, l11); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+    if (two) { int y = (h - l13 - l11) / 2 - BORDER_W; lv_obj_set_pos(m, 27, y); lv_obj_set_pos(s, 27, y + l13); } else { lv_obj_align(m, LV_ALIGN_LEFT_MID, 27, 0); lv_obj_add_flag(s, LV_OBJ_FLAG_HIDDEN); }
+  }
+}
+void build_tools() {
+  lv_obj_t* p = pages[P_TOOLS] = make_page(false);
+  kit_bar(p, SW, "Tools", false);
+  tl_body = scroll_list(p, SW, CH() - 30); lv_obj_set_pos(tl_body, 0, 30); lv_obj_set_style_pad_row(tl_body, 3, 0); lv_obj_set_style_pad_bottom(tl_body, 6, 0);
+  tt_group("On the air", G_AIR, 7); tt_group("Radio", G_RADIO, 5); tt_group("Places", G_PLACE, 3); tt_group("Device", G_DEV, 6);
+  static const struct { uint8_t id; const char* t; } FIX[] = { { TT_ADVERT, "Zero hop, flood" }, { TT_PING, "Is it there?" }, { TT_TRACE, "Signal per hop" }, { TT_LINK, "Success, SNR" }, { TT_HEAR, "Who hears you" }, { TT_SCAN, "Quiet channels" }, { TT_STATS, "Noise, battery" }, { TT_BUDGET, "Expected range" }, { TT_CMD, "Of a repeater" }, { TT_HW, "Check parts" } };
+  for (auto& f : FIX) lv_label_set_text(tt_st[f.id], f.t);
+}
+void refresh_tools() {
+  if (!tl_body) return;
+  char s[40]; bool hot; auto set = [&](int id, const char* t, bool h) { lbl_set(tt_st[id], t); lbl_color(tt_st[id], h ? C_GOOD : C_MUTED); };
+  launch_status(L_DISCOVER, s, sizeof(s), &hot); set(TT_DISCOVER, s, hot); launch_status(L_RFMON, s, sizeof(s), &hot); set(TT_LOG, s, hot);
+  launch_status(L_RADIO, s, sizeof(s), &hot); set(TT_RADIO, s, hot); launch_status(L_GPS, s, sizeof(s), &hot); set(TT_GPS, s, hot); launch_status(L_SENSORS, s, sizeof(s), &hot); set(TT_SENSORS, s, hot);
+  int nf = MSRfTools::noiseNow(); if (nf) snprintf(s, sizeof(s), "%d dBm", nf); else strcpy(s, "Measuring"); set(TT_NOISE, s, false);
+  int n = waypoint_count(); snprintf(s, sizeof(s), n ? "%d saved" : "Save a place", n); set(TT_WAY, s, false);
+  bool card = MSSd::mounted(); set(TT_FILES, card ? "On the card" : "Needs a card", false); set(TT_BACKUP, card ? "Save and restore" : "Needs a card", false); set(TT_VOICE, card ? "Record and play" : "Needs a card", false);
+  set(TT_SOS, "To a channel", false);
+}
+#else
 // ------------------------------------------------------------------ Tools tab: every tool as a tile (or a row), radio stats below
 static bool tl_list = false;
 static lv_obj_t* tl_mode_lbl = nullptr;
@@ -251,6 +371,8 @@ void refresh_tools() {
   } else { lbl_set(ts_v[TS_RECV], "Asking..."); lbl_set(ts_v[TS_ERR], "Asking..."); lbl_set(ts_v[TS_SENT], "Asking..."); }
 }
 
+#endif
+
 // ------------------------------------------------------------------ Packets (RF monitor)
 // Header with the pause button; a row of filter chips with how many of each type were heard (All, Advert,
 // Text = direct and channel text, ACK, Path, Trace, Other), counted by a raw-packet listener; then the newest packets
@@ -286,7 +408,11 @@ static MSUplink::RfPkt* rf_buf = nullptr;   // PSRAM (48 x 52 bytes is too much 
 // check out with that key, so nothing is guessed); direct messages stay encrypted (only their two ends can read them).
 static MSUplink::RfPkt pa_pkt;
 static lv_obj_t* pa_sheet = nullptr;
+#ifdef MS_TDECK_UI
+static void pa_close() { kit_sheet_close(); }
+#else
 static void pa_close() { if (pa_sheet) { lv_obj_delete(pa_sheet); pa_sheet = nullptr; } }
+#endif
 // sender or receiver of a direct message by its 1-byte hash: any contact, a person as well as a repeater
 static void pa_end(const uint8_t* h, int sz, char* out, size_t n) {
   char hex[8]; int k = 0; for (int i = 0; i < sz && i < 3; i++) k += snprintf(hex + k, sizeof(hex) - k, "%02X", h[i]);
@@ -313,6 +439,10 @@ static void pa_show() {
   int len = p.len < (int)sizeof(p.raw) ? p.len : (int)sizeof(p.raw);
   mesh::Packet pk;
   bool ok = len >= 2 && pk.readFrom(p.raw, (uint8_t)len);
+  int type = (p.raw[0] >> 2) & 15, route = p.raw[0] & 3;
+#ifdef MS_TDECK_UI
+  lv_obj_t* c = kit_sheet_open(PA_TYPE[type], nullptr, 190); lv_obj_set_style_pad_row(c, 6, 0);
+#else
   pa_sheet = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(pa_sheet, lv_color_black(), 0); lv_obj_set_style_bg_opa(pa_sheet, LV_OPA_60, 0);
   lv_obj_add_flag(pa_sheet, LV_OBJ_FLAG_CLICKABLE);
@@ -320,7 +450,6 @@ static void pa_show() {
   lv_obj_center(pnl); lv_obj_set_style_pad_all(pnl, 8, 0);
   flex(pnl, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_t* hd = box(pnl, LV_PCT(100), 30, NONE);
-  int type = (p.raw[0] >> 2) & 15, route = p.raw[0] & 3;
   lv_obj_t* tl = label(hd, &ms_font_13, C_ACCENT, PA_TYPE[type]); lv_obj_align(tl, LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_t* cb = button(hd, KEYSZ(40, 32), KEYSZ(30, 24), C_SURF_HST, C_TEXT, LV_SYMBOL_CLOSE, [](lv_event_t*) { pa_close(); }, nullptr);
   lv_obj_align(cb, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -328,6 +457,7 @@ static void pa_show() {
   lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_scroll_dir(c, LV_DIR_VER);
   flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+#endif
   static char v[1400];
   time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), (clock_24 ? "%a %b %d, %H:%M:%S" : lt.tm_hour % 12 && lt.tm_hour % 12 < 10 ? "%a %b %d,%l:%M:%S %p" : "%a %b %d, %I:%M:%S %p"), &lt);
   pa_row(c, "Heard", p.ts > 1700000000UL ? v : "Time not set");
@@ -415,15 +545,25 @@ void build_rfmon() {
   static bool listening = false;
   if (!listening) listening = MSUplink::addRawListener(rf_raw);
   lv_obj_t* p = pages[P_RFMON] = make_page(true);
-  lv_obj_t* h = header(p, "Rx log", rf_back, nullptr, nullptr, &rf_sub);   // the app's name for it (2.1.0)
+  lv_obj_t* h = header(p,
+#ifdef MS_TDECK_UI
+    "Packet log",
+#else
+    "Rx log",
+#endif
+    rf_back, nullptr, nullptr, &rf_sub);   // the app's name for it (2.1.0)
+#ifdef MS_TDECK_UI
+  lv_obj_set_width(rf_sub, lv_obj_get_style_width(rf_sub, 0) - 36); lv_obj_align(rf_sub, LV_ALIGN_RIGHT_MID, -44, 1);
+#else
   lv_obj_set_width(rf_sub, SW - 100); lv_label_set_long_mode(rf_sub, LV_LABEL_LONG_DOT);
+#endif
   lv_obj_t* b = button(h, KEYSZ(40, 32), KEYSZ(28, 24), C_SURF_HI, C_TEXT, rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE, rf_pause, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   int l11 = lv_font_get_line_height(&ms_font_11), l13 = lv_font_get_line_height(&ms_font_13);
   // filter chips, scrolling sideways when they do not fit
   int chh = l11 + KEYSZ(14, 7), bar = chh + KEYSZ(8, 6);
   lv_obj_t* chips = box(p, SW, bar, C_BG);
-  lv_obj_set_pos(chips, 0, 34);
+  lv_obj_set_pos(chips, 0, HDR);
   lv_obj_set_style_pad_hor(chips, 6, 0);
   flex(chips, LV_FLEX_FLOW_ROW, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_add_flag(chips, LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(chips, LV_DIR_HOR);
@@ -434,8 +574,8 @@ void build_rfmon() {
     lv_obj_set_style_pad_hor(rf_chip[g], 9, 0);
     lv_obj_set_style_text_font(lv_obj_get_child(rf_chip[g], 0), &ms_font_11, 0);
   }
-  rf_list = scroll_list(p, SW, FH() - 34 - bar);
-  lv_obj_set_pos(rf_list, 0, 34 + bar);
+  rf_list = scroll_list(p, SW, FH() - HDR - bar);
+  lv_obj_set_pos(rf_list, 0, HDR + bar);
   // rows: type (coloured) | route and hops | age;  SNR · RSSI · size · last hop
   int tw = 0;
   for (int i = 0; i < 16; i++) { int w = lv_text_get_width(PTYPE[i], strlen(PTYPE[i]), &ms_font_13, 0); if (w > tw) tw = w; }
@@ -746,8 +886,8 @@ static lv_obj_t *v_freq, *v_bw, *v_sf, *v_cr, *v_tx, *v_name;
 void build_radio() {
   lv_obj_t* p = pages[P_RADIO] = make_page(true);
   header(p, "Radio and node", rd_back, nullptr, nullptr, nullptr);
-  lv_obj_t* body = scroll_list(p, SW, FH() - 34);
-  lv_obj_set_pos(body, 0, 34);
+  lv_obj_t* body = scroll_list(p, SW, FH() - HDR);
+  lv_obj_set_pos(body, 0, HDR);
   lv_obj_set_style_pad_all(body, 6, 0);
   lv_obj_set_style_pad_row(body, 4, 0);
   lv_obj_t* nr = card(body, SW - 12, KEYSZ(40, 30));

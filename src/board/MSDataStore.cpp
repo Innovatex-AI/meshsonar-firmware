@@ -210,6 +210,7 @@ bool DataStore::saveMainIdentity(const mesh::LocalIdentity &identity) {
   return identity_store.save("_main", identity);
 }
 
+bool ms_no_prefs = false;   // this start found no MeshCore settings: a new radio (MSUISetup.cpp)
 void DataStore::loadPrefs(NodePrefs& prefs) {
   if (_fs->exists("/prefs.json")) {
     File file = openRead(_fs, "/prefs.json");
@@ -222,7 +223,7 @@ void DataStore::loadPrefs(NodePrefs& prefs) {
     if (savePrefs(prefs) ) {                // save to new format
       //_fs->remove("/new_prefs"); // remove old
     }
-  }
+  } else ms_no_prefs = true;
 }
 
 void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs) {

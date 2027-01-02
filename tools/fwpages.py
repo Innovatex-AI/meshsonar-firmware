@@ -73,7 +73,7 @@ PAGES = {
         "first": [ANTENNA] + FIRST,
         "keys": ["Roll the ball to move, click to open, hold for more. Or use your finger.", "In a chat just start typing.", "Hold <b>Alt</b> for the shortcuts: <b>M</b> map, <b>C</b> chats, <b>D</b> drive.", "<b>Alt + L</b> locks it for your pocket."],
         "pictures": [["chats.png", "Channels and direct messages"], ["map.png", "The map fills the screen"], ["person.png", "Message or add anyone in a channel"],
-                     ["drive.png", "Map coverage without a phone"], ["analyze.png", "What the radio heard"], ["shortcuts.png", "Alt and a letter jumps anywhere"]],
+                     ["drive.png", "Map coverage without a phone"], ["setup.png", "The first start asks four things"], ["shortcuts.png", "Alt and a letter jumps anywhere"]],
         "features": [MESSAGES, ["Maps and drives", "Offline streets, one map inside or all on a card. Drive to map which repeaters hear you, no phone needed."], ["Contacts", "Everyone heard, with nicknames, favorites and notes. Add people straight from a channel."],
                      REPEATERS, ["Analyze", "Charts of what the radio hears, and every packet with its path and signal."], ["Memory card", "Keeps maps, drives, messages, packets, backups and voice notes."], SHARE, UPDATE],
         "card_part": True,

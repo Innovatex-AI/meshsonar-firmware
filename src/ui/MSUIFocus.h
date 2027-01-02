@@ -13,6 +13,7 @@ static const lv_obj_flag_t KEY_SKIP = LV_OBJ_FLAG_USER_2;   // answers a finger,
 
 bool focus_key(uint8_t c);        // arrows, OK, menu key
 void focus_loop();
+void focus_show();                // the outline shows before the first key
 void focus_touch();               // a finger is used: the outline goes
 bool focus_on();
 bool focus_busy();                // the tap for the last OK is still on its way

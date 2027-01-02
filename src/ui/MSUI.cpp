@@ -842,6 +842,7 @@ static void tab_cb(lv_event_t* e) {
 void nav_back() {
   if (quick_is_open()) { quick_close(); return; }
   if (k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN)) { compose_close(); return; }
+  if (setup_open()) { setup_back(); return; }
   if (cur_page == P_SETTINGS && settings_in_category()) { settings_root(); return; }
   if (cur_page == P_MAP && paths_on()) { paths_close(); return; }
   if (hist_n > 0) { Page p = hist[--hist_n]; show_page(p, false); return; }
@@ -3056,6 +3057,7 @@ static void build_ui() {
   showPage(cur_page);
   settings_restore();
   update_status();
+  setup_build();
   if (lock_active()) lock_show();   // rotation rebuilt the screens: redraw the lock pad at the new size
 }
 
@@ -3217,8 +3219,8 @@ static void button_poll(uint32_t now) {
 }
 #endif
 
-#ifdef MS_KEY_NAV
 lv_obj_t* compose_object() { return k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN) ? k_overlay : nullptr; }
+#ifdef MS_KEY_NAV
 lv_obj_t* compose_text() { return compose_object() ? k_ta : nullptr; }
 lv_obj_t* nav_object() { return nav; }
 // The keys of a radio without touch. 1 or 0: done or not known; -1: the text field and the dialogs below take it.
@@ -3246,6 +3248,7 @@ static int nav_key(uint8_t c) {
       return ta && !quick_is_open() ? -1 : (sheet_back(true) || (nav_back(), true));
     case K_CLEAR: if (ta) lv_textarea_set_text(k_ta, ""); return 1;
     case K_HOME: case K_CHATS: case K_MAP: case K_PLACE: case K_QUICK: {
+      if (setup_open()) return 1;
       if (yn_ov || hd_ov) return 1;                                 // a question is answered first
       if (pk_ov) pick_close(-1);
       if (c == K_QUICK) { if (quick_is_open()) quick_close(); else quick_open(); return 1; }
@@ -3273,6 +3276,10 @@ bool keyInput(uint8_t c) {
   if (screen_off) { wake(); return true; }
 #ifdef MS_TDECK_UI
   if (c == 0x0C) c = K_ALTL;                                   // older keyboards report only Alt+C
+  if (setup_open() && !compose_text()) {                       // first start: no tabs, shortcuts or searches under it
+    if (c == K_RAIL || c == K_HINTS || (c >= K_ALT0 && c < K_ALT0 + 26 && c != K_ALTL) || (c > 0x20 && c < 0x7F)) return true;
+    if (c == K_DEL) c = K_BACK;
+  }
   if (c == K_RAIL) { if (map_page(cur_page)) { if (rail_shown()) rail_hide(); else rail_show(); } return true; }
   if (c == K_HINTS) { shortcuts_help(); return true; }
   if (c == K_HINTS_OFF) { kit_sheet_close(); return true; }
@@ -3365,8 +3372,9 @@ void loop() {
   if (!screen_off) MS_PROF("focus", focus_loop());
 #endif
 #ifdef MS_TDECK_UI
-  pl_loop(now); setup_first(); rail_loop(now); kit_undo_loop(now);
+  pl_loop(now); rail_loop(now); kit_undo_loop(now);
 #endif
+  setup_loop();
   MS_PROF("notify", notify_loop(now));
   MS_PROF("clock", clock_watch(now));
   if (rebuild_pending) {   // font size or theme changed: rebuild every screen (never from inside an LVGL event)

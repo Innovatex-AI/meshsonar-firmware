@@ -1,0 +1,111 @@
+<!-- WITH_STATS_PUSH panel: added to webui/index.html by apply.py. Talks to the node through the CLI endpoint. -->
+<div id="t-push" class="hide">
+  <div class="card">
+    <h2>Repeater stats <span class="chip err hide" id="sp-state">not available</span></h2>
+    <div class="note">This repeater sends its own signed stats over LoRa. Observers that hear it pass them to MeshSonar. Passwords, keys, Wi-Fi details, contacts and position are never sent.</div>
+    <label class="sw"><span><b>Send stats</b><i>Everything below, on a schedule</i></span><input type="checkbox" id="sp-on"></label>
+    <label class="sw"><span><b>Alerts</b><i>Restart, low battery, noise jump. 3 an hour at most</i></span><input type="checkbox" id="sp-alerts"></label>
+    <div class="row">
+      <div class="f"><label>Send every</label><select id="sp-int"><option value="15">15 minutes (test builds)</option><option value="60">1 hour (test builds)</option><option value="180">3 hours</option><option value="360">6 hours</option><option value="720">12 hours</option><option value="1440">24 hours</option></select></div>
+      <div class="f"><label>Neighbors and radio every</label><select id="sp-slow"><option value="1">1 hour</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option><option value="72">3 days</option></select></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>What is sent</h2>
+    <div id="sp-fields"></div>
+    <button type="button" class="btn sec sm" id="sp-all">All on</button> <button type="button" class="btn sec sm" id="sp-none">All off</button>
+  </div>
+  <div class="card">
+    <h2>How it travels</h2>
+    <div class="f"><select id="sp-route"><option value="zero">Direct to whoever hears it</option><option value="path">Through chosen repeaters</option><option value="flood">Flood (once a day at most)</option></select></div>
+    <div class="f hide" id="sp-hopsf"><label>Repeater IDs</label><input type="text" id="sp-hops" placeholder="a1b2,c3d4"><div class="hint">Up to 3, same length. Leave blank to keep the saved path.</div></div>
+    <button type="button" class="btn" id="sp-save">Save</button> <button type="button" class="btn sec" id="sp-now">Send now</button>
+    <div class="hint" id="sp-msg"></div>
+  </div>
+</div>
+<script>
+(function(){
+  var F=[["basic","Basics","Battery, temperature, uptime, noise, packet counts, firmware"],
+    ["link","Link quality","Signal, airtime, errors, flood and direct counts"],
+    ["neighbors","Neighbors","Repeaters it hears, with signal"],
+    ["radio","Radio settings","Frequency, bandwidth, spreading factor, power"],
+    ["regions","Regions","Regions it forwards"],
+    ["sensors","Sensors","Anything attached: temperature, humidity and so on"],
+    ["gps","GPS status","Whether it has a fix. Never the position"],
+    ["memory","Memory","Free memory and storage"],
+    ["wifi","Wi-Fi signal","Strength only, never the name"]];
+  var tabs=document.getElementById("tabs"),pane=document.getElementById("t-push"),was=null;
+  document.getElementById("v-app").appendChild(pane);
+  var btn=document.createElement("button");btn.dataset.t="push";btn.textContent="Push";
+  tabs.insertBefore(btn,tabs.querySelector('[data-t="cli"]'));
+  function el(id){return document.getElementById(id)}
+  el("sp-fields").innerHTML=F.map(function(f){return'<label class="sw"><span><b>'+f[1]+'</b><i>'+f[2]+'</i></span><input type="checkbox" data-sp="'+f[0]+'"></label>'}).join("");
+  function boxes(){return Array.prototype.slice.call(pane.querySelectorAll("[data-sp]"))}
+  function msg(m){el("sp-msg").textContent=m}
+  function lock(on){Array.prototype.forEach.call(pane.querySelectorAll("input,select,button"),function(x){x.disabled=on})}
+  // One command at a time, in order; resolves with every reply.
+  function run(cmds){
+    var id=mkReqId(),out=[],tries=0;
+    return post("/api/cli",{reqid:id,cmds:cmds}).then(function(){
+      return new Promise(function(ok,no){
+        (function poll(){
+          api("/api/cli/result?reqid="+encodeURIComponent(id)+"&from="+out.length,{timeout:5000}).then(function(r){
+            if(r.reqid===id)(r.results||[]).forEach(function(x){out.push(String(x.reply||"").replace(/^>\s?/,""))});
+            if(r.reqid===id&&r.state==="done")return ok(out);
+            if(++tries>40)return no(new Error("No answer from the node"));
+            setTimeout(poll,400);
+          }).catch(no);
+        })();
+      });
+    });
+  }
+  function pick(sel,v,label){
+    if(!sel.querySelector('option[value="'+v+'"]'))sel.add(new Option(v+label,v));
+    sel.value=String(v);
+  }
+  function show(reply){
+    var m=/^(on|off) (\d+)m slow (\d+)h alerts (on|off) path (zero|path|flood): ?(.*)$/.exec(reply||"");
+    el("sp-state").classList.toggle("hide",!!m);
+    if(!m){msg("This firmware does not have repeater stats.");return false}
+    el("sp-on").checked=m[1]==="on";pick(el("sp-int"),+m[2]," minutes");pick(el("sp-slow"),+m[3]," hours");
+    el("sp-alerts").checked=m[4]==="on";el("sp-route").value=m[5];was=m[5];el("sp-hops").value="";
+    var on=m[6].split(",");boxes().forEach(function(b){b.checked=on.indexOf(b.dataset.sp)>=0});
+    route();return true;
+  }
+  function route(){el("sp-hopsf").classList.toggle("hide",el("sp-route").value!=="path")}
+  function fail(e){lock(false);msg(e&&e.message==="auth"?"Sign in again.":(e&&e.message)||"Could not reach the node.")}
+  function load(){
+    lock(true);msg("Reading…");
+    run(["get push"]).then(function(r){lock(false);msg("");if(!show(r[0]))lock(true)}).catch(fail);
+  }
+  function save(){
+    var fields=boxes().filter(function(b){return b.checked}).map(function(b){return b.dataset.sp}),
+        rt=el("sp-route").value,hops=el("sp-hops").value.replace(/\s/g,""),cmds=[];
+    if(rt==="path"&&was!=="path"&&!hops){msg("Enter the repeater IDs first.");return}
+    if(fields.length)cmds.push("set push.fields "+fields.join(","));
+    var min=+el("sp-int").value;
+    cmds.push("set push.interval "+(min%60?min+"m":min/60),"set push.neighbors "+el("sp-slow").value,
+      "set push.alerts "+(el("sp-alerts").checked?"on":"off"));
+    if(rt!=="path")cmds.push("set push.path "+rt);else if(hops)cmds.push("set push.path "+hops);
+    cmds.push(el("sp-on").checked&&fields.length?"push on":"push off","get push");
+    lock(true);msg("Saving…");
+    run(cmds).then(function(r){
+      lock(false);var err=r.filter(function(x){return/^err/i.test(x)});
+      show(r[r.length-1]);msg(err.length?err.join(" · "):"Saved.");
+    }).catch(fail);
+  }
+  el("sp-route").addEventListener("change",route);
+  el("sp-all").addEventListener("click",function(){boxes().forEach(function(b){b.checked=true})});
+  el("sp-none").addEventListener("click",function(){boxes().forEach(function(b){b.checked=false})});
+  el("sp-save").addEventListener("click",save);
+  el("sp-now").addEventListener("click",function(){
+    lock(true);msg("Sending…");
+    run(["push now"]).then(function(r){lock(false);msg(r[0])}).catch(fail);
+  });
+  tabs.addEventListener("click",function(ev){
+    var b=ev.target.closest("button");if(!b)return;
+    pane.classList.toggle("hide",b!==btn);
+    if(b===btn)load();
+  });
+})();
+</script>

@@ -21,11 +21,11 @@ if (!/\/$|\.html$/.test(location.pathname)) location.replace(location.pathname +
 </head>
 <body>
 <nav class="top" aria-label="MeshSonar"><div>
-<a class="logo" href="/"><img src="/favicon.svg" alt="" width="28" height="28">MeshSonar</a>
+<a class="logo" href="/" aria-label="MeshSonar"><img src="/favicon.svg" alt="" width="28" height="28"><span class="w">MeshSonar</span></a>
 <a href="{{base}}"{{at_radios}}>Firmware</a>
 <a href="{{base}}repeater/"{{at_repeaters}}>Repeaters</a>
-<a href="/tools/repeater">Repeater admin</a>
-<a href="/guide">User guide</a>
+<a href="/tools/repeater"><span class="w">Repeater admin</span><span class="n">Admin</span></a>
+<a href="/guide"><span class="w">User guide</span><span class="n">Guide</span></a>
 </div></nav>
 <main>
 {{body}}

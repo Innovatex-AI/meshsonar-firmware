@@ -121,8 +121,8 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 </table>
 
 <p align="center">
-<img src="web/flasher/shots/chats.png" width="240" alt="Chats"> <img src="web/flasher/shots/map.png" width="240" alt="Offline map"> <img src="web/flasher/shots/tools.png" width="240" alt="Tools"><br>
-<img src="web/flasher/shots/packets.png" width="240" alt="Packets"> <img src="web/flasher/shots/nodes.png" width="240" alt="Nodes"> <img src="web/flasher/shots/paths.png" width="240" alt="Every path of a message">
+<img src="web/flasher/shots/heltec-v4-touch/chats.png" width="240" alt="Chats"> <img src="web/flasher/shots/heltec-v4-touch/map.png" width="240" alt="Offline map"> <img src="web/flasher/shots/heltec-v4-touch/drive.png" width="240" alt="Drive"><br>
+<img src="web/flasher/shots/heltec-v4-touch/paths.png" width="240" alt="Every path of a message"> <img src="web/flasher/shots/heltec-v4-touch/discover.png" width="240" alt="Discover"> <img src="web/flasher/shots/heltec-v4-touch/words.png" width="240" alt="Word suggestions">
 </p>
 
 ## How it is put together
@@ -174,7 +174,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 
 1. Bump `MS_FW_VERSION` in `platformio.ini`, update `CHANGELOG.md`, commit.
 2. `~/.venvs/inx/bin/python tools/release.py --channel stable --notes "..." --site <meshcore-insights checkout>/public/firmware`
-   (builds the V4; add `--boards v4,r8` once a build has run on an R8. Checks the image, writes feeds, manifests, the page, screenshots from `web/flasher/shots/`
+   (builds the V4; add `--boards v4,r8` once a build has run on an R8. Checks the image, writes feeds, manifests, the page, the pictures
    and the region map packs from `dist/maps`, built with `tools/regionpacks.py build --out dist/maps`, about 3 hours).
 3. Commit in meshcore-insights, PR, merge.
 4. Deploy the site: `meshsonar-infra/docs/deploy-runbook.md` (`scripts/deploy/release.sh`), then `scripts/release/smoke.sh`

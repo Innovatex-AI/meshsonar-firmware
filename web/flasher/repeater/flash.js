@@ -1,7 +1,7 @@
 // Installs repeater firmware from a board page. window.MS.builds holds each firmware of the board, with its files, offsets and sums
 // (builds.json, tools/repeaterpages.py). ESP32 over esptool-js, nRF52 over its serial bootloader (dfu/).
 const MS = window.MS, $ = (id) => document.getElementById(id), hexOf = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-const nrf = MS.platform === 'nrf52', ok = 'serial' in navigator, pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const nrf = MS.platform === 'nrf52', ok = 'serial' in navigator && !/Android|iPhone|iPad/.test(navigator.userAgent), pause = (ms) => new Promise((r) => setTimeout(r, ms));
 let port = null, transport = null, loader = null, busy = false, found = '', slow = false;
 const log = [], term = { clean() {}, write(t) { log.push(t); show(); }, writeLine(t) { log.push(t + '\n'); show(); } };
 function show() { $('log').textContent = log.slice(-400).join(''); }

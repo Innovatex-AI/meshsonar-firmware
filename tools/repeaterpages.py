@@ -82,7 +82,7 @@ def one(b: dict, stamp: str) -> str:
                     + "<br>".join(f'<a href="{url(x, v)}">{x["name"]}</a>' + (f' at <code>{hex(x["offset"])}</code>' if "offset" in x else "") + f'<br><span class="hash mono">{x["sha256"]}</span>' for x in v["files"]) + "</p>"
                     for f, v in b["builds"].items())
     steps = fwpages.fill(f"repeater/steps-{plat}.html", choice=choice, main=url(main, first), ext="." + main["name"].rsplit(".", 1)[-1])
-    body = fwpages.fill("repeater/board.html", name=name, version=first["version"], chip=first.get("chip") or CHIPS[plat], steps=steps, more=more, files=files,
+    body = fwpages.fill("repeater/board.html", name=name, version=first["version"], chip=first.get("chip") or CHIPS[plat], steps=steps, art=fwpages.art("repeater", "../../"), more=more, files=files,
                         fork=' and <a href="https://github.com/agessaman/MeshCore">its observer build</a>' if "observer" in b["builds"] else "")
     scripts = ""
     if plat in ("esp32", "nrf52"):
@@ -105,18 +105,19 @@ def write(out: Path, stamp: str) -> int:
         (out / b["slug"] / "index.html").write_text(one(b, stamp))
         makers.setdefault(b["maker"], []).append(b)
     part = "\n".join(
-        f'<section class="maker"><h2>{html.escape(m)}</h2><div class="boards">' + "".join(
+        f'<details class="maker"><summary>{html.escape(m)}<small>{len(bs)}</small></summary><div class="boards">' + "".join(
             f'<a href="{b["slug"]}/" data-find="{html.escape(" ".join((m, b["name"], b["repeater"], b["observer"], b["words"])).lower())}"><span>{html.escape(b["name"])}</span>'
-            + ("<small>Wi-Fi observer</small>" if "observer" in b["builds"] else "") + "</a>" for b in bs) + "</div></section>" for m, bs in makers.items())
+            + ("<small>Wi-Fi observer</small>" if "observer" in b["builds"] else "") + "</a>" for b in bs) + "</div></details>" for m, bs in makers.items())
     script = """<script>
 (function () {
   var box = document.getElementById('find');
+  var wide = matchMedia('(min-width:641px)').matches;
   function look() {
     var words = box.value.toLowerCase().replace(/[-_]/g, ' ').split(/\\s+/).filter(Boolean), any = false;
     document.querySelectorAll('.maker').forEach(function (m) {
       var some = false;
       m.querySelectorAll('a').forEach(function (a) { var t = a.dataset.find.replace(/[-_]/g, ' '), hit = words.every(function (w) { return t.includes(w) || t.replace(/ /g, '').includes(w); }); a.hidden = !hit; some = some || hit; });
-      m.hidden = !some; any = any || some;
+      m.hidden = !some; m.open = wide || words.length > 0; any = any || some;
     });
     document.getElementById('none').hidden = any;
   }
@@ -125,7 +126,7 @@ def write(out: Path, stamp: str) -> int:
 </script>"""
     (out / "index.html").write_text(fwpages.frame("repeater/", "MeshCore repeater firmware, installed from the browser | MeshSonar",
         f"MeshCore repeater firmware for {len(all_)} boards, with battery, noise and neighbors reported over LoRa. Install from the browser over USB.",
-        fwpages.fill("repeater/index.html", count=len(all_), makers=part), script, here="repeaters", version=stamp))
+        fwpages.fill("repeater/index.html", count=len(all_), makers=part, art=fwpages.art("repeater", "../")), script, here="repeaters", version=stamp))
     return len(all_)
 
 

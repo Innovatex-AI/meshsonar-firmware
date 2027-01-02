@@ -228,7 +228,7 @@ function bar(id, part, text) {
 function clock() { const t0 = performance.now(); return (part) => { const s = (performance.now() - t0) / 1000, left = part > 0.03 ? s / part - s : 0; return Math.round(part * 100) + '%' + (left > 90 ? ', about ' + Math.round(left / 60) + ' minutes left' : left > 5 ? ', under 2 minutes left' : ''); }; }
 
 function draw() {
-  const ok = 'serial' in navigator, fresh = state && !state.keep && !state.blank;
+  const ok = 'serial' in navigator && !/Android|iPhone|iPad/.test(navigator.userAgent), fresh = state && !state.keep && !state.blank;
   $('unsup').hidden = ok;
   $('go-connect').disabled = !ok || busy;
   $('go-copy').disabled = busy || !radio || radio.layout === 'launcher' || radio.layout === 'none' || saved;

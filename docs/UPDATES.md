@@ -46,7 +46,8 @@ the landing page `index.html` (pick a board, keep the data or erase), `ewt/` (ES
 `<board>/<version>/` (app, bootloader, partitions, boot_app0, SHA256SUMS, release.json). Offsets in the manifests come
 from the built partition table. `tools/verify_site.py <site>` checks a deployed copy (pages, feeds, manifests, bins, SHA-256, headless Chromium). `--site` copies it into the website's `public/firmware/`: current files are replaced,
 older version folders stay. A stable release also becomes a board's beta build when beta has nothing newer.
-`--channel beta` publishes only the beta feeds and manifests. `--boards v4` or `--boards r8` limits the build.
+Releases go to Stable. Beta is only for major changes (Andy, Jan 1 2027); `tools/release.py --site DIR --promote heltec-v4-touch,...` makes the beta files of a board
+its stable ones, without a build. `--channel beta` publishes only the beta feeds and manifests. `--boards v4` or `--boards r8` limits the build.
 Then commit in the website repo (meshcore-insights, see its `docs/firmware-hosting.md`), merge to main and deploy with
 `meshsonar-infra/docs/deploy-runbook.md`.
 
@@ -72,6 +73,8 @@ title, steps, features and pictures). `/firmware/` only lists the radios and the
 area, install, steps for that board, pictures, features, the memory card pack and its page in the guide.
 
 - `python3 tools/release.py --pages --map-dir '' --site <site>/public/firmware` writes the pages of all boards again and leaves files and feeds alone.
+- Pictures: `web/flasher/radios/` are drawings of the radios with a real screen in them (`tools/radio_pictures.js`, no maker's photo or logo); `web/flasher/shots/<slug>/`
+  are 320 x 240 or 240 x 320 screens, doubled, each with `setup.png`. The site's /app, /features and /tools/repeater use `radios/` too.
 - `release.js` reads the feeds, so a page shows the version that is there. Beta is offered only when it is newer than Stable; `#beta` opens the page on it.
 - `areas.js` is the map and the list of areas, `card.js` makes a zip of the areas ticked, `install.js` runs ESP Web Tools (V4, V4-R8),
   `safe/flash.js` the install with a full copy first (T-Deck, ThinkNode M9).

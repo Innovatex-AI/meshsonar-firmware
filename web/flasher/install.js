@@ -2,7 +2,7 @@
 // "Erase and install" waits for a picked map, or "No map".
 (function () {
   var $ = function (i) { return document.getElementById(i); }, A = window.Areas, R = window.Release, turn = 0;
-  $('unsup').hidden = 'serial' in navigator;
+  $('unsup').hidden = 'serial' in navigator && !/Android|iPhone|iPad/.test(navigator.userAgent);
   function manifest(kind, onlyMap) {
     var url = new URL(R.channel() + '-' + kind + '.json', R.dir), r = A.region();
     return fetch(url, { cache: 'no-store' }).then(function (x) { return x.json(); }).then(function (m) {

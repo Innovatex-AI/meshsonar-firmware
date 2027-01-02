@@ -46,7 +46,7 @@ for b in [x["slug"] for x in BOARDS]:
 areas = [r["name"].lower() for r in c.get(base + "maps/index.json").json()["regions"]]
 check(len(areas) == len(set(areas)), f"offline maps: {len(areas)} areas, each with its own name")
 # repeater files live on the server, not in the site: one of each kind is downloaded and compared
-builds = c.get(base + "repeater/builds.json").json()
+builds = json.loads((Path(__file__).resolve().parent.parent / "web/flasher/repeater/builds.json").read_text())
 for kind in ("app", "dfu", "uf2"):
     env, x, f = next((e, x, f) for e, x in builds.items() for f in x["files"] if f["kind"] == kind)
     r = get(f"{base}maps/repeaters/{x['version']}/{env}/{f['name']}")

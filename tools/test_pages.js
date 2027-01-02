@@ -67,6 +67,36 @@ const { chromium } = require('playwright'), crypto = require('crypto'), fakeRadi
     await pg.evaluate(() => { sim.chipId = 5; }); t = await press('#go-connect', '#say-connect', 'chip is|answer'); ok(!(await pg.isEnabled('#go-install')), 'another chip: ' + t);
     await pg.close();
   }
+  {   // nRF52: the 1200 baud touch, then a made-up bootloader that takes MeshCore's serial install packets and checks each one
+    const app = crypto.randomBytes(20000), dat = crypto.randomBytes(14), dir = require('fs').mkdtempSync(require('os').tmpdir() + '/nrf-');
+    require('fs').writeFileSync(dir + '/app.bin', app); require('fs').writeFileSync(dir + '/app.dat', dat);
+    require('fs').writeFileSync(dir + '/manifest.json', JSON.stringify({ manifest: { application: { bin_file: 'app.bin', dat_file: 'app.dat' } } }));
+    require('child_process').execFileSync('python3', ['-I', '-m', 'zipfile', '-c', dir + '/p.zip', dir + '/app.bin', dir + '/app.dat', dir + '/manifest.json']);
+    const zip = require('fs').readFileSync(dir + '/p.zip'); require('fs').rmSync(dir, { recursive: true });
+    const pg = await open('repeater/rak-4631/', 0), txt = (s) => pg.innerText(s);
+    await pg.addInitScript(() => {
+      window.nrf = { opens: [], data: [], init: null, stopped: false, mute: false };
+      const crc16 = (d) => { let c = 0xffff; for (const b of d) { c = ((c >> 8) & 0xff) | ((c << 8) & 0xff00); c ^= b; c ^= (c & 0xff) >> 4; c ^= (c << 12) & 0xffff; c ^= (c & 0xff) << 5; c &= 0xffff; } return c; };
+      const make = () => { let buf = [], out; return { readable: null, writable: null,
+        async open({ baudRate }) { nrf.opens.push(baudRate); buf = [];
+          this.readable = new ReadableStream({ start: (c) => { out = c; } });
+          this.writable = new WritableStream({ write: (u) => { if (nrf.mute) return; for (const b of u) { if (b !== 0xc0) { buf.push(b); continue; } if (!buf.length) continue;
+            const f = []; for (let i = 0; i < buf.length; i++) f.push(buf[i] !== 0xdb ? buf[i] : buf[++i] === 0xdc ? 0xc0 : 0xdb); buf = [];
+            const body = f.slice(0, -2); if (crc16(body) !== (f[f.length - 2] | f[f.length - 1] << 8)) { nrf.bad = true; continue; }
+            const p = body.slice(4), op = p[0]; if (op === 3) nrf.start = p; if (op === 1) nrf.init = p.slice(4); if (op === 4) nrf.data.push(...p.slice(4)); if (op === 5) nrf.stopped = true;
+            out.enqueue(new Uint8Array([0xc0, (((body[0] & 7) + 1) % 8) << 3, 0, 0, 0, 0xc0])); } } }); },
+        async setSignals(s) { nrf.dtr = s.dataTerminalReady; }, async close() { this.readable = this.writable = null; }, getInfo: () => ({ usbVendorId: 0x239a }) }; };
+      Object.defineProperty(navigator, 'serial', { value: { requestPort: async () => make(), getPorts: async () => [], addEventListener() {} } });
+    });
+    await pg.route('**/maps/repeaters/**', (r) => r.fulfill({ body: zip })); await pg.reload({ waitUntil: 'networkidle' });
+    await pg.evaluate(([size, sha256]) => Object.assign(MS.builds.repeater.files.find((x) => x.kind === 'dfu'), { size, sha256 }), [zip.length, crypto.createHash('sha256').update(zip).digest('hex')]);
+    const press = async (b, s, re) => { await pg.click(b); await pg.waitForFunction(([x, y]) => new RegExp(y).test(document.querySelector(x).innerText), [s, re], { timeout: 40000 }); return txt(s); };
+    let t = await press('#go-connect', '#say-connect', 'Go on|stopped|answer'); ok(/install mode/.test(t) && await pg.evaluate(() => nrf.opens[0] === 1200 && nrf.dtr === false), 'nRF52, into install mode: ' + t);
+    t = await press('#go-install', '#say-install', 'is installed|did not take'); const got = await pg.evaluate(() => ({ data: nrf.data, init: nrf.init, stopped: nrf.stopped, bad: nrf.bad }));
+    ok(/is installed/.test(t) && !got.bad && got.stopped && Buffer.from(got.data).equals(app) && Buffer.from(got.init.slice(0, 14)).equals(dat), 'nRF52 installed, every byte in place: ' + t);
+    await pg.evaluate(() => { nrf.mute = true; }); t = await press('#go-install', '#say-install', 'did not take'); ok(/twice/.test(t) && await pg.isEnabled('#go-install'), 'nRF52, no answer: ' + t);
+    await pg.close();
+  }
   {
     const pg = await open('repeater/'), seen = () => pg.evaluate(() => [...document.querySelectorAll('.boards a')].filter((a) => a.offsetParent).map((a) => a.textContent));
     const n = (await seen()).length;

@@ -122,7 +122,7 @@ itself (Settings > Device > Updates). See [docs/map-packs.md](docs/map-packs.md)
 
 <p align="center">
 <img src="web/flasher/shots/heltec-v4-touch/chats.png" width="240" alt="Chats"> <img src="web/flasher/shots/heltec-v4-touch/map.png" width="240" alt="Offline map"> <img src="web/flasher/shots/heltec-v4-touch/drive.png" width="240" alt="Drive"><br>
-<img src="web/flasher/shots/heltec-v4-touch/paths.png" width="240" alt="Every path of a message"> <img src="web/flasher/shots/heltec-v4-touch/discover.png" width="240" alt="Discover"> <img src="web/flasher/shots/heltec-v4-touch/words.png" width="240" alt="Word suggestions">
+<img src="web/flasher/shots/heltec-v4-touch/paths.png" width="240" alt="Every path of a message"> <img src="web/flasher/shots/heltec-v4-touch/contact.png" width="240" alt="One contact"> <img src="web/flasher/shots/heltec-v4-touch/tools.png" width="240" alt="Tools">
 </p>
 
 ## How it is put together

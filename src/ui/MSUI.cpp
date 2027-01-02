@@ -3219,8 +3219,8 @@ static void button_poll(uint32_t now) {
 }
 #endif
 
-#ifdef MS_KEY_NAV
 lv_obj_t* compose_object() { return k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN) ? k_overlay : nullptr; }
+#ifdef MS_KEY_NAV
 lv_obj_t* compose_text() { return compose_object() ? k_ta : nullptr; }
 lv_obj_t* nav_object() { return nav; }
 // The keys of a radio without touch. 1 or 0: done or not known; -1: the text field and the dialogs below take it.

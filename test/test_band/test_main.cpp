@@ -50,7 +50,10 @@ void test_presets() {
   for (const auto& p : MSPresets::LIST) {
     TEST_ASSERT_EQUAL_MESSAGE(p.freq < 900 ? FREQ_OUT : OK, check(p.freq, p.bw, p.sf, p.cr, 22, 22), p.name);
     TEST_ASSERT_TRUE(p.path <= 3);
-    TEST_ASSERT_EQUAL_STRING(p.name, MSPresets::LIST[MSPresets::find(p.freq, p.bw, p.sf, p.cr, p.path ? p.path : 1)].name[0] == p.name[0] ? p.name : "other");
+    // some countries share every value (Hungary, Slovakia): what is found has the same radio and the same path bytes
+    int i = MSPresets::find(p.freq, p.bw, p.sf, p.cr, p.path ? p.path : 1);
+    TEST_ASSERT_TRUE_MESSAGE(i >= 0 && MSPresets::same(MSPresets::LIST[i], p.freq, p.bw, p.sf, p.cr), p.name);
+    TEST_ASSERT_EQUAL_MESSAGE(p.path ? p.path : 1, MSPresets::LIST[i].path ? MSPresets::LIST[i].path : 1, p.name);
   }
   TEST_ASSERT_EQUAL_STRING("USA", MSPresets::LIST[MSPresets::find(910.525f, 62.5f, 7, 5, 1)].name);
   TEST_ASSERT_EQUAL_STRING("Canada", MSPresets::LIST[MSPresets::find(910.525f, 62.5f, 7, 5, 3)].name);

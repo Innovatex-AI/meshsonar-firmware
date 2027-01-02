@@ -11,6 +11,10 @@
 // CMD_ADD_UPDATE_CONTACT, the advert form with CMD_IMPORT_CONTACT.
 #include "MSUIPriv.h"
 #include "MSCmd.h"
+#ifdef MS_TDECK_UI
+#include "MSKit.h"
+#include "MSUIPeople.h"
+#endif
 #include <helpers/AdvertDataHelpers.h>
 #include <esp_heap_caps.h>
 
@@ -150,6 +154,18 @@ static void card_btn_cb(lv_event_t* e) {
   }
 }
 
+#ifdef MS_TDECK_UI
+void contact_link(const uint8_t* pub, uint8_t type, const char* name, char* out, size_t n) { make_link(pub, type, name, MAX_TEXT_LEN, out, n); }
+bool contact_link_add(const char* link) {
+  Card c; if (!parse_card(link, c)) return false;
+  if (is_contact(c.pub)) { open_contact(c.pub); return true; }
+  if (!memcmp(c.pub, the_mesh.self_id.pub_key, 32)) { toast("Contact link", "That is this radio", -1); return true; }
+  if (!c.legacy) { Who w; memset(&w, 0, sizeof(w)); memcpy(w.key, c.pub, 32); strlcpy(w.name, c.name, 32); w.type = c.type; who_add(w, false); return true; }
+  MSCmd::importContact(c.advert, c.advert_len);
+  memcpy(add_pending_pub, c.pub, 32); strlcpy(add_pending_name, c.name, sizeof(add_pending_name)); add_pending_at = millis(); add_pending_seq = MSCmd::ackSeq();
+  return true;
+}
+#endif
 bool card_render(lv_obj_t* b, const MSMessage* m, bool mine, int bw) {
   Card c;
   if (!parse_card(m->text, c)) return false;
@@ -352,6 +368,9 @@ void thread_read_loop();   // MSUIChat.cpp
 void chat_loop() {
   thread_read_loop();
   uint32_t now = millis();
+#ifdef MS_TDECK_UI
+  people_loop(now);
+#endif
   chat_console_poll();
   if (sh.active && (MSCmd::exportSeq() != sh.seq0 || now - sh.t0 > 4000)) share_finish();
   ping_poll(now);

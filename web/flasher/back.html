@@ -1,0 +1,11 @@
+<div class="panel" id="back" style="margin-bottom:18px">
+<h3>Put my old firmware back</h3>
+<p class="muted">Choose the copy this page made. The radio is then exactly as it was that day, with its firmware, key and contacts.</p>
+<p><input type="file" id="file" accept=".bin" aria-label="The copy of your radio"></p>
+<label class="tick"><input type="checkbox" id="back-yes"> This copy is from the radio I am connecting</label>
+<label class="tick" id="any-row" hidden><input type="checkbox" id="any-yes"> Put it on this radio anyway. It then has the other radio's key: never use both</label>
+<button class="btn alt" id="go-back" type="button">Put it back</button>
+<div class="bar" id="bar-back" role="progressbar" aria-label="Putting it back" aria-valuemin="0" aria-valuemax="100" hidden><div><i></i></div><span></span></div>
+<p class="say" id="say-back" role="status" hidden></p>
+<p class="muted small" style="margin:14px 0 0">Never send anyone that file. It holds your private key.</p>
+</div>

@@ -70,11 +70,15 @@ struct Slot {
   volatile bool retiring = false; bool wdt_on_retire = false, give_on_retire = false;
 };
 static Slot S[MAXSLOTS];
-static int nslots = 1;
+static int nslots = 0;
 static char key_hex[65], username[72];
 static int (*status_builder)(char*, size_t) = nullptr;
 
-int slots() { return nslots; }
+// Worked out on first use: the Sharing page is built before begin() runs, and it makes one row per slot.
+int slots() {
+  if (!nslots) nslots = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 4 * 1024 * 1024 ? 2 : 1;
+  return nslots;
+}
 int slotPreset(int i) { return i >= 0 && i < nslots ? S[i].preset : -1; }
 const char* slotState(int i) { return i >= 0 && i < nslots ? S[i].state : "Off"; }
 bool slotConnected(int i) { return i >= 0 && i < nslots && S[i].up; }
@@ -167,7 +171,7 @@ static bool start(Slot& s) {
 void begin(const char* kh) {
   strncpy(key_hex, kh, sizeof(key_hex) - 1);
   snprintf(username, sizeof(username), "v1_%s", key_hex);
-  nslots = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 4 * 1024 * 1024 ? 2 : 1;
+  slots();
   Preferences p;
   if (p.begin("msbrk", true)) {
     for (int i = 0; i < nslots; i++) {

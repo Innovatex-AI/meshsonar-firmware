@@ -46,7 +46,13 @@ void begin() {
   q = xQueueCreate(24, sizeof(Job*));
   rq = xQueueCreate(32, sizeof(Res));
   // core 0 next to the MQTT tasks, priority 1 (above idle, below Wi-Fi/lwIP/MQTT); waits on sockets, never spins
-  if (q && rq) xTaskCreatePinnedToCore(worker, "msmqttw", 3072, nullptr, 1, nullptr, 0);
+  if (q && rq) xTaskCreatePinnedToCore(worker, "msmqttw",
+#ifdef MS_TDECK_UI
+                                      4096,
+#else
+                                      3072,
+#endif
+                                      nullptr, 1, nullptr, 0);
 }
 
 static Job* make(size_t body) {

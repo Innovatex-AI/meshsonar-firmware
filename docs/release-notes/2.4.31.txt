@@ -1,0 +1,1 @@
+The radio starts faster: it reads the list of its files once, not the whole storage for each file.

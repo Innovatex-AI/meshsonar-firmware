@@ -1,0 +1,46 @@
+<div class="hero">
+<div>
+<h1>{{h1}}</h1>
+<p>{{lead}}</p>
+<ul class="facts">{{facts}}</ul>
+<div class="btns"><a class="btn" href="#install">Install</a><a class="btn alt" href="/guide/{{guide}}">User guide for this radio</a></div>
+</div>
+<img class="screen" src="{{hero}}" width="640" height="480" alt="The lock screen of MeshSonar on the {{short}}">
+</div>
+
+<section class="part" id="install" style="margin-top:0">
+<div class="head"><h2>Install</h2>
+<div><span class="muted" id="ver">Loading version…</span> <label id="chan-row" hidden>&nbsp; <select id="chan" aria-label="Version" style="min-height:38px;padding:4px 10px"></select></label></div></div>
+<p class="say warn" id="unsup" style="margin:0 0 14px" hidden><b>Open this page in Chrome or Edge on a computer.</b> Installing goes over the USB cable, which phones and other browsers can't use.</p>
+{{moving}}
+<ol class="steps">
+{{steps}}
+</ol>
+</section>
+
+<section class="part" id="first">
+<h2>First start</h2>
+<div class="two">
+<ol class="panel" style="padding-left:42px;margin:0">{{first}}</ol>
+<div class="panel"><h3>{{keys_title}}</h3><ul style="margin:8px 0 0">{{keys}}</ul></div>
+</div>
+</section>
+
+<section class="part" id="pictures">
+<h2 style="margin-bottom:16px">On the screen</h2>
+<div class="shots">{{pictures}}</div>
+</section>
+
+<section class="part" id="features">
+<h2 style="margin-bottom:16px">What it does</h2>
+<div class="feat">{{features}}</div>
+<p style="margin:26px 0 0"><a class="btn alt" href="/guide/{{guide}}">Read the {{short}} guide</a></p>
+</section>
+{{card}}
+<section class="part" id="later">
+<h2 style="margin-bottom:12px">Later</h2>
+{{later}}
+<details><summary>What is new in this version</summary><div><ul id="notes"></ul></div></details>
+<details><summary>Files</summary><div><p><a id="file-app"></a><br><span class="hash">SHA-256 <span class="mono" id="file-sum"></span></span></p><p><a id="file-all">SHA-256 of all files</a> · <a href="https://github.com/Innovatex-AI/meshsonar-firmware">Source code</a> (GPL-3.0)</p></div></details>
+{{log}}
+</section>

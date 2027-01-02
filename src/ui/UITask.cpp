@@ -1,9 +1,17 @@
 #include <esp_task_wdt.h>
+#include "MSCardLog.h"
 #include "MSFsWriter.h"
 #include "MSBoard.h"
 #include <Preferences.h>
 #include "UITask.h"
 #include "MSUI.h"
+#ifdef MS_TDECK_UI
+struct MSMessage;
+namespace MSUI {   // MSUIPeople.cpp
+const char* person_name(const uint8_t* key6, const char* real); const char* sender_shown(const char* real);
+bool msg_blocked(const MSMessage* m); void heard_add(const ContactInfo& c, uint8_t path_len);
+}
+#endif
 #include "MSConsole.h"
 #include "MSUplink.h"
 #include "MSHandoff.h"
@@ -277,6 +285,9 @@ MSMessage* UITask::findById(uint32_t id) {
 static int32_t s_msg_file = 0;
 void UITask::persistAdd(const MSMessage& m) {
   MSMsgSync::changed(m.id);
+#ifdef MS_TDECK_UI
+  MSCardLog::message(m);
+#endif
   if ((size_t)s_msg_file > MSG_FILE_MAX) { rewriteStore(); return; }   // m is in the ring
   uint8_t rec[1 + sizeof(MSMessage)];
   rec[0] = 'M'; memcpy(rec + 1, &m, sizeof(MSMessage));
@@ -517,7 +528,12 @@ int UITask::unreadFor(uint8_t kind, const uint8_t* key) const {
   int n = 0;
   for (int i = 0; i < _msg_count; i++) {
     const MSMessage* m = message(i);
-    if ((m->kind == MK_DM_IN || m->kind == MK_CH_IN || m->kind == MK_ROOM_IN) && m->id > mark && convMatch(m, kind, key)) n++;
+    if ((m->kind == MK_DM_IN || m->kind == MK_CH_IN || m->kind == MK_ROOM_IN) && m->id > mark && convMatch(m, kind, key)) {
+#ifdef MS_TDECK_UI
+      if (MSUI::msg_blocked(m)) continue;
+#endif
+      n++;
+    }
   }
   return n;
 }
@@ -541,6 +557,9 @@ int UITask::unread() const {
     if (m->kind != MK_DM_IN && m->kind != MK_CH_IN && m->kind != MK_ROOM_IN) continue;
     if (m->kind == MK_CH_IN && !chanCurrent(m)) continue;
     uint8_t ck = convKindOf(m->kind);
+#ifdef MS_TDECK_UI
+    if (MSUI::msg_blocked(m)) continue;
+#endif
     if (m->id > readMark(ck, m->key)) n++;
   }
   c_seq = _seq; c_at = millis(); c_n = n;
@@ -555,6 +574,9 @@ int UITask::conversations(MSConv* out, int max, bool include_empty_channels) {
     uint8_t ck = convKindOf(m->kind);
     if (ck > 1) continue;   // a node's command line is not a chat
     if (ck == 1 && !chanCurrent(m)) continue;   // written in a channel this slot no longer holds
+#ifdef MS_TDECK_UI
+    if (MSUI::msg_blocked(m)) continue;
+#endif
     bool seen = false;
     for (int j = 0; j < n; j++)
       if (out[j].kind == ck && (ck == 1 ? out[j].key[0] == m->key[0] : memcmp(out[j].key, m->key, 6) == 0)) { seen = true; break; }
@@ -564,10 +586,19 @@ int UITask::conversations(MSConv* out, int max, bool include_empty_channels) {
     if (ck == 1) memset(c.key + 1, 0, 5);   // a channel conversation is named by its slot
     strncpy(c.name, m->peer, 31); c.name[31] = 0;
     if (ck == 0) { ContactInfo* ci = the_mesh.lookupContactByPubKey(m->key, 6); if (ci) { strncpy(c.name, ci->name, 31); if (ci->type == ADV_TYPE_ROOM) c.kind = 0; } }
+#ifdef MS_TDECK_UI
+    if (ck == 0) strlcpy(c.name, MSUI::person_name(m->key, c.name), sizeof(c.name));
+#endif
     bool mine = m->kind == MK_DM_OUT || m->kind == MK_CH_OUT;
     char rb[48]; const char* said = MSReact::shown(m->text, rb, sizeof(rb));
     char ln[200];
-    if (m->kind == MK_CH_IN && m->sender[0]) snprintf(ln, sizeof(ln), "%s: %s", m->sender, said);
+    if (m->kind == MK_CH_IN && m->sender[0]) snprintf(ln, sizeof(ln), "%s: %s",
+#ifdef MS_TDECK_UI
+      MSUI::sender_shown(m->sender),
+#else
+      m->sender,
+#endif
+      said);
     else snprintf(ln, sizeof(ln), "%s%s", mine ? "You: " : "", said);
     utf8_copy(c.last, ln, sizeof(c.last));
     c.ts = msWhen(m); c.last_id = m->id; c.last_mine = mine; c.last_status = m->status;
@@ -720,8 +751,19 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const c
 
 void UITask::onQueueSizeChanged(int msgcount) { if (msgcount > 0) MSInbox::wake(); _seq++; }
 
+#ifdef MS_TDECK_UI
+// A contact added here: the phone app is told the way MeshCore tells it about one added from an advert, and reads it
+void UITask::appContactAdded(const uint8_t* pub) {
+  if (!_interfaceManager || !_interfaceManager->isConnected()) return;
+  uint8_t f[1 + PUB_KEY_SIZE]; f[0] = 0x80; memcpy(f + 1, pub, PUB_KEY_SIZE);   // PUSH_CODE_ADVERT
+  _interfaceManager->writeFrame(f, sizeof(f));
+}
+#endif
 void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) {
   (void)is_new;
+#ifdef MS_TDECK_UI
+  MSUI::heard_add(contact, path_len);
+#endif
   if (_recent && path && mesh::Packet::isValidPathLen(path_len)) {   // as MeshCore 1.18 MyMesh::onDiscoveredContact
     AdvertPath* p = _recent;
     uint32_t oldest = 0xFFFFFFFF;

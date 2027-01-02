@@ -13,6 +13,7 @@
 // one opens its details (Connect, Change password, Forget, last error). A network is saved only once it has connected;
 // when 5 are saved already the screen asks which one to replace.
 
+#include "MSBig.h"
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 #include "MSWifi.h"
@@ -298,7 +299,7 @@ static void phone_fill() {
 static void open_phone(lv_event_t*) { sheet_open("Connect a phone or computer"); ph_sig = 0; phone_fill(); sh_tick = phone_fill; }
 
 // ------------------------------------------------------------------ the page
-static MSWifi::Net w_nets[16]; static int w_n = 0;
+MS_BIG(MSWifi::Net, w_nets, [16]); static int w_n = 0;
 static char w_saved[MSWifi::MAX_SAVED][33];
 
 static void wifi_back(lv_event_t*) { if (settings_return == P_WIFI) { settings_return = -1; showPage(P_SETTINGS); } else showPage(P_MORE); }

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script>/* relative links: the address must end in a slash */
+if (!/\/$|\.html$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="https://meshsonar.com/firmware/{{path}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MeshSonar">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="https://meshsonar.com/firmware/{{path}}">
+<meta property="og:image" content="https://meshsonar.com/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0e13">
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="{{base}}site.css?{{v}}">
+</head>
+<body>
+<nav class="top" aria-label="MeshSonar"><div>
+<a class="logo" href="/"><img src="/favicon.svg" alt="" width="28" height="28">MeshSonar</a>
+<a href="{{base}}"{{at_radios}}>Firmware</a>
+<a href="{{base}}repeater/"{{at_repeaters}}>Repeaters</a>
+<a href="/tools/repeater">Repeater admin</a>
+<a href="/guide">User guide</a>
+</div></nav>
+<main>
+{{body}}
+<footer>{{foot}}</footer>
+</main>
+{{scripts}}
+</body>
+</html>

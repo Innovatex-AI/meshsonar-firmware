@@ -1,0 +1,28 @@
+<p class="small"><a href="../">All repeater boards</a></p>
+<h1>{{name}} repeater</h1>
+<p>MeshCore's repeater firmware that also reports its battery, noise, airtime and neighbors. Each part can be switched off.</p>
+<ul class="facts"><li>{{version}}</li><li>{{chip}}</li><li>MeshCore 1.19.0</li></ul>
+
+<section class="part" id="install" style="margin-top:30px">
+<h2 style="margin-bottom:12px">Install</h2>
+<p class="say warn" id="unsup" style="margin:0 0 14px" hidden><b>Open this page in Chrome or Edge on a computer.</b> Installing goes over the USB cable, which phones and other browsers can't use.</p>
+<ol class="steps">
+{{steps}}
+<li class="step" id="s-setup"><h3>Set it up</h3>
+<p>Screw the antenna on and leave the cable in. In repeater admin set three things:</p>
+<ol>
+<li><b>Radio:</b> pick your country's preset. A new repeater starts on 869.618 MHz, the European one.</li>
+<li><b>Name and place,</b> so others know what they hear.</li>
+<li><b>Admin password.</b> A new repeater has <code>password</code>.</li>
+</ol>
+<div class="btns"><a class="btn" href="/tools/repeater">Open repeater admin</a></div></li>
+</ol>
+</section>
+
+<section class="part">
+<h2 style="margin-bottom:12px">More</h2>
+{{more}}
+<details><summary>What it reports, and how to stop it</summary><div><p>At first: battery, uptime, noise, airtime, packets and errors, every 6 hours, signed with the repeater's own key. Links, neighbors, sensors and more are yours to add. Change it in repeater admin under <b>Stats push</b>, or send <code>push off</code>.</p><p>Never sent: passwords, keys, the Wi-Fi name, contacts, commands and its position. <a href="/guide/repeater-firmware">More in the guide</a>.</p></div></details>
+<details><summary>Files</summary><div>{{files}}<p class="muted small">Source: <a href="https://github.com/Innovatex-AI/meshsonar-firmware/tree/main/repeater-push">repeater-push</a>, on <a href="https://github.com/meshcore-dev/MeshCore">MeshCore</a>{{fork}}.</p></div></details>
+<details><summary>Technical log</summary><div><pre id="log" class="mono"></pre></div></details>
+</section>

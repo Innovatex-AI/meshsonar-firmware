@@ -14,8 +14,6 @@
 
 namespace MSUI {
 
-static const char* OBSERVERS_URL = "https://meshsonar.com/me/observers";
-
 struct Pick { uint8_t key[32]; char name[32]; uint32_t lastmod; };
 static const int MAX_PICKS = 40;
 static Pick* picks = nullptr; static int npicks = 0;   // PSRAM
@@ -175,29 +173,44 @@ static void build_status(lv_obj_t* body) {
   lk_state = wrap_label(c, &ms_font_11, C_BEACON, "", SW - 34);
 }
 
+// The claim code: the radio signs its own key and the time, and meshsonar.com/claim takes that as proof. No Wi-Fi and no app: the phone
+// that scans it does the talking. The site takes a code for 15 minutes, so a new one is drawn every 10.
+static const uint32_t CLOCK_SANE = 1750000000;   // before this the radio has not got the time yet (GPS or the mesh)
+
 static void build_qr(lv_obj_t* body) {
-  char code[10]; short_code(MSUplink::selfKey(), code);
-  section(body, "ON MESHSONAR");
+  section(body, "CLAIM THIS RADIO");
+  uint32_t now = rtc_clock.getCurrentTime();
+  if (now < CLOCK_SANE) {
+    wrap_label(body, &ms_font_13, C_MUTED, "Waiting for the time, from GPS or the mesh. Then the code shows here.", SW - 20);
+    return;
+  }
+  static char url[260];
+  char key[65], msg[128], sigx[129]; uint8_t sig[64];
+  hex_of(the_mesh.self_id.pub_key, key);
+  for (char* k = key; *k; k++) *k = tolower((unsigned char)*k);   // the site checks the signature over the lower-case key
+  int n = snprintf(msg, sizeof(msg), "meshsonar-claim:v1:meshsonar.com:%s:%lu", key, (unsigned long)now);
+  the_mesh.self_id.sign(sig, (const uint8_t*)msg, n);
+  for (int i = 0; i < 64; i++) snprintf(sigx + 2 * i, 3, "%02x", sig[i]);
+  snprintf(url, sizeof(url), "https://meshsonar.com/claim#r=%s&t=%lu&s=%s", key, (unsigned long)now, sigx);
   bool side = !portrait();
   lv_obj_t* row = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
   flex(row, side ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, 10, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  int qs = side ? 120 : 140;
+  int qs = side ? 140 : 180;
   lv_obj_t* frame = box(row, qs + 12, qs + 12, 0xFFFFFF, 6);   // quiet zone: dark modules on white scan best
   lv_obj_t* qr = lv_qrcode_create(frame);
   lv_qrcode_set_size(qr, qs);
   lv_qrcode_set_dark_color(qr, lv_color_black());
   lv_qrcode_set_light_color(qr, lv_color_white());
-  lv_qrcode_update(qr, OBSERVERS_URL, strlen(OBSERVERS_URL));
+  lv_qrcode_update(qr, url, strlen(url));
   lv_obj_center(qr);
   int tw = side ? SW - qs - 40 : SW - 20;
   lv_obj_t* col = box(row, tw, LV_SIZE_CONTENT, NONE);
   flex(col, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  label(col, &ms_font_11, C_MUTED, "This radio's code");
-  label(col, &ms_font_22c, C_TEXT, code);
-  wrap_label(col, &ms_font_11, C_MUTED, "Scan this, sign in, then accept the radio with this code.", tw);
+  wrap_label(col, &ms_font_13, C_TEXT, "Scan with your phone.", tw);
+  wrap_label(col, &ms_font_11, C_MUTED, "Sign in or make an account, then tap Claim.", tw);
 }
 
-static int state_sig() { return (MSUplink::linked() ? 1 : 0) | (lk_mode << 1) | (MSUplink::shareOn() ? 4 : 0) | (portrait() ? 8 : 0); }
+static int state_sig() { return (int)((rtc_clock.getCurrentTime() / 600) << 4) | (MSUplink::linked() ? 1 : 0) | (lk_mode << 1) | (MSUplink::shareOn() ? 4 : 0) | (portrait() ? 8 : 0); }
 
 static void rebuild() {
   lv_obj_clean(lk_body);
@@ -219,13 +232,14 @@ static void rebuild() {
     }
     return;
   }
+  build_qr(lk_body);   // first: it is what most people came for
+  section(lk_body, "OBSERVER OWNER (OVER WI-FI)");
   build_status(lk_body);
   section(lk_body, MSUplink::linked() ? "CHANGE" : "LINK THIS RADIO");
   action_row(lk_body, 0, "Pick from contacts", C_TEXT);
   action_row(lk_body, 1, "Type my radio's key", C_TEXT);
   if (MSUplink::linked()) action_row(lk_body, 2, "Unlink", C_DANGER);
   if (!MSUplink::shareOn()) action_row(lk_body, 3, "Turn on sharing with MeshSonar", C_ACCENT);
-  build_qr(lk_body);
 }
 
 void build_link() {

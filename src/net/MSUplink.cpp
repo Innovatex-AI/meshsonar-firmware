@@ -210,7 +210,11 @@ static RfPkt* rf_ring = nullptr; static volatile uint32_t rf_n = 0;   // PSRAM
 // called from MeshCore's loop through the tap interface
 static void (*raw_hook)(const uint8_t*, size_t, int8_t) = nullptr;
 void setRawHook(void (*hook)(const uint8_t*, size_t, int8_t)) { raw_hook = hook; }
+#ifdef MS_TDECK_UI
+static const int RAW_MORE = 10;
+#else
 static const int RAW_MORE = 6;
+#endif
 static void (*raw_more[RAW_MORE])(const uint8_t*, size_t, int8_t) = {};
 bool addRawListener(void (*hook)(const uint8_t*, size_t, int8_t)) {
   for (int i = 0; i < RAW_MORE; i++) { if (raw_more[i] == hook) return true; if (!raw_more[i]) { raw_more[i] = hook; return true; } }
@@ -928,6 +932,11 @@ static bool hb_fallback = false;      // this boot: the endpoint is not there, u
 static bool hb_end = false;           // the reader reached the end
 static volatile bool hb_running = false, hb_done = false; static volatile int hb_status = 0;
 
+#ifdef MS_TDECK_UI
+static const int HB_STACK = 8192;
+#else
+static const int HB_STACK = 7168;
+#endif
 static void hb_task(void*) {
   MSTlsWdt::begin();
   bool gated = MSNetGate::take();
@@ -1030,9 +1039,9 @@ static int hb_loop() {
   hb_body[hb_len++] = ']'; hb_body[hb_len++] = '}'; hb_body[hb_len] = 0;
   make_token();
   snprintf(hb_auth, MSToken::TOKEN_MAX + 8, "Bearer %s", token);
-  if (!makeRoom(7168 + 1536)) return 1;   // try again next loop
+  if (!makeRoom(HB_STACK + 1536)) return 1;   // try again next loop
   jobStart(); hb_running = true; hb_done = false;
-  if (xTaskCreatePinnedToCore(hb_task, "msbatch", 7168, nullptr, 0, nullptr, 0) != pdPASS) { jobEnd(); hb_running = false; return 1; }
+  if (xTaskCreatePinnedToCore(hb_task, "msbatch", HB_STACK, nullptr, 0, nullptr, 0) != pdPASS) { jobEnd(); hb_running = false; return 1; }
   hb_state = 2;
   return 1;
 }

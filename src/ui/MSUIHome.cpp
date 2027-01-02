@@ -240,7 +240,11 @@ static void tile_go(int id) {
   nav_root(id == LT_SHARE ? P_SETTINGS : P_TOOLS);   // the tabs below set their own
   switch (id) {
     case LT_HEARD: showPage(P_NODES); break;
+    #ifdef MS_TDECK_UI
+    case LT_PHONE: settings_open(2); break;   // Connections
+#else
     case LT_PHONE: settings_open(0); break;
+#endif
     case LT_SHARE: showPage(P_SONAR); break;
     case LT_DRIVE: showPage(P_MAP); break;
     case LT_BATT: showPage(P_SENSORS); break;
@@ -617,7 +621,7 @@ bool home_console(const char* cmd, const char* arg) {
 
 bool audit_console(const char* cmd, const char* arg);   // MSUIAudit.cpp
 bool consoleExtra(const char* cmd, const char* arg) {
-  return audit_console(cmd, arg) || home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) ||
+  return audit_console(cmd, arg) || home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) || setup_console(cmd, arg) ||
          MSScopes::console(cmd, arg) || sos_console(cmd, arg) || quick_console(cmd, arg);
 }
 

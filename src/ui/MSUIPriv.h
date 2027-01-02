@@ -71,6 +71,23 @@ inline int CH() { return SH - 18 - (RAIL ? 0 : NAV_H); }   // page height with t
 inline int FH() { return SH - 18; }        // full page height
 inline bool portrait() { return SH > SW; }
 extern lv_obj_t* scr;
+#ifdef MS_TDECK_UI
+// people: nicknames, notes, blocks, the heard list (MSUIPeople.cpp, MSPeople.h)
+const char* person_name(const uint8_t* key6, const char* real);   // the nickname, else real
+const char* sender_shown(const char* real);      // the same for a channel message, which carries only a name
+bool msg_blocked(const MSMessage* m);
+void heard_add(const ContactInfo& c, uint8_t path_len);
+void people_loop(uint32_t now);
+bool nodes_key(uint8_t c); bool newchat_key(uint8_t c);
+// T-Deck pages of their own: each module gives build_x() (makes pages[P_X] with make_page) and refresh_x() (every 2 s and when shown)
+void build_drive(); void refresh_drive();        // MSUIDrive.cpp: the cockpit
+void build_analyze(); void refresh_analyze(); void analyze_release();    // MSUIAnalyze.cpp
+void build_packs(); void refresh_packs();        // MSUIPacks.cpp: map packs
+void build_tool2(); void refresh_tool2();        // MSUITools2.cpp: link test, waypoints, backup, files...
+void build_look(); void refresh_look();          // MSUILook.cpp
+void build_keys(); void refresh_keys();          // MSUIShortcuts.cpp
+void build_people(); void refresh_people();      // MSUIPeople.cpp: heard people, block list, clean-up
+#endif
 extern lv_obj_t* pages[P_COUNT];
 extern Page cur_page;
 extern bool list_dirty;
@@ -218,6 +235,7 @@ int  map_w();
 int  map_h();
 int  map_things(lv_area_t* out, int max);        // buttons, chips, scale and you, in map pixels
 int map_fit(const float* nx, const float* ny, int n, int r, bool look = false);   // all of them in the free part of the map, dots of radius r
+void map_view_keep(); void map_view_back();   // the view before map_fit, and back to it
 void map_redraw();
 void map_bottom_changed();
 int map_scale_top();   // top edge of the scale's text, counted from the bottom of the map
@@ -279,6 +297,12 @@ void scope_pick_default();
 void scope_pick_channel(int slot);
 // Radio page try-then-keep (MSUITools.cpp): the 60 s "Keep these radio settings?" countdown, reverting when unanswered
 void radio_try_loop(uint32_t now);
+// first start (MSUISetup.cpp)
+void setup_start(); void setup_loop(); void setup_build(); void setup_back(); void setup_redraw(); bool setup_open();
+lv_obj_t* setup_box(); lv_obj_t* setup_focus();   // its panel, and where the outline starts on it
+bool setup_console(const char* cmd, const char* arg);
+lv_obj_t* compose_object();                    // the keyboard panel while it shows, else nullptr
+int tz_get(); void tz_set(int i); const char* tz_name(); void tz_pick();   // MSUISettings.cpp
 bool radio_console(const char* cmd, const char* arg);   // "radio ..." serial commands
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never
@@ -378,7 +402,16 @@ lv_obj_t* map_host();
 void map_set_viewport(int x, int y, int w, int h);
 void map_center_place(char* out, size_t n);
 bool drive_snr_weak(int8_t snr4);
-void map_opts_open();   // the map's layer options (from Drive settings)
+void map_opts_open();
+#ifdef MS_TDECK_UI
+bool drive_key(uint8_t c);                 // keys of the Drive cockpit, before the map's
+void packs_loop(uint32_t now);
+void packs_get_all(bool on);             // every map of the catalog to the card, the nearest first; goes on after a restart
+bool packs_key(uint8_t c);                 // typing on Map packs searches
+void region_cross_loop(uint32_t now); void region_name(const char* slug, char* out, int n);
+void map_pack_now(char* name, int n, bool& card); bool map_builtin(char* name, int n, uint32_t& bytes, double& lat, double& lon);
+void map_show_area(double lat, double lon);
+#endif
 // Drive v2 (0.4): the dock at the bottom of the Drive map changed height (drive_bar_height()): the map moves its
 // attribution, scale bar and node card above it
 void map_bottom_changed();

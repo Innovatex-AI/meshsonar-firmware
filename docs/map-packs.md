@@ -105,17 +105,16 @@ Settings > Device > Updates, "Offline map" card (`src/ui/MSUIUpdate.cpp`, `src/n
 
 ### On the web flasher (implemented)
 
-`web/flasher/index.html`: an "Offline map for your area" card with a list of all regions and "Use my location"
-(browser geolocation, nearest region within 300 km; the list is then sorted by distance). The choice is remembered in
-the browser. With an area picked, both install buttons get a manifest made in the page (blob: URL, absolute part URLs,
-supported by ESP Web Tools 10.4) that writes that region's pack at the maps offset; "No offline map" leaves it out;
-with nothing picked the static manifests are used ("Erase and install" writes Columbus, "Install and keep my data" keeps
-the radio's map).
+`web/flasher/areas.js`: a map of the areas to click, a list with a search, and "Use my location" (nearest area within 300 km). The
+choice is remembered in the browser. With an area picked, the install writes that area's pack at the maps offset from
+`<board>/partitions.json`; "No map" leaves it out. An area larger than the radio's map space cannot be picked (on the T-Deck 90 of 211).
 
-### microSD (R8 + Kit V2, existing)
+### Memory card
 
-Download `<slug>-20261108-slim.msmp` from `/firmware/maps/` and copy it to the card as `/maps/map.msmp`. Used only when the
-partition holds no pack (existing reader behaviour).
+- **Everything in one file:** the card pack on GitHub (release `card-pack-<date>`, made by `tools/cardpack.py`), linked on the T-Deck page.
+- **Some areas:** tick them on the page; the browser makes the zip (`card.js`) with an `index.txt` of those areas.
+- T-Deck: unzip, copy the folder `meshsonar` to the top level of a FAT32 card. A map is then `/meshsonar/maps/<area>-20261108-slim.msmp`.
+- V4-R8 and ThinkNode M9: one map, as `/maps/map.msmp`. Used only when the radio holds none.
 
 ## Tested on a V4 (2.4.13, December 26, 2026)
 
@@ -132,3 +131,9 @@ partition holds no pack (existing reader behaviour).
 - Both web flasher installs with an area picked (blob manifest), with "No offline map", and with "Keep".
 - A browser upload to `/maps` while a download runs is refused, and the other way round.
 - Packs for regions far from Columbus look right (spot check a big one, e.g. Greater Montana `fca`, and a coastal one).
+
+## Memory card pack (T-Deck)
+`python3 tools/cardpack.py meshsonar-card-pack-<date>.zip` makes one zip with every map in `meshsonar/maps/`, `index.txt` (the exact area of
+each map, read at the start without Wi-Fi) and a `READ ME FIRST.txt`. It goes in a GitHub release of its own, not marked as latest. Only the
+T-Deck reads this folder. The V4-R8 and ThinkNode M9 read one map from the card, `/maps/map.msmp`, and only when the radio holds no map.
+Cards must be FAT32; the radio cannot read exFAT.

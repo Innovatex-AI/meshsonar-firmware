@@ -921,7 +921,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 2: row(body, 5, "Bluetooth", true); row(body, 6, "Pairing PIN"); row(body, 37, "Wi-Fi"); note(body, "Any MeshCore app connects over Bluetooth."); break;
     case 3:
-      row(body, 16, "Sounds and quiet hours"); row(body, 13, SW < 280 ? "Channel banners" : "Channel message banners", true); row(body, 35, "Auto-retry DMs", true); row(body, 45, "Word suggestions", true);
+      row(body, 16, "Sounds and quiet hours"); row(body, 13, DW < 300 ? "Channel banners" : "Channel message banners", true); row(body, 35, "Auto-retry DMs", true); row(body, 45, "Word suggestions", true);
       row(body, 8, "Add new contacts"); row(body, 53, "Manage contacts");
       section(body, "WHO GETS MY TELEMETRY"); row(body, 10, "Position"); row(body, 9, "Battery"); row(body, 11, "Sensors"); break;
     case 4:
@@ -938,7 +938,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
 #ifdef MS_SHORTCUTS
       row(body, 55, "Opens with");
 #endif
-      row(body, 56, SW < 280 ? "Messages light it" : "Message lights the clock", true);
+      row(body, 56, DW < 300 ? "Messages light it" : "Message lights the clock", true);
 #if defined(MS_BOARD_TDECK)
       note(body, "Locked: the screen is dark, and touch and the ball do nothing.");
 #elif defined(MS_BOARD_M9)

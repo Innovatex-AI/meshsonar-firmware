@@ -80,5 +80,6 @@ void build_look() {
   kit_bar(p, SW, "Look", true);
   list = scroll_list(p, SW, CH() - 30); lv_obj_set_pos(list, 0, 30);
 }
+void look_release() { if (cur_page != P_LOOK && list && lv_obj_get_child_count(list)) { keep_y = lv_obj_get_scroll_y(list); lv_obj_clean(list); } }
 void refresh_look() { static uint32_t sig = 1; uint32_t s = theme_id * 7 + look_.first_tab * 31 + 2; if (lv_obj_get_child_count(list) && s == sig) return; if (lv_obj_get_child_count(list)) keep_y = lv_obj_get_scroll_y(list); sig = s; fill(); }
 }

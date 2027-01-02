@@ -86,6 +86,7 @@ void build_packs(); void refresh_packs();        // MSUIPacks.cpp: map packs
 void build_tool2(); void refresh_tool2();        // MSUITools2.cpp: link test, waypoints, backup, files...
 void build_look(); void refresh_look();          // MSUILook.cpp
 void build_keys(); void refresh_keys();          // MSUIShortcuts.cpp
+void map_cache_release(); void packs_release(); void tool2_release(); void look_release(); void keys_release(); void people_release();   // rows of pages not shown
 void build_people(); void refresh_people();      // MSUIPeople.cpp: heard people, block list, clean-up
 extern lv_obj_t* pages[P_COUNT];
 extern Page cur_page;

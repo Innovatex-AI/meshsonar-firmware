@@ -490,7 +490,7 @@ static void fmt_ms_ago(char* out, size_t n, uint32_t ms) {
 
 // names of the last hops in view: 30 rows are drawn again for every packet, the contacts are read once per repeater
 static const char* rf_hop(const uint8_t* h, int sz) {
-  static struct { uint8_t h[4]; uint8_t sz; uint32_t ms; char name[56]; } c[16]; static int next = 0;
+  struct Hop { uint8_t h[4]; uint8_t sz; uint32_t ms; char name[56]; }; MS_BIG(Hop, c, [16]); static int next = 0;
   if (sz > 4) sz = 4;
   for (auto& e : c) if (e.sz == sz && memcmp(e.h, h, sz) == 0 && millis() - e.ms < 30000) return e.name;
   auto& e = c[next]; next = (next + 1) % 16;

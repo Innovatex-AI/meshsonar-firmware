@@ -392,6 +392,7 @@ static void head() {
 }
 static int shown = -1;
 void build_tool2() { page = pages[P_TOOL2] = make_page(false); body = scroll_list(page, SW, CH() - 30); lv_obj_set_pos(body, 0, 30); lv_obj_set_style_pad_row(body, 0, 0); shown = -1; stale = true; }
+void tool2_release() { if (cur_page != P_TOOL2 && body && mode != T2_LINK && mode != T2_VOICE && lv_obj_get_child_count(body)) { lv_obj_clean(body); stale = true; } }
 void refresh_tool2() {
   if (!page) return;
   if (shown != mode) { if (shown >= 0) lv_obj_delete(lv_obj_get_child(page, 0)); head(); shown = mode; stale = true; lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF); }

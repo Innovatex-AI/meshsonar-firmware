@@ -13,7 +13,10 @@ static const uint32_t MAX_COMPRESSED = 40000;
 
 // cache slots are allocated on first use, only while this much PSRAM stays free afterwards
 static const size_t SLOT_RESERVE = 160 * 1024;
-static int slots_for_board() { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 4 * 1024 * 1024 ? 12 : 6; }
+static bool small_board() { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) <= 4 * 1024 * 1024; }   // the V4: 2 MB
+static int slots_for_board() { return small_board() ? 6 : 12; }
+// what an online tile of 160 KB and its drawing need, beside the cache: the 2 MB radio keeps it free past its 4th slot
+static const size_t SMALL_RESERVE = 270 * 1024;
 
 static void* ps_alloc(size_t n) {
   void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -111,11 +114,22 @@ bool MSMapPack::ensureSlot(int i) {
   if (i >= _nslots) return false;
   Slot& s = _slots[i];
   if (s.buf) return true;
-  if (i > 0 && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < SLOT_RESERVE + TILE_BYTES) return false;
+  if (small_board() && !_arena) {
+    for (int n = 4; n >= 2 && !_arena; n--)
+      if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= SLOT_RESERVE + n * TILE_BYTES) { _arena = (uint8_t*) heap_caps_malloc(n * TILE_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (_arena) _arena_n = n; }
+  }
+  if (i < _arena_n) { s.buf = _arena + i * TILE_BYTES; s.key = 0xFFFFFFFF; s.used = 0; return true; }
+  if (i > 0 && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < (small_board() && i >= 4 ? SMALL_RESERVE : SLOT_RESERVE) + TILE_BYTES) return false;
   s.buf = (uint8_t*) ps_alloc(TILE_BYTES);
   if (!s.buf) return false;
   s.key = 0xFFFFFFFF; s.used = 0;
   return true;
+}
+
+void MSMapPack::freeCache() {
+  for (int i = 0; i < SLOTS; i++) { if (_slots[i].buf && i >= _arena_n) heap_caps_free(_slots[i].buf); _slots[i] = { 0xFFFFFFFF, 0, nullptr }; }
+  if (_arena) heap_caps_free(_arena);
+  _arena = nullptr; _arena_n = 0;
 }
 
 int MSMapPack::slotCount() const { int n = 0; for (int i = 0; i < SLOTS; i++) if (_slots[i].buf) n++; return n; }

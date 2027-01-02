@@ -111,10 +111,12 @@ void build_keys() {
   kit_bar(p, SW, "Shortcuts", true);
   list = scroll_list(p, SW, CH() - 30); lv_obj_set_pos(list, 0, 30);
 }
+void keys_release() { if (cur_page != P_KEYS && list) lv_obj_clean(list); }
 void refresh_keys() { if (list && !lv_obj_get_child_count(list)) fill(); }
 #else   // no keyboard of its own: no letters to press
 void build_keys() { }
 void refresh_keys() { }
+void keys_release() { }
 void shortcuts_help() { }
 bool shortcut(char) { return false; }
 #endif

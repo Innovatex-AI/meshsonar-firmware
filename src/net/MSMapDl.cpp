@@ -26,8 +26,8 @@ namespace MSMapDl {
 
 static const char* LIST_URL = "https://meshsonar.com/firmware/maps/index.txt";
 static const char* BASE_URL = "https://meshsonar.com/firmware/maps/";
-static const int MAX_REGIONS = 320;
-static const size_t LIST_MAX = 96 * 1024;
+static const int MAX_REGIONS = 256;
+static const size_t LIST_MAX = 48 * 1024;   // 211 maps are 31 KB
 static const size_t CHUNK = 4096;
 static const size_t HEAD = 4096;          // first flash sector: holds the header, written last
 

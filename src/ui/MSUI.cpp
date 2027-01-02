@@ -907,7 +907,8 @@ void release_pages() {
   static bool queued = false;
   if (queued) return;
   queued = lv_async_call([](void*) { queued = false; chats_release(); nodes_release(); discover_release(); map_release(); drive_release(); cmdline_release();
-    analyze_release();
+    analyze_release(); packs_release(); tool2_release(); look_release(); keys_release(); people_release();
+    map_cache_release();
     }, nullptr) == LV_RESULT_OK;
 }
 

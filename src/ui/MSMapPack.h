@@ -41,6 +41,8 @@ public:
   bool packHas(int z, int x, int y) const { return _ok && z >= 0 && z <= 14 &&
     z < _hide &&
     find(keyOf(z, x, y)) >= 0; }
+  // gives the tile cache back (a radio with 2 MB PSRAM, when no map is shown); it fills again when a map opens
+  void freeCache();
   int  slotCount() const;                   // cache slots allocated
   const uint16_t* pal565() const { return _pal565; }   // RGB565 colour of each 4-bit index
 
@@ -67,6 +69,7 @@ private:
   Slot _slots[SLOTS] = {};
   int _nslots = 6;               // slots this board may use (set from the PSRAM size on open/first use)
   uint32_t _tick = 0;
+  uint8_t* _arena = nullptr; int _arena_n = 0;   // the first slots in one piece, so giving them back leaves one large block
 
   int find(uint32_t key) const;
   bool ensureSlot(int i);

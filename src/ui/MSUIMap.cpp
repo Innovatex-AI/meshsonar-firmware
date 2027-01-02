@@ -6,6 +6,7 @@
 // Drag to pan, +/- or double-tap to zoom, the target button centres on you and follows you until you drag.
 // Where a zoom level has no tile the parent tile is shown enlarged (up to 4 levels), so the map never goes blank
 // inside the pack's wider coverage.
+#include "MSBig.h"
 #include "MSUIPriv.h"
 #include "MSKit.h"
 #include "MSUIFocus.h"
@@ -397,7 +398,7 @@ static void place_labels_pick() {
   world_to_ll(view_left(), view_top(), mz, lat_top, lon_l);
   world_to_ll(view_left() + W, view_top() + H, mz, lat_bot, lon_r);
   int lo = MSPlaceLabels::lower_bound(MSPlaces::lats(), MSPlaces::count(), (int)floor(lat_bot * 100));
-  static MSPlaceLabels::Box box[MAX_PL_CAND]; static uint8_t rk[MAX_PL_CAND]; static uint16_t idx[MAX_PL_CAND]; static int order[MAX_PL_CAND];
+  MS_BIG(MSPlaceLabels::Box, box, [MAX_PL_CAND]); static uint8_t rk[MAX_PL_CAND]; static uint16_t idx[MAX_PL_CAND]; static int order[MAX_PL_CAND];
   int n = 0, lh = lv_font_get_line_height(&ms_font_11) + 2;
   double wn = world_n();
   static lv_area_t on[MAX_ON_MAP]; int non = things_on_map(on, MAX_ON_MAP);
@@ -1246,6 +1247,9 @@ static void map_btn_cb(lv_event_t* e) {
 // ------------------------------------------------------------------ options sheet
 static void opts_fill();
 static void opts_close(lv_event_t* e) { (void)e; lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN); release_pages(); }
+// a radio with 2 MB PSRAM gives the map tiles back while no map is shown: lists, downloads and TLS need the room
+static bool small_ram() { static int8_t s = -1; if (s < 0) s = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) <= 4 * 1024 * 1024; return s; }
+void map_cache_release() { if (small_ram() && !on_map() && PACK.slotCount()) { PACK.freeCache(); fb_job_on = false; m_fb_dirty = true; } }
 void map_release() {
   if (!m_opts || !m_opts_list) return;
   if (!on_map()) lv_obj_add_flag(m_opts, LV_OBJ_FLAG_HIDDEN);
@@ -1878,7 +1882,8 @@ void map_loop(uint32_t now) {
   int z, x, y, r; const uint8_t* i4;
   if (MSMapNet::takeTile(z, x, y, r, i4)) {
     if (r == 1) {
-      if (!PACK.putI4(z, x, y, i4)) MSMapNet::markMissing(z, x, y, 300000);   // no cache memory: stop asking for a while
+      if (!visible && small_ram()) { }   // came too late: the cache stays given back, the tile is asked for again
+      else if (!PACK.putI4(z, x, y, i4)) MSMapNet::markMissing(z, x, y, 300000);   // no cache memory: stop asking for a while
       MSMapNet::releaseTile();
     }
     if (visible) { reset_tiles(); map_layout(); map_update_chip(); }

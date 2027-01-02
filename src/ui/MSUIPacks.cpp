@@ -245,5 +245,6 @@ void build_packs() {
   lv_obj_add_flag(pk_work, LV_OBJ_FLAG_HIDDEN);
   pk_list = scroll_list(p, SW, CH() - 60); lv_obj_set_pos(pk_list, 0, 60); pk_sig = 0;
 }
+void packs_release() { if (cur_page != P_PACKS && pk_list) { lv_obj_clean(pk_list); pk_sig = 0; } }
 void refresh_packs() { if (pk_page) { pk_sig = 0; tick(); } }
 }

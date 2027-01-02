@@ -1,4 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). See MSCardLog.h.
+#include "MSBig.h"
 #include "MSCardLog.h"
 #include "UITask.h"
 #include "MSSd.h"
@@ -30,7 +31,7 @@ static void raw(const uint8_t* d, size_t len, int8_t snr4) {
   static const char* const RT[4] = { "flood scoped", "flood", "direct", "direct scoped" };
   static const char* const TY[16] = { "request", "response", "message", "ack", "advert", "channel message", "channel data", "anonymous request", "path", "trace", "multipart", "control", "12", "13", "14", "custom" };
   int rt = d[0] & 3; size_t at = 1 + (rt == 0 || rt == 3 ? 4 : 0); int hops = at < len ? d[at] & 63 : 0;
-  static char s[640]; iso(s, rtc()); int n = strlen(s);
+  MS_BIG(char, s, [640]); iso(s, rtc()); int n = strlen(s);
   n += snprintf(s + n, sizeof(s) - n, ",%s,%s,%d,%.2f,%d,%u,", TY[(d[0] >> 2) & 15], RT[rt], hops, snr4 / 4.0f, (int)MSUplink::lastRawRssi(), (unsigned)len);
   for (size_t i = 0; i < len && n + 4 < (int)sizeof(s); i++) n += sprintf(s + n, "%02X", d[i]);
   s[n++] = '\n'; put(bp, s, n);
@@ -38,7 +39,7 @@ static void raw(const uint8_t* d, size_t len, int8_t snr4) {
 static int quoted(char* o, const char* t) { int n = 0; o[n++] = '"'; for (; *t; t++) { if (*t == '"') o[n++] = '"'; o[n++] = *t == '\n' || *t == '\r' ? ' ' : *t; } o[n++] = '"'; return n; }
 void message(const MSMessage& m) {
   if (!(flags() & MESSAGES) || !MSSd::mounted() || m.kind > MK_ROOM_IN) return;
-  static char s[700]; bool mine = m.kind == MK_DM_OUT || m.kind == MK_CH_OUT, ch = m.kind == MK_CH_IN || m.kind == MK_CH_OUT;
+  MS_BIG(char, s, [700]); bool mine = m.kind == MK_DM_OUT || m.kind == MK_CH_OUT, ch = m.kind == MK_CH_IN || m.kind == MK_CH_OUT;
   iso(s, msWhen(&m)); int n = strlen(s); n += snprintf(s + n, sizeof(s) - n, ",%s,", ch ? "channel" : m.kind == MK_ROOM_IN ? "room" : "direct");
   n += quoted(s + n, m.peer); s[n++] = ','; n += quoted(s + n, mine ? "You" : m.sender[0] ? m.sender : ch ? "" : m.peer); s[n++] = ','; n += quoted(s + n, m.text); s[n++] = '\n';
   put(bm, s, n);

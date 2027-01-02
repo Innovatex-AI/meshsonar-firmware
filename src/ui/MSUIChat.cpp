@@ -555,7 +555,7 @@ static void del_done(void*) {
 // a tap or a hold on a message, or a tap on its sender's name
 static const MSMessage* menu_msg() { return msg_by_id(menu_id); }
 void thread_write(const char* text) { if (cur_page != P_THREAD) return; compose_open_with(t_name, text); }   // in the message field: only you send it
-static void draft_join(const char* a, const char* b) { static char t[330]; size_t n = strlen(a); snprintf(t, sizeof(t), "%s%s%s", a, n && *b && a[n - 1] != ' ' ? " " : "", b); compose_open_with(t_name, t); }
+static void draft_join(const char* a, const char* b) { MS_BIG(char, t, [330]); size_t n = strlen(a); snprintf(t, sizeof(t), "%s%s%s", a, n && *b && a[n - 1] != ' ' ? " " : "", b); compose_open_with(t_name, t); }
 static void who_go(int act, const MSMessage* m) {   // what needs the person's key: a channel message has only the name
   static int a; a = act;
   auto go = [](const Who& w) {

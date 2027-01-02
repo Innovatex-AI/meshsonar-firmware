@@ -50,7 +50,8 @@ def catalog(src: Path, up: Path | None) -> None:
 def boards() -> list[dict]:
     builds, out = json.loads((HERE / "builds.json").read_text()), []
     for l in lines():
-        l["builds"] = {f: {**builds[l[f]], "dir": f"../../maps/repeaters/{builds[l[f]]['version']}/{l[f]}/"} for f in ("repeater", "observer") if l[f] in builds}
+        # full address: a region host (cmh.meshsonar.com) has no file server, and crawlers that followed a relative link there hung the site (Jan 2 2027)
+        l["builds"] = {f: {**builds[l[f]], "dir": f"https://meshsonar.com/firmware/maps/repeaters/{builds[l[f]]['version']}/{l[f]}/"} for f in ("repeater", "observer") if l[f] in builds}
         if l["builds"]:
             out.append(l)
     return out

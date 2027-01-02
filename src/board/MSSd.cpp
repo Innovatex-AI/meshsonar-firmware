@@ -45,7 +45,8 @@ static bool ok = false, tried = false, unread = false;
 static uint32_t hz_now = 0;
 static char state[48] = "No card";
 // the card's answers carry a checksum and the library asks again after a fault; slower when the card does not mount
-static uint32_t RATES[] = { 4000000, 4000000, 1000000, 400000 };
+// 16 MHz: 2 MB written and compared on a real T-Deck Plus at 4, 10, 16 and 20 MHz without a fault
+static uint32_t RATES[] = { 16000000, 4000000, 1000000, 400000 };
 static bool mount(uint32_t hz, bool make) {
 #ifdef MS_TDECK_UI
   uint8_t drv = 0xFF; ff_diskio_get_drive(&drv);   // the number the library takes next

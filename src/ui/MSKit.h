@@ -84,7 +84,6 @@ void status_hide(bool on); bool status_hidden();      // full screen map
 bool shortcut(char c);                    // true when used
 void shortcuts_help();
 void pocket_lock(); bool pocket_locked();
-void setup_sheet(); void setup_first();   // the first-start sheet
 bool settings_key(uint8_t c);             // typing on Settings looks for a setting
 }
 #endif

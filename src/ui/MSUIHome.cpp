@@ -621,7 +621,7 @@ bool home_console(const char* cmd, const char* arg) {
 
 bool audit_console(const char* cmd, const char* arg);   // MSUIAudit.cpp
 bool consoleExtra(const char* cmd, const char* arg) {
-  return audit_console(cmd, arg) || home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) ||
+  return audit_console(cmd, arg) || home_console(cmd, arg) || tile_console(cmd, arg) || chat_console(cmd, arg) || rftools_console(cmd, arg) || radio_console(cmd, arg) || setup_console(cmd, arg) ||
          MSScopes::console(cmd, arg) || sos_console(cmd, arg) || quick_console(cmd, arg);
 }
 

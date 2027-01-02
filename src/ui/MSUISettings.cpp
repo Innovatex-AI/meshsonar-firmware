@@ -54,12 +54,17 @@ static const uint32_t TIMEOUTS[6] = { 30000, 60000, 120000, 300000, 600000, 0 };
 static const char* TIMEOUT_NAMES[6] = { "30 s", "1 min", "2 min", "5 min", "10 min", "Never" };
 static const char* TZ_NAMES[] = { "Eastern", "Central", "Mountain", "Arizona", "Pacific", "Alaska", "Hawaii", "UTC",
                                   "Atlantic", "Newfoundland", "Saskatchewan",   // the saved number is the place in this list: add at the end
-                                  "Manitoba", "Alberta, N.W.T.", "British Columbia, Yukon" };   // no clock changes there since November 1, 2026 (Yukon 2020)
+                                  "Manitoba", "Alberta, N.W.T.", "British Columbia, Yukon",   // no clock changes there since November 1, 2026 (Yukon 2020)
+                                  // places outside North America (the presets of MSPresets.h name them by number)
+                                  "UK, Ireland, Portugal", "Central Europe", "Eastern Europe", "Brazil", "Thailand, Vietnam",
+                                  "Western Australia", "South Australia", "Queensland", "NSW, Victoria, Tasmania", "New Zealand" };
 static const char* TZ_RULES[] = { "EST5EDT,M3.2.0,M11.1.0", "CST6CDT,M3.2.0,M11.1.0", "MST7MDT,M3.2.0,M11.1.0", "MST7",
                                    "PST8PDT,M3.2.0,M11.1.0", "AKST9AKDT,M3.2.0,M11.1.0", "HST10", "UTC0",
                                    "AST4ADT,M3.2.0,M11.1.0", "NST3:30NDT,M3.2.0,M11.1.0", "CST6",
-                                   "EST5", "CST6", "MST7" };
-static const uint8_t TZ_SHOW[] = { 9, 8, 0, 11, 1, 10, 12, 2, 3, 13, 4, 5, 6, 7 };   // the order on the screen, east to west
+                                   "EST5", "CST6", "MST7",
+                                   "WET0WEST,M3.5.0/1,M10.5.0", "CET-1CEST,M3.5.0,M10.5.0/3", "EET-2EEST,M3.5.0/3,M10.5.0/4", "<-03>3", "<+07>-7",
+                                   "AWST-8", "ACST-9:30ACDT,M10.1.0,M4.1.0/3", "AEST-10", "AEST-10AEDT,M10.1.0,M4.1.0/3", "NZST-12NZDT,M9.5.0,M4.1.0/3" };
+static const uint8_t TZ_SHOW[] = { 9, 8, 0, 11, 1, 10, 12, 2, 3, 13, 4, 5, 6, 7, 17, 14, 15, 16, 18, 19, 20, 21, 22, 23 };   // the order on the screen, east to west
 static const int TZ_N = sizeof(TZ_NAMES) / sizeof(TZ_NAMES[0]);
 static_assert(sizeof(TZ_RULES) == sizeof(TZ_NAMES) && sizeof(TZ_SHOW) == TZ_N, "one rule and one place for each zone");
 
@@ -434,7 +439,6 @@ static void profile_set(int i) {
   toast(T[i], S[i], -1);
 }
 static void map_opts_open_from_settings() { showPage(P_MAP); map_opts_open(); }
-void setup_sheet();
 static bool td_cb(int id) {
   auto again = [](int) {}; (void)again;
   switch (id) {
@@ -452,32 +456,31 @@ static bool td_cb(int id) {
     case 61: promptText("Name others see", T->prefs()->node_name, [](const char* t) { if (!t || !*t) return; char c[48]; snprintf(c, sizeof(c), "set name %s", t); MSCmd::localCli(c); refresh_page(P_SETTINGS, false); }); return true;
     case 62: MSKeysTDeck::keyboardAsk(); toast("Keyboard", "Press a few keys, then look here again", -1); return true;
     case 63: showPage(P_GPS); return true;
-    case 49: setup_sheet(); return true;
     default: return false;
   }
   refresh_page(P_SETTINGS, false);
   return true;
 }
-static void st_cb(lv_event_t* e);
-// Set up: the five things a new radio needs, on one sheet. Shown once by itself on a radio with nobody in it; My radio > Set up later.
-void setup_sheet() {
-  lv_obj_t* l = kit_sheet_open("Set up this radio", "Everything here is in Settings too", 184);
-  char b[40]; NodePrefs* p = T->prefs();
-  auto R = [&](const char* ic, const char* t, const char* v, int id) { kit_row(l, ic, C_ACCENT, t, nullptr, v, [](lv_event_t* e) { kit_sheet_close(); st_cb(e); }, (void*)(intptr_t)id); };
-  R(MSI_USER, "Your name", p->node_name, 61);
-  snprintf(b, sizeof(b), "%.3f MHz", p->freq); R(MSI_ANTENNA, "Radio settings", b, 36);
-  R(MSI_CLOCK, "Time zone", TZ_NAMES[tz_idx], 3);
-  snprintf(b, sizeof(b), "PIN %06u", (unsigned)the_mesh.getBLEPin()); R(MSI_BLUETOOTH, "Phone app", b, 6);
-  R(MSI_WIFI, "Wi-Fi", nullptr, 37);
-  R(MSI_BRIGHT, "Look", nullptr, 50);
-}
-void setup_first() {   // from the loop, once
-  static bool done = false; if (done || millis() < 4000) return; done = true;
-  Preferences p; if (!p.begin("msui", false)) return;
-  bool seen = p.getBool("setup", false); if (!seen) p.putBool("setup", true); p.end();
-  if (!seen && !the_mesh.getNumContacts() && !T->messageCount() && !lock_active()) setup_sheet();
-}
 #endif
+int tz_get() { return tz_idx; }
+const char* tz_name() { return TZ_NAMES[tz_idx]; }
+void tz_set(int i) { if (i >= 0 && i < TZ_N) { tz_idx = i; apply_time_zone(); save_settings(); } }
+void tz_pick() {   // each zone with the time there now, so the right one is easy to see
+  MS_BIG(char, rows, [TZ_N][48]); static const char* L[TZ_N]; int cur = 0;
+  uint32_t t = rtc_clock.getCurrentTime();
+  for (int i = 0; i < TZ_N; i++) {
+    int z = TZ_SHOW[i]; if (z == tz_idx) cur = i;
+    setenv("TZ", TZ_RULES[z], 1); tzset();
+    char h[16]; fmt_clock_ampm(h, sizeof(h), t);
+    snprintf(rows[i], sizeof(rows[i]), clock_set() ? "%s  \xC2\xB7  %s" : "%s", TZ_NAMES[z], h);
+    L[i] = rows[i];
+  }
+  apply_time_zone();
+  pickList("Time zone", L, TZ_N, cur, [](int i) {
+    if (i < 0) return;
+    tz_idx = TZ_SHOW[i]; apply_time_zone(); save_settings(); refresh_page(P_SETTINGS, false); setup_redraw();
+  });
+}
 static void st_cb(lv_event_t* e) {
   int id = (int)(intptr_t) lv_event_get_user_data(e);
   st_pressed = id; st_pressed_at = millis();
@@ -493,22 +496,8 @@ static void st_cb(lv_event_t* e) {
       if (!imu()->isOk()) setRotation((rotation() + 1) % 4, true);
       else if (rotationLocked()) setAutoRotate(); else setRotation(rotation(), true);
       break;
-    case 3: {   // each zone with the time there now, so the right one is easy to see
-      MS_BIG(char, rows, [TZ_N][48]); static const char* L[TZ_N]; int cur = 0;
-      uint32_t t = rtc_clock.getCurrentTime();
-      for (int i = 0; i < TZ_N; i++) {
-        int z = TZ_SHOW[i]; if (z == tz_idx) cur = i;
-        setenv("TZ", TZ_RULES[z], 1); tzset();
-        char h[16]; fmt_clock_ampm(h, sizeof(h), t);
-        snprintf(rows[i], sizeof(rows[i]), clock_set() ? "%s  \xC2\xB7  %s" : "%s", TZ_NAMES[z], h);
-        L[i] = rows[i];
-      }
-      apply_time_zone();
-      pickList("Time zone", L, TZ_N, cur, [](int i) {
-        if (i < 0) return;
-        tz_idx = TZ_SHOW[i]; apply_time_zone(); save_settings(); refresh_page(P_SETTINGS, false);
-      });
-      return; }
+    case 3: tz_pick(); return;
+    case 64: setup_start(); return;
     case 4: if (lock_set) promptText("Type your PIN to turn the lock off", "", pin_off_done, true); else promptText("Choose a lock PIN (4 to 8 digits)", "", pin_new_done, true); return;
     case 5:
       if (T->bleOn() && T->appConnected()) {   // turning it off drops the phone: ask first, as the quick panel does
@@ -995,7 +984,7 @@ static void st_fill() {
 static void st_build_cat(lv_obj_t* body, int cat) {
 #ifdef MS_TDECK_UI
   switch (cat) {
-    case 0: row(body, 61, "Name"); row(body, 7, "Share position in adverts", true); row(body, 63, "GPS and position"); row(body, 17, "MeshSonar account"); row(body, 59, "Profile"); row(body, 49, "Set up"); break;
+    case 0: row(body, 61, "Name"); row(body, 7, "Share position in adverts", true); row(body, 63, "GPS and position"); row(body, 17, "MeshSonar account"); row(body, 59, "Profile"); row(body, 64, "Set up"); break;
     case 1:
       row(body, 36, "Radio settings"); row(body, 31, "Flood scope (region)"); row(body, 29, "Path hash size");
       row(body, 30, "Repeat packets", true); row(body, 12, "Direct message acks"); row(body, 24, "RX boosted gain"); break;
@@ -1053,7 +1042,7 @@ static void st_build_cat(lv_obj_t* body, int cat) {
       break;
     case 5:   // Device
       row(body, 39, "Updates"); row(body, 41, "Device info");
-      row(body, 20, "Clock"); row(body, 14, "24-hour clock", true); row(body, 3, "Time zone");
+      row(body, 20, "Clock"); row(body, 14, "24-hour clock", true); row(body, 3, "Time zone"); row(body, 64, "Set up");
 #ifdef MS_HW_CHECK
       row(body, 48, "Hardware check");
 #endif

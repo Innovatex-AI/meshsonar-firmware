@@ -297,6 +297,12 @@ void scope_pick_default();
 void scope_pick_channel(int slot);
 // Radio page try-then-keep (MSUITools.cpp): the 60 s "Keep these radio settings?" countdown, reverting when unanswered
 void radio_try_loop(uint32_t now);
+// first start (MSUISetup.cpp)
+void setup_start(); void setup_loop(); void setup_build(); void setup_back(); void setup_redraw(); bool setup_open();
+lv_obj_t* setup_box(); lv_obj_t* setup_focus();   // its panel, and where the outline starts on it
+bool setup_console(const char* cmd, const char* arg);
+lv_obj_t* compose_object();                    // the keyboard panel while it shows, else nullptr
+int tz_get(); void tz_set(int i); const char* tz_name(); void tz_pick();   // MSUISettings.cpp
 bool radio_console(const char* cmd, const char* arg);   // "radio ..." serial commands
 // settings (MSUISettings.cpp)
 extern uint32_t screen_timeout_ms;   // 0 = never

@@ -1,4 +1,5 @@
 A new T-Deck. Install this one over USB once and keep your data: the radio needs a new layout. After that it updates over Wi-Fi again.
+First start: a new radio asks for your country, name, path bytes and time zone.
 Pocket lock: Alt+L turns the screen off. Touch and ball do nothing until you press keys. Alt plus a letter opens what you use most.
 Message or add anyone you see in a channel. Nicknames, favorites, notes and a list of everyone heard.
 Drive and Analyze have tabs of their own. The map fills the screen, with layers you switch on and off.

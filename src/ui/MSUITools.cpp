@@ -16,6 +16,7 @@
 #include <helpers/AdvertDataHelpers.h>
 #include "MSMapNet.h"
 #include "MSBand.h"
+#include "MSPresets.h"
 #include "MSUnits.h"
 #include <Preferences.h>
 #ifdef MS_TDECK_UI
@@ -704,7 +705,13 @@ static void step_cb(lv_event_t* e) {
     case 4: if (e_sf > 5) e_sf--; break;  case 5: if (e_sf < 12) e_sf++; break;
     case 6: if (e_cr > 5) e_cr--; break;  case 7: if (e_cr < 8) e_cr++; break;
     case 8: if (e_tx > -9) e_tx--; break; case 9: if (e_tx < MAX_LORA_TX_POWER) e_tx++; break;
-    case 10: e_freq = 910.525f; e_bw = 62.5f; e_sf = 7; e_cr = 5; break;   // USA/Canada (recommended) preset
+    case 10: {   // MeshCore's presets by country
+      static const char* L[MSPresets::N]; for (int i = 0; i < MSPresets::N; i++) L[i] = MSPresets::LIST[i].name;
+      pickList("Choose a preset", L, MSPresets::N, MSPresets::find(e_freq, e_bw, e_sf, e_cr, T->prefs()->path_hash_mode + 1), [](int i) {
+        if (i < 0) return;
+        const MSPresets::Preset& r = MSPresets::LIST[i]; e_freq = r.freq; e_bw = r.bw; e_sf = r.sf; e_cr = r.cr; refresh_radio();
+      });
+      return; }
     case 11: promptText("Frequency in MHz", "", freq_done, true); return;
   }
   refresh_radio();
@@ -775,6 +782,9 @@ static void rt_dialog() {
 // the Save path, also used by the console ("radio try"). Returns false (with the reason in why) when refused.
 static bool radio_try(const RadioSet& r, char* why, size_t wn) {
   MSBand::Result res = MSBand::check(r.freq, r.bw, r.sf, r.cr, r.tx, MAX_LORA_TX_POWER);
+  // a preset of another country, or its band once the radio is there (other power, other spreading)
+  if (res == MSBand::FREQ_OUT && (MSPresets::find(r.freq, r.bw, r.sf, r.cr) >= 0 || (T->prefs()->freq < MSBand::US_LO && fabsf(r.freq - T->prefs()->freq) < 0.0011f && r.bw <= T->prefs()->bw + 0.05f)))
+    res = MSBand::check(910.525f, r.bw, r.sf, r.cr, r.tx, MAX_LORA_TX_POWER);
   if (res != MSBand::OK) { MSBand::message(res, r.freq, r.bw, r.tx, MAX_LORA_TX_POWER, why, wn); return false; }
   if (rt_on) { snprintf(why, wn, "Answer the Keep / Revert question first."); return false; }
   RadioSet cur = rs_now();
@@ -899,7 +909,7 @@ void build_radio() {
   lv_obj_align(v_name, LV_ALIGN_LEFT_MID, 10, 0);
   lv_obj_t* ed = label(nr, &ms_font_11, C_ACCENT, LV_SYMBOL_EDIT " Rename");
   lv_obj_align(ed, LV_ALIGN_RIGHT_MID, -10, 0);
-  lv_obj_t* pr = button(body, SW - 12, 34, C_SURF_HI, C_ACCENT, SW < 300 ? "Use the USA / Canada preset" : "Use the USA / Canada preset (910.525 MHz, BW 62.5, SF7, CR5)", step_cb, (void*)10);
+  lv_obj_t* pr = button(body, SW - 12, 34, C_SURF_HI, C_ACCENT, "Choose a preset", step_cb, (void*)10);
   lv_label_set_long_mode(lv_obj_get_child(pr, 0), LV_LABEL_LONG_WRAP);   // wraps to two lines in portrait, never cut
   lv_obj_set_width(lv_obj_get_child(pr, 0), SW - 24);
   lv_obj_set_style_text_align(lv_obj_get_child(pr, 0), LV_TEXT_ALIGN_CENTER, 0);

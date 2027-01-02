@@ -1,7 +1,12 @@
 # Changelog
 
-## 2.5.0: a new T-Deck
-LilyGo T-Deck and T-Deck Plus only; needs one USB install (bigger app slots, nothing is erased).
+## 2.5.0: a new T-Deck, and a first start that asks what it needs
+All radios:
+- First start: a new radio asks for your country (MeshCore's radio presets), your name, path bytes, and basics (time zone, clock, distances,
+  colors, position). Only on a radio without settings, never after an update. Settings > Set up opens it again.
+- Radio settings: "Choose a preset" has MeshCore's presets for 22 places, not only USA and Canada. Ten more time zones.
+
+LilyGo T-Deck and T-Deck Plus; needs one USB install (bigger app slots, nothing is erased):
 - Pocket lock: dark screen, touch and ball do nothing, opens with keys. Alt + letter shortcuts, all changeable.
 - Chats: add or message anyone you see in a channel, block, pin, delete with Undo. Contacts: nickname, note, color, path, permissions, and a
   Heard list of everyone whose advert came in.

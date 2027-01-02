@@ -1,1 +1,3 @@
+A new radio asks for your country, name, path bytes and time zone at its first start. After an update nothing is asked; Settings > Set up opens it.
+Radio settings: presets for 22 places, and ten more time zones.
 Opening the MeshSonar sharing page no longer restarts the radio (V4-R8 and ThinkNode M9).

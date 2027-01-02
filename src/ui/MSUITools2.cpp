@@ -242,10 +242,11 @@ struct Fe { char name[48]; uint32_t size; bool dir; }; static const int FMAX = 1
 static void size_text(char* o, size_t n, uint32_t v) { if (v >= 1048576) snprintf(o, n, "%.1f MB", v / 1048576.0); else if (v >= 1024) snprintf(o, n, "%lu KB", (unsigned long)(v / 1024)); else snprintf(o, n, "%lu B", (unsigned long)v); }
 static void f_read(const char* dir) {
   if (!F) F = (Fe*)big(FMAX * sizeof(Fe)); nf = 0; f_more = false; fs::FS* c = MSSd::fs(); if (!F || !c) return;
-  uint32_t t0 = millis(); MSSd::lock(); File d = c->open(dir);
+  uint32_t t0 = millis(); MSSd::lock(); File d = c->open(dir); bool top = !dir[1];
+  if (top && c->exists("/meshsonar")) { Fe& q = F[nf++]; strcpy(q.name, "meshsonar"); q.dir = true; q.size = 0; }   // on a card with many other things it is still there
   if (d && d.isDirectory()) for (;;) {
-    File f = d.openNextFile(); if (!f) break; if (nf == FMAX || millis() - t0 > 250) { f.close(); f_more = true; break; }
-    const char* n = strrchr(f.name(), '/'); n = n ? n + 1 : f.name(); if (*n != '.') { Fe& q = F[nf++]; utf8_copy(q.name, n, sizeof(q.name)); q.dir = f.isDirectory(); q.size = q.dir ? 0 : f.size(); } f.close();
+    File f = d.openNextFile(); if (!f) break; if (nf == FMAX || millis() - t0 > 500) { f.close(); f_more = true; break; }
+    const char* n = strrchr(f.name(), '/'); n = n ? n + 1 : f.name(); if (*n != '.' && !(top && !strcmp(n, "meshsonar"))) { Fe& q = F[nf++]; utf8_copy(q.name, n, sizeof(q.name)); q.dir = f.isDirectory(); q.size = q.dir ? 0 : f.size(); } f.close();
   }
   if (d) d.close(); MSSd::unlock();
   std::sort(F, F + nf, [](const Fe& a, const Fe& b) { return a.dir != b.dir ? a.dir : strcasecmp(a.name, b.name) < 0; });

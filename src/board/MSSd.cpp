@@ -14,6 +14,27 @@
 
 extern MSDisplay display;
 
+#ifdef MS_TDECK_UI
+// The SD library throws a read of several blocks away when the card answers the "stop" command in a way it does not expect, although every
+// block came with a good checksum (seen with a 32 GB card: each read of a file failed). One block at a time needs no "stop".
+#include <ff.h>
+#include <diskio_impl.h>
+#include <sd_diskio.h>
+DSTATUS ff_sd_initialize(uint8_t pdrv);
+DSTATUS ff_sd_status(uint8_t pdrv);
+DRESULT ff_sd_read(uint8_t pdrv, uint8_t* buffer, DWORD sector, UINT count);
+DRESULT ff_sd_write(uint8_t pdrv, const uint8_t* buffer, DWORD sector, UINT count);
+DRESULT ff_sd_ioctl(uint8_t pdrv, uint8_t cmd, void* buff);
+static DRESULT read_blocks(uint8_t d, uint8_t* b, uint32_t at, UINT n) {
+  for (UINT i = 0; i < n; i++) { DRESULT r = ff_sd_read(d, b + i * 512, at + i, 1); if (r != RES_OK) return r; }
+  return RES_OK;
+}
+static void own_reads(uint8_t d) {
+  static const ff_diskio_impl_t IO = { ff_sd_initialize, ff_sd_status, read_blocks, ff_sd_write, ff_sd_ioctl };
+  ff_diskio_register(d, &IO);
+}
+#endif
+
 namespace MSSd {
 #ifdef MS_ONE_SPI_BUS
 static SPIClass& sd_spi = SPI;   // screen, card and radio share the global SPI (board.begin() started it)
@@ -24,10 +45,16 @@ static bool ok = false, tried = false, unread = false;
 static uint32_t hz_now = 0;
 static char state[48] = "No card";
 // the card's answers carry a checksum and the library asks again after a fault; slower when the card does not mount
-static uint32_t HZ[] = { 4000000, 4000000, 1000000, 400000 };
+static uint32_t RATES[] = { 4000000, 4000000, 1000000, 400000 };
 static bool mount(uint32_t hz, bool make) {
+#ifdef MS_TDECK_UI
+  uint8_t drv = 0xFF; ff_diskio_get_drive(&drv);   // the number the library takes next
+#endif
   ok = SD.begin(PIN_SD_CS, sd_spi, hz, "/sd", 5, make) && SD.cardType() != CARD_NONE;
   if (!ok) { SD.end(); digitalWrite(PIN_SD_CS, HIGH); } else hz_now = hz;
+#ifdef MS_TDECK_UI
+  if (ok && drv != 0xFF) own_reads(drv);
+#endif
   return ok;
 }
 static void say() {
@@ -63,8 +90,8 @@ bool begin() {
   tried = true;
   display.waitIdle();
 #ifdef MS_ONE_SPI_BUS
-  { Preferences p; if (p.begin("mssd", true)) { uint32_t h = p.getUInt("hz", 0); if (h) HZ[0] = h; p.end(); } }
-  if (card_answers()) { for (uint32_t h : HZ) if (mount(h, false)) break; unread = !ok; }
+  { Preferences p; if (p.begin("mssd", true)) { uint32_t h = p.getUInt("hz", 0); if (h) RATES[0] = h; p.end(); } }
+  if (card_answers()) { for (uint32_t h : RATES) if (mount(h, false)) break; unread = !ok; }
 #else
   sd_spi.begin(PIN_TFT_SCL, PIN_TFT_MISO, PIN_TFT_SDA, PIN_SD_CS);
   mount(20000000, false);
@@ -85,16 +112,17 @@ bool format() {
 // every block is compared, so a speed that the card or the wiring does not take shows here
 static void test(uint32_t kb) {
   const size_t N = 16384; uint8_t* b = (uint8_t*)heap_caps_malloc(2 * N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!b) return;
-  uint32_t n = kb * 1024 / N, bad = 0, tw = 0, tr = 0, mw = 0, mr = 0, x = esp_random(), x0 = x;
+  uint32_t n = kb * 1024 / N, bad = 0, cut = 0, tw = 0, tr = 0, mw = 0, mr = 0, x = esp_random(), x0 = x;
   auto fill = [&](uint8_t* p) { for (size_t i = 0; i < N; i += 4) { x = x * 1664525u + 1013904223u; memcpy(p + i, &x, 4); } };
   display.waitIdle();
   File f = SD.open("/speed.tmp", FILE_WRITE); bool w = (bool)f;
   for (uint32_t i = 0; i < n && w; i++) { fill(b); uint32_t t = micros(); w = f.write(b, N) == N; t = micros() - t; tw += t; if (t > mw) mw = t; }
   if (f) { uint32_t t = micros(); f.close(); tw += micros() - t; }
   f = SD.open("/speed.tmp", FILE_READ); x = x0;
-  for (uint32_t i = 0; i < n && w && f; i++) { fill(b); uint32_t t = micros(); size_t g = f.read(b + N, N); t = micros() - t; tr += t; if (t > mr) mr = t; if (g != N || memcmp(b, b + N, N)) bad++; }
+  for (uint32_t i = 0; i < n && w && f; i++) { fill(b); uint32_t t = micros(); size_t g = f.read(b + N, N); t = micros() - t; tr += t; if (t > mr) mr = t; if (g != N) { cut = i + 1; break; } if (memcmp(b, b + N, N)) bad++; }
   if (f) f.close(); SD.remove("/speed.tmp"); heap_caps_free(b);
   if (!w || !tw || !tr) { Serial.println("ERR sd test: cannot write"); return; }
+  if (cut) { Serial.printf("ERR sd test %lu Hz: a read failed at block %lu of %lu\n", (unsigned long)hz_now, (unsigned long)cut, (unsigned long)n); return; }
   Serial.printf("OK sd test %lu Hz: %lu KB, write %lu KB/s (longest 16 KB %lu ms), read %lu KB/s (%lu ms), %lu bad blocks\n", (unsigned long)hz_now, (unsigned long)(n * 16),
                 (unsigned long)(n * 16000000ull / tw), (unsigned long)(mw / 1000), (unsigned long)(n * 16000000ull / tr), (unsigned long)(mr / 1000), (unsigned long)bad);
 }

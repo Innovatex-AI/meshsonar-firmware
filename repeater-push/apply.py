@@ -30,14 +30,15 @@ def main():
     header, source = target / "MyMesh.h", target / "MyMesh.cpp"
     if not header.is_file() or not source.is_file():
         sys.exit("apply.py: %s is not a MeshCore source tree" % sys.argv[1])
-    for name in FILES:
-        shutil.copy(HERE / name, target / name)
-
+    # every change is worked out before the first file is written, so a version that does not fit is left as it was
+    writes = []
     h = header.read_text()
     if MARK not in h:
         h = insert(h, "#define PACKET_LOG_FILE", block('#include "StatsPush.h"') + "\n", after=False)
-        h = insert(h, "class MyMesh : public mesh::Mesh, public CommonCLICallbacks\n",
-                   block("    , public StatsPushHost"), after=True)
+        # stock MeshCore has the brace on the class line, the observer fork on the next
+        base = "class MyMesh : public mesh::Mesh, public CommonCLICallbacks"
+        h = h.replace(base + " {\n", base + "\n{\n")
+        h = insert(h, base + "\n", block("    , public StatsPushHost"), after=True)
         h = insert(h, "  FILESYSTEM* _fs;\n", block(
             "  StatsPush stats_push{*this, *this};\n"
             "  uint16_t spBattMv() override;\n"
@@ -51,7 +52,7 @@ def main():
             "  bool spMemory(uint16_t& heap_kb, uint16_t& fs_free_kb) override;\n"
             "  bool spWifi(int8_t& rssi, bool& connected) override;\n"
             "  void spFlood(mesh::Packet* pkt) override;"), after=True)
-        header.write_text(h)
+        writes.append((header, h))
 
     c = source.read_text()
     if MARK not in c:
@@ -60,15 +61,19 @@ def main():
         c = insert(c, "  } else{\n    _cli.handleCommand(sender_timestamp, command, reply);  // common CLI commands\n",
                    block("  } else if (stats_push.handleCommand(command, reply)) {"), after=False)
         c = insert(c, "  mesh::Mesh::loop();\n", block("  stats_push.loop();"), after=True)
-        source.write_text(c)
+        writes.append((source, c))
     # observer forks have a web settings page: give it a panel for these settings
     web = pathlib.Path(sys.argv[1]) / "webui" / "index.html"
     if web.is_file():
         w = web.read_text()
         if MARK not in w:
             w = insert(w, "</body>", (HERE / "webui-panel.html").read_text(), after=False)
-            web.write_text(w)
+            writes.append((web, w))
             print("settings panel added to the web page")
+    for name in FILES:
+        shutil.copy(HERE / name, target / name)
+    for path, text in writes:
+        path.write_text(text)
     print("stats push added to %s" % target)
 
 

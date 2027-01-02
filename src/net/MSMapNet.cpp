@@ -291,12 +291,18 @@ static void do_tile(const Req& r) {
   else if (status != 200) { snprintf(last_err, sizeof(last_err), "tile %d/%d/%d: HTTP %d", z, x, y, status); esp_http_client_close(tile_c); mark_missing(z, x, y, 300000); }
   else {
     size_t cap = cl > 0 ? (size_t)cl : 160 * 1024;
-    size_t need = cap + MSMvt::TILE_I4_BYTES + MSMvt::scratchBytes() + PSRAM_RESERVE;
+    const size_t work = MSMvt::TILE_I4_BYTES + MSMvt::scratchBytes() + PSRAM_RESERVE;
     uint8_t* buf = nullptr; uint8_t* scratch = nullptr;
-    if (ps_free() >= need && heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= cap) {
-      buf = (uint8_t*) ps_alloc(cap);
+    if (cl <= 0) {   // the server did not say how long it is: as much room as there is, most tiles are under 60 KB
+      size_t room = ps_free() > work ? ps_free() - work : 0;
+      if (room < cap) cap = room;
+    }
+    if (ps_free() >= cap + work) {
       i4 = (uint8_t*) ps_alloc(MSMvt::TILE_I4_BYTES);
       scratch = (uint8_t*) ps_alloc(MSMvt::scratchBytes());
+      size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+      if (cl <= 0 && block < cap) cap = block;   // free memory in pieces (the V4 after a while)
+      if (cap >= (cl > 0 ? 1 : 32 * 1024) && block >= cap) buf = (uint8_t*) ps_alloc(cap);
     }
     if (!buf || !i4 || !scratch) {
       snprintf(last_err, sizeof(last_err), "tile %d/%d/%d: %u KB too big for free memory", z, x, y, (unsigned)(cap / 1024));

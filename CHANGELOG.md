@@ -1,5 +1,8 @@
 # Changelog
 
+## Next
+- V4: online map tiles load also when the free memory is in pieces. Before, zooming closer than the map pack could stay on the enlarged pack.
+
 ## 2.6.0: one set of screens for all four radios
 - Heltec V4, V4-R8 and ThinkNode M9 get the screens 2.5.0 gave the T-Deck: tabs for Drive and Analyze, full-screen map with layers, contacts with
   nickname, note and color, people from channels, Look, grouped settings with search, pocket lock, link test and waypoints. The flag

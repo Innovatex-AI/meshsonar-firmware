@@ -1,7 +1,8 @@
 # Changelog
 
-## Next
+## 2.6.1: online map tiles on the V4
 - V4: online map tiles load also when the free memory is in pieces. Before, zooming closer than the map pack could stay on the enlarged pack.
+- Coverage and repeaters on the map: a failed fetch is tried again after a minute (three times), then every 5 minutes as before.
 
 ## 2.6.0: one set of screens for all four radios
 - Heltec V4, V4-R8 and ThinkNode M9 get the screens 2.5.0 gave the T-Deck: tabs for Drive and Analyze, full-screen map with layers, contacts with

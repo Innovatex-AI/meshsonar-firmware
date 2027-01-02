@@ -3118,7 +3118,7 @@ static int nav_key(uint8_t c) {
     case K_UP: case K_DOWN: case K_MENU:
       if (map_key(c)) return 1;
 #ifdef MS_NO_TOUCH
-      if (c == K_MENU && !sheet && !ta && cur_page == P_HOME) { showPage(P_SETTINGS); return 1; }   // as in the M9's own firmware
+      if (c == K_MENU && !sheet && !ta && cur_page == P_HOME && !focus_object()) { showPage(P_SETTINGS); return 1; }   // as in the M9's own firmware
       if (c == K_MENU && !sheet && !ta && cur_page == P_THREAD && !focus_object()) { thread_compose_open(); return 1; }
 #endif
       return focus_key(c);

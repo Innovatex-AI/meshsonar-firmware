@@ -12,7 +12,7 @@ Env `meshsonar_thinknode_m9`, board code in `src/variant/m9/` and `src/board/MSK
 | Home | Home; on Home: the map |
 | Map | the map, then Drive, then Analyze |
 | Location | the map, centered on you. Held: the GPS page |
-| @ (menu key) | what a long press does with touch: a message's menu, changing a home tile; on the map: to its buttons and back |
+| @ (menu key) | on Home with nothing outlined: Settings. Else what a long press does with touch: a message's menu, changing a home tile; on the map: to its buttons and back |
 | Ctrl | a list of letters; the next letter opens that page (Ctrl, D: Drive). Ctrl twice: quick settings |
 | Del, held | deletes a letter, the whole text |
 | Letters | in a chat: start a message. On the map: + and - zoom, L layers |

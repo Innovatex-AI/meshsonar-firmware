@@ -9,6 +9,7 @@ release.py calls landing() and radio(). A radio without an entry in PAGES stops 
 install that copies the whole radio first (safe/flash.js); the others use ESP Web Tools (install.js)."""
 import html
 import json
+import struct
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "web" / "flasher"
@@ -18,12 +19,12 @@ BUILT = 'Built on <a href="https://github.com/meshcore-dev/MeshCore">MeshCore</a
 
 PAIR = "<b>Pair your phone</b> over Bluetooth if you want to use one. The PIN is <code>000000</code> until you change it. If the phone knew this radio before, forget it in the phone's Bluetooth settings first."
 # 2.5.0 asks these on a new radio; before that the owner looks them up
-FIRST = ["<span data-since=\"2.5.0\"><b>Answer four questions.</b> A new radio asks for your country (MeshCore's preset), your name, path bytes, and basics like the time zone. After an update it asks nothing. <b>Settings &gt; Set up</b> opens them again.</span>"
+FIRST = ["<span data-since=\"2.5.0\"><b>Answer four questions.</b> A new radio asks for your country (MeshCore's preset), your name, path bytes, and basics like the time zone. After an update it asks nothing. <b>Settings &gt; {set_up}Set up</b> opens them again.</span>"
          "<span data-before=\"2.5.0\" hidden><b>Set it up.</b> Your name and the frequency are in <b>Settings &gt; Radio &gt; Radio settings</b>, the time zone in <b>Settings &gt; Device</b>.</span>", PAIR]
 ANTENNA = "<b>Screw the antenna on</b> before the radio has power."
 
-HELTEC_PICTURES = [["chats.png", "Channels and direct messages"], ["map.png", "Offline map, with coverage and drives"], ["nodes.png", "Repeaters and rooms, with login"],
-                   ["paths.png", "Every path a message took"], ["t9.png", "T9 keypad, or a letter keyboard"], ["tools.png", "Radio tools"]]
+HELTEC_PICTURES = [["chats.png", "Your chats"], ["direct.png", "Every message shows if it arrived"], ["map.png", "Offline map with coverage"], ["drive.png", "A drive maps who hears you"],
+                   ["paths.png", "Every path a message took"], ["discover.png", "Who is near, and how well"], ["repeater.png", "Every repeater command"], ["words.png", "Words come up as you type"]]
 MESSAGES = ["Messages", "Direct messages, channels and rooms. Each shows if it was delivered, and everything stays when the power goes off."]
 REPEATERS = ["Repeaters", "Log in for status, neighbors and every MeshCore command. Trace a path, or discover who is near."]
 RADIO = ["Radio tools", "Every packet heard with its path, SNR and RSSI. Noise floor, airtime and radio stats."]
@@ -35,7 +36,7 @@ NOT_LISTED = ("The radio is not in the browser's list", "<p>{missing}</p>")
 
 PAGES = {
     "heltec-v4-touch": {
-        "card": "Heltec V4", "cover": "home.png", "line": "Expansion Kit with touch screen", "short": "Heltec V4", "guide": "radio-heltec-v4",
+        "card": "Heltec V4", "line": "Expansion Kit with touch screen", "short": "Heltec V4", "guide": "radio-heltec-v4",
         "h1": "MeshSonar for the Heltec V4", "title": "MeshSonar firmware for the Heltec V4 touch screen",
         "lead": "Messages, maps and radio tools on the touch screen, with or without a phone.",
         "facts": ["Heltec V4 in the Expansion Kit", "2 MB memory, not the R8", "MeshCore 1.19.0"],
@@ -49,7 +50,7 @@ PAGES = {
                      ["Writing", "Letters or T9, upright and sideways, with words suggested as you type. Works with a CardKB keyboard."], SHARE, UPDATE],
     },
     "heltec-v4-r8-touch": {
-        "card": "Heltec V4-R8", "cover": "map.png", "line": "Expansion Kit V2 with touch screen", "short": "Heltec V4-R8", "guide": "radio-heltec-v4-r8",
+        "card": "Heltec V4-R8", "line": "Expansion Kit V2 with touch screen", "short": "Heltec V4-R8", "guide": "radio-heltec-v4-r8",
         "h1": "MeshSonar for the Heltec V4-R8", "title": "MeshSonar firmware for the Heltec V4-R8 touch screen",
         "lead": "Messages, maps and radio tools on the 2.8 inch touch screen, with or without a phone.",
         "facts": ["Heltec V4-R8 in the Expansion Kit V2", "8 MB memory", "MeshCore 1.19.0"],
@@ -63,7 +64,7 @@ PAGES = {
                      ["Writing", "Letters or T9, upright and sideways, with words suggested as you type."], ["Sound", "The kit's buzzer for messages, with quiet hours. Mute any chat."], SHARE, UPDATE],
     },
     "lilygo-tdeck": {
-        "card": "T-Deck", "cover": "analyze.png", "line": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck", "guide": "radio-t-deck",
+        "card": "T-Deck", "set_up": "My radio &gt; ", "line": "LilyGo T&#8209;Deck and T&#8209;Deck&nbsp;Plus", "short": "T-Deck", "guide": "radio-t-deck",
         "h1": "MeshSonar for the T&#8209;Deck and T&#8209;Deck&nbsp;Plus", "title": "MeshSonar firmware for the LilyGo T-Deck and T-Deck Plus",
         "lead": "Messages, maps, drives and radio tools with the keyboard, the ball or a finger.",
         "facts": ["T-Deck and T-Deck Plus", "Not for the Pro, Max or V2", "MeshCore 1.19.0"],
@@ -72,14 +73,14 @@ PAGES = {
                    "Press Connect and choose <code>USB JTAG/serial debug unit</code>.",
         "first": [ANTENNA] + FIRST,
         "keys": ["Roll the ball to move, click to open, hold for more. Or use your finger.", "In a chat just start typing.", "Hold <b>Alt</b> for the shortcuts: <b>M</b> map, <b>C</b> chats, <b>D</b> drive.", "<b>Alt + L</b> locks it for your pocket."],
-        "pictures": [["chats.png", "Channels and direct messages"], ["map.png", "The map fills the screen"], ["person.png", "Message or add anyone in a channel"],
-                     ["drive.png", "Map coverage without a phone"], ["setup.png", "The first start asks four things"], ["shortcuts.png", "Alt and a letter jumps anywhere"]],
+        "pictures": [["chats.png", "Channels and direct messages"], ["map.png", "The map fills the screen"], ["drive.png", "Map coverage without a phone"],
+                     ["home.png", "New messages on the lock screen"], ["contacts.png", "Everyone heard, with hops"], ["tools.png", "Find, ping and trace"]],
         "features": [MESSAGES, ["Maps and drives", "Offline streets, one map inside or all on a card. Drive to map which repeaters hear you, no phone needed."], ["Contacts", "Everyone heard, with nicknames, favorites and notes. Add people straight from a channel."],
                      REPEATERS, ["Analyze", "Charts of what the radio hears, and every packet with its path and signal."], ["Memory card", "Keeps maps, drives, messages, packets, backups and voice notes."], SHARE, UPDATE],
         "card_part": True,
     },
     "thinknode-m9": {
-        "card": "ThinkNode M9", "cover": "write.png", "line": "Elecrow, with a keyboard", "short": "ThinkNode M9", "guide": "radio-thinknode-m9",
+        "card": "ThinkNode M9", "line": "Elecrow, with a keyboard", "short": "ThinkNode M9", "guide": "radio-thinknode-m9",
         "h1": "MeshSonar for the ThinkNode M9", "title": "MeshSonar firmware for the Elecrow ThinkNode M9",
         "lead": "Messages, maps and radio tools, all from the keyboard.",
         "facts": ["Both hardware versions", "MeshCore 1.19.0"],
@@ -87,7 +88,7 @@ PAGES = {
         "first": [ANTENNA] + FIRST,
         "keys": ["The arrows move the orange outline, <b>OK</b> opens, <b>Back</b> goes back.", "<b>@</b> shows more, like the menu of a message.", "In a chat just start typing. <b>OK</b> sends."],
         "pictures": [["chats.png", "Channels and direct messages"], ["write.png", "Words come up as you type"], ["map.png", "Offline map and drives"],
-                     ["nodes.png", "Repeaters and rooms"], ["paths.png", "Every path a message took"], ["tools.png", "Radio tools"]],
+                     ["paths.png", "Every path a message took"], ["nodes.png", "Repeaters and rooms"], ["packets.png", "Every packet heard"]],
         "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet, and GPS. Start a drive to map which repeaters hear you."], REPEATERS, RADIO,
                      ["Keys", "A key for chats, home, map and position. Words suggested as you type."], SHARE, UPDATE],
     },
@@ -111,16 +112,32 @@ def frame(path: str, title: str, description: str, body: str, scripts: str = "",
     return out
 
 
-def picture(b: dict, name: str) -> str:
-    return ("shots/" if b.get("safe") else "../shots/") + name      # the Heltecs share /firmware/shots/
+def sizes(f: Path) -> str:
+    d = f.read_bytes()[:30]
+    if f.suffix == ".png":
+        w, h = struct.unpack(">II", d[16:24])
+    else:      # webp with transparency (VP8X)
+        w, h = 1 + int.from_bytes(d[24:27], "little"), 1 + int.from_bytes(d[27:30], "little")
+    return f'width="{w}" height="{h}"'
+
+
+def screen(b: dict, name: str, alt: str) -> str:
+    return f'<img class="screen" src="shots/{name}" {sizes(WEB / "shots" / b["slug"] / name)} loading="lazy" alt="{alt}">'
+
+
+def drawn(b: dict, base: str, alt: str = "") -> str:      # tools/radio_pictures.js
+    return f'<img src="{base}radios/{b["slug"]}.webp" {sizes(WEB / "radios" / (b["slug"] + ".webp"))} alt="{alt}">'
+
+
+def art(name: str, base: str) -> str:
+    return f'<img class="art" src="{base}radios/{name}.svg" width="150" height="120" alt="">'
 
 
 def landing(boards: list[dict], repeaters: int, version: str) -> str:
     cards = []
     for b in boards:
         p = PAGES[b["slug"]]
-        img = (f"{b['slug']}/" if b.get("safe") else "") + "shots/" + p["cover"]
-        cards.append(f'<a class="radio" href="{b["slug"]}/"><img class="screen" src="{img}" width="640" height="480" alt=""><h2>{p["card"]}</h2>'
+        cards.append(f'<a class="radio" href="{b["slug"]}/"><span class="stand">{drawn(b, "")}</span><h2>{p["card"]}</h2>'
                      f'<p class="muted">{p["line"]}</p><span class="go"><b>Install</b><i data-slug="{b["slug"]}"></i></span></a>')
     script = """<script>
 document.querySelectorAll('i[data-slug]').forEach(function (e) {
@@ -129,7 +146,7 @@ document.querySelectorAll('i[data-slug]').forEach(function (e) {
 </script>"""
     return frame("", "MeshCore firmware for Heltec V4, T-Deck, ThinkNode M9 and repeaters | MeshSonar",
                  "MeshSonar firmware for the Heltec V4, V4-R8, LilyGo T-Deck, ThinkNode M9 and MeshCore repeaters. Install from the browser over USB.",
-                 fill("index.html", radios="\n".join(cards), repeaters=repeaters), script, version=version)
+                 fill("index.html", radios="\n".join(cards), repeaters=repeaters, repeater_art=art("repeater", ""), admin_art=art("repeater-admin", "")), script, version=version)
 
 
 def radio(b: dict, version: str) -> str:
@@ -139,11 +156,11 @@ def radio(b: dict, version: str) -> str:
     details = [OTA] + ([(NOT_LISTED[0], NOT_LISTED[1].format(missing=html.escape(missing, quote=False)))] if safe else [TO_MESHCORE])
     later = (fill("back.html") if safe else "") + "".join(f"<details><summary>{t}</summary><div>{w}</div></details>\n" for t, w in details)
     card = fill("card.html", card_url=CARD_URL, card_facts="211 maps, 809 MB", card_file="cmh-20261108-slim.msmp") if p.get("card_part") else ""
-    body = fill("radio.html", h1=p["h1"], lead=p["lead"], short=p["short"], guide=p["guide"], hero=picture(b, "home.png"),
+    body = fill("radio.html", h1=p["h1"], lead=p["lead"], short=p["short"], guide=p["guide"], hero=drawn(b, "../", f"The {p['short']} with MeshSonar on its screen"), setup=screen(b, "setup.png", "First start: Where are you?"),
                 facts="".join(f"<li>{f}</li>" for f in p["facts"]), moving=p.get("moving", ""),
                 steps=fill("steps-safe.html" if safe else "steps-keep.html", connect=p["connect"], missing=missing, start=p.get("start", ""), area=area),
-                first="".join(f"<li>{f}</li>" for f in p["first"]), keys_title="Getting around", keys="".join(f"<li>{k}</li>" for k in p["keys"]),
-                pictures="".join(f'<figure><a href="{picture(b, f)}"><img class="screen" src="{picture(b, f)}" width="640" height="480" loading="lazy" alt="{t}"></a><figcaption>{t}</figcaption></figure>' for f, t in p["pictures"]),
+                first="".join(f"<li>{f}</li>" for f in p["first"]).replace("{set_up}", p.get("set_up", "Device &gt; ")), keys_title="Getting around", keys="".join(f"<li>{k}</li>" for k in p["keys"]),
+                pictures="".join(f'<figure>{screen(b, f, t)}<figcaption>{t}</figcaption></figure>' for f, t in p["pictures"]), tall="" if safe else " tall",
                 features="".join(f"<div><h3>{t}</h3><p>{w}</p></div>" for t, w in p["features"]), card=card, later=later,
                 log='<details><summary>Technical log</summary><div><pre id="log" class="mono"></pre></div></details>' if safe else "")
     ms = {"base": "../", "slug": b["slug"], "big": "too big for the radio, fits a card" if p.get("card_part") else "too big for the radio"}

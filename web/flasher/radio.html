@@ -4,8 +4,9 @@
 <p>{{lead}}</p>
 <ul class="facts">{{facts}}</ul>
 <div class="btns"><a class="btn" href="#install">Install</a><a class="btn alt" href="/guide/{{guide}}">User guide for this radio</a></div>
+<p class="muted small" style="margin:14px 0 0">Installs over USB from Chrome or Edge on a computer.</p>
 </div>
-<img class="screen" src="{{hero}}" width="640" height="480" alt="The lock screen of MeshSonar on the {{short}}">
+<span class="stand">{{hero}}</span>
 </div>
 
 <section class="part" id="install" style="margin-top:0">
@@ -20,15 +21,16 @@
 
 <section class="part" id="first">
 <h2>First start</h2>
-<div class="two">
-<ol class="panel" style="padding-left:42px;margin:0">{{first}}</ol>
+<div class="start">
+<div class="panel"><ol style="margin:0">{{first}}</ol></div>
 <div class="panel"><h3>{{keys_title}}</h3><ul style="margin:8px 0 0">{{keys}}</ul></div>
+<figure>{{setup}}</figure>
 </div>
 </section>
 
 <section class="part" id="pictures">
 <h2 style="margin-bottom:16px">On the screen</h2>
-<div class="shots">{{pictures}}</div>
+<div class="shots{{tall}}" tabindex="0" role="group" aria-label="Pictures of the screen">{{pictures}}</div>
 </section>
 
 <section class="part" id="features">

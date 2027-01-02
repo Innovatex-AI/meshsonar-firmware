@@ -1,0 +1,7 @@
+The same screens on every MeshSonar radio: the V4, V4-R8 and ThinkNode M9 get the tabs and pages the T-Deck had first.
+Drive and Analyze have tabs of their own. The map fills the screen, with layers you switch on and off.
+Message or add anyone you see in a channel. Nicknames, favorites, notes, colors and a list of everyone heard.
+Pocket lock: dark screen, touch does nothing. Two presses of the side button open it (M9: any key twice).
+Tools: link test and waypoints. Settings in eight groups with search, and Look changes every page.
+ThinkNode M9: every key with a picture opens its page, and Ctrl plus a letter jumps anywhere. V4-R8 and M9 with a memory card: all 211 maps, files and backups.
+Every one of the 211 offline maps fits the radio without a card.

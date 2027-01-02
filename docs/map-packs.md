@@ -29,6 +29,14 @@ old `<slug>-20261108.msmp` files stay on the server (the website's static Instal
     regionpacks.py build --out dist/maps-slim --jobs 6
     regionpacks.py trim --out dist/maps-slim --budget-mb 5.45     # cut built packs to a smaller budget, same result as a rebuild
 
+## Every pack fits every radio (Jan 2027)
+
+The T-Deck's `maps` partition is 4,980,736 bytes, smaller than the V4's. Andy: every pack has to fit it without a card. `tools/mapsqueeze.py IN OUT
+--limit 4980736` stores a pack smaller: each tile is deflated again with libdeflate level 12 (about 13 percent less, the same pixels, checked by
+unpacking both), and only if that is not enough the outermost tiles of zoom 13 are left out (20 to 40 of about 5,700). The 90 packs that were
+over the limit are named `<slug>-20261108-slim2.msmp`. The date is the same on purpose: `MSMapCat::sameMap` sees the same map and a radio does not
+fetch it again. A new pack must stay under this limit.
+
 ## Regions
 
 The list is MeshSonar's own: `https://meshsonar.com/v1/regions` (the website's region directory, 559 regions), filtered
@@ -37,8 +45,8 @@ refreshed with `tools/regionpacks.py regions`). Puerto Rico (`sju`, "Lajas, PR")
 left out, as the brief says USA only. Each region gives a slug (`cmh`), code (`CMH`), name, centre (`default_view`) and
 bounding box. The firmware's `MSMapNet::setRegion` stores the same slug, so a radio's MeshSonar region names its pack.
 
-The catalog with every pack's size, tiles and checksum is `https://meshsonar.com/firmware/maps/index.json`: 211 packs, 809 MB
-together, 0.2 to 5.45 MB each (median 4.1 MB). `regionpacks.py catalog` refuses a pack the radio could not read (largest tile
+The catalog with every pack's size, tiles and checksum is `https://meshsonar.com/firmware/maps/index.json`: 211 packs, about 770 MB
+together, 0.2 to 4.75 MB each (median 4.1 MB). `regionpacks.py catalog` refuses a pack the radio could not read (largest tile
 40 KB, index in PSRAM).
 
 ## Where packs are hosted

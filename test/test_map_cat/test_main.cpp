@@ -23,10 +23,17 @@ void test_versions() {
   TEST_ASSERT_FALSE(MSMapCat::newerOf("abq-20261108-slim.msmp", "abq", "abq-20261108-slim.msmp"));
   TEST_ASSERT_FALSE(MSMapCat::newerOf("abq-20261108-slim.msmp", "ab", "ab-20270101-slim.msmp"));
 }
+void test_same_map_stored_smaller() {
+  TEST_ASSERT_TRUE(MSMapCat::sameMap("abq-20261108-slim.msmp", "abq-20261108-slim2.msmp"));
+  TEST_ASSERT_TRUE(MSMapCat::sameMap("abq-20261108-slim2.msmp", "abq-20261108-slim2.msmp"));
+  TEST_ASSERT_FALSE(MSMapCat::sameMap("abq-20261108-slim.msmp", "abq-20270101-slim2.msmp"));
+  TEST_ASSERT_FALSE(MSMapCat::sameMap("abq-20261108-slim.msmp", "abi-20261108-slim2.msmp"));
+  TEST_ASSERT_TRUE(MSMapCat::sameMap("map.msmp", "map.msmp")); TEST_ASSERT_FALSE(MSMapCat::sameMap("map.msmp", "abq-20261108-slim.msmp"));
+}
 void test_search_and_box() {
   TEST_ASSERT_TRUE(MSMapCat::hasWord("Columbus (CMH)", "colu")); TEST_ASSERT_TRUE(MSMapCat::hasWord("Columbus (CMH)", "cmh"));
   TEST_ASSERT_FALSE(MSMapCat::hasWord("Columbus", "dayton")); TEST_ASSERT_TRUE(MSMapCat::hasWord("Columbus", ""));
   TEST_ASSERT_TRUE(MSMapCat::inBox(-84, 39, -82, 41, 40, -83)); TEST_ASSERT_FALSE(MSMapCat::inBox(-84, 39, -82, 41, 42, -83));
   TEST_ASSERT_FLOAT_WITHIN(1, 111.2f, (float)MSMapCat::km(40, -83, 41, -83));
 }
-int main() { UNITY_BEGIN(); RUN_TEST(test_lines); RUN_TEST(test_versions); RUN_TEST(test_search_and_box); return UNITY_END(); }
+int main() { UNITY_BEGIN(); RUN_TEST(test_lines); RUN_TEST(test_versions); RUN_TEST(test_same_map_stored_smaller); RUN_TEST(test_search_and_box); return UNITY_END(); }

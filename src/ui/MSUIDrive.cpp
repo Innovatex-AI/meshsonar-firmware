@@ -1219,11 +1219,12 @@ void drive_ui_build(lv_obj_t* page) {
   static const uint8_t BW[5] = { 41, 33, 35, 33, 38 };
   for (int i = 4, x = SW - 2; i >= 0; i--) { x -= BW[i] + 2; ck_b[i] = ck_btn(ck_strip, x, BW[i], IC[i], TX[i], i == 3 ? K_DANGER : K_NORMAL, CB[i]); }
   ck_idle = box(ck_strip, SW - 40, CK_STRIP, NONE); lv_obj_remove_flag(ck_idle, LV_OBJ_FLAG_SCROLLABLE);
-  ck_reg = small_label(ck_idle, &ms_font_15b, C_TEXT, "", 150); lv_obj_set_pos(ck_reg, 6, y0);
-  ck_gps = small_label(ck_idle, &ms_font_11, C_MUTED, "", 150); lv_obj_set_pos(ck_gps, 6, y0 + l15);
-  ck_prev = small_label(ck_idle, &ms_font_11, C_MUTED, "", 150); lv_obj_set_pos(ck_prev, 6, y0 + l15 + l11);
+  const int gw = SW < 280 ? 76 : 116, iw = SW - 40 - gw - 14 < 150 ? SW - 40 - gw - 14 : 150;   // upright: a shorter button, so the place name is not under it
+  ck_reg = small_label(ck_idle, &ms_font_15b, C_TEXT, "", iw); lv_obj_set_pos(ck_reg, 6, y0);
+  ck_gps = small_label(ck_idle, &ms_font_11, C_MUTED, "", iw); lv_obj_set_pos(ck_gps, 6, y0 + l15);
+  ck_prev = small_label(ck_idle, &ms_font_11, C_MUTED, "", iw); lv_obj_set_pos(ck_prev, 6, y0 + l15 + l11);
   lv_obj_add_flag(ck_gps, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(ck_gps, 8); lv_obj_add_event_cb(ck_gps, [](lv_event_t*) { showPage(P_GPS); }, LV_EVENT_CLICKED, nullptr);
-  ck_go = kit_btn(ck_idle, 116, MSI_PLAY, "Start drive", K_MAIN, [](lv_event_t*) { drive_start_stop(); });
+  ck_go = kit_btn(ck_idle, gw, MSI_PLAY, SW < 280 ? "Start" : "Start drive", K_MAIN, [](lv_event_t*) { drive_start_stop(); });
   lv_obj_set_height(ck_go, CK_STRIP - 6); lv_obj_align(ck_go, LV_ALIGN_RIGHT_MID, -4, 0);
   // Stats, Repeaters and History: pages over the cockpit
   ck_page = box(page, SW, H, C_BG); lv_obj_add_flag(ck_page, LV_OBJ_FLAG_CLICKABLE);

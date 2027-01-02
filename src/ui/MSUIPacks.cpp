@@ -150,7 +150,7 @@ static void fill() {
       kit_row(pk_list, MSI_MAP, C_TEXT, p->name, sub, oncard && !strcmp(cur, p->file) ? "In use" : nullptr, here_cb, (void*)(intptr_t)ix[j]);
     }
     if (MSSd::unreadable()) kit_caption(pk_list, "The card needs formatting: Tools, Files");
-    else if (!card) { char c0[25]; uint32_t b0; double a0, o0; kit_caption(pk_list, map_builtin(c0, sizeof(c0), b0, a0, o0) ? "The radio keeps one map at a time" : "No map yet. Choose one under Download."); }
+    else if (!card) { char c0[25]; uint32_t b0; double a0, o0; kit_caption(pk_list, map_builtin(c0, sizeof(c0), b0, a0, o0) ? "The radio keeps one map at a time" : "No map yet. Look under Download"); }
     else if (!k && !MSMapLib::scanning()) kit_caption(pk_list, pk_q[0] ? "No map with that name" : "No maps on the card yet");
     return;
   }

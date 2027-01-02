@@ -14,7 +14,7 @@
 #define LV_DPI_DEF 130
 
 #define LV_USE_LOG 0
-#define LV_USE_ASSERT_NULL 1
+#define LV_USE_ASSERT_NULL 0   // a null pointer restarts the radio by itself; the checks took program space
 #define LV_USE_ASSERT_MALLOC 1
 #define LV_ASSERT_HANDLER_INCLUDE <stdlib.h>
 #define LV_ASSERT_HANDLER abort();   // restart with a core dump at once; LVGL's own handler hangs until the watchdog

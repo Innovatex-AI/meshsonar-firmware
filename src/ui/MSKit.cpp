@@ -125,7 +125,7 @@ void kit_switch_set(lv_obj_t* r, bool on) {
   lv_obj_t* k = lv_obj_get_child(t, 0); lv_obj_set_style_bg_color(k, C(on ? C_ON_ACCENT : C_MUTED), 0); lv_obj_set_pos(k, on ? 16 : 2, 2);
 }
 lv_obj_t* kit_caption(lv_obj_t* list, const char* text) {
-  lv_obj_t* l = label(list, &ms_font_11, C_ACCENT, text);
+  lv_obj_t* l = label(list, &ms_font_11, C_ACCENT, text); lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);   // upright with Large text takes two lines
   lv_obj_set_style_pad_left(l, 8, 0); lv_obj_set_style_pad_top(l, 7, 0); lv_obj_set_style_pad_bottom(l, 2, 0);
   return l;
 }

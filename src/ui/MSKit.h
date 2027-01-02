@@ -81,7 +81,7 @@ void rail_show(bool stay = false); bool rail_shown();
 void status_hide(bool on); bool status_hidden();      // full screen map
 // ---- Alt + letter (MSUIShortcuts.cpp); a page adds its own with page_shortcut()
 bool shortcut(char c);                    // true when used
-void shortcuts_help();
+void shortcuts_help(); bool ctrl_list(); void chats_next_unread();
 void pocket_lock(); bool pocket_locked();
 bool settings_key(uint8_t c);             // typing on Settings looks for a setting
 }

@@ -78,7 +78,7 @@ static lv_obj_t* sheet = nullptr;
 bool ctrl_list() { return sheet && kit_sheet_is_open(); }
 void shortcuts_help() {
   load();
-  lv_obj_t* l = sheet = kit_sheet_open(MS_MOD_TITLE, MSKbd::rawKeys() ? "Change them in Settings > Shortcuts" : "This keyboard: only Alt + C, to lock", 190);
+  lv_obj_t* l = sheet = kit_sheet_open(MS_MOD_TITLE, MSKbd::rawKeys() ? "Change them in Settings > Shortcuts" : "This keyboard: only Alt + C, to lock", 190, [] { sheet = nullptr; });
   lv_obj_t* g = box(l, kit_sheet_w(), LV_SIZE_CONTENT, NONE); flex(g, LV_FLEX_FLOW_ROW_WRAP, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   int w = (kit_sheet_w() - 6) / 3;
   for (int i = 0; i < 26; i++) {

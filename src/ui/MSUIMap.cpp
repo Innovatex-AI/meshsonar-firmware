@@ -1363,9 +1363,10 @@ static void ly_cb(lv_event_t* e) {
 }
 static void opts_show() {
   card_close(); legend_close();
-  lv_obj_t* l = kit_sheet_open("Map layers", nullptr, 3 * (KIT_BTN_H + 4) + KIT_CHIP_H + 4, [] { for (auto& t : ly_t) t = nullptr; ly_src = nullptr; map_used(); });
+  const int cols = SW < 280 ? 3 : 4;   // upright: three to a row, so no name is cut
+  lv_obj_t* l = kit_sheet_open("Map layers", nullptr, (LY_N / cols) * (KIT_BTN_H + 4) + KIT_CHIP_H + 4, [] { for (auto& t : ly_t) t = nullptr; ly_src = nullptr; map_used(); });
   static const char* const N[LY_N] = { "Coverage", "Repeaters", "Rooms", "Contacts", "Drives", "Live traffic", "Towns", "Scale", "Follow", "Look", "Map packs", "Full screen" };
-  int w = (kit_sheet_w() - 12) / 4;
+  int w = (kit_sheet_w() - 4 * (cols - 1)) / cols;
   lv_obj_t* g = box(l, kit_sheet_w(), LV_SIZE_CONTENT, NONE); flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   for (int i = 0; i < LY_N; i++) ly_t[i] = kit_btn(g, w, nullptr, N[i], ly_on(i) ? K_MAIN : i >= LY_LOOK ? K_PLAIN : K_NORMAL, ly_cb, (void*)(intptr_t)i);
   lv_obj_set_style_bg_opa(lv_obj_get_parent(lv_obj_get_parent(l)), LV_OPA_TRANSP, 0);   // the map above stays as it is, to see what changes

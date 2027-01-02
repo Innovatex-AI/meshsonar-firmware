@@ -108,7 +108,7 @@ void hwcheck_open() {
   lv_obj_add_flag(hw_ov, LV_OBJ_FLAG_CLICKABLE);   // nothing under it reacts
   lv_obj_t* x = button(hw_ov, KEYSZ(44, 32), KEYSZ(30, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { hw_close(); }, nullptr);
   lv_obj_set_pos(x, 4, 3);
-  lv_obj_t* t = label(hw_ov, &ms_font_15b, C_TEXT, "Hardware check");
+  lv_obj_t* t = label(hw_ov, &ms_font_15b, C_TEXT, DW < 300 ? "Hardware" : "Hardware check");
   lv_obj_set_pos(t, 56, 9);
   if (MSBuzzer::available()) {
     lv_obj_t* s = button(hw_ov, 92, KEYSZ(30, 24), C_SURF_HI, C_ACCENT, LV_SYMBOL_PLAY " Sound", [](lv_event_t*) {

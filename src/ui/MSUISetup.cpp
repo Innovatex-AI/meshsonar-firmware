@@ -120,7 +120,9 @@ static void draw() {
   switch (step) {
     case S_HELLO:
       text("Four short steps and you are on the mesh. You can change everything later in Settings.", &ms_font_13, C_TEXT);
+#ifdef MS_HAS_SD
       text("A backup on the memory card? Skip, then Tools > Backup.", &ms_font_11, C_MUTED);
+#endif
       main = "Start"; other = "Skip"; other_cb = [](lv_event_t*) { finish(0); };
       break;
     case S_COUNTRY:

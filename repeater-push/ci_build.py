@@ -20,8 +20,9 @@ import shutil
 import subprocess
 import sys
 
+# CFG_DEBUG stays: the nRF52 framework does not compile without it, and its boards set it to 0
 UNDEBUG = ("MESH_DEBUG BLE_DEBUG_LOGGING WIFI_DEBUG_LOGGING BRIDGE_DEBUG GPS_NMEA_DEBUG CORE_DEBUG_LEVEL ESPNOW_DEBUG_LOGGING "
-           "DEBUG_RP2040_WIRE DEBUG_RP2040_SPI DEBUG_RP2040_CORE DEBUG_RP2040_PORT RADIOLIB_DEBUG_SPI CFG_DEBUG "
+           "DEBUG_RP2040_WIRE DEBUG_RP2040_SPI DEBUG_RP2040_CORE DEBUG_RP2040_PORT RADIOLIB_DEBUG_SPI "
            "RADIOLIB_DEBUG_BASIC RADIOLIB_DEBUG_PROTOCOL").split()
 WANT = {"repeater": re.compile(r"repeater(_ethernet)?$", re.I), "observer": re.compile(r"repeater_observer_mqtt$", re.I)}
 

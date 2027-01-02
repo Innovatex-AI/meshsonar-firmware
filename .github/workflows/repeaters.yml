@@ -37,7 +37,6 @@ jobs:
           repository: ${{ matrix.repo }}
           ref: ${{ matrix.ref }}
           path: meshcore
-          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -49,3 +48,28 @@ jobs:
           name: ${{ matrix.flavor }}-${{ matrix.shard }}
           path: out
           retention-days: 30
+
+  # everything in one file on a release: what meshsonar-infra scripts/deploy/repeaters-sync.sh puts on the server
+  publish:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: shards
+      - run: |
+          mkdir -p all/repeater all/observer
+          for d in shards/*-*; do f=$(basename "$d"); cp -r "$d"/. "all/${f%-*}/"; done
+          cat all/*/failed-*.txt || true
+          find all -name build.json | wc -l
+          cd all && zip -qr "../repeaters-$VERSION.zip" . && cd .. && ls -la "repeaters-$VERSION.zip"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "repeaters-$VERSION" >/dev/null 2>&1 || gh release create "repeaters-$VERSION" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Repeater firmware $VERSION" --notes "MeshCore 1.19.0 repeater firmware with stats push, for every MeshCore repeater board. Install it from https://meshsonar.com/firmware/repeater/"
+          gh release upload "repeaters-$VERSION" "repeaters-$VERSION.zip" --clobber

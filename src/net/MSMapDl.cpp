@@ -305,11 +305,12 @@ static void do_download(int i) {
 
 #ifdef MS_TDECK_UI
 // ------------------------------------------------------------------ download to the card
-static const size_t CARD_CHUNK = 8192;                  // about 20 ms at the card's 4 MHz
+static const size_t CARD_CHUNK = 16384;
 enum CardStep : uint8_t { CS_NONE, CS_GET, CS_CHECK };
 static volatile CardStep cs = CS_NONE;
 static Region cr;                                        // what is being downloaded
-static uint8_t* cbuf = nullptr; static volatile size_t cbuf_n = 0;      // task -> loop(): bytes to write
+static uint8_t* cbuf = nullptr; static volatile size_t cbuf_n[2] = { 0, 0 };   // task -> loop(): bytes to write; one is filled while the other is written
+static uint8_t c_in = 0, c_out = 0;
 static volatile bool c_again = false, c_stop = false, c_fail = false, c_got_all = false, c_ended = false;   // c_again: the server sends from the start
 static volatile uint32_t c_done = 0;
 static const char* volatile c_err = nullptr;
@@ -317,12 +318,13 @@ static File cf; static mbedtls_sha256_context* c_sha = nullptr; static uint32_t 
 static bool c_changed = false;
 
 const char* cardFile() { return cs != CS_NONE ? cr.file : ""; }
+const char* lastCardFile() { return cr.file; }
 bool takeCardChanged() { bool c = c_changed; c_changed = false; return c; }
 uint32_t space() { const esp_partition_t* p = maps_part(); return p ? p->size : 0; }
 static void card_path(char* out, size_t n, const char* file, const char* more = "") { snprintf(out, n, "%s/%s%s", DIR, file, more); }
 
 static bool card_wait() {                                // the loop has written what was handed over
-  while (cbuf_n && !c_stop && !c_fail) vTaskDelay(1);
+  while ((cbuf_n[0] || cbuf_n[1]) && !c_stop && !c_fail) vTaskDelay(1);
   return !c_stop && !c_fail;
 }
 static void do_card() {
@@ -344,11 +346,13 @@ static void do_card() {
     if (status == 416) { c_again = true; while (c_again && !c_stop) vTaskDelay(1); ok = false; }
     if (ok && len > 0 && from + (uint32_t)len != cr.size) { c_err = "The file on the server has another size. Load the list again."; c_fail = true; ok = false; }
     if (!ok && status != 416 && status >= 400 && status < 500) { c_err = "The server does not have this map."; c_fail = true; }
-    while (ok && card_wait() && c_done < cr.size) {
-      size_t n = 0;
-      while (n < CARD_CHUNK) { int r = esp_http_client_read(c, (char*)cbuf + n, CARD_CHUNK - n); if (r <= 0) { ok = false; break; } n += r; }
-      if (c_done + n > cr.size) { c_err = "More data than the list says."; c_fail = true; break; }
-      cbuf_n = n;
+    while (ok && from < cr.size) {
+      while (cbuf_n[c_in] && !c_stop && !c_fail) vTaskDelay(1);
+      if (c_stop || c_fail) break;
+      size_t n = 0; char* b = (char*)cbuf + c_in * CARD_CHUNK;
+      while (n < CARD_CHUNK) { int r = esp_http_client_read(c, b + n, CARD_CHUNK - n); if (r <= 0) { ok = false; break; } n += r; }
+      from += n; if (from > cr.size) { c_err = "More data than the list says."; c_fail = true; break; }
+      if (n) { cbuf_n[c_in] = n; c_in ^= 1; }
     }
     card_wait();
     http_end(c);
@@ -410,7 +414,7 @@ static void card_end(const char* text, bool drop) {
   if (drop && MSSd::fs()) { card_path(p, sizeof(p), cr.file, ".part"); MSSd::fs()->remove(p); }
   MSSd::unlock();
   if (c_sha) { mbedtls_sha256_free(c_sha); free(c_sha); c_sha = nullptr; }
-  free(cbuf); cbuf = nullptr; cbuf_n = 0;
+  free(cbuf); cbuf = nullptr; cbuf_n[0] = cbuf_n[1] = 0;
   cs = CS_NONE; if (st == TO_CARD) st = IDLE;
   snprintf(result, sizeof(result), "%s", text);
   Serial.printf("MAPDL card %s: %s\n", cr.slug, text);
@@ -421,9 +425,9 @@ bool installToCard(int i) {
   if (!MSSd::mounted()) { snprintf(result, sizeof(result), "Needs a card."); return false; }
   if (task || st != IDLE || cs != CS_NONE) { snprintf(result, sizeof(result), "A map download is already running."); return false; }
   cr = *r;
-  cbuf = (uint8_t*)ps_alloc(CARD_CHUNK);
+  cbuf = (uint8_t*)ps_alloc(2 * CARD_CHUNK);
   if (!cbuf) { snprintf(result, sizeof(result), "Not enough memory to download the map."); return false; }
-  c_again = c_stop = c_fail = c_got_all = c_ended = false; c_err = nullptr; cbuf_n = 0; c_done = 0;
+  c_again = c_stop = c_fail = c_got_all = c_ended = false; c_err = nullptr; cbuf_n[0] = cbuf_n[1] = 0; c_in = c_out = 0; c_done = 0;
   char p[72]; card_path(p, sizeof(p), cr.file, ".part");
   fs::FS* f = MSSd::fs();
   MSSd::lock();
@@ -482,7 +486,7 @@ void loop() {
     free(list_keep); list_keep = nullptr;
   }
   if (cs == CS_NONE) return;
-  if (!MSSd::mounted()) { if (cs == CS_CHECK) { card_end("The card was taken out.", false); return; } c_err = "The card was taken out."; c_fail = true; cbuf_n = 0; c_again = false; if (c_ended) card_end(c_err, false); return; }
+  if (!MSSd::mounted()) { if (cs == CS_CHECK) { card_end("The card was taken out.", false); return; } c_err = "The card was taken out."; c_fail = true; cbuf_n[0] = cbuf_n[1] = 0; c_again = false; if (c_ended) card_end(c_err, false); return; }
   if (cs == CS_GET) {
     if (c_again) {                                       // start over
       char p[72]; card_path(p, sizeof(p), cr.file, ".part");
@@ -490,12 +494,12 @@ void loop() {
       c_done = 0; c_again = false;
       if (!cf) { c_err = "The card cannot be written."; c_fail = true; }
     }
-    if (cbuf_n && !c_fail && !c_stop) {
-      MSSd::lock(); size_t w = cf.write(cbuf, cbuf_n); MSSd::unlock();
-      if (w != cbuf_n) { c_err = "The card is full or was taken out."; c_fail = true; }
+    if (size_t n = c_fail || c_stop ? 0 : cbuf_n[c_out]) {
+      MSSd::lock(); size_t w = cf.write(cbuf + c_out * CARD_CHUNK, n); MSSd::unlock();
+      if (w != n) { c_err = "The card is full or was taken out."; c_fail = true; }
       else {
         if ((c_done >> 18) != ((c_done + w) >> 18)) { MSSd::lock(); cf.flush(); MSSd::unlock(); }   // what is there survives a power cut
-        c_done = c_done + w; prog = (int)((uint64_t)c_done * 100 / cr.size); cbuf_n = 0; }
+        c_done = c_done + w; prog = (int)((uint64_t)c_done * 100 / cr.size); cbuf_n[c_out] = 0; c_out ^= 1; }
     }
     if (!c_ended) return;
     if (c_stop) { card_end("Download canceled.", true); return; }

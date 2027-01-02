@@ -15,6 +15,10 @@ namespace MSSd {
   uint64_t totalBytes();
   uint64_t usedBytes();
   const char* stateText();   // "No card slot", "No card", "Card: 7.4 GB, 120 MB used"...
+  bool unreadable();         // a card answers, but holds no FAT file system (new, exFAT or damaged)
+  bool format();             // only such a card: makes it FAT32. The loop stands still meanwhile, up to some minutes
+  uint32_t speed();          // Hz in use
+  void console(const char* arg);   // serial "sd": state; "sd hz N": another speed from now on (saved); "sd test [KB]": writes, reads back, compares
   void lock();               // hold the shared SPI bus while reading (waits for the display's transfers)
   void unlock();
 }

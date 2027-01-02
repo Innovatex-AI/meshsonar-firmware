@@ -1,3 +1,4 @@
+#include "MSCardLog.h"
 #include "MSBrokers.h"
 #include "MSBoard.h"
 #include "MSConsole.h"
@@ -230,7 +231,12 @@ static void run(char* cmd) {
       for (int i = 0; i < MSMapDl::count(); i++) if (strcmp(MSMapDl::at(i)->slug, arg + 4) == 0) k = i;
       if (k < 0) Serial.println("ERR unknown region (run mapdl list first)");
       else Serial.println(MSMapDl::install(k) ? "OK mapdl get" : MSMapDl::lastResult());
-    } else MSMapDl::consoleStatus();
+    }
+#ifdef MS_TDECK_UI
+    else if (arg && strcmp(arg, "all") == 0) { MSUI::packs_get_all(true); Serial.println("OK mapdl all"); }
+    else if (arg && strcmp(arg, "stop") == 0) { MSUI::packs_get_all(false); Serial.println("OK mapdl stop"); }
+#endif
+    else MSMapDl::consoleStatus();
   } else if (strcmp(cmd, "ota") == 0) {
     MSOta::console(arg ? arg : "status");
   } else if (strcmp(cmd, "upstatus") == 0) {   // the MQTT status message as the radio publishes it
@@ -252,8 +258,11 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "token") == 0) {   // the claims the next broker login sends (no signature)
     char t[320]; MSUplink::tokenText(t, sizeof(t));
     Serial.printf("TOKEN %s\n", t);
+#ifdef MS_TDECK_UI
+  } else if (strcmp(cmd, "cardlog") == 0) { MSCardLog::console();
+#endif
   } else if (strcmp(cmd, "sd") == 0) {
-    Serial.printf("SD %s: %s\n", MSSd::present() ? "slot" : "none", MSSd::stateText());
+    if (MSSd::present()) MSSd::console(arg); else Serial.println("SD none: No card slot");
   } else if (strcmp(cmd, "tcp") == 0) {
     Serial.printf("TCP %s listening=%d client=%d port=%u\n", MSTcp::built() ? "built" : "not built", MSTcp::listening(), MSTcp::clientConnected(), MSTcp::port());
   } else if (strcmp(cmd, "stall") == 0) { MSBoard::stallPrint(); MSBoard::stacksPrint();

@@ -1,4 +1,5 @@
 #include <esp_task_wdt.h>
+#include "MSCardLog.h"
 #include "MSFsWriter.h"
 #include "MSBoard.h"
 #include <Preferences.h>
@@ -284,6 +285,9 @@ MSMessage* UITask::findById(uint32_t id) {
 static int32_t s_msg_file = 0;
 void UITask::persistAdd(const MSMessage& m) {
   MSMsgSync::changed(m.id);
+#ifdef MS_TDECK_UI
+  MSCardLog::message(m);
+#endif
   if ((size_t)s_msg_file > MSG_FILE_MAX) { rewriteStore(); return; }   // m is in the ring
   uint8_t rec[1 + sizeof(MSMessage)];
   rec[0] = 'M'; memcpy(rec + 1, &m, sizeof(MSMessage));

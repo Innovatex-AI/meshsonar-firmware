@@ -43,6 +43,9 @@ Everything in this section is compiled for the T-Deck only. The other radios kee
 partitions, boot_app0 and app). The map has to be loaded again. 121 of the 211 map packs fit without a card.
 
 ## How it works
+- Memory card (FAT32, seen at a start of the radio). `/meshsonar/maps` map packs, `backup`, `shots`, `voice`, and by switches in Tools > Files:
+  `drives` (CSV + GPX, on at first), `messages` (a CSV a month, off), `packets` (a CSV a day, off). Code: `MSSd`, `MSMapDl`, `MSMapLib`,
+  `MSCardLog`. Console: `sd`, `sd test [KB]`, `sd hz N`, `mapdl all`, `mapdl stop`, `cardlog`.
 - Screen, memory card and LoRa share one SPI bus (`MS_ONE_SPI_BUS`): one host, one lock, drawing in small pieces.
 - Touch, keyboard and sensors share one I2C bus. The GT911 answers at 0x5D or 0x14; both are tried. A touch ends after 250 ms without a
   frame, so a silent chip never leaves a finger on the screen.

@@ -10,6 +10,7 @@
 #include "MSMapNet.h"
 #include "MSWifi.h"
 #include "MSSd.h"
+#include <Preferences.h>
 
 namespace MSUI {
 enum { PK_HERE = 0, PK_GET, PK_UPD };
@@ -27,6 +28,36 @@ static bool has_update(int i) {   // the catalog has another file for this pack
 static int cat_of(const char* slug) { for (int k = 0; k < MSMapDl::count(); k++) if (!strcmp(MSMapDl::at(k)->slug, slug)) return k; return -1; }
 static int updates() { int n = 0; for (int i = 0; i < MSMapLib::count(); i++) n += has_update(i); return n; }
 static bool busy_now() { return MSMapDl::working() || MSWeb::busy() || MSMapDl::state() != MSMapDl::IDLE; }
+
+// "Get all maps": one after the other, the nearest first. Kept in the settings, so it goes on after a restart or without Wi-Fi for a while.
+static int8_t ga = -1; static uint8_t ga_fail = 0; static uint32_t ga_at = 0;   // -1 not read yet
+static bool ga_on() { if (ga < 0) { Preferences p; ga = p.begin("mspacks", true) && p.getBool("all", false) ? 1 : 0; p.end(); } return ga == 1; }
+static int ga_left(uint32_t* mb_left) {
+  int n = 0; uint64_t b = 0;
+  for (int k = 0; k < MSMapDl::count(); k++) { const MSMapDl::Region* r = MSMapDl::at(k); int i = MSMapLib::bySlug(r->slug); if (i < 0 || strcmp(MSMapLib::pack(i)->file, r->file)) { n++; b += r->size; } }
+  if (mb_left) *mb_left = b / 1048576; return n;
+}
+void packs_get_all(bool on) {
+  ga = on; ga_fail = 0; ga_at = 0; pk_sig = 0; Preferences p; if (p.begin("mspacks", false)) { p.putBool("all", on); p.end(); }
+  if (!on && MSMapDl::state() == MSMapDl::TO_CARD) MSMapDl::cancelCard();
+}
+static void ga_ask(lv_event_t*) {
+  uint32_t m; int n = ga_left(&m); uint64_t fr = (MSSd::totalBytes() - MSSd::usedBytes()) / 1048576;
+  if (fr < m + 20) { char t[64]; snprintf(t, sizeof(t), "The card has %lu MB free, %lu MB are needed", (unsigned long)fr, (unsigned long)m); toast("Map packs", t, -1); return; }
+  static const KAct A[1] = { { 1, MSI_UPDATES, "Get them", K_MAIN } }; char t[80]; snprintf(t, sizeof(t), "%d maps, %lu MB, the nearest first. Best on a charger.", n, (unsigned long)m);
+  kit_sheet("Get all maps", t, A, 1, [](int) { packs_get_all(true); });
+}
+static void ga_step(uint32_t now) {
+  if (now < ga_at || MSMapLib::scanning() || busy_now() || !MSSd::mounted() || !MSWifi::connected()) return;
+  if (!MSMapDl::listReady()) { ga_at = now + 20000; MSMapDl::fetchList(); return; }
+  double la = 0, lo = 0, bd = 1e9; my_position(la, lo); int best = -1;
+  for (int k = 0; k < MSMapDl::count(); k++) {
+    const MSMapDl::Region* r = MSMapDl::at(k); int i = MSMapLib::bySlug(r->slug); if (i >= 0 && !strcmp(MSMapLib::pack(i)->file, r->file)) continue;
+    double d = MSMapCat::km(la, lo, r->lat, r->lon); if (d < bd) { bd = d; best = k; }
+  }
+  if (best < 0) { packs_get_all(false); toast("Map packs", "All maps are on the card", -1); return; }
+  if (!MSMapDl::installToCard(best)) ga_at = now + 20000;
+}
 
 static void get_list() {
   if (!MSWifi::connected()) { showPage(P_WIFI); return; }
@@ -121,7 +152,8 @@ static void fill() {
       sub_text(sub, sizeof(sub), p->bytes, pos, km[j], has_update(ix[j]) ? ", update ready" : "");
       kit_row(pk_list, MSI_MAP, C_TEXT, p->name, sub, oncard && !strcmp(cur, p->file) ? "In use" : nullptr, here_cb, (void*)(intptr_t)ix[j]);
     }
-    if (!card) { char c0[25]; uint32_t b0; double a0, o0; kit_caption(pk_list, map_builtin(c0, sizeof(c0), b0, a0, o0) ? "Needs a card for more than one map" : "No map yet. Choose one under Download."); }
+    if (MSSd::unreadable()) kit_caption(pk_list, "The card needs formatting: Tools, Files");
+    else if (!card) { char c0[25]; uint32_t b0; double a0, o0; kit_caption(pk_list, map_builtin(c0, sizeof(c0), b0, a0, o0) ? "Needs a card for more than one map" : "No map yet. Choose one under Download."); }
     else if (!k && !MSMapLib::scanning()) kit_caption(pk_list, pk_q[0] ? "No map with that name" : "No maps on the card yet");
     return;
   }
@@ -142,6 +174,10 @@ static void fill() {
     return;
   }
   int k = nearest(MSMapDl::count(), ix, km, [&](int i, double& d) { const MSMapDl::Region* r = MSMapDl::at(i); d = MSMapCat::km(la, lo, r->lat, r->lon); return MSMapCat::hasWord(r->name, pk_q) || MSMapCat::hasWord(r->slug, pk_q); });
+  if (card && !pk_q[0]) {
+    uint32_t m; int n = ga_left(&m); if (n) { if (ga_on()) snprintf(sub, sizeof(sub), "%d to go, %lu MB. Tap to stop", n, (unsigned long)m); else snprintf(sub, sizeof(sub), "%d maps, %lu MB", n, (unsigned long)m);
+      kit_row(pk_list, MSI_UPDATES, C_ACCENT, ga_on() ? "Getting all maps" : "Get all maps", sub, nullptr, ga_on() ? [](lv_event_t*) { packs_get_all(false); } : (lv_event_cb_t)ga_ask); }
+  }
   for (int j = 0; j < k; j++) {
     const MSMapDl::Region* r = MSMapDl::at(ix[j]); bool have = MSMapLib::bySlug(r->slug) >= 0;
     sub_text(sub, sizeof(sub), r->size, pos, km[j], "");
@@ -161,6 +197,7 @@ static void tick() {
   if (w) {
     char t[80]; int p = MSMapDl::progress(); const char* w0 = MSMapDl::stateText(); if (!strncmp(w0, "Downloading ", 12)) w0 += 12;
     snprintf(t, sizeof(t), MSMapDl::state() == MSMapDl::LISTING ? "Loading the list" : "%s, %d%%", w0, p);
+    if (ga_on() && MSMapDl::state() == MSMapDl::TO_CARD) { char u[64]; strlcpy(u, t, sizeof(u)); snprintf(t, sizeof(t), "%d of %d: %s", MSMapDl::count() - ga_left(nullptr) + 1, MSMapDl::count(), u); }
     lbl_set(pk_text, t); kit_progress_set(pk_bar, p); lv_obj_remove_flag(pk_work, LV_OBJ_FLAG_HIDDEN);
   } else lv_obj_add_flag(pk_work, LV_OBJ_FLAG_HIDDEN);
   int top = 60 + (w ? 32 : 0);
@@ -177,9 +214,14 @@ void packs_loop(uint32_t now) {   // from the map loop, also when another page i
   if (now - last < 400) return;
   last = now;
   bool run = MSMapDl::state() == MSMapDl::TO_CARD;
-  if (was && !run && MSMapDl::lastResult()[0]) { toast("Map packs", MSMapDl::lastResult(), -1); if (!strstr(MSMapDl::lastResult(), "is on the card")) pk_all = false; }
+  if (was && !run && ga_on()) {
+    if (strstr(MSMapDl::lastResult(), "is on the card")) { ga_fail = 0; ga_at = now + 3000; }   // other jobs get the network in between
+    else if (++ga_fail >= 8) { packs_get_all(false); toast("Map packs", MSMapDl::lastResult(), -1); }
+    else ga_at = now + 15000UL * ga_fail;
+  } else if (was && !run && MSMapDl::lastResult()[0]) { toast("Map packs", MSMapDl::lastResult(), -1); if (!strstr(MSMapDl::lastResult(), "is on the card")) pk_all = false; }
   was = run;
-  if (pk_all && !run && !MSMapLib::scanning() && !busy_now()) { int i = 0; while (i < MSMapLib::count() && !has_update(i)) i++; if (i < MSMapLib::count()) download(cat_of(MSMapLib::pack(i)->slug)); else pk_all = false; }
+  if (ga_on()) { if (!run) ga_step(now); }
+  else if (pk_all && !run && !MSMapLib::scanning() && !busy_now()) { int i = 0; while (i < MSMapLib::count() && !has_update(i)) i++; if (i < MSMapLib::count()) download(cat_of(MSMapLib::pack(i)->slug)); else pk_all = false; }
   if (cur_page == P_PACKS && pk_page) tick();
 }
 bool packs_key(uint8_t c) {
@@ -201,7 +243,7 @@ void build_packs() {
   pk_work = box(p, SW, 32, C_SURF); lv_obj_set_pos(pk_work, 0, 60);
   pk_text = label(pk_work, &ms_font_11, C_TEXT, ""); lv_obj_set_size(pk_text, SW - 84, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(pk_text, LV_LABEL_LONG_DOT); lv_obj_set_pos(pk_text, 8, 4);
   pk_bar = kit_progress(pk_work, SW - 84, 0, C_ACCENT); lv_obj_set_pos(pk_bar, 8, 22);
-  lv_obj_t* x = kit_btn(pk_work, 62, nullptr, "Cancel", K_NORMAL, [](lv_event_t*) { pk_all = false; if (MSMapDl::state() == MSMapDl::TO_CARD) MSMapDl::cancelCard(); else toast("Map packs", "This one has to finish", -1); });
+  lv_obj_t* x = kit_btn(pk_work, 62, nullptr, "Cancel", K_NORMAL, [](lv_event_t*) { pk_all = false; if (ga_on()) { packs_get_all(false); return; } if (MSMapDl::state() == MSMapDl::TO_CARD) MSMapDl::cancelCard(); else toast("Map packs", "This one has to finish", -1); });
   lv_obj_set_height(x, 26); lv_obj_align(x, LV_ALIGN_RIGHT_MID, -6, 0);
   lv_obj_add_flag(pk_work, LV_OBJ_FLAG_HIDDEN);
   pk_list = scroll_list(p, SW, CH() - 60); lv_obj_set_pos(pk_list, 0, 60); pk_sig = 0;

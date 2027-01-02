@@ -52,7 +52,8 @@ namespace MSMapDl {
   void cancelCard();                // stops and removes the unfinished file
   void loop();                      // every UI loop
   const char* cardFile();           // the file being downloaded, "" = none
-  bool takeCardChanged();           // once after the library changed
+  bool takeCardChanged();           // once after a file arrived: lastCardFile()
+  const char* lastCardFile();
   uint32_t space();                 // bytes of the map space in the radio
 #endif
   void consoleStatus();             // serial "mapdl"

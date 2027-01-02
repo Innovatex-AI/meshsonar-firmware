@@ -6,6 +6,7 @@
 #include "MSUIFocus.h"
 #include "MSMic.h"
 #include "MSSd.h"
+#include "MSCardLog.h"
 #include "MSFsWriter.h"
 #include "MSBackup.h"
 #include "MSDrive.h"
@@ -30,7 +31,17 @@ static lv_obj_t* para(const char* t, uint32_t c = NONE) {
   lv_obj_t* l = label(body, &ms_font_11, c == NONE ? C_MUTED : c, t); lv_obj_set_width(l, SW); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_hor(l, 10, 0); lv_obj_set_style_pad_ver(l, 5, 0); return l;
 }
 static lv_obj_t* line(int gap = 6) { lv_obj_t* r = box(body, SW, LV_SIZE_CONTENT, NONE); lv_obj_set_style_pad_hor(r, 8, 0); lv_obj_set_style_pad_ver(r, 4, 0); flex(r, LV_FLEX_FLOW_ROW, gap); return r; }
-static void need_card() { kit_empty(body, "Needs a card", "Put a microSD card in and restart the radio. It has to be formatted as FAT32."); }
+static void need_card() {
+  if (MSSd::unreadable()) {
+    kit_empty(body, "The card needs formatting", "This radio reads FAT32. The card is new, or comes from a camera or a computer.", "Format the card", [](lv_event_t*) {
+      askHold("Format the card?", "Everything on the card is erased. It takes up to a few minutes and the radio hears nothing meanwhile.", "format", [](void*) {
+        toast("Card", "Formatting. Leave the radio on", -1);
+        lv_timer_t* t = lv_timer_create([](lv_timer_t*) { bool ok = MSSd::format(); toast("Card", ok ? "Ready" : "This card does not work here", -1); redraw(); }, 400, nullptr); lv_timer_set_repeat_count(t, 1);
+      }, nullptr); });
+    return;
+  }
+  kit_empty(body, "Needs a card", "Put a microSD card in and restart the radio. It has to be formatted as FAT32.");
+}
 
 // ------------------------------------------------------------------ a file to the card, 8 KB in each pass, under a temporary name
 static struct { uint8_t* b; size_t n, at; char path[72], tmp[76], dir[72]; File f; void (*done)(bool); bool on; } wj;
@@ -263,7 +274,12 @@ static void f_build() {
   if (!MSSd::mounted()) { need_card(); return; }
   f_read(f_dir);
   if (f_dir[1]) kit_row(body, LV_SYMBOL_UP, C_MUTED, "Up one folder", f_dir, nullptr, [](lv_event_t*) { char* p = strrchr(f_dir, '/'); if (p == f_dir) f_dir[1] = 0; else if (p) *p = 0; redraw(); });
-  else kit_caption(body, MSSd::stateText());
+  else {
+    static const struct { MSCardLog::What w; const char *ic, *t, *s; } K[3] = { { MSCardLog::DRIVES, MSI_MAP, "Save drives", "CSV and GPX when a drive ends" }, { MSCardLog::MESSAGES, MSI_CHATS, "Save messages", "Plain text. Keep the card safe" }, { MSCardLog::PACKETS, MSI_PACKETS, "Save packets", "Everything heard, a file a day" } };
+    kit_caption(body, "Kept on the card by itself");
+    for (auto& k : K) kit_switch_row(body, k.ic, k.t, k.s, MSCardLog::on(k.w), [](lv_event_t* e) { MSCardLog::What w = (MSCardLog::What)(intptr_t)lv_event_get_user_data(e); MSCardLog::set(w, !MSCardLog::on(w)); redraw(); }, (void*)(intptr_t)k.w);
+    kit_caption(body, MSSd::stateText());
+  }
   for (int i = 0; i < nf; i++) { char z[16] = ""; if (!F[i].dir) size_text(z, sizeof(z), F[i].size); kit_row(body, F[i].dir ? LV_SYMBOL_DIRECTORY : ext(F[i].name, "wav mp3") ? LV_SYMBOL_AUDIO : ext(F[i].name, "bmp png jpg") ? LV_SYMBOL_IMAGE : MSI_PACKETS, F[i].dir ? C_ACCENT : C_MUTED, F[i].name, nullptr, z, f_menu, (void*)(intptr_t)i); }
   if (!nf) kit_empty(body, "Empty folder", nullptr); if (f_more) para("There are more files here than this list shows.");
 }
@@ -381,7 +397,7 @@ void refresh_tool2() {
 }
 void tool2_open(int m) { if (m < 0 || m >= T2_COUNT) return; if (m != mode || m == T2_LINK) stale = true; mode = m; if (m == T2_FILES) strcpy(f_dir, "/"); stale = true; if (cur_page == P_TOOL2) refresh_tool2(); else showPage(P_TOOL2); }
 void tool2_loop(uint32_t now) {
-  card_step(); lt_loop(now); if (bk) bk_loop(); v_loop(now);
+  card_step(); MSCardLog::loop(now); lt_loop(now); if (bk) bk_loop(); v_loop(now);
   static uint32_t t = 0; if (lt.on && cur_page == P_TOOL2 && mode == T2_LINK && now - t > 1000) { t = now; refresh_tool2(); }
 }
 }

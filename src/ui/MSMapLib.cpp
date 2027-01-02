@@ -11,7 +11,7 @@
 #include <esp_heap_caps.h>
 
 namespace MSMapLib {
-static const int MAX_P = 64;
+static const int MAX_P = 320;   // as many as the catalog can hold
 static Pack* P = nullptr; static int np = 0; static uint32_t ver = 1;
 static bool want_scan = true, in_scan = false, was_card = false; static File dir;
 static bool loaded = false, autom = true; static char pick[40] = "";
@@ -42,6 +42,20 @@ static void boxes() {   // the exact area from the catalog, else about 1 degree 
     for (int k = 0; k < MSMapDl::count(); k++) { const MSMapDl::Region* r = MSMapDl::at(k); if (r && !strcmp(r->slug, p.slug)) { p.w = r->w; p.e = r->e; p.s = r->s; p.n = r->n; strlcpy(p.name, r->name, sizeof(p.name)); break; } }
   }
 }
+static bool read_pack(File& f, Pack& p) {
+  const char* nm = strrchr(f.name(), '/'); nm = nm ? nm + 1 : f.name();
+  size_t l = strlen(nm); uint8_t h[256]; MSMapIndex::Header hd;
+  if (f.isDirectory() || l <= 5 || l >= sizeof(p.file) || strcmp(nm + l - 5, ".msmp") || nm[0] == '.' || f.read(h, 256) != 256 || !MSMapIndex::parseHeader(h, f.size(), hd)) return false;
+  memset(&p, 0, sizeof(p)); strcpy(p.file, nm); MSMapCat::slugOf(nm, p.slug, sizeof(p.slug)); strlcpy(p.name, hd.name, sizeof(p.name));
+  p.bytes = f.size(); p.lat = hd.lat; p.lon = hd.lon; return true;
+}
+static void arrived(const char* file) {   // one new file: the others are known already
+  Pack n; char q[72]; snprintf(q, sizeof(q), "%s/%s", MSMapDl::DIR, file);
+  MSSd::lock(); File f = MSSd::fs()->open(q, FILE_READ); bool ok = f && read_pack(f, n); if (f) f.close(); MSSd::unlock();
+  if (!ok) { want_scan = true; return; }
+  int i = bySlug(n.slug); if (i < 0) { if (np >= MAX_P) return; i = np++; }
+  P[i] = n; boxes(); ver++;
+}
 void loop(uint32_t now) {
   static uint32_t last = 0; static int cat = -1;
   if (now - last < 60) return;
@@ -49,7 +63,7 @@ void loop(uint32_t now) {
   bool card = MSSd::mounted();
   if (card != was_card) { was_card = card; if (card) want_scan = true; else { np = 0; in_scan = false; ver++; } }
   if (!card) { want_scan = false; return; }
-  if (MSMapDl::takeCardChanged()) want_scan = true;
+  if (MSMapDl::takeCardChanged()) { if (P && !in_scan && !want_scan) arrived(MSMapDl::lastCardFile()); else want_scan = true; }
   if (!in_scan && cat != MSMapDl::count()) { cat = MSMapDl::count(); boxes(); ver++; }
   if (!in_scan && !want_scan) return;
   if (!P) { P = (Pack*)heap_caps_calloc(MAX_P, sizeof(Pack), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!P) return; }
@@ -61,16 +75,10 @@ void loop(uint32_t now) {
     in_scan = (bool)dir;
     if (!in_scan) ver++;
   } else {
-    File f = dir.openNextFile();
-    if (!f || np >= MAX_P) { if (f) f.close(); dir.close(); in_scan = false; boxes(); ver++; }
-    else {
-      const char* nm = strrchr(f.name(), '/'); nm = nm ? nm + 1 : f.name();
-      size_t l = strlen(nm); uint8_t h[256]; MSMapIndex::Header hd;
-      if (!f.isDirectory() && l > 5 && l < sizeof(P[0].file) && !strcmp(nm + l - 5, ".msmp") && nm[0] != '.' && f.read(h, 256) == 256 && MSMapIndex::parseHeader(h, f.size(), hd)) {
-        Pack& p = P[np++]; memset(&p, 0, sizeof(p));
-        strcpy(p.file, nm); MSMapCat::slugOf(nm, p.slug, sizeof(p.slug)); strlcpy(p.name, hd.name, sizeof(p.name));
-        p.bytes = f.size(); p.lat = hd.lat; p.lon = hd.lon;
-      }
+    for (uint32_t t0 = millis(); millis() - t0 < 25; ) {
+      File f = dir.openNextFile();
+      if (!f || np >= MAX_P) { if (f) f.close(); dir.close(); in_scan = false; boxes(); ver++; break; }
+      if (read_pack(f, P[np])) np++;
       f.close();
     }
   }

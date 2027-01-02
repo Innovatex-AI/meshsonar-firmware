@@ -400,6 +400,7 @@ void map_opts_open();
 #ifdef MS_TDECK_UI
 bool drive_key(uint8_t c);                 // keys of the Drive cockpit, before the map's
 void packs_loop(uint32_t now);
+void packs_get_all(bool on);             // every map of the catalog to the card, the nearest first; goes on after a restart
 bool packs_key(uint8_t c);                 // typing on Map packs searches
 void region_cross_loop(uint32_t now); void region_name(const char* slug, char* out, int n);
 void map_pack_now(char* name, int n, bool& card); bool map_builtin(char* name, int n, uint32_t& bytes, double& lat, double& lon);

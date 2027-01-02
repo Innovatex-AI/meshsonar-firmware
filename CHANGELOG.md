@@ -7,6 +7,8 @@ LilyGo T-Deck and T-Deck Plus only; needs one USB install (bigger app slots, not
   Heard list of everyone whose advert came in.
 - Map: buttons that fade, layers, map packs from MeshSonar over Wi-Fi, more of them on a card. Drive and Analyze are tabs of their own.
 - Tools: link test, waypoints, files, backup, voice notes, screenshots. Settings in eight groups with search; Look changes every page.
+- Memory card: all 211 map packs with one tap, a Format button for a card the radio cannot read, and drives (CSV, GPX), messages and packets
+  kept on the card, each with its own switch under Tools > Files.
 - Themes Light and Red night.
 - Fixed on the radios with 8 MB of fast memory (T-Deck, V4-R8, ThinkNode M9): opening the MeshSonar sharing page restarted the radio. Thanks
   to cdp1337 for the report.

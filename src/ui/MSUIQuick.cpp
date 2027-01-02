@@ -9,6 +9,15 @@
 #include "MSUplink.h"
 #include "MSImu.h"
 
+#ifdef MS_TDECK_UI
+#define QK_GO C_ACCENT
+#define QK_ADV C_SURF_HST   // one orange button: Start drive
+#define QK_ADVT C_TEXT
+#else
+#define QK_GO C_GOOD
+#define QK_ADV C_ACCENT
+#define QK_ADVT C_ON_ACCENT
+#endif
 namespace MSUI {
 
 static lv_obj_t *q_ov = nullptr, *q_bright_lbl = nullptr;
@@ -85,7 +94,7 @@ static void q_bright_cb(lv_event_t* e) {
 void quick_open() {
   quick_close();
   ui_wake();
-  int x0 = RAIL, w = SW;
+  int x0 = DW - SW, w = SW;
   q_ov = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(q_ov, lv_color_black(), 0); lv_obj_set_style_bg_opa(q_ov, LV_OPA_50, 0);
   lv_obj_add_flag(q_ov, LV_OBJ_FLAG_CLICKABLE);
@@ -110,7 +119,7 @@ void quick_open() {
   // adverts: two wide buttons
   int hw = (iw - 6) / 2;
   // two lines ("Advert" over "zero hop" / "flood"): one line was cut at 14 px in both orientations (uiaudit)
-  lv_obj_t* a1 = button(pn, hw, KEYSZ(48, 24), C_ACCENT, C_ON_ACCENT, KEYSZ("Zero-hop\nadvert", "Zero-hop advert"), q_advert, nullptr);
+  lv_obj_t* a1 = button(pn, hw, KEYSZ(48, 24), QK_ADV, QK_ADVT, KEYSZ("Zero-hop\nadvert", "Zero-hop advert"), q_advert, nullptr);
   lv_obj_t* a2 = button(pn, iw - 6 - hw, KEYSZ(48, 24), C_SURF_HST, C_TEXT, KEYSZ("Flood\nadvert", "Flood advert"), q_advert, (void*)1);
   for (lv_obj_t* a : { a1, a2 }) { lv_obj_t* l = lv_obj_get_child(a, 0); lv_obj_set_style_text_font(l, &ms_font_11, 0); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(l); }
   // brightness: icon, slider, percent (the slider's knob row is 40 px tall)
@@ -166,7 +175,7 @@ void quick_open() {
     quick_close(); settings_return = -1; if (MSWifi::enabled()) MSWifi::startScan(); showPage(P_WIFI); }, nullptr);
   lv_obj_set_style_text_font(lv_obj_get_child(wn, 0), &ms_font_13, 0);
   bool drv = MSDrive::state() != MSDrive::IDLE;
-  lv_obj_t* db = button(br2, iw - 6 - bw2, KEYSZ(40, 26), drv ? C_DANGER : C_GOOD, C_ON_ACCENT, drv ? LV_SYMBOL_STOP " Stop drive" : LV_SYMBOL_PLAY " Start drive", [](lv_event_t*) {
+  lv_obj_t* db = button(br2, iw - 6 - bw2, KEYSZ(40, 26), drv ? C_DANGER : QK_GO, C_ON_ACCENT, drv ? LV_SYMBOL_STOP " Stop drive" : LV_SYMBOL_PLAY " Start drive", [](lv_event_t*) {
     if (MSDrive::state() == MSDrive::IDLE && !drive_confirm(false)) { toast("Start a drive?", MS_TOUCH " Start drive again", -1); return; }
     quick_close();
     if (MSDrive::state() != MSDrive::IDLE) MSDrive::stop();

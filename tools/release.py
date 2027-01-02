@@ -67,7 +67,7 @@ BOARDS = [
         "note": "Built for the R8's display, GPS and sound. From version 0.3.1, update once over USB.",
     },
     {
-        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "test": True, "ran": "It has not run on a real T-Deck yet.",
+        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "test": True, "ran": "It runs on a real T-Deck Plus.",
         "usb": 0x303A, "names": ["t-deck", "tdeck", "t_deck"],   # its USB vendor id, and what firmware for it calls it
         "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck", "keys": "touch, keyboard, trackball",
         "facts": ["T-Deck", "T-Deck Plus", "MeshCore v1.19.0", "Not for the T-Deck Pro, Max or V2"],
@@ -76,15 +76,23 @@ BOARDS = [
                    "\"USB JTAG/serial debug unit\" in the list.",
         "missing": "Hold the trackball down, press and release reset, let go of the ball, and press the button again. "
                    "If the radio is not in the list, use another cable: some only charge.",
-        "start": "Press the reset button on the side to start it.",
+        "start": "It starts by itself. If the screen stays dark, press the reset button on the side.",
         "after": ["Pair your phone over Bluetooth. The PIN is 000000 until you change it in Settings > Phone and Wi-Fi. If the "
                   "phone knew this radio before, forget it in the phone's Bluetooth settings first.",
                   "Roll the ball to move, click it to open, hold it for more. Touch works everywhere too.",
                   "Settings > Device > Hardware check shows what the radio found: touch, keyboard, trackball, GPS, card and radio.",
                   "On Wi-Fi the radio updates itself from Settings > Device > Updates."],
-        "pictures": [["home.png", "Lock screen"], ["write.png", "Words come up as you type"], ["map.png", "Offline map and drives"],
-                     ["nodes.png", "Repeaters and rooms"], ["paths.png", "Every path a message took"], ["chats.png", "Chats"],
-                     ["tools.png", "Radio tools"], ["packets.png", "Every packet it hears"], ["signs.png", "Signs the keyboard lacks"]],
+        "pictures": [["home.png", "Home: clock, messages, drive"],
+                     ["setup.png", "First start: country, name, path bytes, basics"],
+                     ["chats.png", "Chats"],
+                     ["person.png", "Message or add anyone in a channel"],
+                     ["contacts.png", "Contacts and who was heard"],
+                     ["map.png", "Map that fills the screen"],
+                     ["packs.png", "Map packs over Wi-Fi"],
+                     ["drive.png", "Wardrive without a phone"],
+                     ["analyze.png", "Analyze what the radio heard"],
+                     ["tools.png", "Radio tools"],
+                     ["shortcuts.png", "Alt + letter shortcuts"]],
     },
     {
         "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "test": True, "ran": "It runs on one real ThinkNode M9 so far.",

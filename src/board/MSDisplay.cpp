@@ -196,7 +196,21 @@ void MSDisplay::startFrame(ColorVal bkg) { if (_panel) { _panel->startWrite(); _
 void MSDisplay::setTextSize(int sz) { _size = sz < 1 ? 1 : sz; if (_panel) _panel->setTextSize(_size); }
 void MSDisplay::setColor(ColorVal c) { _color = c; if (_panel) _panel->setTextColor(c); }
 void MSDisplay::setCursor(int x, int y) { _cx = x; _cy = y; if (_panel) _panel->setCursor(x, y); }
+#ifdef MS_TDECK_UI
+// MeshCore's start screen says "Loading..." and nothing else. Ours: the name, the version, and a line under it.
+static void start_screen(MSPanel* p) {
+  auto mid = [&](const char* t, int y, int size, uint16_t col) { p->setTextSize(size); p->setTextColor(col); p->setCursor((320 - p->textWidth(t)) / 2, y); p->print(t); };
+  p->fillScreen(p->color565(0x0A, 0x0D, 0x12));
+  const uint16_t orange = p->color565(0xFF, 0x7A, 0x00), text = p->color565(0xE3, 0xE8, 0xEE), muted = p->color565(0x8B, 0x95, 0xA3);
+  for (int r = 12; r <= 36; r += 12) p->drawArc(160, 96, r, r - 3, 205, 335, orange);   // waves over a mast
+  p->fillCircle(160, 96, 4, text); p->fillRect(159, 96, 3, 22, text);
+  mid("MeshSonar", 134, 3, text);
+  mid("Starting, " MS_FW_VERSION, 172, 1, muted);
+}
+void MSDisplay::print(const char* str) { if (!_panel) return; if (!strcmp(str, "Loading...")) start_screen(_panel); else _panel->print(str); }
+#else
 void MSDisplay::print(const char* str) { if (_panel) _panel->print(str); }
+#endif
 void MSDisplay::fillRect(int x, int y, int w, int h) { if (_panel) _panel->fillRect(x, y, w, h, _color); }
 void MSDisplay::drawRect(int x, int y, int w, int h) { if (_panel) _panel->drawRect(x, y, w, h, _color); }
 

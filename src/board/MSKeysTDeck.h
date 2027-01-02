@@ -20,4 +20,10 @@ namespace MSKeysTDeck {
   uint32_t ballClicks();
   bool ballReversed();
   void setBallReversed(bool on);           // saved
+  int keysDown();                          // how many keys are down (0 on an older keyboard, which cannot tell)
+  uint32_t heldMs(); uint32_t spaceHeldMs();
+  bool rawKeys();                          // Alt + letter works
+  const char* keyboardKind();
+  void keyLight(uint8_t v);                // 0..255
+  void keyboardAsk();                      // find out again which keyboard it is
 }

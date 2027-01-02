@@ -20,7 +20,37 @@
   #define MS_RADIO_CHIP "SX1262"   // the ThinkNode M9 has an LR1110
 #endif
 
+#ifdef MS_TDECK_UI
+#include "MSKit.h"
+#include "MSUIAnalyze.h"
+#include "MSHeard.h"
+#endif
+
 namespace MSUI {
+
+#ifdef MS_TDECK_UI
+// the T-Deck's page parts (MSKit.h) for the pages made here: one bar of 30 px with the live line at its right, buttons of one shape
+#undef KEYSZ
+#define KEYSZ(touch, keys) (keys)
+static const int HDR = 48;
+#define F_WIDE F_FULL   // 272 px is too little for two of the long ones
+static lv_obj_t* tool_header(lv_obj_t* page, const char* title, lv_event_cb_t, void*, lv_obj_t** title_out, lv_obj_t** sub_out) {
+  lv_obj_t* t; lv_obj_t* h = kit_bar(page, SW, title, true, &t); if (title_out) *title_out = t;
+  if (sub_out) {   // the live line has its own strip: what it says has to be read whole
+    lv_obj_t* s = *sub_out = label(page, &ms_font_11, C_MUTED, ""); lv_obj_set_size(s, SW - 12, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(s, LV_LABEL_LONG_DOT); lv_obj_set_pos(s, 8, 33);
+  }
+  return h;
+}
+static lv_obj_t* tool_button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32_t fg, const char* txt, lv_event_cb_t cb, void* ud) {
+  lv_obj_t* b = button(parent, w, h, bg, fg, txt, cb, ud); lv_obj_set_style_radius(b, KIT_R, 0);
+  if (bg != C_ACCENT) { lv_obj_set_style_border_width(b, BORDER_W, 0); lv_obj_set_style_border_color(b, C(C_OUTLINE_V), 0); }
+  return b;
+}
+#define header tool_header
+#define button tool_button
+#else
+static const int HDR = 34;
+#endif
 
 enum RtMode { RT_NOISE = 0, RT_SCAN, RT_HEARME, RT_BUDGET, RT_COUNT };
 static const char* RT_TITLE[RT_COUNT] = { "Noise floor", "Channel scan", "Hear me test", "Link budget" };
@@ -28,7 +58,12 @@ static const char* RT_TILE[RT_COUNT] = { "Noise floor", "Channel scan", "Hear me
 static const char* RT_ICON[RT_COUNT] = { MSI_STATS, MSI_RADIO, MSI_FLOOD, MSI_INFO };
 static int rt_mode = RT_NOISE;
 static lv_obj_t *rt_title, *rt_sub, *rt_body;
+#ifdef MS_TDECK_UI
+#define C_BAR C_CHART_BAR
+#define C_WARN_BG C_SURF_HI
+#else
 static const uint32_t C_BAR = 0x56606C, C_WARN_BG = 0x5A1A14;
+#endif
 
 static void rt_build_mode();
 static void hm_start();
@@ -129,7 +164,11 @@ static lv_obj_t *sc_banner, *sc_banner_lbl, *sc_btn, *sc_btn_lbl, *sc_axis_l, *s
 static lv_obj_t *sc_quiet, *sc_busy, *sc_mine, *sc_sweeps;
 static lv_obj_t* sc_bar[MSRf::SCAN_MAX]; static lv_obj_t* sc_peak[MSRf::SCAN_MAX]; static lv_obj_t* sc_act[MSRf::SCAN_MAX];
 static int sc_n = 0;
+#ifdef MS_TDECK_UI
+static const int SC_H = 84;
+#else
 static const int SC_H = 120;
+#endif
 
 static void sc_toggle(lv_event_t* e) {
   (void)e;
@@ -402,6 +441,9 @@ static void lb_build() {
 
 // the chosen unit first, the other in brackets (RF tools are read next to datasheets in either)
 static void fmt_km(char* b, size_t n, float km) {
+#ifdef MS_TDECK_UI
+  MSUnits::trip(b, n, km * 1000.0); return;   // the chosen unit only: both do not fit
+#endif
   if (MSUnits::metric()) {
     if (km >= 160) snprintf(b, n, "%.0f km (%.0f mi)", km, km * 0.621371f);
     else if (km >= 1) snprintf(b, n, "%.1f km (%.1f mi)", km, km * 0.621371f);
@@ -455,8 +497,8 @@ static void rt_build_mode() {
 void build_rftools() {
   lv_obj_t* p = pages[P_RFTOOLS] = make_page(true);
   header(p, RT_TITLE[rt_mode], rt_back, nullptr, &rt_title, &rt_sub);
-  rt_body = scroll_list(p, SW, FH() - 34);
-  lv_obj_set_pos(rt_body, 0, 34);
+  rt_body = scroll_list(p, SW, FH() - HDR);
+  lv_obj_set_pos(rt_body, 0, HDR);
   lv_obj_set_style_pad_all(rt_body, 6, 0);
   lv_obj_set_style_pad_row(rt_body, 6, 0);
   rt_build_mode();
@@ -495,6 +537,9 @@ static void hm_print() {
 }
 
 void rftools_loop(uint32_t now) {
+#ifdef MS_TDECK_UI
+  MSHeard::loop(now); tool2_loop(now);
+#endif
   // leaving the scan page stops the scan before its next step
   if (MSRfTools::scanning() && (cur_page != P_RFTOOLS || rt_mode != RT_SCAN)) MSRfTools::scanStop(MSRfTools::ST_LEFT_PAGE);
   static bool was_scanning = false;

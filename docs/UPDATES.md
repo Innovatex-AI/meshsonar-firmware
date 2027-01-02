@@ -90,7 +90,9 @@ The page (`web/flasher/safe/flash.js`, on `esptool/esptool.js`) goes in fixed st
 2. Connect: the USB chip must be this board's, the chip an ESP32-S3 with 16 MB and 8 MB of memory (a Heltec V4 has 2). A V4-R8 has the
    same parts; the page refuses it after the copy, by the board name in the program that starts (`MSFW-ID:`, or MeshCore's own name). The partition table at 0x8000 says whether storage sits where ours does. A radio that
    starts several programs from a menu is refused.
-3. Copy all 16 MB, in 1 MB pieces. The chip sends an MD5 with every piece; a piece that differs, or a pulled cable, is read again. The
+3. Copy all 16 MB, in blocks of 16 KB sent as packets of 256 bytes, each confirmed (Chrome on a Mac loses bytes with the library's 4 KB
+   packets). The chip sends an MD5 with every block; one that differs is asked for again, up to 8 times, and after a pulled cable the copy
+   goes on where it was. A block whose MD5 says it is empty is not read. The
    file is saved on the owner's computer, read back and compared. It holds the private key and is never uploaded.
 4. Install the keep-data parts (`stable-update.json`), each compared by MD5. Storage that holds no MeshCore data needs a second yes. If the
    power goes in the middle, the same radio can be connected again and goes on here with the copy made before.

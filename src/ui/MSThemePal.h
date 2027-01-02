@@ -16,7 +16,11 @@
 
 namespace MSTheme {
 
+#ifdef MS_TDECK_UI
+enum Id : uint8_t { DARK = 0, AMBER = 1, CONTRAST = 2, LIGHT = 3, RED = 4, COUNT = 5 };
+#else
 enum Id : uint8_t { DARK = 0, AMBER = 1, CONTRAST = 2, COUNT = 3 };
+#endif
 
 struct Pal {
   const char* name;
@@ -47,6 +51,20 @@ static const Pal PALS[COUNT] = {
     0xFF6060, 0xFFD000, 0x50FF70, 0x50FF70, 0xB8B8B8,
     0x60B8FF, 0xA8D8FF, 0xD8F060, 0x90FF80, 0xFFE9A0,
     0x707070, 2 },
+#ifdef MS_TDECK_UI
+  { "Light",                                  // for daylight: paper and dark ink, a deeper orange so text on it reads
+    0xF2F4F7, 0xFFFFFF, 0xE6EAEF, 0xD5DBE3, 0xB9C2CD, 0x141A21, 0x505C69,
+    0xB84E00, 0xFFFFFF, 0xFFDDBF, 0x5A2600,
+    0xC4232B, 0x8A6400, 0x14804A, 0x14804A, 0x6F7A86,
+    0x1F6FB0, 0x2F6FA8, 0x6B7A00, 0x3F7A1C, 0x2E7A50,
+    0x8FA9C9, 1 },
+  { "Red night",                              // red only: keeps night vision
+    0x000000, 0x120000, 0x200202, 0x320404, 0x641010, 0xFF5A4A, 0xD84438,
+    0xFF3B2A, 0x000000, 0x4A0A06, 0xFF9488,
+    0xFF7A6A, 0xFF6A50, 0xFF6A50, 0xFF6A50, 0xA83A30,
+    0xFF6050, 0xFF7868, 0xFF7868, 0xFF6050, 0xE85040,
+    0x6A1810, 1 },
+#endif
 };
 
 inline const char* name(int t) { return (t >= 0 && t < COUNT) ? PALS[t].name : "?"; }
@@ -70,6 +88,9 @@ inline double contrast(uint32_t a, uint32_t b) {
 // each colour's brightness becomes an amber of the same brightness (red = Y, green = 0.55 Y, no blue). Other themes keep
 // the map's own colours.
 inline uint16_t map565(int theme, uint16_t c) {
+  #ifdef MS_TDECK_UI
+  if (theme == RED) { int r = (c >> 11) * 8, g = (c >> 5 & 63) * 4, b = (c & 31) * 8, y = (r * 77 + g * 150 + b * 29) >> 8; return (uint16_t)((y >> 3) << 11 | (y / 6 >> 2) << 5 | (y / 8 >> 3)); }
+#endif
   if (theme != AMBER) return c;
   int r = ((c >> 11) & 0x1F) * 255 / 31, g = ((c >> 5) & 0x3F) * 255 / 63, b = (c & 0x1F) * 255 / 31;
   int y = (r * 54 + g * 183 + b * 19) >> 8;            // Rec. 709 weights, 0..255
@@ -91,6 +112,10 @@ inline const char* cov_name(int band) {
   return band >= 0 && band < COV_BANDS ? N[band] : "?";
 }
 // the map view's background (no tile) as 0xRRGGBB
-inline uint32_t map_bg(int theme) { return theme == AMBER ? 0x0C0600 : (theme == CONTRAST ? 0x000000 : 0x0D1B26); }
+inline uint32_t map_bg(int theme) {
+#ifdef MS_TDECK_UI
+  if (theme == RED) return 0x0A0000;
+#endif
+  return theme == AMBER ? 0x0C0600 : (theme == CONTRAST ? 0x000000 : 0x0D1B26); }
 
 }  // namespace MSTheme

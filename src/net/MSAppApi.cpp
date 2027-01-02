@@ -20,6 +20,9 @@
 #include "MSUIPriv.h"
 #include "MSJson.h"
 #include "MSApiFrames.h"
+#ifdef MS_TDECK_UI
+#include "MSUIPeople.h"
+#endif
 #include <WiFi.h>
 #include <WebServer.h>
 #include <SPIFFS.h>
@@ -906,6 +909,55 @@ static void h_owner_set() {
 }
 static void h_owner_clear() { if (!need_post_auth()) return; ui_json(u_owner_clear, 512); }
 
+#ifdef MS_TDECK_UI
+// ================================================================== people and heard (T-Deck)
+static const size_t PAGE_BYTES = 1300;   // a page ends after this many: the Bluetooth link carries small answers
+static void put_person(JOut& o, const uint8_t* key6, const MSPeople::Rec* r) {
+  char k[13]; hexOf(key6, 6, k); lower(k);
+  o.raw("{"); o.kstr("key", k); o.kstr("nick", r ? r->nick : ""); o.kstr("note", r ? r->note : ""); o.kbool("blocked", r && r->blocked); o.raw("}");
+}
+// n[0] = first item
+static void u_people_get(Ctx& c) {
+  JOut& o = c.o; const MSPeople::Store& s = MSUI::people(); int i = c.n[0] < 0 ? 0 : (int)c.n[0];
+  o.raw("{"); o.knum("v", 1); o.knum("total", s.count()); o.key("items"); o.raw("[");
+  for (; i < s.count() && o.n < PAGE_BYTES; i++) { o.comma(); put_person(o, s.at(i).key, &s.at(i)); }
+  o.raw("]"); o.knum("next", i < s.count() ? i : -1); o.raw("}"); done(c);
+}
+// a[0] key, a[1] nick, a[2] note; n[0], n[1] = were they sent; n[2] blocked or -1
+static void u_people_set(Ctx& c) {
+  uint8_t k[6];
+  if ((strlen(c.a[0]) != 12 && strlen(c.a[0]) != 64) || !hexTo(c.a[0], k, 6)) { fail(c, 400, "key is 12 or 64 hex digits."); return; }
+  if (c.n[0] && strlen(c.a[1]) > MSPeople::NICK) { fail(c, 400, "nick is up to 31 bytes."); return; }
+  if (c.n[1] && strlen(c.a[2]) > MSPeople::NOTE) { fail(c, 400, "note is up to 80 bytes."); return; }
+  if (!MSUI::person_set(k, c.n[0] ? c.a[1] : nullptr, c.n[1] ? c.a[2] : nullptr, c.n[2])) { fail(c, 507, "The list is full."); return; }
+  put_person(c.o, k, MSUI::people().find(k)); done(c);
+}
+// n[0] = first item; a[0] = name
+static void u_heard_get(Ctx& c) {
+  JOut& o = c.o; const MSPeople::HeardList& h = MSUI::heard(); int i = c.n[0] < 0 ? 0 : (int)c.n[0], total = h.count(), next = -1;
+  auto fits = [&](int k) { return !c.a[0][0] || MSPeople::sameName(h.at(k).name, c.a[0]); };
+  if (c.a[0][0]) { total = 0; for (int k = 0; k < h.count(); k++) total += fits(k); }
+  o.raw("{"); o.knum("v", 1); o.knum("total", total); o.key("items"); o.raw("[");
+  for (; i < h.count(); i++) {
+    if (!fits(i)) continue;
+    if (o.n >= PAGE_BYTES) { next = i; break; }
+    const MSPeople::Heard& x = h.at(i); char k[65]; hexOf(x.key, 32, k); lower(k);
+    o.comma(); o.raw("{"); o.kstr("key", k); o.kstr("name", x.name); o.knum("type", x.type); o.kuint("last", x.last); o.knum("hops", x.hops);
+    o.kflt("lat", x.lat / 1e6, 6); o.kflt("lon", x.lon / 1e6, 6); o.kbool("contact", MSUI::is_contact(x.key)); o.raw("}");
+  }
+  o.raw("]"); o.knum("next", next); o.raw("}"); done(c);
+}
+static long arg_off() { char v[12]; return arg("off", v, sizeof(v)) ? atol(v) : 0; }
+static void h_people_get() { if (!need_auth()) return; clear_ctx(); cx->n[0] = arg_off(); ui_json(u_people_get, 2560); }
+static void h_people_set() {
+  if (!need_post_auth()) return;
+  clear_ctx(); arg("key", cx->a[0], sizeof(cx->a[0]));
+  cx->n[0] = arg("nick", cx->a[1], sizeof(cx->a[1])); cx->n[1] = arg("note", cx->a[2], sizeof(cx->a[2])); cx->n[2] = arg_bool("blocked");
+  ui_json(u_people_set, 1024);
+}
+static void h_heard_get() { if (!need_auth()) return; clear_ctx(); cx->n[0] = arg_off(); arg("name", cx->a[0], 40); ui_json(u_heard_get, 2560); }
+#endif
+
 // ================================================================== routes
 static void h_index() {
   static const char* body = "{\"api\":1,\"info\":\"/api/app/v1/info\",\"doc\":\"docs/APP-INTEGRATION.md in the MeshSonar firmware\"}";
@@ -936,6 +988,9 @@ static const BtRoute BT_ROUTES[] = {
   { "GET /ota", h_ota }, { "POST /ota/check", h_ota_check }, { "POST /ota/install", h_ota_install },
   { "POST /ota/channel", h_ota_channel }, { "POST /ota/auto", h_ota_auto }, { "POST /ota/restart", h_ota_restart },
   { "GET /maps", h_maps }, { "GET /log", h_log }, { "GET /log/records", h_log_records },
+#ifdef MS_TDECK_UI
+  { "GET /people", h_people_get }, { "POST /people", h_people_set }, { "GET /heard", h_heard_get },
+#endif
 };
 
 // UI loop: answers the waiting request, or waits for the web task to finish its own (3 s at most)
@@ -1013,6 +1068,11 @@ void registerRoutes(WebServer& s) {
   s.on("/api/app/v1/owner", HTTP_GET, web<h_owner_get>);
   s.on("/api/app/v1/owner", HTTP_POST, web<h_owner_set>);
   s.on("/api/app/v1/owner/clear", HTTP_POST, web<h_owner_clear>);
+#ifdef MS_TDECK_UI
+  s.on("/api/app/v1/people", HTTP_GET, web<h_people_get>);
+  s.on("/api/app/v1/people", HTTP_POST, web<h_people_set>);
+  s.on("/api/app/v1/heard", HTTP_GET, web<h_heard_get>);
+#endif
   Serial.printf("APPAPI /api/app/v1 ready, host %s.local, %d app token(s)\n", host_label, ntok);
 }
 

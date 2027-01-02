@@ -93,6 +93,7 @@ static void roots(Roots& R) {
   }
   if (R.modal) return;
   if (lv_obj_t* k = compose_object()) { R.r[R.n++] = k; R.key = k; R.modal = true; return; }
+  if (setup_box() && cur_page != P_HOME) { R.r[0] = setup_box(); R.n = 1; R.key = setup_box(); R.modal = true; return; }
   R.r[R.n++] = lv_screen_active();         // page, tabs and status strip; what a sheet covers fails the tap test
 }
 static bool under(lv_obj_t* o, lv_obj_t* anc) { for (; o; o = lv_obj_get_parent(o)) if (o == anc) return true; return false; }
@@ -216,7 +217,7 @@ static void settle(const Roots& R) {
     bool back = f_page == cur_page && !wrote; wrote = compose_object() && compose_object() == R.key;
     set(nullptr); f_area_ok = false; f_root = R.key; f_page = cur_page;
     for (int i = 0; i < R.n; i++) lv_obj_update_layout(R.r[i]);
-    lv_obj_t* first = R.modal ? (compose_object() == R.key ? compose_text() : pick_current()) : nullptr;
+    lv_obj_t* first = R.modal ? (compose_object() == R.key ? compose_text() : setup_box() == R.key ? setup_focus() : pick_current()) : nullptr;
     int x, y;
     if (first && in_view(first, f_area)) { set(first); if (!tap_point(first, x, y) && first != compose_text()) set(nullptr); }
     const lv_area_t write = { RAIL + 80, SH - 40, RAIL + 180, SH - 10 };   // a chat: where the next message is written
@@ -322,6 +323,7 @@ static bool slide(int dx) {
 
 void focus_touch() { f_on = false; if (f_ring) lv_obj_add_flag(f_ring, LV_OBJ_FLAG_HIDDEN); }
 bool focus_on() { return f_on; }
+void focus_show() { f_on = true; }
 lv_obj_t* focus_object() { return f_on ? f_obj : nullptr; }
 void focus_set(lv_obj_t* o) { Roots R; roots(R); settle(R); set(o); keep_place(); }
 void focus_first(lv_obj_t* in) {

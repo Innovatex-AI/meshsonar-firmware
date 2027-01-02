@@ -7,6 +7,7 @@
 //     10-minute chart), current drive in numbers, repeaters that repeated you, settings, upload and key state, past drives.
 // The engine is src/drive/MSDrive.* (pings on #wardriving, echoes, SPIFFS log, upload to MeshSonar with the radio's
 // own driver key); this file only shows it.
+#include "MSBig.h"
 #include "MSUIPriv.h"
 #include "MSUnits.h"
 #include "MSDrive.h"
@@ -19,6 +20,16 @@
 #include <math.h>
 #include <helpers/AdvertDataHelpers.h>
 #include <esp_heap_caps.h>
+#ifdef MS_TDECK_UI
+#include "MSKit.h"
+#include "MSUIFocus.h"
+#endif
+
+#ifdef MS_TDECK_UI
+#define TD_TXT(a, b) a
+#else
+#define TD_TXT(a, b) b
+#endif
 
 namespace MSUI {
 
@@ -152,7 +163,7 @@ static void cv_show(bool force) {
     snprintf(b, sizeof(b), "%s · %d in 1 min", cv_grade(best), n); lbl_set(cv_line, b);
   } else {
     lbl_set(cv_snr, "--"); lbl_color(cv_snr, C_MUTED); lbl_set(cv_rssi, "");
-    if (!MSUplink::tapOn()) lbl_set(cv_line, "Listens on the Map tab");
+    if (!MSUplink::tapOn()) lbl_set(cv_line, TD_TXT("Listens while Drive is open", "Listens on the Map tab"));
     else if (listened < CV_WIN) { snprintf(b, sizeof(b), "Nothing heard yet (%d s)", listened * 5); lbl_set(cv_line, b); }
     else lbl_set(cv_line, "Nothing heard in the last minute");
   }
@@ -292,7 +303,7 @@ static void drive_sheet_fill() {
     lv_obj_align(kl, LV_ALIGN_BOTTOM_LEFT, 2, 0);
   }
   if (st.has_snr) snprintf(b, sizeof(b), "Best SNR %.1f dB · median %.1f dB · %d repeater%s", st.best_snr4 / 4.0f, st.median_snr4 / 4.0f, st.repeaters, st.repeaters == 1 ? "" : "s");
-  else snprintf(b, sizeof(b), "%s", on ? "Nothing repeated yet" : "Start a drive on the Live tab");
+  else snprintf(b, sizeof(b), "%s", on ? "Nothing repeated yet" : TD_TXT("No drive yet", "Start a drive on the Live tab"));
   lv_obj_t* sl = label(d_list, &ms_font_11, C_TEXT, b);
   lv_obj_set_style_pad_hor(sl, 8, 0);
   lv_obj_set_width(sl, SW - 16); lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
@@ -446,6 +457,7 @@ static void set_fig(lv_obj_t* v, lv_obj_t* sb, const char* val, uint32_t col, co
 }
 
 // ---- controls
+#ifndef MS_TDECK_UI
 static void start_cb(lv_event_t* e) {
   (void)e;
   if (!drive_confirm(false)) { toast("Start a drive?", MS_TOUCH " Start drive again", -1); return; }
@@ -453,6 +465,7 @@ static void start_cb(lv_event_t* e) {
   drive_ui_tick(true);
 }
 static void stop_cb(lv_event_t* e) { (void)e; MSDrive::stop(); drive_ui_tick(true); }
+#endif
 static void ping_cb(lv_event_t* e) {
   (void)e;
   if (MSDrive::state() != MSDrive::RUNNING) { toast("Drive", MSDrive::state() == MSDrive::PAUSED ? "Paused while a phone app is connected" : "Not driving", -1); return; }
@@ -470,13 +483,19 @@ static void sheet_open_cb(lv_event_t* e) {
 }
 
 static void tab_show(int t);
+#ifndef MS_TDECK_UI
 static void tab_cb(lv_event_t* e) { tab_show((int)(intptr_t) lv_event_get_user_data(e)); }
+#endif
 
 // ---- Live (Drive v2, Andy 2026-12-04: "the panel needs to be collapsible so I can see the map. I prefer the drive live
 // to not be so cluttered"). The map fills the content area; a translucent dock at its bottom has a drag handle and two
 // states: collapsed (one row: heard %, last SNR, next, and Pause / Ping / Stop icons) and expanded (four big figures,
 // the two-way line, Pause | Ping | Stop). Tap the handle or the strip, or drag up / down, to switch; the state is kept
 // in RAM. The map's attribution, scale bar and node card sit above the dock (drive_bar_height()).
+#ifdef MS_TDECK_UI
+static lv_obj_t* small_label(lv_obj_t* p, const lv_font_t* f, uint32_t c, const char* t, int w);
+static uint32_t pct_color(int p) { return p >= 50 ? C_GOOD : p > 0 ? C_BEACON : C_DANGER; }
+#else
 static bool dk_open = false;                    // remembered while the radio runs
 static lv_obj_t *dk = nullptr, *dk_row, *dk_big;
 static lv_obj_t *dk_v[3], *dk_k[3];             // collapsed: value + key pairs
@@ -755,6 +774,8 @@ static void live_tick() {
   }
 }
 
+#endif
+
 // ---- drive analysis (Drive v2 Stats and Repeaters): worked out from MSDrive's points, echo log and two-way log when the
 // drive version changes (a pass over at most 4000 points and 8000 echoes: a few ms), never per frame.
 enum { CK_HEARD = 0, CK_WEAK, CK_NONE, CK_PENDING };
@@ -822,7 +843,7 @@ static void analyse() {
   }
   an.total_m = an.n ? an_p[an.n - 1].cum_m - an_p[0].cum_m : 0;
   // signal spread: every echo SNR of the drive
-  static uint16_t cnt[256]; memset(cnt, 0, sizeof(cnt));
+  MS_BIG(uint16_t, cnt, [256]); memset(cnt, 0, sizeof(cnt));
   int ne = MSDrive::echoCount(), tot = 0;
   for (int i = 0; i < 64; i++) { an.reach_m[i] = 0; an.reach_known[i] = false; }
   int32_t rla[64], rlo[64]; int8_t rpos[64];   // -1 unknown, 0 not looked up, 1 known
@@ -847,7 +868,7 @@ static void analyse() {
   // two-way: median of in - out
   an.tw_n = MSDrive::twoWayCount();
   if (an.tw_n) {
-    static uint16_t dc[512]; memset(dc, 0, sizeof(dc));
+    MS_BIG(uint16_t, dc, [512]); memset(dc, 0, sizeof(dc));
     for (int i = 0; i < an.tw_n; i++) { MSDrive::TwoWay t; if (MSDrive::twoWayAt(i, t)) dc[t.in4 - t.out4 + 256]++; }
     int acc = 0;
     for (int d = 0; d < 512; d++) { acc += dc[d]; if (acc > an.tw_n / 2) { an.tw_med_db = (d - 256) / 4.0f; break; } }
@@ -1131,7 +1152,7 @@ static void rpt_fill() {
   lv_obj_clean(r_list);
   int nr = MSDrive::repeaterCount();
   if (nr <= 0) {
-    lv_obj_t* e = label(r_list, &ms_font_13, C_MUTED, MSDrive::state() != MSDrive::IDLE ? "No repeater has repeated a ping yet" : "No repeaters: start a drive on the Live tab");
+    lv_obj_t* e = label(r_list, &ms_font_13, C_MUTED, MSDrive::state() != MSDrive::IDLE ? "No repeater has repeated a ping yet" : TD_TXT("No repeaters yet. Start a drive first", "No repeaters: start a drive on the Live tab"));
     lv_obj_set_width(e, SW - 20); lv_label_set_long_mode(e, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(e, 10, 0);
     return;
   }
@@ -1286,6 +1307,261 @@ static void hist_build(lv_obj_t* pn) {
   h_sig = 0xFFFFFFFF;
 }
 
+#ifdef MS_TDECK_UI
+// ------------------------------------------------------------------ T-Deck: the Drive cockpit (2.5.0)
+// The map fills the page. Under it a strip: before a drive the region, the GPS and a big Start; on a drive its figures and Pause, Ping,
+// Mark, Stop and More. The line above the strip says who answered last. V steps through the map, large figures and the answers.
+// Stats, Repeaters, History and Drive settings open as pages over it.
+static lv_obj_t* small_label(lv_obj_t* p, const lv_font_t* f, uint32_t c, const char* t, int w) {
+  lv_obj_t* l = label(p, f, c, t);
+  lv_obj_set_size(l, w, lh(f)); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  return l;
+}
+static const int CK_STRIP = 52, CK_LINE = 18;
+enum { CV_MAP = 0, CV_NUM, CV_ANS, CV_N };
+static int ck_view = CV_MAP, ck_sub = 0;              // ck_sub: TAB_STATS.. = that page is open, 0 = the cockpit
+static lv_obj_t *ck_strip, *ck_line, *ck_last, *ck_next, *ck_idle, *ck_go, *ck_reg, *ck_gps, *ck_prev, *ck_f[3], *ck_b[5];
+static lv_obj_t *ck_num, *ck_ans, *ck_v[9], *ck_page, *ck_title;
+static uint32_t ck_ans_ver = 0xFFFFFFFF;
+
+int drive_bar_height() { return paths_on() ? paths_panel_h() : cur_page == P_DRIVE ? CK_STRIP + CK_LINE : 0; }
+
+static lv_obj_t* ck_btn(lv_obj_t* p, int x, int w, const char* icon, const char* text, KStyle st, lv_event_cb_t cb) {
+  lv_obj_t* b = kit_btn(p, w, icon, nullptr, st, cb);
+  lv_obj_set_size(b, w, CK_STRIP - 6); lv_obj_set_pos(b, x, 3);
+  lv_obj_align(lv_obj_get_child(b, 0), LV_ALIGN_TOP_MID, 0, 8);
+  lv_obj_t* l = label(b, &ms_font_11, C_TEXT, text); lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -4);
+  kit_btn_style(b, st);
+  return b;
+}
+static void pause_cb(lv_event_t* e) {
+  (void)e;
+  if (!MSDrive::setPaused(!MSDrive::paused())) toast("Drive", MSDrive::statusText(), -1);
+  drive_ui_tick(true);
+}
+static void ck_mark() {
+  if (MSDrive::state() == MSDrive::IDLE) { toast("Mark", "Start a drive first", -1); return; }
+  int n = MSDrive::mark(); char t[24];
+  if (!n) { toast("Mark", "Needs a GPS fix", -1); return; }
+  snprintf(t, sizeof(t), "Mark %d", n); toast(t, "Saved with this drive", -1);
+  map_redraw(); drive_ui_tick(true);
+}
+void drive_start_stop() {
+  if (cur_page != P_DRIVE) showPage(P_DRIVE);
+  if (MSDrive::state() == MSDrive::IDLE) {
+    if (!MSDrive::start()) toast("Drive", MSDrive::statusText(), -1); else map_follow_me();
+    drive_ui_tick(true); return;
+  }
+  askHold("Stop the drive?", "It is saved. Pings upload on Wi-Fi.", "Stop", [](void*) { MSDrive::stop(); drive_ui_tick(true); }, nullptr);
+}
+static void ck_show() {
+  auto vis = [](lv_obj_t* o, bool on) { if (!o) return; if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); };
+  if (cur_page == P_DRIVE) vis(map_host(), ck_view == CV_MAP && !ck_sub);
+  vis(ck_num, ck_view == CV_NUM); vis(ck_ans, ck_view == CV_ANS); vis(ck_page, ck_sub > 0);
+  for (int i = 1; i < TAB_N; i++) vis(d_panel[i], ck_sub == i);
+}
+static void ck_set_view(int v) { ck_view = (v + CV_N) % CV_N; ck_ans_ver = 0xFFFFFFFF; ck_show(); drive_ui_tick(true); }
+static void tab_show(int t) {
+  ck_sub = t; d_tab = t;
+  static const char* const N[TAB_N] = { "", "Stats", "Repeaters", "History" };
+  if (t) lbl_set(ck_title, N[t]);
+  rs_close(); r_ver = h_sig = s_ver = 0xFFFFFFFF;
+  ck_show(); release_pages(); drive_ui_tick(true);
+}
+static void ck_more(lv_event_t* e) {
+  (void)e;
+  static const KAct A[] = { { 1, MSI_MAP, "Map", K_NORMAL }, { 2, MSI_ACTIVITY, "Large numbers", K_NORMAL }, { 3, MSI_TOWER, "Answers", K_NORMAL }, { 4, MSI_CHART, "Stats", K_NORMAL },
+                            { 5, MSI_ANTENNA, "Repeaters", K_NORMAL }, { 6, MSI_CLOCK, "History", K_NORMAL }, { 7, MSI_SETTINGS, "Drive settings", K_NORMAL }, { 8, LV_SYMBOL_LIST, "Map layers", K_NORMAL } };
+  kit_sheet("Drive", "V changes the view", A, 8, [](int id) {
+    if (id <= 3) ck_set_view(id - 1);
+    else if (id <= 6) tab_show(id - 3);
+    else if (id == 7) sheet_open_cb(nullptr);
+    else { ck_set_view(CV_MAP); map_opts_open(); }
+  });
+}
+static bool sheet_up() { return d_sheet && !lv_obj_has_flag(d_sheet, LV_OBJ_FLAG_HIDDEN); }
+bool drive_key(uint8_t c) {
+  if (cur_page != P_DRIVE || !d_page || rs_sheet) { if (rs_sheet && c == K_BACK) { rs_close(); return true; } return false; }
+  if (sheet_up()) { if (c == K_BACK) { sheet_close(nullptr); return true; } return false; }
+  if (ck_sub) { if (c == K_BACK) { tab_show(0); return true; } return false; }
+  bool on = MSDrive::state() != MSDrive::IDLE;
+  switch (c) {
+    case 'v': case 'V': ck_set_view(ck_view + 1); return true;
+    case 'p': case 'P': ping_cb(nullptr); return true;
+    case 'm': case 'M': ck_mark(); return true;
+    case 's': case 'S': drive_start_stop(); return true;
+    case ' ': if (on) pause_cb(nullptr); return on;
+    case K_BACK: if (ck_view != CV_MAP) { ck_set_view(CV_MAP); return true; } return false;
+  }
+  return false;
+}
+
+static const char* next_text(const MSDrive::Live& lv, MSDrive::State stt, uint32_t& col, char* o, size_t n) {
+  col = C_BEACON;
+  if (MSDrive::paused()) return "Paused";
+  if (stt == MSDrive::PAUSED) return "Phone app connected";
+  if (lv.in_home) return "Home zone";
+  if (!lv.gps_fix || lv.fix_old) return "Waiting for GPS";
+  col = C_MUTED;
+  if (lv.listening) { col = C_ACCENT; return "Listening"; }
+  if (lv.metres_to_go > 0) { char d[16]; fmt_dist_m(d, sizeof(d), lv.metres_to_go); snprintf(o, n, "Ping in %s", d); return o; }
+  if (lv.next_in_s >= 0) { snprintf(o, n, "Ping in %d s", lv.next_in_s); return o; }
+  return "";
+}
+static void dist_to_rpt(const char* hex, int32_t la, int32_t lo, char* o, size_t n) {   // ", 2.1 mi" or nothing
+  int32_t ra, ro; o[0] = 0;
+  if ((la || lo) && rpt_pos(hex, ra, ro)) { char d[16]; fmt_mi(d, sizeof(d), (uint32_t)dist_m(la, lo, ra, ro)); snprintf(o, n, ", %s", d); }
+}
+static void ck_answers() {
+  int keep = lv_obj_get_scroll_y(ck_ans); lv_obj_clean(ck_ans);
+  int n = MSDrive::echoCount(), k = 0;
+  for (int i = n - 1; i >= 0 && k < 30; i--) {
+    MSDrive::EchoEntry e; MSDrive::Repeater r; MSDrive::Point pt = {};
+    if (!MSDrive::echoAt(i, e) || !MSDrive::repeaterById(e.rep, r)) continue;
+    bool hp = e.point >= 0 && MSDrive::point(e.point, pt);
+    char nm[32], sub[48] = "", d[20] = "", db[16]; const char* kn = rpt_name(r.hex); snprintf(nm, sizeof(nm), "%s", kn ? kn : r.hex);
+    if (hp) { dist_to_rpt(r.hex, pt.lat_e6, pt.lon_e6, d, sizeof(d)); fmt_clock_ampm(sub, sizeof(sub), pt.ts); strlcat(sub, d, sizeof(sub)); }
+    snprintf(db, sizeof(db), "%ld dB", lroundf(e.snr4 / 4.0f));
+    lv_obj_t* row = kit_row(ck_ans, MSI_TOWER, snr3_color(e.snr4), nm, sub, db, nullptr); (void)row;
+    k++;
+  }
+  if (!k) kit_empty(ck_ans, "No answers yet", MSDrive::state() == MSDrive::IDLE ? "Start a drive. Every repeater that answers is listed here." : "Repeaters that answer your pings are listed here.");
+  lv_obj_update_layout(ck_ans); lv_obj_scroll_to_y(ck_ans, keep, LV_ANIM_OFF);
+}
+static void ck_tick(bool force, bool touching) {
+  MSDrive::State stt = MSDrive::state(); bool on = stt != MSDrive::IDLE;
+  MSDrive::Live lv; MSDrive::live(lv); MSDrive::Stats st; MSDrive::stats(st);
+  char du[16], mi[16], t[80], u[32]; fmt_dur(du, sizeof(du), st.duration_s); fmt_mi(mi, sizeof(mi), st.distance_m);
+  // who answered last, and what comes next
+  MSDrive::LastEcho le[12]; bool listening = false; int ne = MSDrive::lastPing(le, 12, &listening), best = -1;
+  for (int i = 0; i < ne; i++) if (best < 0 || le[i].snr4 > le[best].snr4) best = i;
+  static char keep[80] = ""; static uint32_t kcol = 0;
+  if (best >= 0) {
+    double la, lo; char d[20] = ""; const char* nm = rpt_name(le[best].hex); char nb[24]; snprintf(nb, sizeof(nb), "%s", nm ? nm : le[best].hex);
+    if (my_position(la, lo) && my_position_source() == POS_GPS) dist_to_rpt(le[best].hex, (int32_t)(la * 1e6), (int32_t)(lo * 1e6), d, sizeof(d));
+    snprintf(keep, sizeof(keep), "%s answered, %ld dB%s", nb, lroundf(le[best].snr4 / 4.0f), d); kcol = snr_color(le[best].snr4);
+  } else if (ne == 0 && !listening) { snprintf(keep, sizeof(keep), "No answer to the last ping"); kcol = C_DANGER; }
+  else if (ne < 0 || !keep[0]) { snprintf(keep, sizeof(keep), "%s", on ? "No pings yet" : "Not driving"); kcol = C_MUTED; }
+  uint32_t nc = C_MUTED; const char* nx = on ? next_text(lv, stt, nc, u, sizeof(u)) : "";
+  lbl_set(ck_next, nx); lbl_color(ck_next, nc);
+  int nw = lv_text_get_width(nx, strlen(nx), &ms_font_11, 0) + 2;
+  lv_obj_set_width(ck_next, nw); lv_obj_align(ck_next, LV_ALIGN_RIGHT_MID, -6, 0); lv_obj_set_width(ck_last, SW - nw - 18);
+  lbl_set(ck_last, keep); lbl_color(ck_last, kcol ? kcol : C_MUTED);
+
+  if (on) {
+    lv_obj_add_flag(ck_idle, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 3; i++) lv_obj_remove_flag(ck_f[i], LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 4; i++) lv_obj_remove_flag(ck_b[i], LV_OBJ_FLAG_HIDDEN);
+    snprintf(t, sizeof(t), "%s  %s", du, mi); lbl_set(ck_f[0], t); lbl_color(ck_f[0], MSDrive::paused() ? C_BEACON : C_TEXT);
+    snprintf(t, sizeof(t), "%u of %u heard", (unsigned)st.heard, (unsigned)st.pings); lbl_set(ck_f[1], t);
+    int nn; bool have = new_cells(nn);
+    if (have) snprintf(t, sizeof(t), "%d new area%s", nn, nn == 1 ? "" : "s"); else snprintf(t, sizeof(t), "%d repeater%s", st.repeaters, st.repeaters == 1 ? "" : "s");
+    if (best >= 0) { char w[80]; snprintf(w, sizeof(w), "%ld dB, %s", lroundf(le[best].snr4 / 4.0f), t); strlcpy(t, w, sizeof(t)); }
+    lbl_set(ck_f[2], t);
+    lbl_set(lv_obj_get_child(ck_b[0], 0), MSDrive::paused() ? MSI_PLAY : MSI_PAUSE); lbl_set(lv_obj_get_child(ck_b[0], 1), MSDrive::paused() ? "Go" : "Pause");
+    lv_obj_align(lv_obj_get_child(ck_b[0], 1), LV_ALIGN_BOTTOM_MID, 0, -4);
+  } else {
+    lv_obj_remove_flag(ck_idle, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 3; i++) lv_obj_add_flag(ck_f[i], LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 4; i++) lv_obj_add_flag(ck_b[i], LV_OBJ_FLAG_HIDDEN);
+    char rn[48]; region_name(MSMapNet::region(), rn, sizeof(rn)); lbl_set(ck_reg, rn[0] ? rn : "No region yet");
+    bool gps = T->prefs()->gps_enabled;
+    lbl_set(ck_gps, !gps ? "GPS is off" : lv.gps_fix ? "GPS ready" : "Waiting for GPS"); lbl_color(ck_gps, gps && lv.gps_fix ? C_GOOD : C_BEACON);
+    if (MSDrive::driveId() && st.pings) snprintf(t, sizeof(t), "Last: %s, %u%% heard", mi, st.heard_pct); else strcpy(t, "No drive yet");
+    lbl_set(ck_prev, t);
+  }
+  if (ck_view == CV_NUM) {
+    float mps; char sp[16] = "-";
+    lbl_set(ck_v[0], MSDrive::startedAt() ? du : "-"); lbl_set(ck_v[1], MSDrive::startedAt() ? mi : "-");
+    if (speed_mps(mps)) MSUnits::speed(sp, sizeof(sp), mps); lbl_set(ck_v[2], sp);
+    if (st.pings) snprintf(t, sizeof(t), "%u%%", st.heard_pct); else strcpy(t, "-"); lbl_set(ck_v[3], t); lbl_color(ck_v[3], st.pings ? (st.heard_pct >= 50 ? C_GOOD : C_BEACON) : C_TEXT);
+    snprintf(t, sizeof(t), "%u", (unsigned)st.pings); lbl_set(ck_v[4], t);
+    if (best >= 0) snprintf(t, sizeof(t), "%ld dB", lroundf(le[best].snr4 / 4.0f)); else strcpy(t, "-"); lbl_set(ck_v[5], t); lbl_color(ck_v[5], best >= 0 ? snr_color(le[best].snr4) : C_TEXT);
+    snprintf(t, sizeof(t), "%d", st.repeaters); lbl_set(ck_v[6], t);
+    int nn; if (new_cells(nn)) snprintf(t, sizeof(t), "%d", nn); else strcpy(t, "-"); lbl_set(ck_v[7], t);
+    snprintf(t, sizeof(t), "%d", MSDrive::markCount()); lbl_set(ck_v[8], t);
+  }
+  if (ck_view == CV_ANS && !touching && (force || ck_ans_ver != MSDrive::version())) { ck_ans_ver = MSDrive::version(); ck_answers(); }
+}
+
+void drive_dock_show(bool on) { if (on && cur_page == P_DRIVE) map_set_viewport(0, 0, SW, CH()); }   // Analyze uses the map: it takes it with map_attach
+void drive_release() {   // rows of pages that are not shown; each is filled again when it is opened
+  bool away = cur_page != P_DRIVE;
+  if (!d_sheet || !d_list || !r_list || !h_list) return;
+  if (away || !sheet_up()) { while (lv_obj_get_child_count(d_list) > 1) lv_obj_delete(lv_obj_get_child(d_list, 1)); d_sheet_at = 0; }
+  if (away || ck_sub != TAB_RPT) { lv_obj_clean(r_list); r_ver = 0xFFFFFFFF; }
+  if (away || ck_sub != TAB_HIST) { lv_obj_clean(h_list); h_sig = 0xFFFFFFFF; }
+  if (away || ck_view != CV_ANS) { lv_obj_clean(ck_ans); ck_ans_ver = 0xFFFFFFFF; }
+  if ((away || ck_sub != TAB_STATS) && an_p) { heap_caps_free(an_p); an_p = nullptr; an.n = 0; an.ver = 0xFFFFFFFF; s_ver = 0xFFFFFFFF; }
+}
+
+void drive_ui_build(lv_obj_t* page) {
+  d_page = page; rs_sheet = nullptr; ck_sub = 0; d_tab = 0;
+  const int H = CH(), top = H - CK_STRIP - CK_LINE;
+  // the other two views, over the map
+  ck_num = box(page, SW, top, C_BG); flex(ck_num, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER); lv_obj_set_style_pad_all(ck_num, 8, 0);
+  static const char* const NN[9] = { "time", "distance", "speed", "heard", "pings sent", "last signal", "repeaters", "new areas", "marks" };
+  for (int i = 0; i < 9; i++) ck_v[i] = kit_stat(ck_num, (SW - 24) / 3, NN[i], &ms_font_22c);
+  ck_ans = scroll_list(page, SW, top);
+  lv_obj_set_style_bg_color(ck_ans, C(C_BG), 0); lv_obj_set_style_bg_opa(ck_ans, LV_OPA_COVER, 0);
+  // the line with the last answer, and the strip
+  ck_line = box(page, SW, CK_LINE, C_BG); lv_obj_set_pos(ck_line, 0, top);
+  ck_last = small_label(ck_line, &ms_font_11, C_MUTED, "", SW - 100); lv_obj_align(ck_last, LV_ALIGN_LEFT_MID, 6, 0);
+  ck_next = small_label(ck_line, &ms_font_11, C_MUTED, "", 90); lv_obj_align(ck_next, LV_ALIGN_RIGHT_MID, -6, 0);
+  lv_label_set_long_mode(ck_next, LV_LABEL_LONG_CLIP);
+  ck_strip = box(page, SW, CK_STRIP, C_SURF); lv_obj_set_pos(ck_strip, 0, H - CK_STRIP);
+  lv_obj_remove_flag(ck_line, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(ck_strip, LV_OBJ_FLAG_SCROLLABLE);
+  const int fw = SW - 202, l11 = lh(&ms_font_11), l15 = lh(&ms_font_15b), y0 = (CK_STRIP - l15 - 2 * l11) / 2;
+  for (int i = 0; i < 3; i++) { ck_f[i] = small_label(ck_strip, i ? &ms_font_11 : &ms_font_15b, i ? C_MUTED : C_TEXT, "", fw); lv_obj_set_pos(ck_f[i], 6, i ? y0 + l15 + (i - 1) * l11 : y0); }
+  static const char* const IC[5] = { MSI_PAUSE, MSI_ANTENNA, MSI_GPS, LV_SYMBOL_STOP, MSI_DOTS };
+  static const char* const TX[5] = { "Pause", "Ping", "Mark", "Stop", "More" };
+  static const lv_event_cb_t CB[5] = { pause_cb, ping_cb, [](lv_event_t*) { ck_mark(); }, [](lv_event_t*) { drive_start_stop(); }, ck_more };
+  static const uint8_t BW[5] = { 41, 33, 35, 33, 38 };
+  for (int i = 4, x = SW - 2; i >= 0; i--) { x -= BW[i] + 2; ck_b[i] = ck_btn(ck_strip, x, BW[i], IC[i], TX[i], i == 3 ? K_DANGER : K_NORMAL, CB[i]); }
+  ck_idle = box(ck_strip, SW - 40, CK_STRIP, NONE); lv_obj_remove_flag(ck_idle, LV_OBJ_FLAG_SCROLLABLE);
+  ck_reg = small_label(ck_idle, &ms_font_15b, C_TEXT, "", 150); lv_obj_set_pos(ck_reg, 6, y0);
+  ck_gps = small_label(ck_idle, &ms_font_11, C_MUTED, "", 150); lv_obj_set_pos(ck_gps, 6, y0 + l15);
+  ck_prev = small_label(ck_idle, &ms_font_11, C_MUTED, "", 150); lv_obj_set_pos(ck_prev, 6, y0 + l15 + l11);
+  lv_obj_add_flag(ck_gps, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(ck_gps, 8); lv_obj_add_event_cb(ck_gps, [](lv_event_t*) { showPage(P_GPS); }, LV_EVENT_CLICKED, nullptr);
+  ck_go = kit_btn(ck_idle, 116, MSI_PLAY, "Start drive", K_MAIN, [](lv_event_t*) { drive_start_stop(); });
+  lv_obj_set_height(ck_go, CK_STRIP - 6); lv_obj_align(ck_go, LV_ALIGN_RIGHT_MID, -4, 0);
+  // Stats, Repeaters and History: pages over the cockpit
+  ck_page = box(page, SW, H, C_BG); lv_obj_add_flag(ck_page, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* bar = kit_bar(ck_page, SW, "", false, &ck_title);
+  kit_bar_btn(bar, LV_SYMBOL_CLOSE, K_PLAIN, [](lv_event_t*) { tab_show(0); });
+  d_y0 = 30; d_ch = H - d_y0;
+  for (int i = 1; i < TAB_N; i++) { d_panel[i] = box(ck_page, SW, d_ch, C_BG); lv_obj_set_pos(d_panel[i], 0, d_y0); lv_obj_remove_flag(d_panel[i], LV_OBJ_FLAG_SCROLLABLE); }
+  stats_build(d_panel[TAB_STATS]);
+  r_list = scroll_list(d_panel[TAB_RPT], SW, d_ch); lv_obj_set_style_pad_top(r_list, 4, 0); lv_obj_set_style_pad_row(r_list, 4, 0);
+  hist_build(d_panel[TAB_HIST]); lv_obj_set_style_pad_top(h_list, 4, 0); lv_obj_set_style_pad_row(h_list, 4, 0);
+  // Drive settings
+  d_sheet = box(page, SW, H, C_BG); lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_CLICKABLE);
+  bar = kit_bar(d_sheet, SW, "Drive settings", false); kit_bar_btn(bar, LV_SYMBOL_CLOSE, K_PLAIN, sheet_close);
+  d_list = scroll_list(d_sheet, SW, H - 30); lv_obj_set_pos(d_list, 0, 30);
+  cv_build(d_list);
+  lv_obj_add_flag(d_sheet, LV_OBJ_FLAG_HIDDEN);
+  r_ver = h_sig = s_ver = ck_ans_ver = 0xFFFFFFFF;
+  ck_show();
+}
+// every second from the map loop (and at once after a button)
+void drive_ui_tick(bool force) {
+  static uint32_t last = 0; uint32_t now = millis();
+  if (!d_page || (!force && now - last < 1000)) return;
+  last = now;
+  lv_indev_t* in = lv_indev_get_next(nullptr);
+  bool touching = in && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;
+  if (ck_sub == TAB_STATS) stats_tick();
+  else if (ck_sub == TAB_RPT) { if ((MSDrive::version() != r_ver && !touching && !rs_sheet) || force) { r_ver = MSDrive::version(); rpt_fill(); } }
+  else if (ck_sub == TAB_HIST) {
+    MSDrive::UploadStatus us; MSDrive::uploadStatus(us);
+    uint32_t sig = MSDrive::version() * 31 + (uint32_t)MSDrive::driveCount() * 7 + us.pending * 13 + us.synced + (MSWifi::connected() ? 1 : 0);
+    if ((sig != h_sig && !touching) || force) { h_sig = sig; hist_fill(); }
+  } else if (!sheet_up()) ck_tick(force, touching);
+  if (sheet_up()) { cv_show(false); if (now - d_sheet_at > 2000 && !touching) drive_sheet_fill(); }
+}
+void build_drive() { pages[P_DRIVE] = make_page(false); drive_ui_build(pages[P_DRIVE]); }
+void refresh_drive() { map_set_viewport(0, 0, SW, CH()); ck_show(); drive_ui_tick(true); }
+#else
 // ---- tabs
 static void tab_show(int t) {
   d_tab = t;
@@ -1439,4 +1715,5 @@ void drive_ui_tick(bool force) {
   if (sheet_open && now - d_sheet_at > 2000 && !touching) drive_sheet_fill();
 }
 
+#endif
 }  // namespace MSUI

@@ -1,6 +1,7 @@
 // MeshSonar Firmware (GPL-3.0). See MSBoard.h.
 #include "MSBoard.h"
 #include "MSFsWriter.h"
+#include "MSFsNames.h"
 #include <Arduino.h>
 #include <esp_system.h>
 #include <esp_heap_caps.h>
@@ -22,7 +23,11 @@
 
 // Main loop stack: 10 KB, not Arduino's 8 KB. 2.3.1 testing saw 656 bytes left after a boot that opened the home page
 // with the restart note (Andy's V4, 2026-12-13); a stack overflow there would restart the radio again.
+#ifdef MS_TDECK_UI
+size_t getArduinoLoopTaskStackSize(void) { return 12288; }   // 1,716 bytes were left of 10 KB after every page was opened
+#else
 size_t getArduinoLoopTaskStackSize(void) { return 10240; }
+#endif
 
 namespace MSBoard {
 
@@ -251,6 +256,7 @@ void secPrint() {
   Serial.printf("PROF flash writer: slowest job %lu ms, waiting %lu, dropped %lu (off the main loop)\n",
                 (unsigned long)MSFs::slowestMs(), (unsigned long)MSFs::pending(), (unsigned long)MSFs::dropped());
   uint32_t rdy, steps, slow; MSFs::idleStats(&rdy, &steps, &slow);
+  MSFsNames::report(Serial);
   Serial.printf("PROF flash cleaning: %lu KB ready, %lu blocks cleaned, slowest %lu ms\n", (unsigned long)(rdy / 1024), (unsigned long)steps, (unsigned long)slow);
 }
 uint32_t loopMaxMs() { return s_max; }

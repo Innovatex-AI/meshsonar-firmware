@@ -1,5 +1,21 @@
 # MeshSonar firmware features
 
+## What differs by radio (2.6.0)
+All four radios have the same tabs and pages. Code asks about hardware with the flags in brackets, never about one board's name
+for a page.
+
+| | V4 | V4-R8 | ThinkNode M9 | T-Deck |
+|---|---|---|---|---|
+| Screen | upright or wide, icon bar at the bottom when upright | as V4 | wide | wide |
+| Input | touch | touch | keys only (`MS_NO_TOUCH`, `MS_KEY_NAV`) | touch, ball and keys (`MS_KEY_NAV`) |
+| Shortcuts (`MS_SHORTCUTS`) | none | none | Ctrl, then a letter | Alt with a letter (`MS_ALT_KEYS`) |
+| Pocket lock opens with | side button | side button | a key | a key |
+| Locks by itself at first | off | off | 5 minutes | 5 minutes |
+| Memory card (`MS_HAS_SD`): Files, Backup, many maps | no | yes | yes | yes |
+| Voice notes (`MS_HAS_MIC`) | no | no | no | yes |
+
+Any one of the 211 maps fits inside every radio without a card (docs/map-packs.md).
+
 ## Device and settings (branch feat/device)
 
 ### Buzzer and notifications

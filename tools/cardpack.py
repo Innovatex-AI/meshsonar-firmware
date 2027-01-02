@@ -17,8 +17,8 @@ All 211 offline maps for the LilyGo T-Deck and T-Deck Plus with MeshSonar firmwa
 1. Use a microSD card in FAT32 format. Cards of 32 GB and smaller usually are. Needs 1 GB free.
 2. Unzip this file on your computer.
 3. Copy the folder "meshsonar" to the top level of the card, not into another folder.
-   A "meshsonar" folder is already there? Choose Merge (Mac) or Replace the files (Windows).
-   Nothing else on the card changes.
+   A "meshsonar" folder is already on the card? Then copy only the files inside "maps" into its
+   "maps" folder. On a Mac never choose Replace for the whole folder: it deletes your saved drives.
 4. Check the path. One map must sit exactly here:
       Windows   E:\\meshsonar\\maps\\cmh-20261108-slim.msmp     (E: is your card)
       Mac       /Volumes/YOUR CARD/meshsonar/maps/cmh-20261108-slim.msmp
@@ -26,7 +26,8 @@ All 211 offline maps for the LilyGo T-Deck and T-Deck Plus with MeshSonar firmwa
 6. Open Map > layers > Map packs. Every map is listed. Leave "Choose by where you are" on and
    the T-Deck opens the right map as you travel, with no Wi-Fi.
 
-Do not rename the map files, and keep index.txt beside them: it holds the area of each map. Newer maps come over Wi-Fi from the same page.
+Do not rename the map files, and keep index.txt beside them: it holds the area of each map. 
+Newer maps come over Wi-Fi: Map packs > Update.
 
 The T-Deck makes these folders itself when it needs them:
    meshsonar/drives     your drives, CSV and GPX

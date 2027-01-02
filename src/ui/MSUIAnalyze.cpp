@@ -153,7 +153,7 @@ static void coverage_pill(char* t, size_t n) {
     snprintf(t, n, "%d places · %lu%% heard · %s ago", k, (unsigned long)(h / k), a);
   } else {
     MSDrive::Stats s; MSDrive::stats(s);
-    if (s.pings) { char d[16]; MSUnits::trip(d, sizeof(d), s.distance_m); snprintf(t, n, "Last drive: %lu pings · %u%% heard · %s", (unsigned long)s.pings, s.heard_pct, d); }
+    if (s.pings) { char d[16]; MSUnits::trip(d, sizeof(d), s.distance_m); snprintf(t, n, SW < 280 ? "%lu pings · %u%% heard · %s" : "Last drive: %lu pings · %u%% heard · %s", (unsigned long)s.pings, s.heard_pct, d); }
     else snprintf(t, n, "No drive yet");
   }
 }

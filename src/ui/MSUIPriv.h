@@ -218,7 +218,7 @@ void map_show_point(double lat, double lon, const char* label);
 // every path a message took (MSUIPaths.cpp): the list for Details, and the paths on the map
 void paths_list(lv_obj_t* parent, const MSPathCore::Rec& r, bool sent, void (*close)());   // close: puts the sheet away once the map opens
 bool paths_open(const MSPathCore::Rec& r, int sel, bool sent);   // sel -1 = all; false = nothing to show (said on the screen)
-void paths_close();
+void paths_close(); void paths_drop();
 void paths_build();                              // after the Map page was made again
 void paths_loop();
 void paths_draw(lv_layer_t* layer, const lv_area_t& map);

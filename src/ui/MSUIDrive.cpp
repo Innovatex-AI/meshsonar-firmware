@@ -1017,7 +1017,8 @@ static lv_obj_t* small_label(lv_obj_t* p, const lv_font_t* f, uint32_t c, const 
   lv_obj_set_size(l, w, lh(f)); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
   return l;
 }
-static const int CK_STRIP = 52, CK_LINE = 18;
+static const int CK_BTN = 52, CK_LINE = 18;            // the row of buttons, the line above
+static int CK_STRIP = CK_BTN;                          // upright the figures stand above the buttons, not beside them
 enum { CV_MAP = 0, CV_NUM, CV_ANS, CV_N };
 static int ck_view = CV_MAP, ck_sub = 0;              // ck_sub: TAB_STATS.. = that page is open, 0 = the cockpit
 static lv_obj_t *ck_strip, *ck_line, *ck_last, *ck_next, *ck_idle, *ck_go, *ck_reg, *ck_gps, *ck_prev, *ck_f[3], *ck_b[5];
@@ -1028,7 +1029,7 @@ int drive_bar_height() { return paths_on() ? paths_panel_h() : cur_page == P_DRI
 
 static lv_obj_t* ck_btn(lv_obj_t* p, int x, int w, const char* icon, const char* text, KStyle st, lv_event_cb_t cb) {
   lv_obj_t* b = kit_btn(p, w, icon, nullptr, st, cb);
-  lv_obj_set_size(b, w, CK_STRIP - 6); lv_obj_set_pos(b, x, 3);
+  lv_obj_set_size(b, w, CK_BTN - 6); lv_obj_set_pos(b, x, CK_STRIP - CK_BTN + 3);
   lv_obj_align(lv_obj_get_child(b, 0), LV_ALIGN_TOP_MID, 0, 8);
   lv_obj_t* l = label(b, &ms_font_11, C_TEXT, text); lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -4);
   kit_btn_style(b, st);
@@ -1197,6 +1198,8 @@ void drive_release() {   // rows of pages that are not shown; each is filled aga
 
 void drive_ui_build(lv_obj_t* page) {
   d_page = page; rs_sheet = nullptr; ck_sub = 0; d_tab = 0;
+  const bool up = SW < 280;
+  CK_STRIP = CK_BTN + (up ? lh(&ms_font_15b) + lh(&ms_font_11) + 4 : 0);
   const int H = CH(), top = H - CK_STRIP - CK_LINE;
   // the other two views, over the map
   ck_num = box(page, SW, top, C_BG); flex(ck_num, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER); lv_obj_set_style_pad_all(ck_num, 8, 0);
@@ -1212,12 +1215,14 @@ void drive_ui_build(lv_obj_t* page) {
   ck_strip = box(page, SW, CK_STRIP, C_SURF); lv_obj_set_pos(ck_strip, 0, H - CK_STRIP);
   lv_obj_remove_flag(ck_line, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(ck_strip, LV_OBJ_FLAG_SCROLLABLE);
   const int fw = SW - 202, l11 = lh(&ms_font_11), l15 = lh(&ms_font_15b), y0 = (CK_STRIP - l15 - 2 * l11) / 2;
-  for (int i = 0; i < 3; i++) { ck_f[i] = small_label(ck_strip, i ? &ms_font_11 : &ms_font_15b, i ? C_MUTED : C_TEXT, "", fw); lv_obj_set_pos(ck_f[i], 6, i ? y0 + l15 + (i - 1) * l11 : y0); }
+  for (int i = 0; i < 3; i++) { ck_f[i] = small_label(ck_strip, i ? &ms_font_11 : &ms_font_15b, i ? C_MUTED : C_TEXT, "", fw); if (up) { lv_obj_set_width(ck_f[i], i == 2 ? SW - 12 : SW / 2 - 6); lv_obj_set_pos(ck_f[i], i == 1 ? SW / 2 : 6, i == 2 ? 4 + l15 : i ? 4 + (l15 - l11) / 2 : 4); if (i == 1) lv_obj_set_style_text_align(ck_f[i], LV_TEXT_ALIGN_RIGHT, 0); }
+    else lv_obj_set_pos(ck_f[i], 6, i ? y0 + l15 + (i - 1) * l11 : y0); }
   static const char* const IC[5] = { MSI_PAUSE, MSI_ANTENNA, MSI_GPS, LV_SYMBOL_STOP, MSI_DOTS };
   static const char* const TX[5] = { "Pause", "Ping", "Mark", "Stop", "More" };
   static const lv_event_cb_t CB[5] = { pause_cb, ping_cb, [](lv_event_t*) { ck_mark(); }, [](lv_event_t*) { drive_start_stop(); }, ck_more };
   static const uint8_t BW[5] = { 41, 33, 35, 33, 38 };
-  for (int i = 4, x = SW - 2; i >= 0; i--) { x -= BW[i] + 2; ck_b[i] = ck_btn(ck_strip, x, BW[i], IC[i], TX[i], i == 3 ? K_DANGER : K_NORMAL, CB[i]); }
+  const int grow = up ? (SW - 192) / 5 : 0;
+  for (int i = 4, x = SW - 2; i >= 0; i--) { x -= BW[i] + grow + 2; ck_b[i] = ck_btn(ck_strip, x, BW[i] + grow, IC[i], TX[i], i == 3 ? K_DANGER : K_NORMAL, CB[i]); }
   ck_idle = box(ck_strip, SW - 40, CK_STRIP, NONE); lv_obj_remove_flag(ck_idle, LV_OBJ_FLAG_SCROLLABLE);
   const int gw = SW < 280 ? 76 : 116, iw = SW - 40 - gw - 14 < 150 ? SW - 40 - gw - 14 : 150;   // upright: a shorter button, so the place name is not under it
   ck_reg = small_label(ck_idle, &ms_font_15b, C_TEXT, "", iw); lv_obj_set_pos(ck_reg, 6, y0);
@@ -1225,7 +1230,7 @@ void drive_ui_build(lv_obj_t* page) {
   ck_prev = small_label(ck_idle, &ms_font_11, C_MUTED, "", iw); lv_obj_set_pos(ck_prev, 6, y0 + l15 + l11);
   lv_obj_add_flag(ck_gps, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(ck_gps, 8); lv_obj_add_event_cb(ck_gps, [](lv_event_t*) { showPage(P_GPS); }, LV_EVENT_CLICKED, nullptr);
   ck_go = kit_btn(ck_idle, gw, MSI_PLAY, SW < 280 ? "Start" : "Start drive", K_MAIN, [](lv_event_t*) { drive_start_stop(); });
-  lv_obj_set_height(ck_go, CK_STRIP - 6); lv_obj_align(ck_go, LV_ALIGN_RIGHT_MID, -4, 0);
+  lv_obj_set_height(ck_go, CK_BTN - 6); lv_obj_align(ck_go, LV_ALIGN_RIGHT_MID, -4, 0);
   // Stats, Repeaters and History: pages over the cockpit
   ck_page = box(page, SW, H, C_BG); lv_obj_add_flag(ck_page, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* bar = kit_bar(ck_page, SW, "", false, &ck_title);

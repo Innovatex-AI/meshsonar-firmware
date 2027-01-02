@@ -873,6 +873,7 @@ static void show_page(Page p, bool push) {
     hist[hist_n++] = cur_page;
   }
   if (is_tab(p)) origin_tab = p;
+  if (p != P_MAP && map_page(p)) paths_drop();
   page_width(p); kit_sheet_close();
   if (!map_page(p) && sb_gone) status_hide(false);
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);

@@ -50,7 +50,7 @@ const { chromium } = require('playwright'), crypto = require('crypto'), fakeRadi
     for (const [n, d] of Object.entries(made)) bins[n] = Buffer.from(d);
     const sums = Object.fromEntries(Object.entries(bins).map(([n, d]) => [n, crypto.createHash('md5').update(d).digest('hex')]));
     await pg.evaluate((s) => { for (const b of Object.values(MS.builds)) b.table.md5 = s[b.files.find((f) => f.kind === 'partitions').name]; }, sums);
-    await pg.route('**/maps/repeaters/**', (r) => r.fulfill({ body: bins[r.request().url().split('/').pop()] }));
+    await pg.route('**/maps/repeaters/**', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: bins[r.request().url().split('/').pop()] }));
     const press = async (b, say, want) => { await pg.click(b); await pg.waitForFunction(([s, w]) => new RegExp(w).test(document.querySelector(s).textContent), [say, want], { timeout: 60000 }); await pg.waitForTimeout(60); return txt(say); };
     const inPlace = (kind) => pg.evaluate(([k, all]) => MS.builds[k].files.every((f) => all[f.name].every((x, i) => sim.flash[f.offset + i] === x)), [kind, made]);
     await pg.evaluate(() => { sim.flash.fill(0xff); });
@@ -88,7 +88,7 @@ const { chromium } = require('playwright'), crypto = require('crypto'), fakeRadi
         async setSignals(s) { nrf.dtr = s.dataTerminalReady; }, async close() { this.readable = this.writable = null; }, getInfo: () => ({ usbVendorId: 0x239a }) }; };
       Object.defineProperty(navigator, 'serial', { value: { requestPort: async () => make(), getPorts: async () => [], addEventListener() {} } });
     });
-    await pg.route('**/maps/repeaters/**', (r) => r.fulfill({ body: zip })); await pg.reload({ waitUntil: 'networkidle' });
+    await pg.route('**/maps/repeaters/**', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: zip })); await pg.reload({ waitUntil: 'networkidle' });
     await pg.evaluate(([size, sha256]) => Object.assign(MS.builds.repeater.files.find((x) => x.kind === 'dfu'), { size, sha256 }), [zip.length, crypto.createHash('sha256').update(zip).digest('hex')]);
     const press = async (b, s, re) => { await pg.click(b); await pg.waitForFunction(([x, y]) => new RegExp(y).test(document.querySelector(x).innerText), [s, re], { timeout: 40000 }); return txt(s); };
     let t = await press('#go-connect', '#say-connect', 'Go on|stopped|answer'); ok(/install mode/.test(t) && await pg.evaluate(() => nrf.opens[0] === 1200 && nrf.dtr === false), 'nRF52, into install mode: ' + t);

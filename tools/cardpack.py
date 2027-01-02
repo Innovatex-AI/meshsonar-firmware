@@ -33,7 +33,8 @@ The T-Deck makes these folders itself when it needs them:
    meshsonar/drives     your drives, CSV and GPX
    meshsonar/messages   messages, when switched on in Tools > Files
    meshsonar/packets    packets heard, when switched on in Tools > Files
-   meshsonar/backup     settings backups. They hold your private key: keep the card safe.
+   meshsonar/backup     settings, contacts and channels. Channel keys are in it: keep the card
+                        private. The radio's own private key is not in it.
    meshsonar/voice      voice notes
    meshsonar/shots      screenshots
 

@@ -143,7 +143,6 @@ void sos_tile(lv_obj_t* grid, int w) {
   update_tile();
 }
 
-#ifdef MS_TDECK_UI
 void sos_go() {   // the Tools list: as a press on the tile
   load();
   if (s_active) { toast("SOS", "SOS is already being sent. Use Cancel in the red bar to stop it.", -1); return; }
@@ -151,7 +150,6 @@ void sos_go() {   // the Tools list: as a press on the tile
   if (!ch_name(s_ch, nm, sizeof(nm))) pick_target(true);
   else ask_send();
 }
-#endif
 void sos_loop() {
   if (!s_active) return;
   static uint32_t last_ui = 0;

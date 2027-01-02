@@ -9,4 +9,5 @@ void begin();             // waits up to 1.5 s for the chip, which starts slower
 uint8_t address();        // 0x6C = older hardware, 0x6D = newer, 0 = no answer yet
 uint8_t lastCode();       // as the chip sent it (Device info)
 uint32_t count();
+void keyLight(uint8_t v);  // 0..255; the chip lights its keys by itself for a while after a press
 }

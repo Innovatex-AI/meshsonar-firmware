@@ -232,10 +232,8 @@ static void run(char* cmd) {
       if (k < 0) Serial.println("ERR unknown region (run mapdl list first)");
       else Serial.println(MSMapDl::install(k) ? "OK mapdl get" : MSMapDl::lastResult());
     }
-#ifdef MS_TDECK_UI
     else if (arg && strcmp(arg, "all") == 0) { MSUI::packs_get_all(true); Serial.println("OK mapdl all"); }
     else if (arg && strcmp(arg, "stop") == 0) { MSUI::packs_get_all(false); Serial.println("OK mapdl stop"); }
-#endif
     else MSMapDl::consoleStatus();
   } else if (strcmp(cmd, "ota") == 0) {
     MSOta::console(arg ? arg : "status");
@@ -258,9 +256,7 @@ static void run(char* cmd) {
   } else if (strcmp(cmd, "token") == 0) {   // the claims the next broker login sends (no signature)
     char t[320]; MSUplink::tokenText(t, sizeof(t));
     Serial.printf("TOKEN %s\n", t);
-#ifdef MS_TDECK_UI
   } else if (strcmp(cmd, "cardlog") == 0) { MSCardLog::console();
-#endif
   } else if (strcmp(cmd, "sd") == 0) {
     if (MSSd::present()) MSSd::console(arg); else Serial.println("SD none: No card slot");
   } else if (strcmp(cmd, "tcp") == 0) {

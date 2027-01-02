@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: Settings > Look. Everything here changes the shared parts (MSKit), so one choice shows on
 // every page; the sample at the top and the page itself are drawn with them.
-#ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSThemePal.h"
 
@@ -83,4 +82,3 @@ void build_look() {
 }
 void refresh_look() { static uint32_t sig = 1; uint32_t s = theme_id * 7 + look_.first_tab * 31 + 2; if (lv_obj_get_child_count(list) && s == sig) return; if (lv_obj_get_child_count(list)) keep_y = lv_obj_get_scroll_y(list); sig = s; fill(); }
 }
-#endif

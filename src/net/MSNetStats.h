@@ -42,7 +42,6 @@ namespace MSNetStats {
   };
   void requestNodeFacts(const uint8_t* pub32);  // ask now (again if older than 2 minutes)
   const NodeFacts& nodeFacts();
-#ifdef MS_TDECK_UI
   // Who has this exact name? (a channel message carries no key) GET /v1/nodes?region=..&role=companion&q=<name>&limit=10
   struct NameHit { uint8_t key[32]; char name[32]; uint32_t last; int32_t lat, lon; };
   enum FindState : uint8_t { FIND_NONE, FIND_BUSY, FIND_DONE, FIND_FAILED, FIND_NO_WIFI };
@@ -50,9 +49,7 @@ namespace MSNetStats {
   void findStop();
   FindState findState();
   int findHits(const NameHit** out);
-#endif
 
-#ifdef MS_TDECK_UI
   // the region's traffic for the Analyze page: GET /v1/insights/overview?region=&window= (1h, 24h, 7d), asked when it is shown
   struct Overview {
     uint8_t state;            // 0 none, 1 asked (loading or waiting for Wi-Fi), 3 done, 5 failed
@@ -64,5 +61,4 @@ namespace MSNetStats {
   };
   void requestOverview(int win);              // 0 hour, 1 day, 2 week; again only when older than 5 minutes
   const Overview* overview(int win);          // nullptr = no memory
-#endif
 }

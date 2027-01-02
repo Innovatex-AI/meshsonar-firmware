@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: the Analyze tab. One line of controls (views, source, time) over the map or a page of
 // figures, from what this radio heard (MSHeard, MSDrive, the message store) and, with Wi-Fi, from MeshSonar's region data.
-#ifdef MS_TDECK_UI
 #include "MSBig.h"
 #include "MSKit.h"
 #include "MSUIAnalyze.h"
@@ -445,4 +444,3 @@ void refresh_analyze() {
 bool body_empty() { return body && !lv_obj_get_child_count(body); }
 void analyze_release() { if (cur_page == P_ANALYZE || !body) return; map_view_back(); fit = true; lv_obj_clean(body); stale = true; }
 }
-#endif

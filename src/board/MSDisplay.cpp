@@ -196,7 +196,6 @@ void MSDisplay::startFrame(ColorVal bkg) { if (_panel) { _panel->startWrite(); _
 void MSDisplay::setTextSize(int sz) { _size = sz < 1 ? 1 : sz; if (_panel) _panel->setTextSize(_size); }
 void MSDisplay::setColor(ColorVal c) { _color = c; if (_panel) _panel->setTextColor(c); }
 void MSDisplay::setCursor(int x, int y) { _cx = x; _cy = y; if (_panel) _panel->setCursor(x, y); }
-#ifdef MS_TDECK_UI
 // MeshCore's start screen says "Loading..." and nothing else. Ours: the name, the version, and a line under it.
 static void start_screen(MSPanel* p) {
   auto mid = [&](const char* t, int y, int size, uint16_t col) { p->setTextSize(size); p->setTextColor(col); p->setCursor((320 - p->textWidth(t)) / 2, y); p->print(t); };
@@ -208,9 +207,6 @@ static void start_screen(MSPanel* p) {
   mid("Starting, " MS_FW_VERSION, 172, 1, muted);
 }
 void MSDisplay::print(const char* str) { if (!_panel) return; if (!strcmp(str, "Loading...")) start_screen(_panel); else _panel->print(str); }
-#else
-void MSDisplay::print(const char* str) { if (_panel) _panel->print(str); }
-#endif
 void MSDisplay::fillRect(int x, int y, int w, int h) { if (_panel) _panel->fillRect(x, y, w, h, _color); }
 void MSDisplay::drawRect(int x, int y, int w, int h) { if (_panel) _panel->drawRect(x, y, w, h, _color); }
 

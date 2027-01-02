@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: nicknames, notes, blocks and the heard list (MSPeople.h) on the radio: files, who is behind a
 // name, adding and removing contacts, and the page for the block list, clean-up and who gets added.
-#ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSUIPeople.h"
 #include "MSCmd.h"
@@ -398,4 +397,3 @@ void refresh_people() {
   lv_obj_update_layout(pp_list); lv_obj_scroll_to_y(pp_list, y, LV_ANIM_OFF);
 }
 }
-#endif

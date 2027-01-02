@@ -1,16 +1,21 @@
-// MeshSonar Firmware (GPL-3.0). T-Deck: Alt + letter. Alt alone shows the tabs on a map, Alt held shows the list. Every letter can be
-// given another action in Settings > Shortcuts (NVS msui/alt).
-#ifdef MS_TDECK_UI
+// MeshSonar Firmware (GPL-3.0). Shortcuts: a modifier and a letter. T-Deck: Alt + letter; Alt alone shows the tabs on a map, Alt held
+// shows the list. ThinkNode M9: Ctrl shows the list, the next letter runs it, Ctrl twice opens the Quick panel. Every letter can be given
+// another action in Settings > Shortcuts (NVS msui/alt).
 #include "MSKit.h"
 #include "MSCmd.h"
 #include "MSDrive.h"
 #include "MSWifi.h"
 #include "MSUIFocus.h"
-#include "MSKeysTDeck.h"
+#include "MSKeyboard.h"
 #include <Preferences.h>
 
 namespace MSUI {
-uint8_t pl_wake = 0, pl_auto = 3; bool pl_light = false;   // pocket lock: key that opens, when it locks by itself, a message lights the clock
+#ifdef MS_KEY_NAV
+static const uint8_t PL_AUTO_FIRST = 3;   // 5 min after the screen went off
+#else
+static const uint8_t PL_AUTO_FIRST = 0;   // no keyboard: a touch wakes the screen until its owner asks for the lock
+#endif
+uint8_t pl_wake = 0, pl_auto = PL_AUTO_FIRST; bool pl_light = false;   // pocket lock: key that opens, when it locks by itself, a message lights the clock
 enum Act : uint8_t { A_NONE, A_CHATS, A_CONTACTS, A_MAP, A_DRIVE, A_ANALYZE, A_TOOLS, A_SETTINGS, A_LOCK, A_NEW, A_UNREAD, A_FIND, A_RUN, A_ADVERT, A_QUIET, A_QUICK, A_ME,
   A_GPS, A_SHOT, A_LAYERS, A_WIFI, A_HELP, A_IN, A_OUT, A_FULL, A_LIGHT, A_HOME, A_SOS, A_COUNT };
 static const char* const AN[A_COUNT] = { "Nothing", "Chats", "Contacts", "Map", "Drive", "Analyze", "Tools", "Settings", "Pocket lock", "Message", "Next unread", "Find", "Start drive",
@@ -29,18 +34,19 @@ static void load() {
   p.end();
 }
 void pl_load() {
-  Preferences p; if (p.begin("msui", true)) { pl_wake = p.getUChar("plwake", 0); pl_auto = p.getUChar("plauto", 3); pl_light = p.getBool("pllight", false); light = p.getUChar("kblight", 0); p.end(); }
-  MSKeysTDeck::keyLight(light);
+  Preferences p; if (p.begin("msui", true)) { pl_wake = p.getUChar("plwake", 0); pl_auto = p.getUChar("plauto", PL_AUTO_FIRST); pl_light = p.getBool("pllight", false); light = p.getUChar("kblight", 0); p.end(); }
+  MSKbd::light(light);
 }
 void pl_save() { Preferences p; if (p.begin("msui", false)) { p.putUChar("plwake", pl_wake); p.putUChar("plauto", pl_auto); p.putBool("pllight", pl_light); p.putUChar("kblight", light); p.end(); } }
 uint8_t key_light() { return light; }
-void key_light_set(uint8_t v) { light = v; MSKeysTDeck::keyLight(v); pl_save(); }
+void key_light_set(uint8_t v) { light = v; MSKbd::light(v); pl_save(); }
 __attribute__((weak)) void chats_next_unread() { showPage(P_CHATS); }
 __attribute__((weak)) void contacts_find() { showPage(P_NODES); }
 __attribute__((weak)) void drive_start_stop() { showPage(P_DRIVE); }
 __attribute__((weak)) void quiet_toggle() { showPage(P_NOTIFY); }
 __attribute__((weak)) void screenshot_card() { toast("Screenshot", "Needs a card", -1); }
 
+#ifdef MS_SHORTCUTS
 static void run(uint8_t a) {
   auto go = [](Page p) { quick_close(); kit_sheet_close(); nav_root(p); showPage(p); };
   switch (a) {
@@ -68,9 +74,11 @@ bool shortcut(char c) {
   if (!a) return false;
   run(a); return true;
 }
+static lv_obj_t* sheet = nullptr;
+bool ctrl_list() { return sheet && kit_sheet_is_open(); }
 void shortcuts_help() {
   load();
-  lv_obj_t* l = kit_sheet_open("Alt + letter", MSKeysTDeck::rawKeys() ? "Change them in Settings > Shortcuts" : "This keyboard: only Alt + C, to lock", 190);
+  lv_obj_t* l = sheet = kit_sheet_open(MS_MOD_TITLE, MSKbd::rawKeys() ? "Change them in Settings > Shortcuts" : "This keyboard: only Alt + C, to lock", 190);
   lv_obj_t* g = box(l, kit_sheet_w(), LV_SIZE_CONTENT, NONE); flex(g, LV_FLEX_FLOW_ROW_WRAP, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   int w = (kit_sheet_w() - 6) / 3;
   for (int i = 0; i < 26; i++) {
@@ -87,11 +95,11 @@ static lv_obj_t* list = nullptr; static int pick_k = 0;
 static void fill() {
   load(); if (!list) return;
   int y = lv_obj_get_scroll_y(list); lv_obj_clean(list);
-  kit_row(list, LV_SYMBOL_KEYBOARD, C_MUTED, "Keyboard", MSKeysTDeck::keyboardKind(), nullptr, nullptr);
+  kit_row(list, LV_SYMBOL_KEYBOARD, C_MUTED, "Keyboard", MSKbd::kind(), nullptr, nullptr);
   for (int i = 0; i < 26; i++) {
     char t[2] = { (char)('A' + i), 0 };
     kit_row(list, t, keys[i] ? C_ACCENT : C_MUTED, AN[keys[i]], nullptr, nullptr, [](lv_event_t* e) {
-      pick_k = (int)(intptr_t)lv_event_get_user_data(e); char t[24]; snprintf(t, sizeof(t), "Alt + %c", 'A' + pick_k);
+      pick_k = (int)(intptr_t)lv_event_get_user_data(e); char t[24]; snprintf(t, sizeof(t), MS_MOD_PLUS "%c", 'A' + pick_k);
       pickList(t, AN, A_COUNT, keys[pick_k], [](int a) { if (a < 0) return; keys[pick_k] = a; Preferences p; if (p.begin("msui", false)) { p.putBytes("alt", keys, 26); p.end(); } fill(); });
     }, (void*)(intptr_t)i);
   }
@@ -104,5 +112,10 @@ void build_keys() {
   list = scroll_list(p, SW, CH() - 30); lv_obj_set_pos(list, 0, 30);
 }
 void refresh_keys() { if (list && !lv_obj_get_child_count(list)) fill(); }
-}
+#else   // no keyboard of its own: no letters to press
+void build_keys() { }
+void refresh_keys() { }
+void shortcuts_help() { }
+bool shortcut(char) { return false; }
 #endif
+}

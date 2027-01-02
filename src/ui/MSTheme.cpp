@@ -33,15 +33,11 @@ void theme_apply(int t) {
   C_M_CHAT = p.chat; C_M_ROOM = p.room; C_M_SENSOR = p.sensor; C_M_ACK = p.ack; C_M_CHAN = p.chan;
   C_CHART_BAR = p.chart_bar;
   BORDER_W = p.border;
-#ifdef MS_TDECK_UI
   look_colors();
-#endif
 }
 
 void theme_load() {
-#ifdef MS_TDECK_UI
   look_load();
-#endif
   Preferences p;
   uint8_t t = MSTheme::DARK;
   if (p.begin("msui", true)) { if (p.isKey("theme")) t = p.getUChar("theme", MSTheme::DARK); p.end(); }
@@ -58,11 +54,7 @@ void theme_set(int t) {
 
 // the map palette, recoloured once per theme / pack palette
 const uint16_t* theme_map_pal(const uint16_t* pal16) {
-  #ifdef MS_TDECK_UI
   if (!pal16 || (theme_id != MSTheme::AMBER && theme_id != MSTheme::RED)) return pal16;
-#else
-  if (!pal16 || theme_id != MSTheme::AMBER) return pal16;
-#endif
   static uint16_t out[16], src[16]; static int made_for = -1;
   if (made_for != theme_id || memcmp(src, pal16, sizeof(src)) != 0) {
     memcpy(src, pal16, sizeof(src));

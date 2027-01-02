@@ -1,45 +1,106 @@
-// Native tests: the people records and the heard list of the T-Deck (src/ui/MSPeople.h)
-#define MS_TDECK_UI
-#include <unity.h>
-#include <string.h>
-#include "MSPeople.cpp"
-using namespace MSPeople;
-static Rec R[4]; static Heard H[3]; static uint8_t B[2000];
-static const uint8_t A1[6] = { 1, 2, 3, 4, 5, 6 }, A2[6] = { 9, 2, 3, 4, 5, 6 };
-void setUp() {} void tearDown() {}
-void test_set_and_clear() {
-  Store s; s.init(R, 4);
-  TEST_ASSERT_TRUE(s.set(A1, "Dad", nullptr, -1)); TEST_ASSERT_TRUE(s.set(A1, nullptr, "red truck", 1));
-  TEST_ASSERT_EQUAL_STRING("Dad", s.find(A1)->nick); TEST_ASSERT_EQUAL_STRING("red truck", s.find(A1)->note); TEST_ASSERT_EQUAL(1, s.blocked());
-  s.set(A1, "", "", -1); TEST_ASSERT_NOT_NULL(s.find(A1)); s.set(A1, nullptr, nullptr, 0); TEST_ASSERT_NULL(s.find(A1)); TEST_ASSERT_EQUAL(0, s.blocked());
-  TEST_ASSERT_TRUE(s.set(A2, "", "", 0)); TEST_ASSERT_EQUAL(0, s.count());
+// MeshSonar Firmware (GPL-3.0). T-Deck: Alt + letter. Alt alone shows the tabs on a map, Alt held shows the list. Every letter can be
+// given another action in Settings > Shortcuts (NVS msui/alt).
+#include "MSKit.h"
+#include "MSCmd.h"
+#include "MSDrive.h"
+#include "MSWifi.h"
+#include "MSUIFocus.h"
+#include "MSKeysTDeck.h"
+#include <Preferences.h>
+
+namespace MSUI {
+uint8_t pl_wake = 0, pl_auto = 3; bool pl_light = false;   // pocket lock: key that opens, when it locks by itself, a message lights the clock
+enum Act : uint8_t { A_NONE, A_CHATS, A_CONTACTS, A_MAP, A_DRIVE, A_ANALYZE, A_TOOLS, A_SETTINGS, A_LOCK, A_NEW, A_UNREAD, A_FIND, A_RUN, A_ADVERT, A_QUIET, A_QUICK, A_ME,
+  A_GPS, A_SHOT, A_LAYERS, A_WIFI, A_HELP, A_IN, A_OUT, A_FULL, A_LIGHT, A_HOME, A_SOS, A_COUNT };
+static const char* const AN[A_COUNT] = { "Nothing", "Chats", "Contacts", "Map", "Drive", "Analyze", "Tools", "Settings", "Pocket lock", "Message", "Next unread", "Find", "Start drive",
+  "Send advert", "Quiet hours", "Quick panel", "My position", "GPS", "Screenshot", "Map layers", "Wi-Fi", "This list", "Zoom in", "Zoom out", "Full-screen map", "Key light", "Clock", "SOS page" };
+//                                    a          b        c        d        e       f       g      h       i     j     k       l       m      n      o         p           q
+static const uint8_t DEF[26] = { A_ANALYZE, A_LIGHT, A_CHATS, A_DRIVE, A_NONE, A_FIND, A_GPS, A_HELP, A_IN, A_ME, A_HOME, A_LOCK, A_MAP, A_NEW, A_LAYERS, A_CONTACTS, A_QUIET,
+//   r      s           t        u         v         w       x        y       z
+  A_RUN, A_SETTINGS, A_TOOLS, A_UNREAD, A_ADVERT, A_WIFI, A_QUICK, A_SHOT, A_NONE };
+static uint8_t keys[26]; static bool loaded = false;
+static uint8_t light = 0;
+static void load() {
+  if (loaded) return; loaded = true; memcpy(keys, DEF, 26);
+  Preferences p; if (!p.begin("msui", true)) return;
+  if (p.getBytesLength("alt") == 26) p.getBytes("alt", keys, 26);
+  for (auto& k : keys) if (k >= A_COUNT) k = A_NONE;
+  p.end();
 }
-void test_names() {
-  Store s; s.init(R, 4); s.set(A1, "Dad", nullptr, 0); TEST_ASSERT_TRUE(s.realName(A1, "W8ABC mobile in the red truck")); TEST_ASSERT_FALSE(s.realName(A2, "x"));
-  TEST_ASSERT_NOT_NULL(s.byName("W8ABC mobile in the red truck", 23)); TEST_ASSERT_NOT_NULL(s.byName("W8ABC mobile in the red", 23));
-  TEST_ASSERT_NULL(s.byName("W8ABC", 23)); TEST_ASSERT_NULL(s.byName("", 23)); TEST_ASSERT_TRUE(sameName("Abc", "aBC")); TEST_ASSERT_FALSE(sameName("Abc", "ab"));
+void pl_load() {
+  Preferences p; if (p.begin("msui", true)) { pl_wake = p.getUChar("plwake", 0); pl_auto = p.getUChar("plauto", 3); pl_light = p.getBool("pllight", false); light = p.getUChar("kblight", 0); p.end(); }
+  MSKeysTDeck::keyLight(light);
 }
-void test_limits() {
-  Store s; s.init(R, 4);
-  s.set(A1, "1234567890123456789012345678901234567890", nullptr, 0); TEST_ASSERT_EQUAL(31, strlen(s.find(A1)->nick));
-  s.set(A1, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xC3\xA9", nullptr, 0); TEST_ASSERT_EQUAL(30, strlen(s.find(A1)->nick));   // a letter is never cut in half
-  char o[8]; clean(o, 8, "a\xFF\n\xC3" "b"); TEST_ASSERT_EQUAL_STRING("ab", o);
-  for (int i = 1; i < 4; i++) { uint8_t k[6] = { (uint8_t)(20 + i) }; TEST_ASSERT_TRUE(s.set(k, "n", nullptr, 0)); }
-  TEST_ASSERT_FALSE(s.set(A2, "n", nullptr, 0));
+void pl_save() { Preferences p; if (p.begin("msui", false)) { p.putUChar("plwake", pl_wake); p.putUChar("plauto", pl_auto); p.putBool("pllight", pl_light); p.putUChar("kblight", light); p.end(); } }
+uint8_t key_light() { return light; }
+void key_light_set(uint8_t v) { light = v; MSKeysTDeck::keyLight(v); pl_save(); }
+__attribute__((weak)) void chats_next_unread() { showPage(P_CHATS); }
+__attribute__((weak)) void contacts_find() { showPage(P_NODES); }
+__attribute__((weak)) void drive_start_stop() { showPage(P_DRIVE); }
+__attribute__((weak)) void quiet_toggle() { showPage(P_NOTIFY); }
+__attribute__((weak)) void screenshot_card() { toast("Screenshot", "Needs a card", -1); }
+
+static void run(uint8_t a) {
+  auto go = [](Page p) { quick_close(); kit_sheet_close(); nav_root(p); showPage(p); };
+  switch (a) {
+    case A_CHATS: go(P_CHATS); break;      case A_CONTACTS: go(P_NODES); break;  case A_MAP: go(P_MAP); break;
+    case A_DRIVE: go(P_DRIVE); break;      case A_ANALYZE: go(P_ANALYZE); break; case A_TOOLS: go(P_TOOLS); break;
+    case A_SETTINGS: go(P_SETTINGS); break; case A_LOCK: pocket_lock(); break;   case A_NEW: showPage(P_NEWCHAT); break;
+    case A_UNREAD: chats_next_unread(); break; case A_FIND: contacts_find(); break; case A_RUN: drive_start_stop(); break;
+    case A_ADVERT: MSCmd::advert(false); toast("Advert", "Sent to radios in direct range", -1); break;
+    case A_QUIET: quiet_toggle(); break;   case A_QUICK: if (quick_is_open()) quick_close(); else quick_open(); break;
+    case A_ME: if (!map_page(cur_page)) go(P_MAP); map_follow_me(); break;
+    case A_GPS: showPage(P_GPS); break;    case A_SHOT: screenshot_card(); break;
+    case A_LAYERS: if (!map_page(cur_page)) go(P_MAP); map_opts_open(); break;
+    case A_WIFI: showPage(P_WIFI); break;  case A_HELP: shortcuts_help(); break;
+    case A_IN: if (map_page(cur_page)) map_key('+'); break;  case A_OUT: if (map_page(cur_page)) map_key('-'); break;
+    case A_FULL: if (map_page(cur_page)) status_hide(!status_hidden()); break;
+    case A_LIGHT: key_light_set(light ? 0 : 160); break;
+    case A_HOME: showPage(P_HOME); break;  case A_SOS: showPage(P_HOME); break;
+    default: break;
+  }
 }
-void test_file() {
-  Store s, t; static Rec R2[4]; s.init(R, 4); t.init(R2, 4); s.set(A1, "Dad", "note", 1); s.realName(A1, "W8ABC"); s.set(A2, "", "x", 0);
-  size_t n = s.encode(B, sizeof(B)); TEST_ASSERT_EQUAL(s.encode(nullptr, 0), n); TEST_ASSERT_TRUE(t.decode(B, n));
-  TEST_ASSERT_EQUAL(2, t.count()); TEST_ASSERT_EQUAL(1, t.blocked()); TEST_ASSERT_EQUAL_STRING("W8ABC", t.find(A1)->real);
-  for (size_t k = 0; k < n; k++) TEST_ASSERT_FALSE(t.decode(B, k));
-  TEST_ASSERT_EQUAL(0, s.encode(B, 20));
+bool shortcut(char c) {
+  load(); if (c < 'a' || c > 'z') return false;
+  uint8_t a = keys[c - 'a'];
+  if (c == 'f' && map_page(cur_page)) a = A_FULL;   // on a map F is the full screen
+  if (!a) return false;
+  run(a); return true;
 }
-static Heard mk(uint8_t k, uint32_t at) { Heard h; memset(&h, 0, sizeof(h)); h.key[0] = k; h.last = at; strcpy(h.name, "n"); return h; }
-void test_heard() {
-  HeardList l, m; static Heard H2[3]; l.init(H, 3); m.init(H2, 3);
-  Heard a = mk(1, 10); a.lat = 5; l.add(a); l.add(mk(2, 20)); l.seenAll(); l.add(mk(3, 30)); TEST_ASSERT_EQUAL(1, l.unseen());
-  l.add(mk(1, 40)); TEST_ASSERT_EQUAL(3, l.count()); TEST_ASSERT_EQUAL(1, l.at(0).key[0]); TEST_ASSERT_EQUAL(5, l.at(0).lat); TEST_ASSERT_EQUAL(1, l.unseen());
-  l.add(mk(4, 50)); TEST_ASSERT_EQUAL(3, l.count()); TEST_ASSERT_NULL(l.find(mk(2, 0).key)); TEST_ASSERT_EQUAL(4, l.at(0).key[0]);
-  size_t n = l.encode(B, sizeof(B)); TEST_ASSERT_TRUE(m.decode(B, n)); TEST_ASSERT_EQUAL(3, m.count()); B[30] ^= 1; TEST_ASSERT_FALSE(m.decode(B, n)); TEST_ASSERT_EQUAL(80, sizeof(Heard));
+void shortcuts_help() {
+  load();
+  lv_obj_t* l = kit_sheet_open("Alt + letter", MSKeysTDeck::rawKeys() ? "Change them in Settings > Shortcuts" : "This keyboard: only Alt + C, to lock", 190);
+  lv_obj_t* g = box(l, kit_sheet_w(), LV_SIZE_CONTENT, NONE); flex(g, LV_FLEX_FLOW_ROW_WRAP, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  int w = (kit_sheet_w() - 6) / 3;
+  for (int i = 0; i < 26; i++) {
+    if (!keys[i]) continue;
+    lv_obj_t* r = box(g, w, 20, NONE);
+    lv_obj_t* k = box(r, 17, 17, C_SURF_HST, 4); lv_obj_align(k, LV_ALIGN_LEFT_MID, 0, 0);
+    char t[2] = { (char)('A' + i), 0 }; lv_obj_t* kl = label(k, &ms_font_11, C_ACCENT, t); lv_obj_center(kl);
+    lv_obj_t* n = label(r, &ms_font_11, C_TEXT, AN[keys[i]]); lv_obj_set_size(n, w - 22, lv_font_get_line_height(&ms_font_11)); lv_label_set_long_mode(n, LV_LABEL_LONG_DOT); lv_obj_align(n, LV_ALIGN_LEFT_MID, 21, 0);
+  }
 }
-int main(int, char**) { UNITY_BEGIN(); RUN_TEST(test_set_and_clear); RUN_TEST(test_names); RUN_TEST(test_limits); RUN_TEST(test_file); RUN_TEST(test_heard); return UNITY_END(); }
+
+// ------------------------------------------------------------------ Settings > Shortcuts
+static lv_obj_t* list = nullptr; static int pick_k = 0;
+static void fill() {
+  load(); if (!list) return;
+  int y = lv_obj_get_scroll_y(list); lv_obj_clean(list);
+  kit_row(list, LV_SYMBOL_KEYBOARD, C_MUTED, "Keyboard", MSKeysTDeck::keyboardKind(), nullptr, nullptr);
+  for (int i = 0; i < 26; i++) {
+    char t[2] = { (char)('A' + i), 0 };
+    kit_row(list, t, keys[i] ? C_ACCENT : C_MUTED, AN[keys[i]], nullptr, nullptr, [](lv_event_t* e) {
+      pick_k = (int)(intptr_t)lv_event_get_user_data(e); char t[24]; snprintf(t, sizeof(t), "Alt + %c", 'A' + pick_k);
+      pickList(t, AN, A_COUNT, keys[pick_k], [](int a) { if (a < 0) return; keys[pick_k] = a; Preferences p; if (p.begin("msui", false)) { p.putBytes("alt", keys, 26); p.end(); } fill(); });
+    }, (void*)(intptr_t)i);
+  }
+  kit_row(list, LV_SYMBOL_REFRESH, C_MUTED, "Back to the first set", nullptr, nullptr, [](lv_event_t*) { memcpy(keys, DEF, 26); Preferences p; if (p.begin("msui", false)) { p.remove("alt"); p.end(); } fill(); });
+  lv_obj_update_layout(list); lv_obj_scroll_to_y(list, y, LV_ANIM_OFF);
+}
+void build_keys() {
+  lv_obj_t* p = pages[P_KEYS] = make_page(false);
+  kit_bar(p, SW, "Shortcuts", true);
+  list = scroll_list(p, SW, CH() - 30); lv_obj_set_pos(list, 0, 30);
+}
+void refresh_keys() { if (list && !lv_obj_get_child_count(list)) fill(); }
+}

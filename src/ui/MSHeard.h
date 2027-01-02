@@ -1,7 +1,6 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: what this radio heard, kept for the Analyze tab. Every packet is counted once into
 // five-minute, hour and day counters (PSRAM, saved every two hours), so a day or a week can be shown without reading a log.
 #pragma once
-#ifdef MS_TDECK_UI
 #include <stdint.h>
 
 namespace MSHeard {
@@ -37,4 +36,3 @@ int bars(Win w, uint32_t now, uint32_t* out, int max);   // packets per step, ol
 uint32_t since();                   // when counting started (UTC), 0 = nothing heard yet
 void packet(const uint8_t* raw, size_t len, int8_t snr4, int8_t rssi, uint32_t ts);   // one packet (the raw listener and tests)
 }
-#endif

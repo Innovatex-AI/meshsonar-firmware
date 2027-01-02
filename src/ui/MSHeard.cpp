@@ -1,5 +1,4 @@
 // MeshSonar Firmware (GPL-3.0). See MSHeard.h.
-#ifdef MS_TDECK_UI
 #include "MSUIPriv.h"
 #include "MSHeard.h"
 #include "MSUplink.h"
@@ -107,4 +106,3 @@ int bars(Win w, uint32_t now, uint32_t* out, int max) {
   return n;
 }
 }
-#endif

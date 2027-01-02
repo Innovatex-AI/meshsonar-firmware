@@ -14,6 +14,7 @@ static const int SDA_PIN = 20, SCL_PIN = 21;
 static volatile uint8_t addr = 0, last_code = 0;
 static volatile uint32_t n_keys = 0;
 static QueueHandle_t q = nullptr;
+static volatile int light_want = -1;   // written by the key task: one task owns the bus
 
 static bool read_reg(uint8_t a, uint8_t reg, uint8_t& out) {
   Wire1.beginTransmission(a); Wire1.write(reg);
@@ -35,6 +36,7 @@ static void task(void*) {
   Guard g; uint8_t fails = 0;
   for (;;) {
     if (!addr) { if (!find()) vTaskDelay(pdMS_TO_TICKS(1000)); fails = 0; continue; }
+    if (light_want >= 0) { int v = light_want; light_want = -1; Wire1.beginTransmission(addr); Wire1.write(0x02); Wire1.write((uint8_t)v); Wire1.endTransmission(); }
     uint8_t c;
     if (!read_reg(addr, 0x01, c)) { if (++fails >= 8) addr = 0; }
     else {
@@ -60,6 +62,7 @@ void begin() {
 uint8_t address() { return addr; }
 uint8_t lastCode() { return last_code; }
 uint32_t count() { return n_keys; }
+void keyLight(uint8_t v) { light_want = v; }
 }
 
 // the data guard's questions, before the UI runs (MSGuard.h)

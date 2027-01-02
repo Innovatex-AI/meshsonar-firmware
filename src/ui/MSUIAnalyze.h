@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: what Analyze and the tool pages open in each other.
 #pragma once
-#ifdef MS_TDECK_UI
 #include <stdint.h>
 namespace MSUI {
 enum AView { AV_COVERAGE, AV_REPEATERS, AV_LINKS, AV_TRAFFIC, AV_RADIO, AV_MINE, AV_IDS, AV_COUNT };
@@ -13,4 +12,3 @@ void tool2_loop(uint32_t now);             // link test, voice notes, backup ste
 int waypoint_count();
 void sos_go();                             // MSUISos.cpp: as a press on the SOS tile
 }
-#endif

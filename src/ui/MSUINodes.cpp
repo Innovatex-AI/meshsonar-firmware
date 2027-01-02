@@ -13,11 +13,9 @@
 #include "MSUplink.h"
 #include "MSNetStats.h"
 #include "MSIcons.h"
-#ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSUIPeople.h"
 #include "MSUIFocus.h"
-#endif
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <Preferences.h>
@@ -228,277 +226,6 @@ static lv_obj_t* node_item(lv_obj_t* list, const NodeItem& it) {
   return k;
 }
 
-#ifndef MS_TDECK_UI
-// ------------------------------------------------------------------ list
-static lv_obj_t *n_list, *n_chip[6], *n_title, *n_live, *n_sortb, *n_seg[2];
-static int n_seg_i = 0;          // v2 Contacts: 0 People (chat contacts), 1 Nodes (repeaters, rooms, sensors)
-static int n_mode = 0;            // 0 all, 1 favourites, 2 companions, 3 repeaters, 4 rooms, 5 heard
-static int n_sort = 0;            // 0 last heard, 1 name, 2 distance, 3 hops (NVS msnodes/sort)
-static const char* SORT_SHORT[4] = { "Heard", "Name", "Distance", "Hops" };
-static const uint32_t LIVE_S = 15 * 60;   // "live": an advert or message from it in the last 15 minutes
-static char n_search[24] = "";
-static ContactInfo* n_cache = nullptr; static int n_count = 0;
-static int16_t* n_idx = nullptr; static float* n_km = nullptr;   // PSRAM: sort order, distance (km, -1 unknown)
-
-static void sort_load() { Preferences p; if (p.begin("msnodes", true)) { n_sort = p.getUChar("sort", 0) % 4; p.end(); } }
-static void sort_save() { Preferences p; if (p.begin("msnodes", false)) { p.putUChar("sort", n_sort); p.end(); } }
-
-static void node_cb(lv_event_t* e) {
-  int i = (int)(intptr_t) lv_event_get_user_data(e);
-  if (i >= 0 && i < n_count) open_contact(n_cache[i].id.pub_key);
-}
-static void chip_cb(lv_event_t* e) { n_mode = (int)(intptr_t) lv_event_get_user_data(e); refresh_nodes(); }
-void nodes_segment(int seg) { n_seg_i = seg ? 1 : 0; if ((n_mode == 3 || n_mode == 4) && n_seg_i == 0) n_mode = 0; if (pages[P_NODES]) refresh_nodes(); }
-static void seg_cb(lv_event_t* e) { nodes_segment((int)(intptr_t) lv_event_get_user_data(e)); }
-static void sort_cb(lv_event_t* e) { (void)e; n_sort = (n_sort + 1) % 4; sort_save(); refresh_nodes(); }
-// a full-width line above the cards (search, contact table nearly full, heard caption)
-static lv_obj_t* caption(const char* text, uint32_t color) {
-  lv_obj_t* row = box(n_list, full_w(), 22, NONE);
-  lv_obj_t* l = label(row, &ms_font_11, color, text);
-  lv_obj_set_width(l, full_w() - 16); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-  lv_obj_align(l, LV_ALIGN_LEFT_MID, portrait() ? 8 : 2, 0);
-  return row;
-}
-static void search_done(const char* t) { strncpy(n_search, t, sizeof(n_search) - 1); refresh_nodes(); }
-static void search_cb(lv_event_t* e) { (void)e; promptText("Search contacts by name", n_search, search_done); }
-Page discover_back = P_NODES;
-static void dv_begin();
-void open_discover(Page back_to) { discover_back = back_to; discover_ack_new(); dv_begin(); showPage(P_DISCOVER); }
-static void disc_cb(lv_event_t* e) { (void)e; open_discover(P_NODES); }
-static void nodes_back(lv_event_t* e) { (void)e; showPage(P_TOOLS); }   // Nodes is opened from Tools or Home: back to that tab
-
-static lv_obj_t* pill(lv_obj_t* parent, const char* txt, lv_event_cb_t cb, void* ud) {
-  lv_obj_t* b = button(parent, LV_SIZE_CONTENT, KEYSZ(28, 22), C_SURF_HI, C_MUTED, txt, cb, ud);
-  lv_obj_set_style_pad_hor(b, 10, 0);
-  lv_obj_set_style_radius(b, 14, 0);
-  lv_obj_set_ext_click_area(b, 6);   // 40 px touch target
-  lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &ms_font_11, 0);
-  return b;
-}
-
-void build_nodes() {
-  lv_obj_t* p = pages[P_NODES] = make_page(false);
-  // v2 Contacts header (40 px): [People | Nodes] segment, live count (when there is room), search, discover
-  const int top = KEYSZ(40, 30), bh = KEYSZ(34, 24), fh = KEYSZ(36, 28);   // header, its buttons, filter row
-  lv_obj_t* h = box(p, SW, top, C_BG);
-  (void)nodes_back;   // Contacts is a tab: no back arrow
-  lv_obj_t* db = button(h, 40, bh, C_AREA_NODES, C_ON_ACCENT, nullptr, disc_cb, nullptr);   // the tab's purple
-  lv_obj_center(label(db, &ms_icons_22, C_ON_ACCENT, MSI_DISCOVER));
-  lv_obj_align(db, LV_ALIGN_RIGHT_MID, -4, 0);
-  lv_obj_set_ext_click_area(db, 3);
-  lv_obj_t* sb = button(h, 40, bh, C_SURF_HI, C_TEXT, nullptr, search_cb, nullptr);
-  lv_obj_center(label(sb, &ms_font_13, C_TEXT, "Find"));
-  lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -48, 0);
-  lv_obj_set_ext_click_area(sb, 3);
-  int segw = SW >= 260 ? 172 : 140;
-  lv_obj_t* seg = box(h, segw, bh, C_SURF_HI, 17);
-  lv_obj_align(seg, LV_ALIGN_LEFT_MID, 6, 0);
-  for (int i = 0; i < 2; i++) {
-    lv_obj_t* b = button(seg, segw / 2 - 2, bh - 4, C_SURF_HI, C_MUTED, i ? "Nodes" : "People", seg_cb, (void*)(intptr_t)i);
-    lv_obj_set_style_radius(b, 15, 0);
-    lv_obj_set_pos(b, 2 + i * (segw / 2 - 2), 2);
-    lv_obj_set_ext_click_area(b, 4);
-    lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &ms_font_13, 0);
-    n_seg[i] = b;
-  }
-  n_live = label(h, &ms_font_11, C_GOOD, "");
-  lv_obj_align(n_live, LV_ALIGN_RIGHT_MID, -94, 0);
-  if (SW - 6 - segw - 92 < 44) lv_obj_add_flag(n_live, LV_OBJ_FLAG_HIDDEN);   // portrait: no room beside the segment
-  n_title = nullptr;
-  // filter pills (scroll sideways), then the sort pill
-  lv_obj_t* row = box(p, SW, fh, NONE);
-  lv_obj_set_pos(row, 0, top);
-  lv_obj_set_style_pad_hor(row, 6, 0);
-  flex(row, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_scroll_dir(row, LV_DIR_HOR);
-  lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
-  static const char* names[6] = { "All", "Fav", "People", "Repeaters", "Rooms", "Heard" };
-  static const int order[6] = { 0, 3, 2, 4, 1, 5 };   // All / Repeaters / People / Rooms / Fav / Heard
-  for (int j = 0; j < 6; j++) { int i = order[j]; n_chip[i] = pill(row, names[i], chip_cb, (void*)(intptr_t)i); lv_obj_set_ext_click_area(n_chip[i], 4); }
-  lv_obj_set_ext_click_area(row, 4);   // 36 px bar + 4 above and below = a 44 px target (uiaudit)
-  sort_load();
-  n_sortb = pill(row, "Sort", sort_cb, nullptr);
-  lv_obj_set_style_bg_opa(n_sortb, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_color(n_sortb, C(C_SURF_HST), 0);
-  lv_obj_set_style_border_width(n_sortb, 1, 0);
-  lv_obj_add_flag(n_chip[2], LV_OBJ_FLAG_HIDDEN);   // "People" is the segment now
-  n_list = scroll_list(p, SW, CH() - top - fh);
-  lv_obj_set_pos(n_list, 0, top + fh);
-  if (!portrait()) {   // cards two across
-    lv_obj_set_flex_flow(n_list, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_all(n_list, 6, 0);
-    lv_obj_set_style_pad_top(n_list, 0, 0);
-    lv_obj_set_style_pad_row(n_list, KEYSZ(6, 1), 0);
-    lv_obj_set_style_pad_column(n_list, 6, 0);
-  }
-  if (!n_cache) n_cache = (ContactInfo*) heap_caps_calloc(MAX_CONTACTS, sizeof(ContactInfo), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!n_idx) n_idx = (int16_t*) heap_caps_calloc(MAX_CONTACTS, sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!n_km) n_km = (float*) heap_caps_calloc(MAX_CONTACTS, sizeof(float), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!ns) { ns = (NodeSig*) heap_caps_calloc(NS_MAX, sizeof(NodeSig), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); MSUplink::addRawListener(heard_raw); MSUplink::setTapForced(true, 3); }   // every advert heard updates its node's signal
-}
-
-static void heard_tap(lv_event_t* e) {
-  const uint8_t* p = (const uint8_t*) lv_event_get_user_data(e);
-  ContactInfo* c = the_mesh.lookupContactByPubKey(p, 6);
-  if (c) open_contact(c->id.pub_key);
-  else toast("Not a contact yet", "Its advert was heard, but it is not in your contacts", -1);
-}
-
-// "1 hop · 3.4 mi NE" (distance and bearing only when both positions are known)
-static void fmt_info(char* out, size_t n, int hops, bool have_path, double km, double mylat, double mylon, int32_t lat, int32_t lon) {
-  int o = have_path ? (hops == 0 ? snprintf(out, n, "direct") : snprintf(out, n, "%d hop%s", hops, hops == 1 ? "" : "s")) : snprintf(out, n, "no path yet");
-  if (km >= 0 && o < (int)n) {
-    char d[16]; fmt_dist_mi(d, sizeof(d), km);
-    snprintf(out + o, n - o, " · %s %s", d, compass(bearing_deg(mylat, mylon, lat / 1e6, lon / 1e6)));
-  }
-}
-
-static void refresh_heard() {
-  static AdvertPath* ap = nullptr;   // 16 x ~110 bytes: PSRAM, not the loop task's stack
-  if (!ap) ap = (AdvertPath*) heap_caps_calloc(16, sizeof(AdvertPath), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!ap) return;
-  int n = T->getRecentlyHeard(ap, 16);
-  int ord[16]; int k = 0;
-  for (int i = 0; i < n; i++) {
-    ContactInfo* c = the_mesh.lookupContactByPubKey(ap[i].pubkey_prefix, 6);
-    int type = c ? c->type : heard_type(ap[i].pubkey_prefix);
-    if (ap[i].name[0] && (type == ADV_TYPE_CHAT) == (n_seg_i == 0)) ord[k++] = i;   // v2: People or Nodes only
-  }
-  if (n_sort == 1) std::sort(ord, ord + k, [](int a, int b) { return strcasecmp(ap[a].name, ap[b].name) < 0; });
-  else if (n_sort == 3) std::sort(ord, ord + k, [](int a, int b) { return (ap[a].path_len & 63) < (ap[b].path_len & 63); });
-  else std::sort(ord, ord + k, [](int a, int b) { return ap[a].recv_timestamp > ap[b].recv_timestamp; });
-  char ct[64]; snprintf(ct, sizeof(ct), "Adverts heard lately: %d%s", k, n_sort == 2 ? " (no distance: newest first)" : "");
-  caption(ct, C_MUTED);
-  double mylat, mylon; bool me = my_position(mylat, mylon);
-  char info[64];
-  for (int j = 0; j < k; j++) {
-    AdvertPath& a = ap[ord[j]];
-    ContactInfo* c = the_mesh.lookupContactByPubKey(a.pubkey_prefix, 6);
-    int type = c ? c->type : heard_type(a.pubkey_prefix);
-    double km = c && me && has_pos(*c) ? km_between(mylat, mylon, c->gps_lat / 1e6, c->gps_lon / 1e6) : -1;
-    fmt_info(info, sizeof(info), a.path_len & 63, true, km, mylat, mylon, c ? c->gps_lat : 0, c ? c->gps_lon : 0);
-    if (!c) { size_t o = strlen(info); snprintf(info + o, sizeof(info) - o, " · not a contact"); }
-    NodeItem it = { a.name, type, c && c->isFav(), c != nullptr, info, false, 0, a.recv_timestamp };
-    it.snr_ok = node_snr(a.pubkey_prefix, it.snr4);
-    lv_obj_t* r = node_item(n_list, it);
-    lv_obj_add_event_cb(r, heard_tap, LV_EVENT_CLICKED, a.pubkey_prefix);
-  }
-  if (k == 0) { lv_obj_t* l = label(n_list, &ms_font_13, C_MUTED, "Nothing heard yet."); lv_obj_set_style_pad_all(l, 10, 0); }
-}
-
-void nodes_release() { if (cur_page != P_NODES && n_list) lv_obj_clean(n_list); }
-
-void refresh_nodes() {
-  if (n_mode == 2) n_mode = 0;
-  for (int i : { 3, 4 }) { if (n_seg_i) lv_obj_remove_flag(n_chip[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(n_chip[i], LV_OBJ_FLAG_HIDDEN); }
-  for (int i = 0; i < 2; i++) {
-    lv_obj_set_style_bg_color(n_seg[i], C(i == n_seg_i ? C_AREA_NODES : C_SURF_HI), 0);   // the tab's colour (v2 look)
-    lv_obj_set_style_text_color(lv_obj_get_child(n_seg[i], 0), C(i == n_seg_i ? C_ON_ACCENT : C_MUTED), 0);
-  }
-  for (int i = 0; i < 6; i++) {
-    lv_obj_set_style_bg_color(n_chip[i], C(i == n_mode ? C_AREA_NODES : C_SURF_HI), 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(n_chip[i], 0), C(i == n_mode ? C_ON_ACCENT : C_MUTED), 0);
-  }
-  { char t[24]; snprintf(t, sizeof(t), "Sort: %s", SORT_SHORT[n_sort]); lv_label_set_text(lv_obj_get_child(n_sortb, 0), t); }
-  lv_obj_clean(n_list);
-  if (n_search[0]) {
-    char t[48]; snprintf(t, sizeof(t), "Search \"%s\" · " MS_TAP_L " to clear", n_search);
-    lv_obj_t* f = caption(t, C_ACCENT);
-    pressable(f);
-    lv_obj_add_event_cb(f, [](lv_event_t* e) { (void)e; n_search[0] = 0; refresh_nodes(); }, LV_EVENT_CLICKED, nullptr);
-  }
-  if (!n_cache || !n_idx || !n_km) return;
-  // every contact once: the header counts (all and live), and the ones this filter shows
-  n_count = 0;
-  int total = 0, live = 0, n_people = 0, n_nodes = 0;
-  uint32_t now = rtc_clock.getCurrentTime();
-  ContactsIterator it = the_mesh.startContactsIterator();
-  ContactInfo c;
-  while (it.hasNext(&the_mesh, c)) {
-    if (c.type == ADV_TYPE_NONE && !c.name[0]) continue;   // MeshCore's temporary entry for a region request (until restart)
-    if (c.type == ADV_TYPE_CHAT) n_people++; else n_nodes++;
-    if ((c.type == ADV_TYPE_CHAT) != (n_seg_i == 0)) continue;   // the other segment
-    total++;
-    if (clock_ok() && c.lastmod && c.lastmod <= now && now - c.lastmod < LIVE_S) live++;
-    if (n_count >= MAX_CONTACTS) continue;
-    if (n_mode == 1 && !c.isFav()) continue;
-    if (n_mode == 2 && c.type != ADV_TYPE_CHAT) continue;
-    if (n_mode == 3 && c.type != ADV_TYPE_REPEATER) continue;
-    if (n_mode == 4 && c.type != ADV_TYPE_ROOM) continue;
-    if (n_search[0] && !strcasestr(c.name, n_search)) continue;
-    n_cache[n_count++] = c;
-  }
-  { char t[32];
-    for (int i = 0; i < 2; i++) {   // "People 14" when it fits the half, else "People"
-      lv_obj_t* l = lv_obj_get_child(n_seg[i], 0);
-      snprintf(t, sizeof(t), "%s %d", i ? "Nodes" : "People", i ? n_nodes : n_people);
-      if (lv_text_get_width(t, strlen(t), &ms_font_13, 0) > lv_obj_get_width(n_seg[i]) - 8) snprintf(t, sizeof(t), "%s", i ? "Nodes" : "People");
-      set_text(l, t);
-    }
-    if (clock_ok()) { snprintf(t, sizeof(t), "%d live", live); set_text(n_live, t); }
-    else set_text(n_live, "");
-    lv_obj_set_style_text_color(n_live, C(live ? C_GOOD : C_MUTED), 0);
-    // the title takes what the live count leaves (dots when the screen is narrow, never under it)
-    const char* lt = lv_label_get_text(n_live);
-    int lw = *lt ? lv_text_get_width(lt, strlen(lt), &ms_font_11, 0) + 8 : 0;
-    (void)lw; }
-  if (n_mode == 5) { refresh_heard(); return; }   // recently heard adverts, contacts or not
-  double mylat, mylon; bool me = my_position(mylat, mylon);
-  for (int i = 0; i < n_count; i++) {
-    n_idx[i] = i;
-    n_km[i] = me && has_pos(n_cache[i]) ? (float) km_between(mylat, mylon, n_cache[i].gps_lat / 1e6, n_cache[i].gps_lon / 1e6) : -1.0f;
-  }
-  // sort an index, not the 150-byte contacts; unknown distance / no path go last
-  switch (n_sort) {
-    case 1: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) { return strcasecmp(n_cache[a].name, n_cache[b].name) < 0; }); break;
-    case 2: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) {
-              float x = n_km[a], y = n_km[b];
-              if ((x < 0) != (y < 0)) return y < 0;
-              return x < 0 ? n_cache[a].lastmod > n_cache[b].lastmod : x < y; }); break;
-    case 3: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) {
-              int x = path_hops(n_cache[a]), y = path_hops(n_cache[b]);
-              if ((x < 0) != (y < 0)) return y < 0;
-              return x == y ? n_cache[a].lastmod > n_cache[b].lastmod : x < y; }); break;
-    default: std::sort(n_idx, n_idx + n_count, [](int16_t a, int16_t b) { return n_cache[a].lastmod > n_cache[b].lastmod; }); break;
-  }
-  {   // contact table use against this build's limit (MeshCore MAX_CONTACTS): only said when it matters
-    int used = the_mesh.getNumContacts();
-    if (used >= MAX_CONTACTS * 9 / 10) {
-      char ct[80];
-      snprintf(ct, sizeof(ct), "%d of %d contacts%s", used, MAX_CONTACTS, used >= MAX_CONTACTS ? " · full: the oldest is replaced" : " · nearly full");
-      caption(ct, C_BEACON);
-    }
-  }
-  char info[64];
-  // built rows are capped (350 contacts would be ~4000 objects): the rest are reached with a filter or search
-  int shown = n_count < 60 ? n_count : 60;
-  for (int j = 0; j < shown; j++) {
-    if (ui_mem_low()) { shown = j; break; }
-    int i = n_idx[j];
-    ContactInfo& ci = n_cache[i];
-    int hops = path_hops(ci);
-    fmt_info(info, sizeof(info), hops, hops >= 0, n_km[i], mylat, mylon, ci.gps_lat, ci.gps_lon);
-    NodeItem nt = { ci.name, ci.type, ci.isFav(), true, info, false, 0, ci.lastmod };
-    nt.snr_ok = node_snr(ci.id.pub_key, nt.snr4);
-    lv_obj_t* r = node_item(n_list, nt);
-    lv_obj_add_event_cb(r, node_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-  }
-  if (n_count > shown) {
-    lv_obj_t* l = label(n_list, &ms_font_11, C_MUTED, "");
-    lv_label_set_text_fmt(l, "%d more: use a filter or search", n_count - shown);
-    lv_obj_set_width(l, full_w() - 16); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_pad_all(l, 8, 0);
-  }
-  if (n_count == 0) {
-    lv_obj_t* l = label(n_list, &ms_font_13, C_MUTED, n_search[0] ? "No contact matches." : "None here yet. " MS_TAP " the radar to discover repeaters nearby.");
-    lv_obj_set_width(l, full_w() - 20); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_all(l, 10, 0);
-  }
-}
-
-
-#else
 // ------------------------------------------------------------------ list (T-Deck): one page, Contacts | Heard
 static lv_obj_t *n_list = nullptr, *n_bar, *n_bar2, *n_selt, *n_seg, *n_chips, *n_find, *n_findt;
 static int n_view = 0;            // 0 contacts, 1 heard
@@ -740,14 +467,11 @@ void refresh_nodes() {
   lv_obj_update_layout(n_list); lv_obj_scroll_to_y(n_list, y, LV_ANIM_OFF);
 }
 
-#endif
 // ------------------------------------------------------------------ contact page
 static uint8_t cd_pub[32]; static bool cd_valid = false;
 static lv_obj_t *cd_ms, *cd_ms_head, *cd_ms_lbl;   // what MeshSonar knows (repeaters and rooms)
 static uint32_t cd_seen_ms = 0;
-#ifdef MS_TDECK_UI
 static bool cd_top = true;   // another contact: its page starts at the top
-#endif
 static lv_obj_t *cd_title, *cd_sub, *cd_facts, *cd_actions, *cd_res, *cd_res_lbl, *cd_res_btns, *cd_admin, *cd_admin_grid, *cd_more, *cd_trace_vis;
 enum View { V_NONE, V_LOGIN, V_STATUS, V_TELEMETRY, V_NEIGHBOURS, V_TRACE, V_CONSOLE, V_OWNER };
 static int cd_view = V_NONE;
@@ -759,13 +483,9 @@ static uint8_t ack_wait_cmd = 0; static uint32_t ack_wait_seq = 0, ack_wait_t0 =
 enum Act { A_MSG, A_LOGIN, A_STATUS, A_TELEM, A_NEIGH, A_TRACE, A_MAP, A_CMD, A_RESET, A_SHARE, A_FAV, A_REMOVE,
            A_NB_MORE, A_MORE, A_ADMIN,
            AD_CLOCK, AD_SYNC, AD_ADVERT, AD_ZEROHOP, AD_VER, AD_RADIO, AD_TX, AD_REPEAT, AD_POS, AD_OWNER, AD_CLEAR, AD_REBOOT
-#ifdef MS_TDECK_UI
            , T_PATH, T_PING, T_PERM, T_NICK, T_NOTE, T_BLOCK, T_SHARE, T_DEL, T_QUICK
-#endif
            };
-#ifdef MS_TDECK_UI
 static void path_sheet(); static void perm_sheet(); static void quick_sheet();
-#endif
 
 static bool cd_more_open = false, cd_admin_open = false;   // the folded buttons
 static ContactInfo* cd_contact() { return cd_valid ? the_mesh.lookupContactByPubKey(cd_pub, 32) : nullptr; }
@@ -776,9 +496,7 @@ void open_contact(const uint8_t* prefix) {
   if (!c) return;
   if (!cd_valid || memcmp(cd_pub, c->id.pub_key, 32) != 0) {
     cd_view = V_NONE; cd_more_open = cd_admin_open = false;
-#ifdef MS_TDECK_UI
     cd_top = true;
-#endif
   }
   memcpy(cd_pub, c->id.pub_key, 32); cd_valid = true;
   cd_sig = 0;   // rebuild the buttons for this contact
@@ -881,7 +599,6 @@ static void action_cb(lv_event_t* e) {
     case A_SHARE: MSCmd::shareContact(cd_pub); wait_ack(MSCmd::C_SHARE_CONTACT, "Shared", "Contact sent to nodes in direct range"); break;
     case A_FAV: MSCmd::setFavourite(*c, !c->isFav()); wait_ack(MSCmd::C_ADD_UPDATE_CONTACT, "Favorite", c->isFav() ? "Removed from favorites" : "Added to favorites"); break;
     case A_REMOVE: askHold("Remove this contact?", "It is deleted from this radio with its path and login. Its chat stays until you delete it.", "remove", remove_done, nullptr); return;
-#ifdef MS_TDECK_UI
     case T_PATH: path_sheet(); return;
     case T_PING: ping_repeater(cd_pub); open_cmdline(cd_pub); return;   // the answer is a line there
     case T_PERM: perm_sheet(); return;
@@ -891,7 +608,6 @@ static void action_cb(lv_event_t* e) {
     case T_BLOCK: ask_block(cd_pub, c->name); return;
     case T_SHARE: share_sheet(cd_pub); return;
     case T_DEL: { uint8_t k[1][32]; memcpy(k[0], cd_pub, 32); contacts_op(k, 1, OP_REMOVE); cd_valid = false; nav_back(); return; }
-#endif
     case AD_CLOCK: cli_send("clock"); return;
     case AD_SYNC: cli_send("clock sync"); return;
     case AD_ADVERT: cli_send("advert"); return;
@@ -936,71 +652,6 @@ static void action_cb(lv_event_t* e) {
   refresh_contact();
 }
 
-#ifndef MS_TDECK_UI
-void build_contact() {
-  lv_obj_t* p = pages[P_CONTACT] = make_page(true);
-  header(p, "", cd_back, nullptr, &cd_title, &cd_sub);
-  lv_obj_set_width(cd_sub, SW - 56); lv_label_set_long_mode(cd_sub, LV_LABEL_LONG_DOT);
-  lv_obj_t* body = scroll_list(p, SW, FH() - 34);
-  lv_obj_set_pos(body, 0, 34);
-  lv_obj_set_style_pad_all(body, 6, 0);
-  lv_obj_set_style_pad_row(body, 6, 0);
-  cd_facts = label(body, &ms_font_11, C_TEXT, "");
-  lv_obj_set_width(cd_facts, SW - 12);
-  lv_label_set_long_mode(cd_facts, LV_LABEL_LONG_WRAP);
-  cd_actions = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(cd_actions, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  lv_obj_set_style_pad_row(cd_actions, 5, 0);
-  // answer card: the current request (pending with a countdown, the answer, or "No answer")
-  cd_res = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
-  lv_obj_set_style_pad_all(cd_res, 8, 0);
-  flex(cd_res, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  cd_res_lbl = label(cd_res, &ms_font_11, C_TEXT, "");
-  lv_obj_set_width(cd_res_lbl, SW - 28);
-  lv_label_set_long_mode(cd_res_lbl, LV_LABEL_LONG_WRAP);
-  cd_trace_vis = trace_vis_create(cd_res, SW - 28);   // the trace as coloured bars per hop (MSUIRfTools.cpp)
-  cd_res_btns = box(cd_res, SW - 28, LV_SIZE_CONTENT, NONE);
-  flex(cd_res_btns, LV_FLEX_FLOW_ROW, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  // last heard, traffic, neighbors, share and battery from MeshSonar (Wi-Fi), as on the website and in the app.
-  // Below the buttons: it arrives seconds after the page opens and must not move them under a finger
-  cd_ms = box(body, SW - 12, LV_SIZE_CONTENT, C_SURF, 8);
-  lv_obj_set_style_pad_all(cd_ms, 8, 0);
-  flex(cd_ms, LV_FLEX_FLOW_COLUMN, 3, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  cd_ms_head = label(cd_ms, &ms_font_11, C_MUTED, "From MeshSonar");
-  lv_obj_set_width(cd_ms_head, SW - 31);
-  lv_label_set_long_mode(cd_ms_head, LV_LABEL_LONG_WRAP);
-  cd_ms_lbl = label(cd_ms, &ms_font_11, C_TEXT, "");
-  lv_obj_set_width(cd_ms_lbl, SW - 31);
-  lv_label_set_long_mode(cd_ms_lbl, LV_LABEL_LONG_WRAP);
-  lv_obj_add_flag(cd_ms, LV_OBJ_FLAG_HIDDEN);
-  // admin commands (logged in as admin): sent as CLI, the answers show here and in the command line
-  cd_admin = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(cd_admin, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  cd_admin_grid = box(cd_admin, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(cd_admin_grid, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  lv_obj_set_style_pad_row(cd_admin_grid, 5, 0);
-  cd_more = box(body, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(cd_more, LV_FLEX_FLOW_ROW_WRAP, 5, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  lv_obj_set_style_pad_row(cd_more, 5, 0);
-  cd_sig = 0; cd_res_sig = 0;
-}
-
-static lv_obj_t* add_btn(lv_obj_t* parent, int id, const char* txt, bool primary, bool enabled, int cols = 0) {
-  if (!cols) cols = portrait() || font_large ? 2 : 3;
-  int w = (SW - 12 - (cols - 1) * 5) / cols;
-  lv_obj_t* b = button(parent, w, KEYSZ(32, 25), primary ? C_ACCENT : C_SURF_HI, primary ? C_ON_ACCENT : C_TEXT, txt, action_cb, (void*)(intptr_t)id);
-  // three across beside the nav rail is 83 px: a text that does not fit loses its icon, then gets the small font
-  lv_obj_t* l = lv_obj_get_child(b, 0);
-  if (lv_text_get_width(txt, strlen(txt), &ms_font_13, 0) > w - 8 && (uint8_t)txt[0] >= 0x80) {
-    const char* sp = strchr(txt, ' ');
-    if (sp) { txt = sp + 1; lv_label_set_text(l, txt); }
-  }
-  if (lv_text_get_width(txt, strlen(txt), &ms_font_13, 0) > w - 8) lv_obj_set_style_text_font(l, &ms_font_11, 0);
-  set_enabled(b, enabled);
-  return b;
-}
-
-#else
 static lv_obj_t *cd_body, *cd_rows; static lv_obj_t* cd_star;
 void build_contact() {
   lv_obj_t* p = pages[P_CONTACT] = make_page(true);
@@ -1028,7 +679,6 @@ void build_contact() {
 }
 static void card_show(lv_obj_t* c, bool on) { lv_obj_t* o = lv_obj_get_parent(c); if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
-#endif
 // newest answer about repeating: "> on" / "> off" to "get repeat", or "OK - repeat is now ON/OFF" (CommonCLI.cpp)
 static int repeat_state() {
   int seen = 0;
@@ -1242,15 +892,9 @@ static void refresh_ms(const ContactInfo* c) {
   const MSNetStats::NodeFacts& k = MSNetStats::nodeFacts();
   cd_seen_ms = k.seq;
   if (!show || memcmp(k.pub, c->id.pub_key, 32) != 0 || k.state == 0) {
-#ifdef MS_TDECK_UI
     card_show(cd_ms, false); return;
   }
   card_show(cd_ms, true);
-#else
-    lv_obj_add_flag(cd_ms, LV_OBJ_FLAG_HIDDEN); return;
-  }
-  lv_obj_clear_flag(cd_ms, LV_OBJ_FLAG_HIDDEN);
-#endif
   char t[280];
   switch (k.state) {
     case 1: snprintf(t, sizeof(t), "Waiting for Wi-Fi"); break;
@@ -1263,160 +907,6 @@ static void refresh_ms(const ContactInfo* c) {
   lv_obj_set_style_text_color(cd_ms_lbl, C(k.state == 3 ? C_TEXT : C_MUTED), 0);
 }
 
-#ifndef MS_TDECK_UI
-void refresh_contact() {
-  ContactInfo* c = cd_contact();
-  if (!c) { lv_label_set_text(cd_title, "Contact removed"); lv_label_set_text(cd_sub, ""); return; }
-  cd_seen_seq = MSCmd::seq(); cd_seen_tseq = T->changeSeq();
-  set_text(cd_title, c->name);
-  bool rpt = c->type == ADV_TYPE_REPEATER, room = c->type == ADV_TYPE_ROOM, chat = c->type == ADV_TYPE_CHAT, sensor = c->type == ADV_TYPE_SENSOR;
-  bool can_login = rpt || room || sensor;
-  uint8_t role = 0, fw = 0; uint32_t age_s = 0; bool stale = false;
-  bool known = MSCmd::loginInfo(cd_pub, &role, &age_s, &stale, &fw);
-  bool li = known && !stale, admin = li && role == 3;
-
-  // header: name, then type and login state with its age
-  char sub[96], ag[16];
-  if (!can_login) snprintf(sub, sizeof(sub), "%s%s", type_name(c->type), c->isFav() ? " · favorite" : "");
-  else if (!known) snprintf(sub, sizeof(sub), "%s · not logged in", type_name(c->type));
-  else {
-    fmt_duration(ag, sizeof(ag), age_s);
-    if (stale) snprintf(sub, sizeof(sub), "%s · log in again", type_name(c->type));
-    else snprintf(sub, sizeof(sub), "%s · %s · %s ago", type_name(c->type), MSCmd::roleName(role), ag);
-  }
-  const char* st = sub;
-  lv_obj_update_layout(cd_sub);
-  if (known && lv_text_get_width(sub, strlen(sub), lv_obj_get_style_text_font(cd_sub, LV_PART_MAIN), 0) > lv_obj_get_width(cd_sub))
-    if (const char* cut = strstr(sub, " · ")) st = cut + strlen(" · ");   // no room (large text): the login state matters more than the type
-  set_text(cd_sub, st);
-  lv_obj_set_style_text_color(cd_sub, C(admin ? C_ACCENT : stale ? C_BEACON : type_area(c->type)), 0);
-
-  // facts: last heard, hops and path, distance and bearing, position, key
-  static char facts[1700], path[1400]; char age[12];
-  fmt_age(age, sizeof(age), c->lastmod);
-  int hops = path_hops(*c), sz = path_sz(*c);
-  if (hops < 0) snprintf(path, sizeof(path), "no path yet: messages go by flood");
-  else if (hops == 0) snprintf(path, sizeof(path), "direct");
-  else {
-    int o = snprintf(path, sizeof(path), "via %d repeater%s:", hops, hops == 1 ? "" : "s");
-    for (int i = 0; i < hops && o < (int)sizeof(path) - 80; i++) {   // by name, as on a message's Details
-      char nm[56]; hop_name(&c->out_path[i * sz], sz, nm, sizeof(nm));
-      o += snprintf(path + o, sizeof(path) - o, "\n> %s", nm);
-    }
-  }
-  char pos[96] = "No position shared";
-  if (has_pos(*c)) {
-    double mylat, mylon, la = c->gps_lat / 1e6, lo = c->gps_lon / 1e6;
-    if (my_position(mylat, mylon)) {
-      char d[16]; fmt_dist_mi(d, sizeof(d), km_between(mylat, mylon, la, lo));
-      double b = bearing_deg(mylat, mylon, la, lo);
-      snprintf(pos, sizeof(pos), "%s %s · %.5f, %.5f", d, compass(b), la, lo);
-    } else snprintf(pos, sizeof(pos), "%.5f, %.5f (no own position for distance)", la, lo);
-  }
-  if (pos[0]) {   // too wide (large text): the coordinates get their own line rather than a break inside a number
-    lv_obj_update_layout(cd_facts);
-    char* sep = strstr(pos, " · ");
-    if (sep && lv_text_get_width(pos, strlen(pos), lv_obj_get_style_text_font(cd_facts, LV_PART_MAIN), 0) > lv_obj_get_content_width(cd_facts)) { *sep = '\n'; memmove(sep + 1, sep + strlen(" · "), strlen(sep + strlen(" · ")) + 1); }
-  }
-  char heard[24];
-  if (strcmp(age, "now") == 0) snprintf(heard, sizeof(heard), "just now"); else snprintf(heard, sizeof(heard), "%s ago", age);
-  char snr[48] = "";
-  { int s4; if (node_snr(c->id.pub_key, s4)) { static const char* q[5] = { "", "weak", "fair", "fair", "good" }; if (rpt || room) snprintf(snr, sizeof(snr), "Last SNR %.1f dB\n", s4 / 4.0f); else snprintf(snr, sizeof(snr), "Last SNR %.1f dB (%s)\n", s4 / 4.0f, q[sig_level(s4)]); } }
-  int fo = snprintf(facts, sizeof(facts), "Heard %s · %s\n%s%s", heard, path, snr, pos);
-  if (cd_more_open) snprintf(facts + fo, sizeof(facts) - fo, "\nKey %02X%02X%02X%02X%02X%02X",
-                             c->id.pub_key[0], c->id.pub_key[1], c->id.pub_key[2], c->id.pub_key[3], c->id.pub_key[4], c->id.pub_key[5]);
-  set_text(cd_facts, facts);
-  refresh_ms(c);
-
-  // buttons: request buttons off while a request is queued or on the air (MeshCore keeps one pending)
-  bool req_ok = !MSCmd::busy() && !ping_active(cd_pub);
-  bool trace_ok = !T->traceWaiting();
-  uint32_t sig = action_sig(c, li, admin, req_ok, trace_ok);
-  if (sig != cd_sig) {
-    cd_sig = sig;
-    lv_obj_clean(cd_actions);
-    bool trace_ok_here = trace_ok && hops >= 0 && (rpt || hops > 0);
-    if (rpt) {
-      add_btn(cd_actions, A_LOGIN, li ? LV_SYMBOL_REFRESH " Log in again" : LV_SYMBOL_KEYBOARD " Log in", !li, req_ok);
-      add_btn(cd_actions, A_STATUS, LV_SYMBOL_LIST " Status", li, req_ok);   // v2: Ping dropped (it was a status request)
-      add_btn(cd_actions, A_TELEM, LV_SYMBOL_CHARGE " Telemetry", false, req_ok);
-      add_btn(cd_actions, A_NEIGH, LV_SYMBOL_SHUFFLE " Neighbors", false, req_ok);
-      add_btn(cd_actions, A_TRACE, LV_SYMBOL_GPS " Trace", false, trace_ok_here);
-    } else if (room) {
-      add_btn(cd_actions, A_MSG, LV_SYMBOL_ENVELOPE " Message", true, true);
-      add_btn(cd_actions, A_LOGIN, li ? LV_SYMBOL_REFRESH " Log in again" : LV_SYMBOL_KEYBOARD " Log in", false, req_ok);
-      add_btn(cd_actions, A_STATUS, LV_SYMBOL_LIST " Status", false, req_ok);
-      if (hops > 0) add_btn(cd_actions, A_TRACE, LV_SYMBOL_GPS " Trace path", false, trace_ok_here);
-    } else if (sensor) {
-      add_btn(cd_actions, A_LOGIN, li ? LV_SYMBOL_REFRESH " Log in again" : LV_SYMBOL_KEYBOARD " Log in", !li, req_ok);
-      add_btn(cd_actions, A_TELEM, LV_SYMBOL_CHARGE " Telemetry", li, req_ok);
-      if (hops > 0) add_btn(cd_actions, A_TRACE, LV_SYMBOL_GPS " Trace path", false, trace_ok_here);
-    } else {   // companion (or unknown type)
-      add_btn(cd_actions, A_MSG, LV_SYMBOL_ENVELOPE " Message", true, chat || c->type == ADV_TYPE_NONE);
-      add_btn(cd_actions, A_TELEM, LV_SYMBOL_CHARGE " Telemetry", false, req_ok);
-      if (hops > 0) add_btn(cd_actions, A_TRACE, LV_SYMBOL_GPS " Trace path", false, trace_ok_here);
-      if (has_pos(*c)) add_btn(cd_actions, A_MAP, LV_SYMBOL_GPS " On map", false, true);
-    }
-
-    if (can_login) add_btn(cd_actions, A_CMD, LV_SYMBOL_KEYBOARD " Commands", admin, true);
-
-    // admin panel (repeaters and rooms run MeshCore's CommonCLI). Serial-only commands are not offered.
-    if ((rpt || room) && admin) {
-      lv_obj_remove_flag(cd_admin, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_clean(cd_admin_grid);
-      add_btn(cd_admin_grid, A_ADMIN, cd_admin_open ? LV_SYMBOL_DOWN " Quick commands" : LV_SYMBOL_RIGHT " Quick commands", false, true, 1);
-      if (cd_admin_open) {
-      add_btn(cd_admin_grid, AD_CLOCK, "Clock", false, true);
-      if (clock_ok()) add_btn(cd_admin_grid, AD_SYNC, "Sync clock", false, true);
-      add_btn(cd_admin_grid, AD_ADVERT, "Flood advert", false, true);
-      add_btn(cd_admin_grid, AD_ZEROHOP, "Zero-hop", false, true);
-      add_btn(cd_admin_grid, AD_VER, "Version", false, true);
-      add_btn(cd_admin_grid, AD_RADIO, "Radio", false, true);
-      add_btn(cd_admin_grid, AD_TX, "TX power", false, true);
-      if (rpt) { int st = repeat_state(); add_btn(cd_admin_grid, AD_REPEAT, st < 0 ? "Repeat" : st ? "Repeat: on" : "Repeat: off", st == 0, true); }
-      add_btn(cd_admin_grid, AD_POS, "Set position", false, true);
-      add_btn(cd_admin_grid, AD_OWNER, "Owner info", false, !rpt || fw < 2 || req_ok);
-      add_btn(cd_admin_grid, AD_CLEAR, "Clear stats", false, true);
-      lv_obj_t* rb = add_btn(cd_admin_grid, AD_REBOOT, "Reboot", false, true);
-      lv_obj_set_style_text_color(lv_obj_get_child(rb, 0), C(C_DANGER), 0);
-      }
-    } else lv_obj_add_flag(cd_admin, LV_OBJ_FLAG_HIDDEN);
-
-    // secondary actions
-    lv_obj_clean(cd_more);
-    add_btn(cd_more, A_MORE, cd_more_open ? LV_SYMBOL_DOWN " Less" : LV_SYMBOL_RIGHT " More", false, true, 1);
-    if (cd_more_open) {
-    if (!can_login) add_btn(cd_more, A_CMD, LV_SYMBOL_KEYBOARD " Commands", false, true);
-    if (!chat && c->type != ADV_TYPE_NONE && has_pos(*c)) add_btn(cd_more, A_MAP, LV_SYMBOL_GPS " On map", false, true);
-    add_btn(cd_more, A_RESET, LV_SYMBOL_REFRESH " Reset path", false, hops >= 0);
-    add_btn(cd_more, A_SHARE, LV_SYMBOL_UPLOAD " Share", false, true);
-    add_btn(cd_more, A_FAV, c->isFav() ? LV_SYMBOL_CLOSE " Unfavorite" : LV_SYMBOL_OK " Favorite", false, true);
-    lv_obj_t* rm = add_btn(cd_more, A_REMOVE, LV_SYMBOL_TRASH " Remove", false, true);
-    lv_obj_set_style_text_color(lv_obj_get_child(rm, 0), C(C_DANGER), 0);
-    }
-  }
-
-  // answer card
-  static char* buf = nullptr;   // 3 KB (a trace over many hops, by name): PSRAM, not the loop task's stack
-  if (!buf) buf = (char*) heap_caps_malloc(3000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!buf) return;
-  bool more = false;
-  bool any = render_result(buf, 3000, &more);
-  if (any) {
-    set_text(cd_res_lbl, buf);
-    lv_obj_remove_flag(cd_res, LV_OBJ_FLAG_HIDDEN);
-    trace_vis_update(cd_trace_vis, cd_view == V_TRACE ? cd_pub : nullptr);
-  } else lv_obj_add_flag(cd_res, LV_OBJ_FLAG_HIDDEN);
-  uint32_t rsig = (uint32_t)more << 1 | (uint32_t)req_ok;
-  if (rsig != cd_res_sig) {
-    cd_res_sig = rsig;
-    lv_obj_clean(cd_res_btns);
-    if (more) button(cd_res_btns, 96, KEYSZ(28, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_DOWN " More", action_cb, (void*)(intptr_t)A_NB_MORE);
-  }
-  if (more) lv_obj_remove_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN);
-}
-
-#else
 // ---- path: the repeaters by name, reset, or chosen by hand
 static uint8_t pk_path[64]; static int pk_n = 0, pk_sz = 1; static lv_obj_t* pk_lbl = nullptr; static uint8_t (*pk_keys)[32] = nullptr;
 static void path_text(char* out, size_t n, const uint8_t* path, int hops, int sz, const char* sep) {
@@ -1574,7 +1064,6 @@ void refresh_contact() {
   if (more) lv_obj_remove_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(cd_res_btns, LV_OBJ_FLAG_HIDDEN);
 }
 
-#endif
 // seconds shown on the answer card, so the countdown ticks without rebuilding anything
 static int cd_countdown() {
   switch (cd_view) {

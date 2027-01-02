@@ -1,7 +1,6 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck screens: the one set of parts every page is built from (MSKit.cpp). A page never
 // picks its own colors, radii or heights: it takes them from here, so Settings > Look changes all of them at once.
 #pragma once
-#ifdef MS_TDECK_UI
 #include "MSUIPriv.h"
 #include "MSIcons.h"
 
@@ -86,4 +85,3 @@ void shortcuts_help();
 void pocket_lock(); bool pocket_locked();
 bool settings_key(uint8_t c);             // typing on Settings looks for a setting
 }
-#endif

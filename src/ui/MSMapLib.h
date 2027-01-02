@@ -1,7 +1,6 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: the map packs on the card (/meshsonar/maps/*.msmp) and the one in the radio, and which of them
 // the map shows. By itself it picks the pack that covers where you are; the person can pick one and keep it.
 #pragma once
-#ifdef MS_TDECK_UI
 #include <stdint.h>
 
 namespace MSMapLib {
@@ -19,4 +18,3 @@ static const int BUILT_IN = -1;
 int  want(bool have_pos, double lat, double lon, const char* region, const char* now_open, bool built_in_ok, double blat, double blon);
 void path(int i, char* out, int n);
 }
-#endif

@@ -1,10 +1,7 @@
 // MeshSonar touch UI (LVGL 9). Screens follow the MeshSonar Firmware mockups. Works in all four orientations:
 // LVGL rotates the frame in software and maps touches through the same rotation, so touch always follows the UI.
 #include "MSUIPriv.h"
-#ifdef MS_TDECK_UI
 #include "MSKit.h"
-#include "MSKeysTDeck.h"
-#endif
 #include "MSUIFocus.h"
 #include "MSReact.h"
 #include "MSPresence.h"
@@ -62,7 +59,7 @@ static uint8_t* rot_buf = nullptr;
 
 // current UI frame size (changes with rotation)
 int SW = 320, SH = 240;
-int DW = 320, RAIL = 0;
+int DW = 320, RAIL = 0, BAR = 0;
 
 // rotation state
 static int rot = 0;               // 0..3 quarter turns
@@ -428,6 +425,8 @@ void fmt_clock_ampm(char* out, size_t n, uint32_t t) {
 
 #ifdef MS_USB_ABOVE_MV
 bool on_usb() { return T->battMv() > MS_USB_ABOVE_MV; }   // the board measures the USB voltage then: the battery is not known
+#else
+bool on_usb() { return false; }   // the V4 cannot tell
 #endif
 int batt_pct() { return batt_percent(T->battMv()); }   // scale: Settings > Battery
 
@@ -526,13 +525,19 @@ void touchWake(int on) { if (on >= 0) wake_fresh = on ? 1 : 0; Serial.printf("OK
 static void screen_on() { D->turnOn(); }
 #endif
 
-#ifdef MS_TDECK_UI
 // Pocket lock (Andy, 1 Jan 2027: "It gets turned on when in your pocket"): the screen is dark and neither touch nor the ball does
 // anything. A key lights a small clock for 5 s, a second key opens. Several keys at once, or one held down, are a pocket.
 extern uint8_t pl_wake, pl_auto; extern bool pl_light; void pl_load();
 enum { PL_OFF, PL_DARK, PL_PEEK };
 static uint8_t pl = PL_OFF; static uint32_t pl_at = 0, pl_dark_at = 0, pl_keys[3]; static lv_obj_t* pl_ov = nullptr;
 bool pocket_locked() { return pl != PL_OFF; }
+static const char* pl_hint() {
+#ifdef MS_SHORTCUTS
+  return pl_wake == 1 ? MS_MOD_PLUS "L opens" : pl_wake == 2 ? "Hold Space to open" : "Press a key again to open";
+#else
+  return "Press the button again to open";
+#endif
+}
 static void pl_screen(bool on) {
   if (pl_ov) { lv_obj_delete(pl_ov); pl_ov = nullptr; }
   if (!on) { if (D->isOn()) D->turnOff(); setCpuFrequencyMhz(80); return; }
@@ -546,7 +551,7 @@ static void pl_screen(bool on) {
   if (on_usb()) strcpy(b, "On USB power"); else snprintf(b, sizeof(b), "Battery %d%%", batt_pct());
   if (MSDrive::state() == MSDrive::RUNNING) strlcat(b, "  ·  Drive running", sizeof(b));
   lv_obj_t* s = label(pl_ov, &ms_font_11, C_MUTED, b); lv_obj_align(s, LV_ALIGN_CENTER, 0, 36);
-  lv_obj_t* h = label(pl_ov, &ms_font_13, C_TEXT, pl_wake == 1 ? "Alt + L opens" : pl_wake == 2 ? "Hold Space to open" : "Press a key again to open"); lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -16);
+  lv_obj_t* h = label(pl_ov, &ms_font_13, C_TEXT, pl_hint()); lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -16);
   lv_obj_invalidate(lv_screen_active());
   D->turnOn();
 }
@@ -564,25 +569,34 @@ static void pl_key(uint8_t c) {
   uint32_t now = millis();
   if ((c >= 0xB4 && c <= 0xB9)) return;                                  // the ball
   pl_keys[0] = pl_keys[1]; pl_keys[1] = pl_keys[2]; pl_keys[2] = now;
-  if (MSKeysTDeck::keysDown() > 2 || (pl_keys[0] && now - pl_keys[0] < 350)) { if (pl == PL_PEEK) { pl = PL_DARK; pl_screen(false); } return; }   // pressed by a pocket
+  if (MSKbd::keysDown() > 2 || (pl_keys[0] && now - pl_keys[0] < 350)) { if (pl == PL_PEEK) { pl = PL_DARK; pl_screen(false); } return; }   // pressed by a pocket
+#ifdef MS_BOARD_M9
+  static bool ctrl = false; bool was = ctrl; ctrl = c == K_CTRL;
+  if (was && (c | 32) == 'l') { pl_open(); return; }
+#else
   if (c == K_ALTL || c == 0x0C) { pl_open(); return; }
   if (c >= K_ALT0) return;
+#endif
   if (pl == PL_DARK) { if (now - pl_at < 400) return; pl = PL_PEEK; pl_at = now; pl_screen(true); return; }
   if (now - pl_at < 250) return;
   if (pl_wake == 0) pl_open(); else pl_at = now;
 }
+#ifdef PIN_USER_BTN
+static bool pl_button(uint32_t now) {   // the button on the side: a press lights the clock, one more opens
+  if (!pl) return false;
+  if (pl == PL_DARK) { pl = PL_PEEK; pl_at = now; pl_screen(true); } else if (now - pl_at > 250) pl_open();
+  return true;
+}
+#endif
 void pl_loop(uint32_t now) {
-  if (pl == PL_PEEK && pl_wake == 2 && MSKeysTDeck::spaceHeldMs() > 900) { pl_open(); return; }
+  if (pl == PL_PEEK && pl_wake == 2 && MSKbd::spaceHeldMs() > 900) { pl_open(); return; }
   if (pl == PL_PEEK && (int32_t)(now - pl_at) > 5000) { pl = PL_DARK; pl_at = now; pl_screen(false); }
   static const uint16_t AUTO[5] = { 0, 1, 60, 300, 900 };
   if (!screen_off) pl_dark_at = now;
   else if (!pl && pl_auto && pl_auto < 5 && (int32_t)(now - pl_dark_at) > AUTO[pl_auto] * 1000) pocket_lock();
 }
-#endif
 static void wake() {
-#ifdef MS_TDECK_UI
   if (pl) return;
-#endif
   last_activity = millis();
   if (screen_off) {
     screen_off = false;
@@ -605,9 +619,7 @@ static void sleep_screen(bool force_off = false) {
 void ui_wake() { wake(); }
 // a message or the button: the dimmed lock screen lights up and stays, to read it and to touch what is on it. With a PIN: the PIN.
 void ui_light() {
-#ifdef MS_TDECK_UI
   if (pl) { if (pl_light && pl == PL_DARK) { pl = PL_PEEK; pl_at = millis(); pl_screen(true); } return; }
-#endif
   if (ss_on && !lock_active()) saver_light(false); else wake(); }
 void ui_sleep() { sleep_screen(true); }
 
@@ -699,9 +711,7 @@ static bool wake_swallow = false;   // the contact that woke a dark screen: igno
 
 static void touch_cb(lv_indev_t* i, lv_indev_data_t* data) {
   (void)i;
-#ifdef MS_TDECK_UI
   if (pl) { MSTouch::Ev e; bool more; while (TOUCH.next(e, more)) {} data->state = LV_INDEV_STATE_RELEASED; finger_down = false; return; }
-#endif
   if (inj_x >= 0 && millis() < inj_until) {
     int ux = inj_x, uy = inj_y;
     if (inj_x2 >= 0) {   // drag: move linearly from start to end over the hold time
@@ -805,7 +815,6 @@ static uint32_t tick_cb() { return millis(); }
 // right); showing a tab clears the stack. The page lit on the bar is the tab the stack started from.
 static void compose_close();
 void nav_cb(lv_event_t* e) { showPage((Page)(intptr_t)lv_event_get_user_data(e)); }
-#ifdef MS_TDECK_UI
 static Page NAV_PAGES[7] = { P_CHATS, P_NODES, P_MAP, P_DRIVE, P_ANALYZE, P_TOOLS, P_SETTINGS };   // in the order of Settings > Look
 static const int NAV_N = 7;
 bool map_page(Page p) { return p == P_MAP || p == P_DRIVE || p == P_ANALYZE; }
@@ -822,11 +831,7 @@ void status_hide(bool on) {   // full screen: the page takes the status bar's 18
   for (Page p : { P_MAP, P_DRIVE, P_ANALYZE }) if (pages[p]) { lv_obj_set_y(pages[p], on ? 0 : 18); lv_obj_set_height(pages[p], on ? SH : SH - 18); }
   if (map_page(cur_page)) { rail_hide(); refresh_page(cur_page, true); }
 }
-static void page_width(Page p) { SW = map_page(p) ? DW : DW - RAIL; }   // SW is the width of the page shown
-#else
-static const Page NAV_PAGES[5] = { P_CHATS, P_NODES, P_MAP, P_TOOLS, P_SETTINGS };
-static const int NAV_N = 5;
-#endif
+static void page_width(Page p) { bool m = map_page(p); SW = m ? DW : DW - RAIL; BAR = m || RAIL ? 0 : NAV_H; }   // SW is the width of the page shown
 static Page origin_tab = P_CHATS;
 static Page hist[16]; static int hist_n = 0;
 static bool is_tab(Page p) { for (int i = 0; i < NAV_N; i++) if (NAV_PAGES[i] == p) return true; return false; }
@@ -868,29 +873,19 @@ static void show_page(Page p, bool push) {
     hist[hist_n++] = cur_page;
   }
   if (is_tab(p)) origin_tab = p;
-#ifdef MS_TDECK_UI
   page_width(p); kit_sheet_close();
   if (!map_page(p) && sb_gone) status_hide(false);
-#endif
   for (int i = 0; i < P_COUNT; i++) if (pages[i]) lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(pages[p], LV_OBJ_FLAG_HIDDEN);
   bool full = (p == P_THREAD || p == P_INFO || p == P_WIFI || p == P_SONAR || p == P_NEWCHAT || p == P_CONTACT || p == P_RFMON || p == P_RADIO || p == P_DISCOVER || p == P_GPS || p == P_SENSORS || p == P_NOTIFY || p == P_UPDATE || p == P_LINK || p == P_RFTOOLS || p == P_CMD);
-  #ifdef MS_TDECK_UI
   if (!map_page(p) || p != cur_page) { rail_show(); if (map_page(p)) rail_for = LV_MIN(rail_for, 1200); }   // on a map: seen to slide away, then the map is whole
-#endif
-#ifdef MS_TDECK_UI
   if (p == P_HOME) { lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); if (rail_edge) lv_obj_add_flag(rail_edge, LV_OBJ_FLAG_HIDDEN); } else   // the clock has the whole screen
-#endif
   if (full && !RAIL) lv_obj_add_flag(nav, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(nav, LV_OBJ_FLAG_HIDDEN);
   // each tab has its own colour (Chats blue, Contacts purple, Map green, Tools amber, Settings teal), shown on the
   // open tab as a tinted pill with coloured icon and name; the others stay grey (v2 look, 2026-12-06)
   for (int i = 0; i < NAV_N; i++) {
     bool on = NAV_PAGES[i] == origin_tab;
-#ifdef MS_TDECK_UI
     uint32_t col = C_ACCENT;
-#else
-    uint32_t col = tab_color(i);
-#endif
     lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 0), C(on ? col : C_MUTED), 0);
     if (lv_obj_get_child_count(nav_btn[i]) > 1) lv_obj_set_style_text_color(lv_obj_get_child(nav_btn[i], 1), C(on ? col : C_MUTED), 0);
     lv_obj_set_style_bg_color(nav_btn[i], C(col), 0);
@@ -911,16 +906,12 @@ void release_pages() {
   static bool queued = false;
   if (queued) return;
   queued = lv_async_call([](void*) { queued = false; chats_release(); nodes_release(); discover_release(); map_release(); drive_release(); cmdline_release();
-#ifdef MS_TDECK_UI
     analyze_release();
-#endif
     }, nullptr) == LV_RESULT_OK;
 }
 
 static const char* PAGE_NAMES[P_COUNT] = { "home", "chats", "thread", "nodes", "map", "more", "info", "wifi", "sonar", "newchat", "contact", "tools", "rfmon", "radio", "discover", "settings", "gps", "sensors", "notify", "update", "link", "rftools", "cmd",
-#ifdef MS_TDECK_UI
   "drive", "analyze", "packs", "tool2", "look", "keys", "people",
-#endif
 };
 const char* page_name(Page p) { return (p >= 0 && p < P_COUNT) ? PAGE_NAMES[p] : "?"; }
 
@@ -930,9 +921,6 @@ bool pageByName(const char* n) {
   quick_close();
   if (strcmp(n, "contacts") == 0 || strcmp(n, "people") == 0) { nodes_segment(0); hist_n = 0; show_page(P_NODES, false); return true; }
   if (strcmp(n, "nodes") == 0) { nodes_segment(1); hist_n = 0; show_page(P_NODES, false); return true; }
-#ifndef MS_TDECK_UI
-  if (strcmp(n, "drive") == 0) n = "map";
-#endif
   if (strcmp(n, "more") == 0) n = "tools";
   if (strcmp(n, "back") == 0) { nav_back(); return true; }
   for (int i = 0; i < P_COUNT; i++) if (strcmp(n, PAGE_NAMES[i]) == 0) { showPage((Page)i); return true; }
@@ -942,11 +930,7 @@ bool pageByName(const char* n) {
 static bool building = false;   // inside build_ui
 lv_obj_t* make_page(bool full) {
   lv_obj_t* p = box(scr, SW, full ? FH() : CH(), C_BG);
-#ifdef MS_TDECK_UI
   lv_obj_set_pos(p, SW == DW || look_.rail_right ? 0 : RAIL, 18);   // the map pages are built 320 px wide
-#else
-  lv_obj_set_pos(p, RAIL, 18);
-#endif
   lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
   return p;
 }
@@ -956,20 +940,11 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
   lv_obj_set_style_border_side(h, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_set_style_border_color(h, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(h, 1, 0);
-#ifdef MS_TDECK_UI
   lv_obj_t* b = kit_icon_btn(h, LV_SYMBOL_LEFT, K_PLAIN, back_cb, back_ud); lv_obj_align(b, LV_ALIGN_LEFT_MID, 2, 0);
-#else
-  lv_obj_t* b = button(h, KEYSZ(44, 32), KEYSZ(34, 28), C_SURF, C_TEXT, LV_SYMBOL_LEFT, back_cb, back_ud);
-  lv_obj_align(b, LV_ALIGN_LEFT_MID, 0, 0);
-#endif
   if (building) reach_later(page, b);
   // title and subtitle from the top edge (17 + 15 px at the v2 fonts fill the 33 px above the border; centred, the
   // subtitle's lower edge was cut by the bar, uiaudit 2026-12-06). A header with no subtitle centres the title.
-#ifdef MS_TDECK_UI
   const int tx = 36;
-#else
-  const int tx = KEYSZ(46, 38);
-#endif
   lv_obj_t* col = box(h, SW - tx - 6, 33, NONE);
   lv_obj_align(col, LV_ALIGN_TOP_LEFT, tx, 0);
   flex(col, LV_FLEX_FLOW_COLUMN, 0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
@@ -983,9 +958,7 @@ lv_obj_t* header(lv_obj_t* page, const char* title, lv_event_cb_t back_cb, void*
     lv_obj_set_style_text_font(t, &ms_font_13, 0); lv_obj_set_height(t, lv_font_get_line_height(&ms_font_13));
   }
   if ((int)lv_text_get_width(title, strlen(title), &ms_font_15b, 0) > SW - 52) lv_obj_set_style_text_font(t, &ms_font_13, 0);   // a long title in portrait
-#ifdef MS_TDECK_UI
   if (sub_out) { lv_obj_set_style_text_font(t, &ms_font_13, 0); lv_obj_set_height(t, lv_font_get_line_height(&ms_font_13)); }   // two lines need air above them
-#endif
   if (title_out) *title_out = t;
   if (sub_out) *sub_out = s; else lv_obj_add_flag(s, LV_OBJ_FLAG_HIDDEN);   // hidden: the title sits in the middle of the bar
   return h;
@@ -1103,9 +1076,7 @@ void toast(const char* title, const char* text, int kind, const uint8_t* key, co
 }
 
 void onIncoming(const MSMessage* m) {
-#ifdef MS_TDECK_UI
   if (msg_blocked(m)) return;
-#endif
   int ck0 = (m->kind == MK_CH_IN) ? 1 : 0;
   if (chat_muted(ck0, m->key)) return;                       // muted: counted as unread, no banner, no sound, screen stays as it is
   bool mention = ck0 == 1 && notify_is_mention(m->text);
@@ -1123,12 +1094,8 @@ void onIncoming(const MSMessage* m) {
   int ck = (m->kind == MK_CH_IN) ? 1 : 0;
   if (thread_is_open(ck, m->key)) return;
   char title[64];
-#ifdef MS_TDECK_UI
   if (ck == 1) snprintf(title, sizeof(title), "%s · %s", m->peer, m->sender[0] ? sender_shown(m->sender) : "?");
   else if (const char* nk = person_name(m->key, nullptr)) snprintf(title, sizeof(title), "%s", nk);
-#else
-  if (ck == 1) snprintf(title, sizeof(title), "%s · %s", m->peer, m->sender[0] ? m->sender : "?");
-#endif
   else snprintf(title, sizeof(title), "%s", m->peer);
   char rb[48];
   toast(title, MSReact::shown(m->text, rb, sizeof(rb)), ck, m->key, m->peer);
@@ -1158,17 +1125,10 @@ static void nav_label_fit(lv_obj_t* l, int w) {
   lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
 }
-#ifdef MS_TDECK_UI
 static void build_rail();
-#endif
 static void build_chrome() {
-#ifdef MS_TDECK_UI
   lv_obj_t* sb = status_bar = box(scr, DW, 18, C_SURF); sb_gone = false;   // over the tabs too
   const int SW = DW;
-#else
-  lv_obj_t* sb = box(scr, SW, 18, C_SURF);   // its own band with a line under it (it ran into the page before)
-  lv_obj_set_pos(sb, RAIL, 0);
-#endif
   lv_obj_set_style_border_side(sb, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_set_style_border_color(sb, C(C_OUTLINE_V), 0);
   lv_obj_set_style_border_width(sb, 1, 0);
@@ -1192,7 +1152,6 @@ static void build_chrome() {
   lv_obj_add_flag(sb, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(sb, [](lv_event_t*) { quick_open(); }, LV_EVENT_CLICKED, nullptr);
 
-#ifdef MS_TDECK_UI
   status_lock = label(sb, &ms_icons_14, C_MUTED, MSI_LOCK);   // pocket lock
   lv_obj_align(status_lock, LV_ALIGN_RIGHT_MID, -3, 0);
   lv_obj_add_flag(status_lock, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(status_lock, 8);
@@ -1203,91 +1162,33 @@ static void build_rail() {
   static const Page TAB[7] = { P_CHATS, P_NODES, P_MAP, P_DRIVE, P_ANALYZE, P_TOOLS, P_SETTINGS };
   static const char* const TI[7] = { MSI_CHATS, MSI_NODES, MSI_MAP, MSI_CAR, MSI_CHART, MSI_TOOLS, MSI_SETTINGS };
   static const char* const TN[7] = { "Chats", "Contacts", "Map", "Drive", "Analyze", "Tools", "Settings" };
-  const int H = SH - 18, x = look_.rail_right ? DW - RAIL : 0;
-  rail_edge = box(scr, 12, 90, NONE); lv_obj_set_pos(rail_edge, look_.rail_right ? DW - 12 : 0, SH / 2 - 45);   // the tabs are away: a small handle at the edge brings them back
-  lv_obj_t* hd = box(rail_edge, 4, 36, C_ACCENT, 2); lv_obj_align(hd, look_.rail_right ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, 0, 0); lv_obj_set_style_bg_opa(hd, LV_OPA_70, 0);
+  const bool up = !RAIL, right = !up && look_.rail_right, names = !up && look_.rail_names;   // upright: seven icons in a row
+  const int H = up ? NAV_H : SH - 18, x = right ? DW - RAIL : 0;
+  rail_edge = box(scr, up ? 90 : 12, up ? 12 : 90, NONE);   // the tabs are away: a small handle at the edge brings them back
+  lv_obj_set_pos(rail_edge, up ? DW / 2 - 45 : right ? DW - 12 : 0, up ? SH - 12 : SH / 2 - 45);
+  lv_obj_t* hd = box(rail_edge, up ? 36 : 4, up ? 4 : 36, C_ACCENT, 2); lv_obj_align(hd, up ? LV_ALIGN_BOTTOM_MID : right ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, 0, 0); lv_obj_set_style_bg_opa(hd, LV_OPA_70, 0);
   lv_obj_add_flag(rail_edge, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN | KEY_SKIP)); lv_obj_set_ext_click_area(rail_edge, 8);
   lv_obj_add_event_cb(rail_edge, [](lv_event_t*) { rail_show(); }, LV_EVENT_PRESSED, nullptr);
-  nav = box(scr, RAIL, H, C_SURF); lv_obj_set_pos(nav, x, 18);
-  lv_obj_set_style_border_side(nav, look_.rail_right ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_RIGHT, 0); lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(nav, 1, 0);
-  nav_badge = nullptr; int chats_y = 0;
+  nav = box(scr, up ? DW : RAIL, H, C_SURF); lv_obj_set_pos(nav, x, SH - H);
+  lv_obj_set_style_border_side(nav, up ? LV_BORDER_SIDE_TOP : right ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_RIGHT, 0); lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0); lv_obj_set_style_border_width(nav, 1, 0);
+  nav_badge = nullptr; int chats_x = 0, chats_y = 0;
   for (int i = 0; i < 7; i++) {
-    int t = look_.order[i], y = H * i / 7, h = H * (i + 1) / 7 - y;
-    NAV_PAGES[i] = TAB[t]; if (!t) chats_y = y;
-    lv_obj_t* b = box(nav, RAIL - 1, h, C_ACCENT, 6); lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0); lv_obj_set_pos(b, 0, y);
+    int t = look_.order[i], L = up ? DW : H, at = L * i / 7, sz = L * (i + 1) / 7 - at, x = up ? at : 0, y = up ? 0 : at;
+    NAV_PAGES[i] = TAB[t]; if (!t) { chats_x = up ? x + sz - 19 : RAIL - 20; chats_y = y; }
+    lv_obj_t* b = box(nav, up ? sz : RAIL - 1, up ? H - 1 : sz, C_ACCENT, 6); lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0); lv_obj_set_pos(b, x, y);
     pressable(b); lv_obj_set_ext_click_area(b, 0);
     lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)TAB[t]);
-    lv_obj_t* ic = label(b, look_.rail_names ? &ms_icons_14 : &ms_icons_22, C_MUTED, TI[t]);
-    if (look_.rail_names) {
+    lv_obj_t* ic = label(b, names ? &ms_icons_14 : &ms_icons_22, C_MUTED, TI[t]);
+    if (names) {
       lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
       lv_obj_t* l = label(b, font11_normal(), C_MUTED, TN[t]); nav_label_fit(l, RAIL - 1); lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, 0);
     } else lv_obj_center(ic);
     nav_btn[i] = b;
   }
-  nav_badge = box(nav, 18, 13, C_ACCENT, 6); lv_obj_set_pos(nav_badge, RAIL - 20, chats_y + 1);
+  nav_badge = box(nav, 18, 13, C_ACCENT, 6); lv_obj_set_pos(nav_badge, chats_x, chats_y + 1);
   lv_obj_t* bl = label(nav_badge, &ms_font_11, C_ON_ACCENT, "0"); lv_obj_center(bl);
   lv_obj_add_flag(nav_badge, LV_OBJ_FLAG_HIDDEN);
 }
-#else
-  static const char* const ICONS[5] = { MSI_CHATS, MSI_NODES, MSI_MAP, MSI_TOOLS, MSI_SETTINGS };
-  static const char* const NAMES[5] = { "Chats", "Contacts", "Map", "Tools", "Settings" };
-  if (RAIL) {   // 5 x 48 px down the left side
-    nav = box(scr, RAIL, SH, C_SURF);
-    lv_obj_set_pos(nav, 0, 0);
-    lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_RIGHT, 0);
-    lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
-    lv_obj_set_style_border_width(nav, 1, 0);
-    int bh = SH / NAV_N;
-    for (int i = 0; i < NAV_N; i++) {
-      lv_obj_t* b = box(nav, RAIL - 1, bh, C_ACCENT, 8);
-      lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
-      lv_obj_set_pos(b, 0, i * bh);
-      pressable(b);
-      lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
-      lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICONS[i]);
-      lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 4);
-      lv_obj_t* l = label(b, font11_normal(), C_MUTED, NAMES[i]);   // Large text: five bigger names ran into each other
-      nav_label_fit(l, RAIL - 1);
-      lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -3);
-      nav_btn[i] = b;
-    }
-    nav_badge = box(nav, 20, 14, C_ACCENT, 7);
-    lv_obj_set_pos(nav_badge, RAIL - 22, 2);   // on the Chats item
-  } else {      // 5 x 48 px along the bottom
-    nav = box(scr, SW, NAV_H, C_SURF);
-    lv_obj_set_pos(nav, 0, SH - NAV_H);
-    lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_border_color(nav, C(C_OUTLINE_V), 0);
-    lv_obj_set_style_border_width(nav, 1, 0);
-    // each item as wide as its name needs, never under 40 px to tap; what is left is shared out ("Contacts" and "Settings" are
-    // the long ones: five equal items squeezed their letters together)
-    int iw[NAV_N], left = SW;
-    for (int i = 0; i < NAV_N; i++) { iw[i] = LV_MAX(40, (int)lv_text_get_width(NAMES[i], strlen(NAMES[i]), font11_normal(), 0) + 4); left -= iw[i]; }
-    if (left < 0) for (int i = 0; i < NAV_N; i++) iw[i] = SW / NAV_N;
-    else for (int i = 0; i < NAV_N; i++) iw[i] += left / NAV_N;
-    for (int i = 0, x = 0; i < NAV_N; i++) {
-      int bw = iw[i];
-      lv_obj_t* b = box(nav, bw, NAV_H, NONE);
-      lv_obj_set_pos(b, x, 0);
-      x += bw;
-      pressable(b);
-      lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void*)(intptr_t)NAV_PAGES[i]);
-      lv_obj_t* ic = label(b, &ms_icons_22, C_MUTED, ICONS[i]);
-      lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 2);
-      lv_obj_t* l = label(b, font11_normal(), C_MUTED, NAMES[i]);   // Large text: five bigger names ran into each other
-      nav_label_fit(l, bw);
-      lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -1);
-      nav_btn[i] = b;
-    }
-    nav_badge = box(nav, 20, 14, C_ACCENT, 7);
-    lv_obj_set_pos(nav_badge, iw[0] / 2 + 6, 1);   // on the Chats item
-  }
-  lv_obj_t* bl = label(nav_badge, &ms_font_11, C_ON_ACCENT, "0");
-  lv_obj_center(bl);
-  lv_obj_add_flag(nav_badge, LV_OBJ_FLAG_HIDDEN);
-}
-
-#endif
 // weak defaults: the Discover code supplies the real "new repeaters" count
 __attribute__((weak)) int discover_new_count() { return 0; }
 
@@ -1316,12 +1217,8 @@ static void update_status() {
 #endif
   lv_label_set_text(status_icons, buf);
   lv_obj_set_style_text_color(status_icons, C(p <= 15 ? C_DANGER : C_MUTED), 0);
-#ifdef MS_TDECK_UI
   if (look_.sb_hide & 1) lv_label_set_text(status_icons, on_usb() ? LV_SYMBOL_USB : batt);
   lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -24, 0);
-#else
-  lv_obj_align(status_icons, LV_ALIGN_RIGHT_MID, -6, 0);
-#endif
   lv_label_set_text(status_ble, T->bleOn() ? LV_SYMBOL_BLUETOOTH : "");
   lv_obj_set_style_text_color(status_ble, C(T->appConnected() ? C_ACCENT : C_MUTED), 0);
   lv_obj_align_to(status_ble, status_icons, LV_ALIGN_OUT_LEFT_MID, -6, 0);
@@ -2920,9 +2817,7 @@ static void refresh_sonar() {
 // ------------------------------------------------------------------ refresh
 // Packets is not a list page: its rows are made once and refresh with the 2 s label refresh
 static bool is_list_page(Page p) { return p == P_CHATS || p == P_THREAD || p == P_NODES || p == P_MAP ||
-#ifdef MS_TDECK_UI
   p == P_DRIVE || p == P_ANALYZE || p == P_PEOPLE ||
-#endif
   p == P_NEWCHAT || p == P_DISCOVER; }
 
 // A setting MeshCore keeps is sent as a command and taken on a later pass of the loop. The page drawn right after the tap
@@ -2940,7 +2835,6 @@ void refresh_page(Page p, bool lists) {
     case P_CHATS: if (lists) refresh_chats(); break;
     case P_THREAD: if (lists) refresh_thread(); break;
     case P_NODES: if (lists) refresh_nodes(); break;
-#ifdef MS_TDECK_UI
     case P_MAP: if (lists) { map_attach(P_MAP); refresh_map(); } break;
     case P_DRIVE: if (lists) { map_attach(P_DRIVE); refresh_map(); } refresh_drive(); break;
     case P_ANALYZE: if (lists) { map_attach(P_ANALYZE); refresh_map(); } refresh_analyze(); break;
@@ -2949,9 +2843,6 @@ void refresh_page(Page p, bool lists) {
     case P_LOOK: refresh_look(); break;
     case P_KEYS: refresh_keys(); break;
     case P_PEOPLE: if (lists) refresh_people(); break;
-#else
-    case P_MAP: if (lists) refresh_map(); break;
-#endif
     case P_INFO: refresh_info(); break;
     case P_WIFI: refresh_wifi(); break;
     case P_SONAR: refresh_sonar(); break;
@@ -3028,24 +2919,16 @@ static void build_ui() {
   lv_obj_clean(scr);
   DW = lv_display_get_horizontal_resolution(disp);
   SH = lv_display_get_vertical_resolution(disp);
-#ifdef MS_TDECK_UI
-  RAIL = look_.rail_names ? 52 : 34;
-#else
-  RAIL = DW > SH ? KEYSZ(48, 50) : 0;   // landscape: nav rail on the left (v2: 48 px, 5 items)
-#endif
-  SW = DW - RAIL;
+  RAIL = DW < SH ? 0 : look_.rail_names ? 52 : 34;   // held upright: the tabs are at the bottom
+  page_width(P_CHATS);
   lv_obj_set_style_bg_color(scr, C(C_BG), 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < P_COUNT; i++) pages[i] = nullptr;
   build_chrome();
-#ifdef MS_TDECK_UI
   kit_sheet_close();
-  SW = DW; build_map(); build_drive(); build_analyze(); SW = DW - RAIL;
+  page_width(P_MAP); build_map(); build_drive(); build_analyze(); page_width(P_CHATS);
   build_packs(); build_tool2(); build_look(); build_keys(); build_people();
   build_home(); build_chats(); build_thread(); build_nodes(); build_info();
-#else
-  build_home(); build_chats(); build_thread(); build_nodes(); build_map(); build_info();
-#endif
   build_wifi(); build_sonar();
   build_newchat(); build_contact(); build_cmdline(); build_tools(); build_rfmon(); build_radio(); build_discover();
   build_settings(); build_gps(); build_sensors();
@@ -3135,10 +3018,8 @@ void begin(UITask* task, MSDisplay* display) {
 #endif
 
   settings_load();
-#ifdef MS_TDECK_UI
   pl_load();
   { static const Page TAB[7] = { P_CHATS, P_NODES, P_MAP, P_DRIVE, P_ANALYZE, P_TOOLS, P_SETTINGS }; cur_page = TAB[look_.first_tab]; }
-#endif
   lv_init();
   lv_tick_set_cb(tick_cb);
   disp = lv_display_create(320, 240);
@@ -3203,7 +3084,7 @@ static void button_double() {
 static void button_poll(uint32_t now) {
   static bool down = false, held = false, woke = false; static uint32_t t0 = 0;
   bool pressed = digitalRead(PIN_USER_BTN) == LOW;
-  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; ui_light(); person = true; last_person_ms = now | 1; }
+  if (pressed && !down) { down = true; held = false; t0 = now; woke = screen_off; if (!pl_button(now)) ui_light(); person = true; last_person_ms = now | 1; }
   else if (pressed && down && !held && !woke && now - t0 > 1000) {
     held = true; btn_tap_pending = 0;
     if (!lock_active()) { compose_close(); showPage(P_CHATS); }
@@ -3220,8 +3101,8 @@ static void button_poll(uint32_t now) {
 #endif
 
 lv_obj_t* compose_object() { return k_overlay && !lv_obj_has_flag(k_overlay, LV_OBJ_FLAG_HIDDEN) ? k_overlay : nullptr; }
-#ifdef MS_KEY_NAV
 lv_obj_t* compose_text() { return compose_object() ? k_ta : nullptr; }
+#ifdef MS_KEY_NAV
 lv_obj_t* nav_object() { return nav; }
 // The keys of a radio without touch. 1 or 0: done or not known; -1: the text field and the dialogs below take it.
 static int nav_key(uint8_t c) {
@@ -3236,6 +3117,10 @@ static int nav_key(uint8_t c) {
       return focus_key(c);
     case K_UP: case K_DOWN: case K_MENU:
       if (map_key(c)) return 1;
+#ifdef MS_NO_TOUCH
+      if (c == K_MENU && !sheet && !ta && cur_page == P_HOME) { showPage(P_SETTINGS); return 1; }   // as in the M9's own firmware
+      if (c == K_MENU && !sheet && !ta && cur_page == P_THREAD && !focus_object()) { thread_compose_open(); return 1; }
+#endif
       return focus_key(c);
     case K_OK:
       if (ta && !sheet && (!focus_object() || focus_object() == ta)) return -1;   // send
@@ -3247,15 +3132,18 @@ static int nav_key(uint8_t c) {
       if (map_key(c)) return 1;
       return ta && !quick_is_open() ? -1 : (sheet_back(true) || (nav_back(), true));
     case K_CLEAR: if (ta) lv_textarea_set_text(k_ta, ""); return 1;
-    case K_HOME: case K_CHATS: case K_MAP: case K_PLACE: case K_QUICK: {
+    case K_SLEEP: pocket_lock(); return 1;
+    case K_HOME: case K_CHATS: case K_MAP: case K_PLACE: case K_GPS: {   // the M9's keys with a picture on them
       if (setup_open()) return 1;
       if (yn_ov || hd_ov) return 1;                                 // a question is answered first
       if (pk_ov) pick_close(-1);
-      if (c == K_QUICK) { if (quick_is_open()) quick_close(); else quick_open(); return 1; }
       quick_close(); for (int i = 0; i < 4 && sheet_back(false); i++) {}
       if (compose_object()) compose_cancel_cb(nullptr);
-      if (c == K_PLACE && cur_page == P_MAP && map_key('c')) return 1;
-      showPage(c == K_HOME ? P_HOME : c == K_CHATS ? P_CHATS : c == K_MAP ? P_MAP : P_GPS);
+      if (c == K_PLACE) { if (!map_page(cur_page)) { nav_root(P_MAP); showPage(P_MAP); } map_follow_me(); return 1; }
+      // the same key again goes one further: Home and the map in turns, the next unread chat, Map to Drive to Analyze
+      if (c == K_CHATS && cur_page == P_CHATS) { chats_next_unread(); return 1; }
+      showPage(c == K_HOME ? (cur_page == P_HOME ? P_MAP : P_HOME) : c == K_CHATS ? P_CHATS : c == K_GPS ? P_GPS :
+               cur_page == P_MAP ? P_DRIVE : cur_page == P_DRIVE ? P_ANALYZE : P_MAP);
       return 1;
     }
   }
@@ -3269,17 +3157,23 @@ static int nav_key(uint8_t c) {
 // hardware keyboard (CardKB codes: Enter 0x0D, Esc 0x1B, Backspace 0x08, Delete 0x7F, arrows 0xB4 left 0xB5 up
 // 0xB6 down 0xB7 right). Typing into the compose / prompt field; Enter = send or OK, Esc = cancel (or back).
 bool keyInput(uint8_t c) {
-#ifdef MS_TDECK_UI
   if (pl) { pl_key(c); return true; }
-#endif
   last_activity = millis(); last_person_ms = last_activity | 1; person = true;
   if (screen_off) { wake(); return true; }
-#ifdef MS_TDECK_UI
   if (c == 0x0C) c = K_ALTL;                                   // older keyboards report only Alt+C
   if (setup_open() && !compose_text()) {                       // first start: no tabs, shortcuts or searches under it
     if (c == K_RAIL || c == K_HINTS || (c >= K_ALT0 && c < K_ALT0 + 26 && c != K_ALTL) || (c > 0x20 && c < 0x7F)) return true;
     if (c == K_DEL) c = K_BACK;
   }
+#ifdef MS_BOARD_M9
+  if (c == K_CTRL) {                                           // Ctrl: the list of letters, which go on working while it shows. Twice: the Quick panel
+    if (lock_active() || setup_open() || yn_ov || hd_ov || pk_ov) return true;
+    if (quick_is_open()) { quick_close(); return true; }
+    if (ctrl_list()) { kit_sheet_close(); quick_open(); } else shortcuts_help();
+    return true;
+  }
+  if (ctrl_list() && c > 0x20 && c < 0x7F) { kit_sheet_close(); if (isalpha(c)) shortcut(tolower(c)); return true; }
+#endif
   if (c == K_RAIL) { if (map_page(cur_page)) { if (rail_shown()) rail_hide(); else rail_show(); } return true; }
   if (c == K_HINTS) { shortcuts_help(); return true; }
   if (c == K_HINTS_OFF) { kit_sheet_close(); return true; }
@@ -3291,7 +3185,6 @@ bool keyInput(uint8_t c) {
   if (c == K_DEL && !compose_text() && !lock_active()) c = K_BACK;   // Backspace goes back when nothing is being written
   if (c == K_BACK && kit_sheet_is_open()) { kit_sheet_close(); return true; }
   if (c == K_BACK && sb_gone && map_page(cur_page)) { status_hide(false); return true; }
-#endif
   if (calibrating) return false;
 #ifdef MS_KEY_NAV
   if (c == K_HELD) c = K_MENU;
@@ -3371,9 +3264,7 @@ void loop() {
   hold_key_loop();
   if (!screen_off) MS_PROF("focus", focus_loop());
 #endif
-#ifdef MS_TDECK_UI
   pl_loop(now); rail_loop(now); kit_undo_loop(now);
-#endif
   setup_loop();
   MS_PROF("notify", notify_loop(now));
   MS_PROF("clock", clock_watch(now));
@@ -3394,9 +3285,7 @@ void loop() {
   // the screen stays on while a drive runs (2.1.0: it went dark on the road and hid the drive)
   bool driving = MSDrive::state() == MSDrive::RUNNING;
   // signed: a key read above can stamp last_activity later than `now`, and unsigned that read as hours idle (screen black on fast ball rolls)
-#ifdef MS_TDECK_UI
   if (pl) last_activity = now;
-#endif
   if (!screen_off && !calibrating && screen_timeout_ms && (int32_t)(now - last_activity) > (int32_t)screen_timeout_ms && !kb_open && !driving) sleep_screen();
   brightness_loop();
   MS_PROF("imu", imu_poll());

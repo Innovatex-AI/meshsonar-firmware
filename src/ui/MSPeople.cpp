@@ -1,5 +1,4 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: the people records and the heard list (MSPeople.h).
-#ifdef MS_TDECK_UI
 #include "MSPeople.h"
 #include <string.h>
 
@@ -122,4 +121,3 @@ bool HeardList::decode(const uint8_t* in, size_t n) {
   return true;
 }
 }
-#endif

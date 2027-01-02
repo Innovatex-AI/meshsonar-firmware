@@ -1,6 +1,5 @@
-// MeshSonar Firmware (GPL-3.0). T-Deck: map packs. What is on this radio (card and built-in space), what can be downloaded, what has an
+// MeshSonar Firmware (GPL-3.0). Map packs: every one fits a radio without a card, a card only holds more of them. What is on this radio (card and built-in space), what can be downloaded, what has an
 // update. Typing searches. The library is MSMapLib, the downloads are MSMapDl.
-#ifdef MS_TDECK_UI
 #include "MSUIPriv.h"
 #include "MSKit.h"
 #include "MSUIFocus.h"
@@ -22,7 +21,7 @@ static const int MAX_ROWS = 30;
 static void mb(char* o, size_t n, uint32_t b) { snprintf(o, n, "%.1f MB", b / 1048576.0); }
 static bool has_update(int i) {   // the catalog has another file for this pack
   const MSMapLib::Pack* p = MSMapLib::pack(i); if (!p) return false;
-  for (int k = 0; k < MSMapDl::count(); k++) { const MSMapDl::Region* r = MSMapDl::at(k); if (r && !strcmp(r->slug, p->slug)) return strcmp(r->file, p->file) != 0; }
+  for (int k = 0; k < MSMapDl::count(); k++) { const MSMapDl::Region* r = MSMapDl::at(k); if (r && !strcmp(r->slug, p->slug)) return !MSMapCat::sameMap(r->file, p->file); }
   return false;
 }
 static int cat_of(const char* slug) { for (int k = 0; k < MSMapDl::count(); k++) if (!strcmp(MSMapDl::at(k)->slug, slug)) return k; return -1; }
@@ -34,7 +33,7 @@ static int8_t ga = -1; static uint8_t ga_fail = 0; static uint32_t ga_at = 0;   
 static bool ga_on() { if (ga < 0) { Preferences p; ga = p.begin("mspacks", true) && p.getBool("all", false) ? 1 : 0; p.end(); } return ga == 1; }
 static int ga_left(uint32_t* mb_left) {
   int n = 0; uint64_t b = 0;
-  for (int k = 0; k < MSMapDl::count(); k++) { const MSMapDl::Region* r = MSMapDl::at(k); int i = MSMapLib::bySlug(r->slug); if (i < 0 || strcmp(MSMapLib::pack(i)->file, r->file)) { n++; b += r->size; } }
+  for (int k = 0; k < MSMapDl::count(); k++) { const MSMapDl::Region* r = MSMapDl::at(k); int i = MSMapLib::bySlug(r->slug); if (i < 0 || !MSMapCat::sameMap(MSMapLib::pack(i)->file, r->file)) { n++; b += r->size; } }
   if (mb_left) *mb_left = b / 1048576; return n;
 }
 void packs_get_all(bool on) {
@@ -52,7 +51,7 @@ static void ga_step(uint32_t now) {
   if (!MSMapDl::listReady()) { ga_at = now + 20000; MSMapDl::fetchList(); return; }
   double la = 0, lo = 0, bd = 1e9; my_position(la, lo); int best = -1;
   for (int k = 0; k < MSMapDl::count(); k++) {
-    const MSMapDl::Region* r = MSMapDl::at(k); int i = MSMapLib::bySlug(r->slug); if (i >= 0 && !strcmp(MSMapLib::pack(i)->file, r->file)) continue;
+    const MSMapDl::Region* r = MSMapDl::at(k); int i = MSMapLib::bySlug(r->slug); if (i >= 0 && MSMapCat::sameMap(MSMapLib::pack(i)->file, r->file)) continue;
     double d = MSMapCat::km(la, lo, r->lat, r->lon); if (d < bd) { bd = d; best = k; }
   }
   if (best < 0) { packs_get_all(false); toast("Map packs", "All maps are on the card", -1); return; }
@@ -75,13 +74,11 @@ static void get_cb(lv_event_t* e) {
   pk_sel = (int)(intptr_t)lv_event_get_user_data(e);
   const MSMapDl::Region* r = MSMapDl::at(pk_sel); if (!r) return;
   bool card = MSSd::mounted(), fits = r->size <= MSMapDl::space();
-  char s[16], t[64]; mb(s, sizeof(s), r->size);
-  if (!card && !fits) { snprintf(t, sizeof(t), "%s is too big for the radio's own space", s); toast("Needs a card", t, -1); return; }
+  char s[16]; mb(s, sizeof(s), r->size);
   KAct a[2]; int n = 0;
   if (card) a[n++] = { 1, MSI_UPDATES, MSMapLib::bySlug(r->slug) >= 0 ? "Download again" : "To the card", K_MAIN };
-  if (fits) a[n++] = { 2, MSI_UPDATES, "Into the radio", card ? K_NORMAL : K_MAIN };
-  snprintf(t, sizeof(t), "%s%s", s, fits ? "" : ", too big for the radio's own space");
-  kit_sheet(r->name, t, a, n, [](int id) {
+  if (fits || !card) a[n++] = { 2, MSI_UPDATES, card ? "Into the radio" : "Download", card ? K_NORMAL : K_MAIN };
+  kit_sheet(r->name, s, a, n, [](int id) {
     if (id == 1) { download(pk_sel); return; }
     char nm[25]; uint32_t b; double la, lo;
     if (!map_builtin(nm, sizeof(nm), b, la, lo)) { into_radio(nullptr); return; }
@@ -153,7 +150,7 @@ static void fill() {
       kit_row(pk_list, MSI_MAP, C_TEXT, p->name, sub, oncard && !strcmp(cur, p->file) ? "In use" : nullptr, here_cb, (void*)(intptr_t)ix[j]);
     }
     if (MSSd::unreadable()) kit_caption(pk_list, "The card needs formatting: Tools, Files");
-    else if (!card) { char c0[25]; uint32_t b0; double a0, o0; kit_caption(pk_list, map_builtin(c0, sizeof(c0), b0, a0, o0) ? "Needs a card for more than one map" : "No map yet. Choose one under Download."); }
+    else if (!card) { char c0[25]; uint32_t b0; double a0, o0; kit_caption(pk_list, map_builtin(c0, sizeof(c0), b0, a0, o0) ? "The radio keeps one map at a time" : "No map yet. Choose one under Download."); }
     else if (!k && !MSMapLib::scanning()) kit_caption(pk_list, pk_q[0] ? "No map with that name" : "No maps on the card yet");
     return;
   }
@@ -165,7 +162,7 @@ static void fill() {
   }
   if (pk_tab == PK_UPD) {
     int n = updates();
-    if (!n) { kit_empty(pk_list, card ? "All maps are up to date" : "Needs a card", nullptr, "Check again", [](lv_event_t*) { get_list(); }); return; }
+    if (!n) { kit_empty(pk_list, "All maps are up to date", nullptr, "Check again", [](lv_event_t*) { get_list(); }); return; }
     if (n > 1) kit_row(pk_list, MSI_UPDATES, C_ACCENT, "Update all", nullptr, nullptr, [](lv_event_t*) { pk_all = true; });
     for (int i = 0; i < MSMapLib::count(); i++) if (has_update(i)) {
       const MSMapLib::Pack* p = MSMapLib::pack(i); int c = cat_of(p->slug); char s[16]; mb(s, sizeof(s), MSMapDl::at(c)->size);
@@ -181,7 +178,7 @@ static void fill() {
   for (int j = 0; j < k; j++) {
     const MSMapDl::Region* r = MSMapDl::at(ix[j]); bool have = MSMapLib::bySlug(r->slug) >= 0;
     sub_text(sub, sizeof(sub), r->size, pos, km[j], "");
-    kit_row(pk_list, have ? MSI_CHECK : MSI_UPDATES, have ? C_GOOD : C_TEXT, r->name, sub, have ? "On card" : !card && r->size > MSMapDl::space() ? "Needs a card" : nullptr, get_cb, (void*)(intptr_t)ix[j]);
+    kit_row(pk_list, have ? MSI_CHECK : MSI_UPDATES, have ? C_GOOD : C_TEXT, r->name, sub, have ? "On card" : nullptr, get_cb, (void*)(intptr_t)ix[j]);
   }
   if (!k) kit_caption(pk_list, "No map with that name");
   else if (k == MAX_ROWS) kit_caption(pk_list, "Type a name to find others");
@@ -250,4 +247,3 @@ void build_packs() {
 }
 void refresh_packs() { if (pk_page) { pk_sig = 0; tick(); } }
 }
-#endif

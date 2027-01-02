@@ -35,9 +35,7 @@ struct Ping {
   int8_t nb_in4, nb_out4;  // our SNR of it, its SNR of us (x4)
   char hash[17];           // packet hash (8 bytes hex), "" = none
   bool manual;
-#ifdef MS_TDECK_UI
   uint8_t mark;            // not a ping: mark number 1..255 dropped by the driver
-#endif
 };
 struct DriveMeta {
   uint32_t id, start, end; // end 0 = running

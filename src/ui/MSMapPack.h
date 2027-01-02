@@ -10,17 +10,13 @@
 class MSMapPack {
 public:
   bool open();
-#ifdef MS_TDECK_UI
   bool openCard(const char* path);          // a pack file on the card, read straight from it (MSMapLib); false = no such pack
   bool openBuiltIn();                       // the pack in the radio's own map space
   const char* cardPath() const { return _sd ? _path : ""; }
   void dropTiles() { for (int i = 0; i < SLOTS; i++) _slots[i].key = 0xFFFFFFFF; }
   void onlineFrom(int z) { _hide = z; }     // tiles of this zoom and closer come from MeshSonar, not from the pack (99 = all from the pack)
-#endif
   void close() {
-#ifdef MS_TDECK_UI
     closeFile();
-#endif
     _ok = false; for (int i = 0; i < SLOTS; i++) _slots[i].key = 0xFFFFFFFF; }
   bool isOpen() const { return _ok; }
   int  minZoom() const { return _zmin; }
@@ -43,9 +39,7 @@ public:
   bool cached(int z, int x, int y) const;   // in the cache right now
   // the pack itself holds a drawn tile here (pack tiles carry place names; online tiles do not)
   bool packHas(int z, int x, int y) const { return _ok && z >= 0 && z <= 14 &&
-#ifdef MS_TDECK_UI
     z < _hide &&
-#endif
     find(keyOf(z, x, y)) >= 0; }
   int  slotCount() const;                   // cache slots allocated
   const uint16_t* pal565() const { return _pal565; }   // RGB565 colour of each 4-bit index
@@ -55,10 +49,8 @@ private:
   const void* _part = nullptr;
   bool _sd = false;              // reading /maps/map.msmp on the microSD card
   bool readAt(uint32_t off, void* buf, uint32_t len);
-#ifdef MS_TDECK_UI
   char _path[64] = ""; int _hide = 99;
   void closeFile();
-#endif
   int _zmin = 0, _zmax = 0, _zdef = 12, _count = 0;
   uint32_t _total = 0;
   double _clat = 0, _clon = 0;

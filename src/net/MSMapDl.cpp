@@ -11,13 +11,11 @@
 #include <esp_heap_caps.h>
 #include <mbedtls/sha256.h>
 #include <math.h>
-#ifdef MS_TDECK_UI
 #include "MSMapCat.h"
 #include "MSSd.h"
 #include <FS.h>
 #include <dirent.h>
 typedef DIR DIR_T;                       // MSMapDl::DIR is the folder's name
-#endif
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Arduino's WiFiClientSecure shadows the header)
 
 #ifndef MS_FW_VERSION
@@ -152,41 +150,8 @@ static esp_http_client_handle_t http_open_retry(const char* url, int& status, in
 static void http_end(esp_http_client_handle_t c) { esp_http_client_close(c); esp_http_client_cleanup(c); }
 
 // ------------------------------------------------------------------ list
-#ifdef MS_TDECK_UI
 static int parse_list(const char* buf, size_t len) { return MSMapCat::parse(buf, len, R, MAX_REGIONS); }
 static char* volatile list_keep = nullptr; static volatile size_t list_keep_n = 0;   // the list as text, for the card (loop() writes it)
-#else
-// copies field k (0-based, '|' separated) of line [a, b) into out
-static bool field(const char* a, const char* b, int k, char* out, size_t n) {
-  for (int i = 0; i < k; i++) { while (a < b && *a != '|') a++; if (a >= b) return false; a++; }
-  const char* e = a; while (e < b && *e != '|') e++;
-  size_t len = (size_t)(e - a); if (len >= n) len = n - 1;
-  memcpy(out, a, len); out[len] = 0;
-  return true;
-}
-
-static int parse_list(const char* buf, size_t len) {
-  int n = 0;
-  const char* p = buf, *end = buf + len;
-  while (p < end && n < MAX_REGIONS) {
-    const char* eol = (const char*)memchr(p, '\n', end - p);
-    if (!eol) eol = end;
-    Region r = {};
-    char num[24];
-    bool ok = field(p, eol, 0, r.slug, sizeof(r.slug)) && field(p, eol, 1, r.name, sizeof(r.name));
-    float* f[6] = { &r.lat, &r.lon, &r.w, &r.s, &r.e, &r.n };
-    for (int k = 0; ok && k < 6; k++) { ok = field(p, eol, 2 + k, num, sizeof(num)); if (ok) *f[k] = strtof(num, nullptr); }
-    if (ok) ok = field(p, eol, 8, num, sizeof(num));
-    if (ok) r.size = strtoul(num, nullptr, 10);
-    if (ok) ok = field(p, eol, 9, r.sha, sizeof(r.sha)) && strlen(r.sha) == 64 && field(p, eol, 10, r.file, sizeof(r.file));
-    if (ok) for (char* c = r.file; *c; c++) if (!(isalnum((unsigned char)*c) || *c == '-' || *c == '_' || *c == '.')) ok = false;
-    if (ok && r.slug[0] && r.file[0] && r.size >= HEAD) R[n++] = r;
-    p = eol + 1;
-  }
-  return n;
-}
-
-#endif
 
 static void do_list() {
   set_text("Loading the list of map regions...");
@@ -203,9 +168,7 @@ static void do_list() {
   buf[n] = 0;
   list_ok = false;
   int k = parse_list(buf, n);
-#ifdef MS_TDECK_UI
   if (k > 0 && MSSd::mounted() && !list_keep) { list_keep_n = n; list_keep = buf; } else
-#endif
   free(buf);
   n_regions = k;
   list_ok = k > 0;
@@ -305,7 +268,6 @@ static void do_download(int i) {
   changed = true;
 }
 
-#ifdef MS_TDECK_UI
 // ------------------------------------------------------------------ download to the card
 static const size_t CARD_CHUNK = 16384;
 enum CardStep : uint8_t { CS_NONE, CS_GET, CS_CHECK };
@@ -361,24 +323,17 @@ static void do_card() {
   }
   c_got_all = !c_stop && !c_fail && c_done == cr.size;
 }
-#endif
 
 static void dl_task(void* arg) {
   MSTlsWdt::begin();
   bool gated = MSNetGate::take();
   int job = (int)(intptr_t)arg;
-#ifdef MS_TDECK_UI
   if (job == -2) do_card(); else
-#endif
   if (job < 0) do_list(); else do_download(job);
-#ifdef MS_TDECK_UI
   if (job != -2)   // the card download ends in loop()
-#endif
   { st = IDLE; set_text(""); }
   task = nullptr;
-#ifdef MS_TDECK_UI
   if (job == -2) c_ended = true;
-#endif
   if (gated) MSNetGate::give();
   MSTlsWdt::end();
   vTaskDelete(nullptr);
@@ -408,7 +363,6 @@ bool install(int i) {
   return start(i);
 }
 
-#ifdef MS_TDECK_UI
 static void card_end(const char* text, bool drop) {
   char p[72];
   MSSd::lock();
@@ -530,7 +484,6 @@ void loop() {
   char t[72]; snprintf(t, sizeof(t), ok ? "%s is on the card." : "The card cannot be written.", cr.name);
   card_end(t, false);
 }
-#endif
 
 void consoleStatus() {
   Serial.printf("MAPDL state=%d list=%d regions=%d progress=%d text=\"%s\" result=\"%s\" region=%s\n", (int)st, (int)list_ok,

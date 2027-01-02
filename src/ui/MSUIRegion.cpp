@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: the radio notices that it moved into another MeshSonar region (MSRegionWatch), says so, and
 // loads that region's repeaters, coverage and map pack. Runs with the screen off too. It never changes the radio's own settings.
-#ifdef MS_TDECK_UI
 #include "MSUIPriv.h"
 #include "MSKit.h"
 #include "MSRegionWatch.h"
@@ -47,4 +46,3 @@ void region_cross_loop(uint32_t now) {
   if (rw_fetch && gps && MSWifi::connected() && !MSMapNet::overlayBusy() && MSMapNet::fetchOverlays(la, lo)) rw_fetch = false;
 }
 }
-#endif

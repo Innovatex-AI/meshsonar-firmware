@@ -1,5 +1,4 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck screens: rows, buttons, chips, bubbles and the bottom sheet (MSKit.h).
-#ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSUIFocus.h"
 #include "MSThemePal.h"
@@ -268,4 +267,3 @@ void kit_undo(const char* text, int secs, void (*commit)(void*), void (*undo)(vo
 void kit_undo_loop(uint32_t now) { if (un_ms && now - un_at > un_ms) kit_undo_flush(); }
 
 }  // namespace MSUI
-#endif

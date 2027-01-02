@@ -37,10 +37,11 @@ inline uint8_t key(uint8_t c) {
   if (letter(c)) return c;
   switch (c) {
     case 0x0D: case 0x08: case 0x89: case 0xB4: case 0xB5: case 0xB6: case 0xB7:   // OK, Del, held Del, arrows
-    case 0x81: case 0x82: case 0x83: case 0x84: case 0x85: case 0x90: return c;    // Chat, Home, menu (@), Location, Map, Ctrl
+    case 0x81: case 0x82: case 0x83: case 0x84: case 0x85: case 0x90: return c;    // Chat, Home, menu, Location, Map, Ctrl
     case 0x86: return 0x1B;                // Back
-    case 0x87: return 0x84;                // held Location
-    case 0x88: case 0xA3: return 0x83;     // middle of the arrows, held OK: the menu key too, where the chip sends them
+    case 0x87: return c;                   // held Location: the GPS page
+    case 0x88: return 0x83;                // middle of the arrows on some chips: the menu key too
+    case 0xA3: return c;                   // held OK: screen off and keys locked, as in the M9's own firmware
     default: return 0;
   }
 }

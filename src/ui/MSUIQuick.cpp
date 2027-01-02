@@ -9,15 +9,9 @@
 #include "MSUplink.h"
 #include "MSImu.h"
 
-#ifdef MS_TDECK_UI
 #define QK_GO C_ACCENT
 #define QK_ADV C_SURF_HST   // one orange button: Start drive
 #define QK_ADVT C_TEXT
-#else
-#define QK_GO C_GOOD
-#define QK_ADV C_ACCENT
-#define QK_ADVT C_ON_ACCENT
-#endif
 namespace MSUI {
 
 static lv_obj_t *q_ov = nullptr, *q_bright_lbl = nullptr;

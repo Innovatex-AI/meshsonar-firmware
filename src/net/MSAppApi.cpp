@@ -20,9 +20,7 @@
 #include "MSUIPriv.h"
 #include "MSJson.h"
 #include "MSApiFrames.h"
-#ifdef MS_TDECK_UI
 #include "MSUIPeople.h"
-#endif
 #include <WiFi.h>
 #include <WebServer.h>
 #include <SPIFFS.h>
@@ -909,7 +907,6 @@ static void h_owner_set() {
 }
 static void h_owner_clear() { if (!need_post_auth()) return; ui_json(u_owner_clear, 512); }
 
-#ifdef MS_TDECK_UI
 // ================================================================== people and heard (T-Deck)
 static const size_t PAGE_BYTES = 1300;   // a page ends after this many: the Bluetooth link carries small answers
 static void put_person(JOut& o, const uint8_t* key6, const MSPeople::Rec* r) {
@@ -956,7 +953,6 @@ static void h_people_set() {
   ui_json(u_people_set, 1024);
 }
 static void h_heard_get() { if (!need_auth()) return; clear_ctx(); cx->n[0] = arg_off(); arg("name", cx->a[0], 40); ui_json(u_heard_get, 2560); }
-#endif
 
 // ================================================================== routes
 static void h_index() {
@@ -988,9 +984,7 @@ static const BtRoute BT_ROUTES[] = {
   { "GET /ota", h_ota }, { "POST /ota/check", h_ota_check }, { "POST /ota/install", h_ota_install },
   { "POST /ota/channel", h_ota_channel }, { "POST /ota/auto", h_ota_auto }, { "POST /ota/restart", h_ota_restart },
   { "GET /maps", h_maps }, { "GET /log", h_log }, { "GET /log/records", h_log_records },
-#ifdef MS_TDECK_UI
   { "GET /people", h_people_get }, { "POST /people", h_people_set }, { "GET /heard", h_heard_get },
-#endif
 };
 
 // UI loop: answers the waiting request, or waits for the web task to finish its own (3 s at most)
@@ -1068,11 +1062,9 @@ void registerRoutes(WebServer& s) {
   s.on("/api/app/v1/owner", HTTP_GET, web<h_owner_get>);
   s.on("/api/app/v1/owner", HTTP_POST, web<h_owner_set>);
   s.on("/api/app/v1/owner/clear", HTTP_POST, web<h_owner_clear>);
-#ifdef MS_TDECK_UI
   s.on("/api/app/v1/people", HTTP_GET, web<h_people_get>);
   s.on("/api/app/v1/people", HTTP_POST, web<h_people_set>);
   s.on("/api/app/v1/heard", HTTP_GET, web<h_heard_get>);
-#endif
   Serial.printf("APPAPI /api/app/v1 ready, host %s.local, %d app token(s)\n", host_label, ntok);
 }
 

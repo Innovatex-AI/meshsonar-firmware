@@ -1,5 +1,4 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: map packs on the card, see MSMapLib.h.
-#ifdef MS_TDECK_UI
 #include "MSMapLib.h"
 #include "MSMapIndex.h"
 #include "MSMapDl.h"
@@ -109,4 +108,3 @@ int want(bool have, double la, double lo, const char* region, const char* open, 
   return best;
 }
 }  // namespace MSMapLib
-#endif

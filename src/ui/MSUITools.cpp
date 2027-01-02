@@ -19,17 +19,14 @@
 #include "MSPresets.h"
 #include "MSUnits.h"
 #include <Preferences.h>
-#ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSUIAnalyze.h"
 #include "MSUIHwCheck.h"
 #include "MSRfTools.h"
 #include "MSSd.h"
-#endif
 
 namespace MSUI {
 
-#ifdef MS_TDECK_UI
 // the T-Deck's page parts (MSKit.h) for the pages made here: one bar of 30 px with the live line at its right, buttons of one shape
 #undef KEYSZ
 #define KEYSZ(touch, keys) (keys)
@@ -50,9 +47,6 @@ static lv_obj_t* tool_button(lv_obj_t* parent, int w, int h, uint32_t bg, uint32
 }
 #define header tool_header
 #define button tool_button
-#else
-static const int HDR = 34;
-#endif
 
 static const char* PTYPE[16] = { "Request", "Response", "Text", "ACK", "Advert", "Channel", "Chan data", "Anon req",
                                  "Path", "Trace", "Multipart", "Control", "Type 12", "Type 13", "Type 14", "Raw" };
@@ -89,13 +83,11 @@ static void adv_pick(lv_event_t* e) {
 }
 static void adv_open() {
   adv_close();
-#ifdef MS_TDECK_UI
   static const KAct A[2] = { { 1, MSI_ADVERT, "Zero hop", K_MAIN }, { 2, MSI_FLOOD, "Flood", K_NORMAL } };
   kit_sheet("Send an advert", "Zero hop: direct range. Flood: the whole mesh.", A, 2, [](int k) {
     MSCmd::advert(k == 2); toast("Advert", k == 2 ? "Sent across the mesh" : "Sent to radios in direct range", -1);
   });
   return;
-#endif
   adv_pop = box(lv_layer_top(), DW, SH, NONE);
   lv_obj_set_style_bg_color(adv_pop, lv_color_black(), 0); lv_obj_set_style_bg_opa(adv_pop, LV_OPA_50, 0);
   lv_obj_add_flag(adv_pop, LV_OBJ_FLAG_CLICKABLE);
@@ -112,9 +104,7 @@ static void adv_open() {
 
 static void show_stats() {   // Radio stats: ask the radio, open Tools and bring the stats card into view
   MSCmd::stats(1); MSCmd::stats(2); MSCmd::stats(0);
-#ifdef MS_TDECK_UI
   analyze_open(AV_RADIO); return;   // the figures are on Analyze, with their history
-#endif
   if (cur_page != P_TOOLS) showPage(P_TOOLS);
   if (tl_body && tl_stats) { lv_obj_update_layout(tl_body); lv_obj_scroll_to_view(tl_stats, LV_ANIM_ON); }
 }
@@ -204,15 +194,22 @@ void launch_status(int id, char* out, size_t n, bool* hot) {
   }
 }
 
-#ifdef MS_TDECK_UI
 // ------------------------------------------------------------------ Tools tab: every tool in two columns, in four groups
 enum TlId : uint8_t { TT_DISCOVER, TT_ADVERT, TT_PING, TT_TRACE, TT_LINK, TT_HEAR, TT_SCAN, TT_RADIO, TT_NOISE, TT_LOG, TT_STATS, TT_BUDGET, TT_GPS, TT_WAY, TT_SENSORS, TT_CMD, TT_FILES, TT_BACKUP, TT_VOICE, TT_HW, TT_SOS, TT_COUNT };
 struct Tool { uint8_t id; const char* icon; const char* name; };
 static const Tool G_AIR[] = { { TT_DISCOVER, MSI_DISCOVER, "Discover" }, { TT_ADVERT, MSI_ADVERT, "Advert" }, { TT_PING, MSI_SEND, "Ping" }, { TT_TRACE, MSI_TRACE, "Trace" }, { TT_LINK, MSI_ACTIVITY, "Link test" }, { TT_HEAR, MSI_BELL, "Hear me" }, { TT_SCAN, MSI_FLOOD, "Scan" } };
 static const Tool G_RADIO[] = { { TT_RADIO, MSI_RADIO, "Radio" }, { TT_NOISE, MSI_CHART, "Noise floor" }, { TT_LOG, MSI_PACKETS, "Packet log" }, { TT_STATS, MSI_STATS, "Radio stats" }, { TT_BUDGET, MSI_ANTENNA, "Link budget" } };
 static const Tool G_PLACE[] = { { TT_GPS, MSI_SAT, "GPS" }, { TT_WAY, MSI_GPS, "Waypoints" }, { TT_SENSORS, MSI_SENSORS, "Sensors" } };
-static const Tool G_DEV[] = { { TT_CMD, MSI_CPU, "Commands" }, { TT_FILES, LV_SYMBOL_DIRECTORY, "Files" }, { TT_BACKUP, MSI_UPDATES, "Backup" }, { TT_VOICE, LV_SYMBOL_AUDIO, "Voice notes" }, { TT_HW, MSI_CHECKS, "Hardware" }, { TT_SOS, MSI_ALERT, "SOS" } };
-static lv_obj_t* tt_st[TT_COUNT];
+static const Tool G_DEV[] = { { TT_CMD, MSI_CPU, "Commands" },
+#ifdef MS_HAS_SD
+  { TT_FILES, LV_SYMBOL_DIRECTORY, "Files" }, { TT_BACKUP, MSI_UPDATES, "Backup" },
+#endif
+#ifdef MS_HAS_MIC
+  { TT_VOICE, LV_SYMBOL_AUDIO, "Voice notes" },
+#endif
+  { TT_HW, MSI_CHECKS, "Hardware" }, { TT_SOS, MSI_ALERT, "SOS" } };
+#define TN_(a) (int)(sizeof(a) / sizeof(a[0]))
+static lv_obj_t* tt_st[TT_COUNT];   // null: not on this radio
 static uint8_t tt_for = 0; static uint8_t (*tt_keys)[32] = nullptr;
 // a tool that needs a node: the repeaters first heard last, then open the tool with the chosen one
 static void tt_pick(uint8_t tool) {
@@ -267,13 +264,13 @@ void build_tools() {
   lv_obj_t* p = pages[P_TOOLS] = make_page(false);
   kit_bar(p, SW, "Tools", false);
   tl_body = scroll_list(p, SW, CH() - 30); lv_obj_set_pos(tl_body, 0, 30); lv_obj_set_style_pad_row(tl_body, 3, 0); lv_obj_set_style_pad_bottom(tl_body, 6, 0);
-  tt_group("On the air", G_AIR, 7); tt_group("Radio", G_RADIO, 5); tt_group("Places", G_PLACE, 3); tt_group("Device", G_DEV, 6);
+  tt_group("On the air", G_AIR, TN_(G_AIR)); tt_group("Radio", G_RADIO, TN_(G_RADIO)); tt_group("Places", G_PLACE, TN_(G_PLACE)); tt_group("Device", G_DEV, TN_(G_DEV));
   static const struct { uint8_t id; const char* t; } FIX[] = { { TT_ADVERT, "Zero hop, flood" }, { TT_PING, "Is it there?" }, { TT_TRACE, "Signal per hop" }, { TT_LINK, "Success, SNR" }, { TT_HEAR, "Who hears you" }, { TT_SCAN, "Quiet channels" }, { TT_STATS, "Noise, battery" }, { TT_BUDGET, "Expected range" }, { TT_CMD, "Of a repeater" }, { TT_HW, "Check parts" } };
   for (auto& f : FIX) lv_label_set_text(tt_st[f.id], f.t);
 }
 void refresh_tools() {
   if (!tl_body) return;
-  char s[40]; bool hot; auto set = [&](int id, const char* t, bool h) { lbl_set(tt_st[id], t); lbl_color(tt_st[id], h ? C_GOOD : C_MUTED); };
+  char s[40]; bool hot; auto set = [&](int id, const char* t, bool h) { if (!tt_st[id]) return; lbl_set(tt_st[id], t); lbl_color(tt_st[id], h ? C_GOOD : C_MUTED); };
   launch_status(L_DISCOVER, s, sizeof(s), &hot); set(TT_DISCOVER, s, hot); launch_status(L_RFMON, s, sizeof(s), &hot); set(TT_LOG, s, hot);
   launch_status(L_RADIO, s, sizeof(s), &hot); set(TT_RADIO, s, hot); launch_status(L_GPS, s, sizeof(s), &hot); set(TT_GPS, s, hot); launch_status(L_SENSORS, s, sizeof(s), &hot); set(TT_SENSORS, s, hot);
   int nf = MSRfTools::noiseNow(); if (nf) snprintf(s, sizeof(s), "%d dBm", nf); else strcpy(s, "Measuring"); set(TT_NOISE, s, false);
@@ -281,99 +278,6 @@ void refresh_tools() {
   bool card = MSSd::mounted(); set(TT_FILES, card ? "On the card" : "Needs a card", false); set(TT_BACKUP, card ? "Save and restore" : "Needs a card", false); set(TT_VOICE, card ? "Record and play" : "Needs a card", false);
   set(TT_SOS, "To a channel", false);
 }
-#else
-// ------------------------------------------------------------------ Tools tab: every tool as a tile (or a row), radio stats below
-static bool tl_list = false;
-static lv_obj_t* tl_mode_lbl = nullptr;
-static void tools_fill();
-static void tools_mode_cb(lv_event_t*) {
-  tl_list = !tl_list;
-  Preferences p; if (p.begin("msui", false)) { p.putBool("tlist", tl_list); p.end(); }
-  tools_fill();
-  refresh_tools();
-}
-void build_tools() {
-  { Preferences p; if (p.begin("msui", true)) { tl_list = p.getBool("tlist", false); p.end(); } }
-  lv_obj_t* p = pages[P_TOOLS] = make_page(false);
-  const int top = KEYSZ(40, 30);
-  lv_obj_t* h = box(p, SW, top, C_BG);
-  lv_obj_t* t = label(h, &ms_font_15b, C_TEXT, "Tools");
-  lv_obj_align(t, LV_ALIGN_LEFT_MID, 10, 0);
-  lv_obj_t* mb = button(h, KEYSZ(76, 60), KEYSZ(34, 24), C_SURF_HI, C_TEXT, "", tools_mode_cb, nullptr);
-  lv_obj_align(mb, LV_ALIGN_RIGHT_MID, -4, 0);
-  lv_obj_set_ext_click_area(mb, 3);
-  tl_mode_lbl = lv_obj_get_child(mb, 0);
-  lv_obj_set_style_text_font(tl_mode_lbl, &ms_font_13, 0);
-  tl_body = scroll_list(p, SW, CH() - top);
-  lv_obj_set_pos(tl_body, 0, top);
-  lv_obj_set_style_pad_all(tl_body, 6, 0);
-  lv_obj_set_style_pad_top(tl_body, 0, 0);
-  lv_obj_set_style_pad_row(tl_body, 6, 0);
-  tools_fill();
-}
-static void tools_fill() {
-  lv_label_set_text(tl_mode_lbl, tl_list ? LV_SYMBOL_IMAGE " Grid" : LV_SYMBOL_LIST " List");
-  lv_obj_clean(tl_body);
-  for (int i = 0; i < L_COUNT; i++) tl_st[i] = nullptr;
-  tiles_as_rows = tl_list;
-  lv_obj_t* grid = tile_grid(tl_body, SW - 12);
-  if (tl_list) lv_obj_set_style_pad_row(grid, 4, 0);
-  int w = tl_list ? SW - 12 : tile_w(SW - 12);
-  // each tool its own colour, so the grid is not one teal block (v2 look)
-  auto tcol = [](int id) -> uint32_t { return id == L_GPS ? C_AREA_DRIVE : C_ACCENT; };   // orange, GPS green (Andy: orange and green)
-  for (int id : TOOLS) tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, tcol(id));
-  rftools_tiles(grid, w);   // Noise floor (MSUIRfTools.cpp)
-  for (int id : TOOLS2) tile(grid, w, L_ICON[id], L_NAME[id], launch_cb, (void*)(intptr_t)id, &tl_st[id], &ms_icons_22, tcol(id));
-  sos_tile(grid, w);        // last: rarely used
-  tiles_as_rows = false;
-  // radio statistics: a dense fact grid (the Radio stats tile scrolls it into view)
-  tl_stats = box(tl_body, SW - 12, LV_SIZE_CONTENT, NONE);
-  flex(tl_stats, LV_FLEX_FLOW_COLUMN, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  fact_caption(tl_stats, "RADIO STATS");
-  lv_obj_t* g = fact_grid(tl_stats, SW - 12);
-  ts_v[TS_NOISE] = fact(g, F_HALF, "Noise floor");   ts_v[TS_ERR] = fact(g, F_HALF, "Receive errors");
-  ts_v[TS_TX] = fact(g, F_HALF, "TX airtime");       ts_v[TS_RX] = fact(g, F_HALF, "RX airtime");
-  ts_v[TS_LAST] = fact(g, F_FULL, "Last packet");
-  ts_v[TS_RECV] = fact(g, F_FULL, "Packets received"); ts_v[TS_SENT] = fact(g, F_FULL, "Packets sent");
-  ts_v[TS_BUDGET] = fact(g, F_FULL, "Transmit limit");
-}
-
-void refresh_tools() {
-  char st[40]; bool hot;
-  for (int id : TOOLS) { launch_status(id, st, sizeof(st), &hot); tile_set_status(tl_st[id], st, hot); }
-  for (int id : TOOLS2) { launch_status(id, st, sizeof(st), &hot); tile_set_status(tl_st[id], st, hot); }
-  rftools_tiles_refresh();
-  const MSCmd::Reply* rr = MSCmd::lastRadio();
-  const MSCmd::Reply* pp = MSCmd::lastPackets();
-  bool have_radio = rr != nullptr, have_pk = pp != nullptr;
-  const MSCmd::Reply& radio_rep = rr ? *rr : MSCmd::last();
-  const MSCmd::Reply& pk_rep = pp ? *pp : MSCmd::last();
-  static uint32_t asked = 0;
-  if (millis() - asked > 15000) { asked = millis(); MSCmd::stats(1); MSCmd::stats(2); }
-  char b[80];
-  if (have_radio) {
-    uint32_t up = millis() / 1000; if (!up) up = 1;
-    snprintf(b, sizeof(b), "%d dBm", radio_rep.noise_floor); lbl_set(ts_v[TS_NOISE], b);
-    { int8_t lr, ls; uint32_t la;
-      if (MSUplink::lastHeard(lr, ls, la)) snprintf(b, sizeof(b), "%d dBm · SNR %+.1f", lr, ls / 4.0f);
-      else if (MSUplink::tapOn()) snprintf(b, sizeof(b), "None yet");
-      else snprintf(b, sizeof(b), "%d dBm · SNR %+.1f", radio_rep.last_rssi, radio_rep.last_snr4 / 4.0f); } lbl_set(ts_v[TS_LAST], b);
-    snprintf(b, sizeof(b), "%lus · %.2f %%", (unsigned long)radio_rep.air_tx_s, radio_rep.air_tx_s * 100.0f / up); lbl_set(ts_v[TS_TX], b);
-    snprintf(b, sizeof(b), "%lus · %.1f %%", (unsigned long)radio_rep.air_rx_s, radio_rep.air_rx_s * 100.0f / up); lbl_set(ts_v[TS_RX], b);
-  } else for (int i = TS_NOISE; i <= TS_RX; i++) lbl_set(ts_v[i], "Asking...");
-  float af = T->prefs()->airtime_factor;
-  if (af > 0) snprintf(b, sizeof(b), "At most %.0f %% of the time", 100.0f / (1.0f + af));
-  else snprintf(b, sizeof(b), "None (airtime factor 0)");
-  lbl_set(ts_v[TS_BUDGET], b);
-  if (have_pk) {
-    snprintf(b, sizeof(b), "%lu · %lu flood · %lu direct", (unsigned long)pk_rep.pk_recv, (unsigned long)pk_rep.pk_recv_flood, (unsigned long)pk_rep.pk_recv_direct); lbl_set(ts_v[TS_RECV], b);
-    snprintf(b, sizeof(b), "%lu", (unsigned long)pk_rep.pk_recv_err); lbl_set(ts_v[TS_ERR], b);
-    lbl_color(ts_v[TS_ERR], pk_rep.pk_recv_err ? C_BEACON : C_TEXT);
-    snprintf(b, sizeof(b), "%lu · %lu flood · %lu direct", (unsigned long)pk_rep.pk_sent, (unsigned long)pk_rep.pk_sent_flood, (unsigned long)pk_rep.pk_sent_direct); lbl_set(ts_v[TS_SENT], b);
-  } else { lbl_set(ts_v[TS_RECV], "Asking..."); lbl_set(ts_v[TS_ERR], "Asking..."); lbl_set(ts_v[TS_SENT], "Asking..."); }
-}
-
-#endif
 
 // ------------------------------------------------------------------ Packets (RF monitor)
 // Header with the pause button; a row of filter chips with how many of each type were heard (All, Advert,
@@ -410,11 +314,7 @@ static MSUplink::RfPkt* rf_buf = nullptr;   // PSRAM (48 x 52 bytes is too much 
 // check out with that key, so nothing is guessed); direct messages stay encrypted (only their two ends can read them).
 static MSUplink::RfPkt pa_pkt;
 static lv_obj_t* pa_sheet = nullptr;
-#ifdef MS_TDECK_UI
 static void pa_close() { kit_sheet_close(); }
-#else
-static void pa_close() { if (pa_sheet) { lv_obj_delete(pa_sheet); pa_sheet = nullptr; } }
-#endif
 // sender or receiver of a direct message by its 1-byte hash: any contact, a person as well as a repeater
 static void pa_end(const uint8_t* h, int sz, char* out, size_t n) {
   char hex[8]; int k = 0; for (int i = 0; i < sz && i < 3; i++) k += snprintf(hex + k, sizeof(hex) - k, "%02X", h[i]);
@@ -442,24 +342,7 @@ static void pa_show() {
   mesh::Packet pk;
   bool ok = len >= 2 && pk.readFrom(p.raw, (uint8_t)len);
   int type = (p.raw[0] >> 2) & 15, route = p.raw[0] & 3;
-#ifdef MS_TDECK_UI
   lv_obj_t* c = kit_sheet_open(PA_TYPE[type], nullptr, 190); lv_obj_set_style_pad_row(c, 6, 0);
-#else
-  pa_sheet = box(lv_layer_top(), DW, SH, NONE);
-  lv_obj_set_style_bg_color(pa_sheet, lv_color_black(), 0); lv_obj_set_style_bg_opa(pa_sheet, LV_OPA_60, 0);
-  lv_obj_add_flag(pa_sheet, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* pnl = box(pa_sheet, SW - 12, SH - 12, C_SURF_HI, 12);
-  lv_obj_center(pnl); lv_obj_set_style_pad_all(pnl, 8, 0);
-  flex(pnl, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  lv_obj_t* hd = box(pnl, LV_PCT(100), 30, NONE);
-  lv_obj_t* tl = label(hd, &ms_font_13, C_ACCENT, PA_TYPE[type]); lv_obj_align(tl, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* cb = button(hd, KEYSZ(40, 32), KEYSZ(30, 24), C_SURF_HST, C_TEXT, LV_SYMBOL_CLOSE, [](lv_event_t*) { pa_close(); }, nullptr);
-  lv_obj_align(cb, LV_ALIGN_RIGHT_MID, 0, 0);
-  lv_obj_t* c = box(pnl, LV_PCT(100), SH - 12 - 16 - 36, NONE);
-  lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_scroll_dir(c, LV_DIR_VER);
-  flex(c, LV_FLEX_FLOW_COLUMN, 6, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-#endif
   MS_BIG(char, v, [1400]);
   time_t tt = p.ts; struct tm lt; localtime_r(&tt, &lt); strftime(v, sizeof(v), (clock_24 ? "%a %b %d, %H:%M:%S" : lt.tm_hour % 12 && lt.tm_hour % 12 < 10 ? "%a %b %d,%l:%M:%S %p" : "%a %b %d, %I:%M:%S %p"), &lt);
   pa_row(c, "Heard", p.ts > 1700000000UL ? v : "Time not set");
@@ -548,17 +431,9 @@ void build_rfmon() {
   if (!listening) listening = MSUplink::addRawListener(rf_raw);
   lv_obj_t* p = pages[P_RFMON] = make_page(true);
   lv_obj_t* h = header(p,
-#ifdef MS_TDECK_UI
     "Packet log",
-#else
-    "Rx log",
-#endif
     rf_back, nullptr, nullptr, &rf_sub);   // the app's name for it (2.1.0)
-#ifdef MS_TDECK_UI
   lv_obj_set_width(rf_sub, lv_obj_get_style_width(rf_sub, 0) - 36); lv_obj_align(rf_sub, LV_ALIGN_RIGHT_MID, -44, 1);
-#else
-  lv_obj_set_width(rf_sub, SW - 100); lv_label_set_long_mode(rf_sub, LV_LABEL_LONG_DOT);
-#endif
   lv_obj_t* b = button(h, KEYSZ(40, 32), KEYSZ(28, 24), C_SURF_HI, C_TEXT, rf_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE, rf_pause, nullptr);
   lv_obj_align(b, LV_ALIGN_RIGHT_MID, -4, 0);
   int l11 = lv_font_get_line_height(&ms_font_11), l13 = lv_font_get_line_height(&ms_font_13);

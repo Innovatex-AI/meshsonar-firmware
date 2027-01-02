@@ -14,7 +14,6 @@
 
 extern MSDisplay display;
 
-#ifdef MS_TDECK_UI
 // The SD library throws a read of several blocks away when the card answers the "stop" command in a way it does not expect, although every
 // block came with a good checksum (seen with a 32 GB card: each read of a file failed). One block at a time needs no "stop".
 #include <ff.h>
@@ -33,7 +32,6 @@ static void own_reads(uint8_t d) {
   static const ff_diskio_impl_t IO = { ff_sd_initialize, ff_sd_status, read_blocks, ff_sd_write, ff_sd_ioctl };
   ff_diskio_register(d, &IO);
 }
-#endif
 
 namespace MSSd {
 #ifdef MS_ONE_SPI_BUS
@@ -48,14 +46,10 @@ static char state[48] = "No card";
 // 16 MHz: 2 MB written and compared on a real T-Deck Plus at 4, 10, 16 and 20 MHz without a fault
 static uint32_t RATES[] = { 16000000, 4000000, 1000000, 400000 };
 static bool mount(uint32_t hz, bool make) {
-#ifdef MS_TDECK_UI
   uint8_t drv = 0xFF; ff_diskio_get_drive(&drv);   // the number the library takes next
-#endif
   ok = SD.begin(PIN_SD_CS, sd_spi, hz, "/sd", 5, make) && SD.cardType() != CARD_NONE;
   if (!ok) { SD.end(); digitalWrite(PIN_SD_CS, HIGH); } else hz_now = hz;
-#ifdef MS_TDECK_UI
   if (ok && drv != 0xFF) own_reads(drv);
-#endif
   return ok;
 }
 static void say() {

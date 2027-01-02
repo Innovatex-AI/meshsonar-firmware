@@ -1,5 +1,4 @@
 // MeshSonar Firmware (GPL-3.0). See MSCardLog.h.
-#ifdef MS_TDECK_UI
 #include "MSCardLog.h"
 #include "UITask.h"
 #include "MSSd.h"
@@ -117,4 +116,3 @@ void console() {
                 (unsigned long)bp.lost, (unsigned long)bm.lost, (unsigned)bp.n, (unsigned)bm.n, (unsigned long)faults);
 }
 }
-#endif

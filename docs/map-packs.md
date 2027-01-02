@@ -132,3 +132,9 @@ partition holds no pack (existing reader behaviour).
 - Both web flasher installs with an area picked (blob manifest), with "No offline map", and with "Keep".
 - A browser upload to `/maps` while a download runs is refused, and the other way round.
 - Packs for regions far from Columbus look right (spot check a big one, e.g. Greater Montana `fca`, and a coastal one).
+
+## Memory card pack (T-Deck)
+`python3 tools/cardpack.py meshsonar-card-pack-<date>.zip` makes one zip with every map in `meshsonar/maps/`, `index.txt` (the exact area of
+each map, read at the start without Wi-Fi) and a `READ ME FIRST.txt`. It goes in a GitHub release of its own, not marked as latest. Only the
+T-Deck reads this folder. The V4-R8 and ThinkNode M9 read one map from the card, `/maps/map.msmp`, and only when the radio holds no map.
+Cards must be FAT32; the radio cannot read exFAT.

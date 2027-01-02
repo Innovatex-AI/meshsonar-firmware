@@ -47,7 +47,6 @@ seeed-xiao-s3 | Seeed Studio | XIAO ESP32-S3, own wiring | Xiao_S3_repeater | Xi
 seeed-xiao-nrf52-wio | Seeed Studio | XIAO nRF52840 with Wio-SX1262 | Xiao_nrf52_repeater | | kit
 seeed-xiao-c3 | Seeed Studio | XIAO ESP32-C3 | Xiao_C3_repeater | |
 seeed-xiao-rp2040 | Seeed Studio | XIAO RP2040 | Xiao_rp2040_repeater | |
-seeed-wio-wm1110 | Seeed Studio | Wio-WM1110 | wio_wm1110_repeater | |
 seeed-wio-e5 | Seeed Studio | Wio-E5 Dev Board | wio-e5_repeater | | stm32
 seeed-wio-e5-mini | Seeed Studio | Wio-E5 mini | wio-e5-mini_repeater | | stm32
 lilygo-t-beam-sx1262 | LilyGo | T-Beam, SX1262 | Tbeam_SX1262_repeater | Tbeam_SX1262_repeater_observer_mqtt | tbeam

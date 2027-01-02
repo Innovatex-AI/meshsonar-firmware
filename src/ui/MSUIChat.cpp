@@ -285,13 +285,13 @@ void build_chats() {
   flex(in, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_center(in);
   label(in, &ms_icons_14, C_ON_ACCENT, MSI_CHATS);
-  label(in, &ms_font_13, C_ON_ACCENT, "New message");
+  label(in, &ms_font_13, C_ON_ACCENT, lv_text_get_width("New message", 11, &ms_font_13, 0) + 30 > half ? "Message" : "New message");   // upright screen: half is 109 px
   lv_obj_t* ab = box(p, half, KEYSZ(32, 24), C_SURF_HI, 16);
   lv_obj_set_style_bg_opa(ab, LV_OPA_COVER, 0);
   lv_obj_set_pos(ab, 14 + half, CH() - bar + KEYSZ(4, 3));
   pressable(ab);
   lv_obj_add_event_cb(ab, new_cb, LV_EVENT_CLICKED, nullptr);   // the sheet starts with "Join a #channel" and "Add a private channel"
-  lv_obj_t* al = label(ab, &ms_font_13, C_TEXT, "# Add channel");
+  lv_obj_t* al = label(ab, &ms_font_13, C_TEXT, lv_text_get_width("# Add channel", 13, &ms_font_13, 0) + 12 > half ? "# Channel" : "# Add channel");
   lv_obj_center(al);
 }
 

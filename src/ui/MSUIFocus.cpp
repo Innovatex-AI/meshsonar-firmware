@@ -323,6 +323,7 @@ static bool slide(int dx) {
 
 void focus_touch() { f_on = false; if (f_ring) lv_obj_add_flag(f_ring, LV_OBJ_FLAG_HIDDEN); }
 bool focus_on() { return f_on; }
+void focus_show() { f_on = true; }
 lv_obj_t* focus_object() { return f_on ? f_obj : nullptr; }
 void focus_set(lv_obj_t* o) { Roots R; roots(R); settle(R); set(o); keep_place(); }
 void focus_first(lv_obj_t* in) {

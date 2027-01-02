@@ -7,6 +7,7 @@
 // made again with them (theme, text size, rotation): setup_build() at the end of build_ui().
 #include "MSUIPriv.h"
 #include "MSCmd.h"
+#include "MSUIFocus.h"
 #include "MSPresets.h"
 #include "MSUnits.h"
 #include "MSThemePal.h"
@@ -70,7 +71,9 @@ static lv_obj_t* srow(const char* title, const char* sub, const char* right, boo
   int h = KEYSZ(40, 32); if (sub) h = lv_font_get_line_height(&ms_font_13) + lv_font_get_line_height(&ms_font_11) + 11;
   if (h < KEYSZ(40, 32)) h = KEYSZ(40, 32);
   lv_obj_t* r = card(list, DW - 16, h); pressable(r);
+#ifndef MS_KEY_NAV   // with keys an orange frame is where the keys stand: there the choice is the orange name and its check mark
   if (picked) { lv_obj_set_style_border_color(r, C(C_ACCENT), 0); lv_obj_set_style_border_width(r, 2, 0); }
+#endif
   lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   if (id == last) foc = r;
   int rw = 0;
@@ -160,6 +163,9 @@ static void draw() {
   lv_obj_t* m = button(ov, bw, FHT - 8, C_ACCENT, C_ON_ACCENT, main, next_cb, nullptr); lv_obj_align(m, LV_ALIGN_BOTTOM_RIGHT, -8, -4);
   if (other) { lv_obj_t* o = button(ov, bw, FHT - 8, C_SURF_HI, C_TEXT, other, other_cb, nullptr); lv_obj_align(o, LV_ALIGN_BOTTOM_LEFT, 8, -4); }
   if (!foc) foc = m;
+#ifdef MS_KEY_NAV
+  if (step == S_HELLO) focus_show();   // the first OK presses Start
+#endif
   lv_obj_update_layout(ov);
   if (keep_y >= 0) lv_obj_scroll_to_y(list, keep_y, LV_ANIM_OFF); else if (mark) lv_obj_scroll_to_view(mark, LV_ANIM_OFF);
 }

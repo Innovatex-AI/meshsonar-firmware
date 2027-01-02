@@ -8,6 +8,9 @@
   OK held locks it, and the keyboard light can be set.
 - Map packs: 90 packs did not fit the T-Deck without a card. They are stored smaller now (same pixels, `tools/mapsqueeze.py`), so all 211 fit
   every radio. A radio that has the older file keeps it; it is the same map.
+- V4 (2 MB PSRAM): map tiles and the rows of pages that are not shown are given back when a page is left. Before, a tour of the new pages left
+  90 KB and map downloads failed.
+- Fixed: the radio could restart when Map packs loaded its list again while the Download tab was open (2.5.0 too).
 - Fixed: the "Set up" row in Settings wrote past the end of its list (2.5.0, all radios).
 - Program space: no kerning between accented letters, LVGL's null checks out.
 

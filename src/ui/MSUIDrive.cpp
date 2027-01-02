@@ -1230,7 +1230,7 @@ void drive_ui_build(lv_obj_t* page) {
   ck_prev = small_label(ck_idle, &ms_font_11, C_MUTED, "", iw); lv_obj_set_pos(ck_prev, 6, y0 + l15 + l11);
   lv_obj_add_flag(ck_gps, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(ck_gps, 8); lv_obj_add_event_cb(ck_gps, [](lv_event_t*) { showPage(P_GPS); }, LV_EVENT_CLICKED, nullptr);
   ck_go = kit_btn(ck_idle, gw, MSI_PLAY, SW < 280 ? "Start" : "Start drive", K_MAIN, [](lv_event_t*) { drive_start_stop(); });
-  lv_obj_set_height(ck_go, CK_BTN - 6); lv_obj_align(ck_go, LV_ALIGN_RIGHT_MID, -4, 0);
+  lv_obj_set_height(ck_go, CK_BTN - 6); lv_obj_align(ck_go, LV_ALIGN_BOTTOM_RIGHT, -4, -3);   // in line with More
   // Stats, Repeaters and History: pages over the cockpit
   ck_page = box(page, SW, H, C_BG); lv_obj_add_flag(ck_page, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* bar = kit_bar(ck_page, SW, "", false, &ck_title);

@@ -105,7 +105,9 @@ static void draw() {
   const int HH = KEYSZ(38, 32), FHT = KEYSZ(46, 38);
   bool first = step == S_HELLO;
   if (!first) { lv_obj_t* b = button(ov, KEYSZ(44, 32), HH - 8, C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { setup_back(); }, nullptr); lv_obj_set_pos(b, 4, 4); }
-  lv_obj_t* t = label(ov, &ms_font_15b, C_TEXT, TITLE[step]); lv_obj_set_pos(t, first ? 12 : KEYSZ(56, 44), (HH - lv_font_get_line_height(&ms_font_15b)) / 2);
+  int tx = first ? 12 : KEYSZ(56, 44), room = DW - tx - (step > S_HELLO && step < S_READY ? 14 + lv_text_get_width("4 of 4", 6, &ms_font_11, 0) : 6);
+  const lv_font_t* tf = lv_text_get_width(TITLE[step], strlen(TITLE[step]), &ms_font_15b, 0) > room ? &ms_font_13 : &ms_font_15b;   // upright with Large text
+  lv_obj_t* t = label(ov, tf, C_TEXT, TITLE[step]); lv_obj_set_pos(t, tx, (HH - lv_font_get_line_height(tf)) / 2);
   if (step > S_HELLO && step < S_READY) { lv_obj_t* n = label(ov, &ms_font_11, C_MUTED, ""); lv_label_set_text_fmt(n, "%d of 4", step); lv_obj_align(n, LV_ALIGN_TOP_RIGHT, -10, (HH - lv_font_get_line_height(&ms_font_11)) / 2); }
   list = scroll_list(ov, DW, SH - HH - FHT); lv_obj_set_pos(list, 0, HH);
   lv_obj_set_style_pad_hor(list, 8, 0); lv_obj_set_style_pad_ver(list, 2, 0); lv_obj_set_style_pad_row(list, 5, 0);
@@ -124,7 +126,7 @@ static void draw() {
       text("This sets the radio. Everyone you talk to must use the same.", &ms_font_11, C_MUTED);
       for (int i = 0; i < MSPresets::N; i++) {
         const MSPresets::Preset& r = MSPresets::LIST[i];
-        snprintf(b, sizeof(b), "%.3f MHz \xC2\xB7 SF%d \xC2\xB7 %g kHz \xC2\xB7 CR%d", r.freq, r.sf, r.bw, r.cr);
+        snprintf(b, sizeof(b), DW < 300 ? "%.3f \xC2\xB7 SF%d \xC2\xB7 %g \xC2\xB7 CR%d" : "%.3f MHz \xC2\xB7 SF%d \xC2\xB7 %g kHz \xC2\xB7 CR%d", r.freq, r.sf, r.bw, r.cr);
         lv_obj_t* o = srow(r.name, b, i == sel ? LV_SYMBOL_OK : nullptr, i == sel, [](lv_event_t* e) { country_pick(id_of(e)); keep(); }, i);
         if (i == sel) mark = o;
       }
@@ -137,7 +139,7 @@ static void draw() {
       text("Repeaters older than 1.14 pass on only 1 byte.", &ms_font_11, C_MUTED);
       static const char* const S[3] = { "Every repeater. Up to 64 hops", "Fewer mix-ups. Up to 32 hops", "Fewest mix-ups. Up to 21 hops" };
       int usual = MSPresets::LIST[sel].path ? MSPresets::LIST[sel].path : 1;
-      for (int i = 1; i <= 3; i++) { snprintf(b, sizeof(b), "%d byte%s%s", i, i > 1 ? "s" : "", i == usual ? " \xC2\xB7 usual here" : ""); lv_obj_t* o = srow(b, S[i - 1], i == path ? LV_SYMBOL_OK : nullptr, i == path, [](lv_event_t* e) { path = id_of(e); keep(); }, i); if (i == path) mark = o; }
+      for (int i = 1; i <= 3; i++) { snprintf(b, sizeof(b), "%d byte%s%s", i, i > 1 ? "s" : "", i == usual ? " \xC2\xB7 usual here" : ""); lv_obj_t* o = srow(b, DW < 300 ? strstr(S[i - 1], "Up to") : S[i - 1], i == path ? LV_SYMBOL_OK : nullptr, i == path, [](lv_event_t* e) { path = id_of(e); keep(); }, i); if (i == path) mark = o; }
       break; }
     case S_BASICS:
       srow("Time zone", nullptr, tz_name(), false, basics_cb, 0);

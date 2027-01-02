@@ -21,8 +21,8 @@ PAIR = "<b>Pair your phone</b> over Bluetooth if you want to use one. The PIN is
 FIRST = ["<b>Answer four questions.</b> A new radio asks for your country (MeshCore's preset), your name, path bytes, and basics like the time zone. After an update it asks nothing. <b>Settings &gt; My radio &gt; Set up</b> opens them again.", PAIR]
 ANTENNA = "<b>Screw the antenna on</b> before the radio has power."
 
-HELTEC_PICTURES = [["chats.png", "Your chats"], ["direct.png", "Every message shows if it arrived"], ["contact.png", "Nickname, color and note for anyone"], ["contacts.png", "Everyone heard, with hops"],
-                   ["drive.png", "A drive maps who hears you"], ["paths.png", "Every path a message took"], ["tools.png", "Find, ping and trace"], ["noise.png", "Noise floor, live and 24 hours"]]
+HELTEC_PICTURES = [["direct.png", "Every message shows if it arrived"], ["map.png", "Streets, repeaters and coverage, offline"], ["drive.png", "A drive maps who hears you, light or dark"], ["paths.png", "Every path a message took"],
+                   ["chats.png", "People and channels"], ["contact.png", "Nickname, color and note for anyone"], ["contacts.png", "Everyone heard, with hops"], ["tools.png", "Find, ping and trace"]]
 MESSAGES = ["Messages", "Direct messages, channels and rooms. Each shows if it was delivered, and everything stays when the power goes off."]
 REPEATERS = ["Repeaters", "Log in for status, neighbors and every MeshCore command. Trace a path, or discover who is near."]
 CONTACTS = ["Contacts", "Everyone heard, with nicknames, colors, favorites and notes. Add people straight from a channel."]
@@ -92,7 +92,7 @@ PAGES = {
         "connect": "Slide the power switch on and plug in a USB-C data cable. Press Connect and choose <code>USB Serial</code> or <code>CH340</code>. The memory card can stay in.",
         "first": [ANTENNA] + FIRST,
         "keys": ["The arrows move the orange outline, <b>OK</b> opens, <b>Back</b> goes back.", "<b>@</b> shows more, like the menu of a message.", "The chat, home, map and position keys open what they show. Press chat again for the next unread, map again for Drive and Analyze.", "<b>Ctrl</b> lists the shortcuts, the next letter runs one.", "Hold <b>OK</b> to lock it for your pocket. Any key twice opens it.", "In a chat just start typing. <b>OK</b> sends."],
-        "pictures": [["chats.png", "Channels and direct messages"], ["write.png", "Words come up as you type"], ["map.png", "Offline map and drives"],
+        "pictures": [["direct.png", "Every message shows if it arrived"], ["map.png", "Streets, repeaters and coverage, offline"], ["drive.png", "A drive maps who hears you"],
                      ["paths.png", "Every path a message took"], ["contacts.png", "Everyone heard, with hops"], ["contact.png", "Nickname, color and note for anyone"]],
         "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet, and GPS. Drive has its own tab and maps which repeaters hear you."], CONTACTS, REPEATERS, ANALYZE,
                      ["Keys", "Each key with a picture opens what it shows. <b>Ctrl</b> and a letter jumps anywhere. Words suggested as you type."], ["Memory card", "Keeps every map, your drives, messages, packets and backups."], lock("Hold OK."), SHARE, UPDATE],

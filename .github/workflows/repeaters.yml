@@ -2,10 +2,9 @@
 # Wi-Fi board of the observer build (flavor "observer"). Files are packed for meshsonar.com/firmware/repeater/.
 name: repeaters
 
+# Only by hand: a run replaces the files of the release named by VERSION, and the pages hold their sums. Raise VERSION for new builds.
 on:
   workflow_dispatch:
-  push:
-    paths: [".github/workflows/repeaters.yml", "repeater-push/*.py", "repeater-push/*.cpp", "repeater-push/*.h"]
 
 permissions:
   contents: read

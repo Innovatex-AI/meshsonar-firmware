@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.0: a new T-Deck (not released)
+## 2.5.0: a new T-Deck
 LilyGo T-Deck and T-Deck Plus only; needs one USB install (bigger app slots, nothing is erased).
 - Pocket lock: dark screen, touch and ball do nothing, opens with keys. Alt + letter shortcuts, all changeable.
 - Chats: add or message anyone you see in a channel, block, pin, delete with Undo. Contacts: nickname, note, color, path, permissions, and a

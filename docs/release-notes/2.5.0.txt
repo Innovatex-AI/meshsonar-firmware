@@ -1,0 +1,1 @@
+Opening the MeshSonar sharing page no longer restarts the radio (V4-R8 and ThinkNode M9).

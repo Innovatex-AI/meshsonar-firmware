@@ -83,6 +83,7 @@ BOARDS = [
                   "Settings > Device > Hardware check shows what the radio found: touch, keyboard, trackball, GPS, card and radio.",
                   "On Wi-Fi the radio updates itself from Settings > Device > Updates."],
         "pictures": [["home.png", "Home: clock, messages, drive"],
+                     ["setup.png", "First start: country, name, path bytes, basics"],
                      ["chats.png", "Chats"],
                      ["person.png", "Message or add anyone in a channel"],
                      ["contacts.png", "Contacts and who was heard"],

@@ -49,6 +49,7 @@ partitions, boot_app0 and app). The map has to be loaded again. 121 of the 211 m
 - Screen, memory card and LoRa share one SPI bus (`MS_ONE_SPI_BUS`): one host, one lock, drawing in small pieces.
 - Touch, keyboard and sensors share one I2C bus. The GT911 answers at 0x5D or 0x14; both are tried. A touch ends after 250 ms without a
   frame, so a silent chip never leaves a finger on the screen.
+- First start (country, name, path bytes, basics): `docs/first-start.md`.
 - GPS: looked for at the first starts and remembered (a plain T-Deck has none). GPS page > **Look for a GPS** tries again.
 - DIO2 switches the antenna (true), TCXO 1.8 V.
 - No radio found: the screen says so and the USB stays free, so the install page can put the old firmware back.

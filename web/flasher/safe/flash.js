@@ -1,12 +1,11 @@
 // Install page for a radio that may hold somebody's contacts and private key: check the radio, copy all of it to the
 // owner's computer, install, and put the copy back. Nothing read from the radio leaves this page except into the file
-// the owner saves. Filled in by tools/release.py through window.MS (board.html).
+// the owner saves. Filled in by tools/release.py through window.MS (radio.html); the version comes from release.js, the map from areas.js.
 import { ESPLoader, Transport } from '../esptool/esptool.js';
 
 const FLASH = 0x1000000, PIECE = 0x100000, ASK = 0x4000, PACKET = 256, TABLE = 0x8000;
 const NVS = { off: 0x9000, size: 0x5000 }, STORE = { off: 0xc90000, size: 0x360000 };
-const MS = window.MS, $ = (id) => document.getElementById(id);
-const dir = new URL(MS.base + MS.board.slug + '/', location.href);
+const MS = window.MS, { Areas, Release } = window, $ = (id) => document.getElementById(id);
 
 // ---- what a flash image says about itself (pure functions, exported for the test)
 
@@ -218,7 +217,7 @@ async function readPiece(at, tick) {
 
 // ---- the page
 
-let radio = null, copy = null, saved = false, state = null, busy = false, feed = null;
+let radio = null, copy = null, saved = false, state = null, busy = false;
 let half = '';   // address of the radio whose installation stopped before the end
 
 function say(id, text, kind) { const e = $(id); e.textContent = text; e.className = 'say' + (kind ? ' ' + kind : ''); e.hidden = !text; }
@@ -231,13 +230,12 @@ function clock() { const t0 = performance.now(); return (part) => { const s = (p
 function draw() {
   const ok = 'serial' in navigator, fresh = state && !state.keep && !state.blank;
   $('unsup').hidden = ok;
-  $('own').disabled = busy;
-  $('go-connect').disabled = !ok || busy || !$('own').checked;
+  $('go-connect').disabled = !ok || busy;
   $('go-copy').disabled = busy || !radio || radio.layout === 'launcher' || radio.layout === 'none' || saved;
   $('yes-row').hidden = !(saved && fresh);
-  $('go-install').disabled = busy || !saved || !feed || (fresh && !$('yes').checked);
+  $('go-install').disabled = busy || !saved || !Release.feed() || (fresh && !$('yes').checked);
   $('go-back').disabled = !ok || busy || !$('file').files.length || !$('back-yes').checked;
-  $('file').disabled = $('back-yes').disabled = $('yes').disabled = $('area').disabled = busy;
+  $('file').disabled = $('back-yes').disabled = $('yes').disabled = $('area').disabled = $('chan').disabled = busy;
   document.querySelectorAll('.step').forEach((s) => s.classList.toggle('done', !!s.dataset.done));
 }
 function done(id, on) { if (on) $(id).dataset.done = '1'; else delete $(id).dataset.done; }
@@ -260,7 +258,7 @@ $('go-connect').onclick = () => run('say-connect', async () => {
   if (half) {   // finish it with the copy made before: the radio holds half an installation now
     say('say-connect', 'Connecting…');
     const r = await connect();
-    if (r.mac === half) { radio = r; say('say-connect', 'The same radio. Your copy is safe: go on with step 4.', 'good'); say('say-install', ''); return; }
+    if (r.mac === half) { radio = r; say('say-connect', 'The same radio. Your copy is safe: go on with step 3.', 'good'); say('say-install', ''); return; }
     await hangUp();
     throw new Stop('This is another radio. Connect the one whose installation stopped, or reload this page to start over.');
   }
@@ -363,11 +361,12 @@ async function watchdog() {
 async function restart() { try { await (MS.board.usb === 0x303a ? watchdog() : loader.after('hard_reset')); } catch (e) { /* the owner presses reset */ } await hangUp(); radio = null; }
 
 $('go-install').onclick = () => run('say-install', async () => {
+  const feed = Release.feed(), dir = Release.dir;
   say('say-install', 'Downloading MeshSonar ' + feed.version + '…');
-  const m = await (await fetch(new URL('stable-update.json', dir), { cache: 'no-store' })).json(), parts = [];
+  const m = await (await fetch(new URL(Release.channel() + '-update.json', dir), { cache: 'no-store' })).json(), parts = [];
   for (const p of m.builds[0].parts) parts.push({ address: p.offset, data: await get(new URL(p.path, dir), p.path.endsWith(feed.url.split('/').pop()) ? feed.sha256 : '') });
-  const r = regions.find((x) => x.slug === $('area').value);
-  if (r) parts.push({ address: maps.offset, data: await get(new URL(MS.base + 'maps/' + r.file, location.href), r.sha256) });
+  const r = Areas.region(), space = Areas.space();
+  if (r && space) parts.push({ address: space.offset, data: await get(new URL(r.file, Areas.base), r.sha256) });
   half = radio.mac;
   say('say-install', 'Installing. Leave the cable in and this page open.');
   if (state.clear) {
@@ -404,23 +403,8 @@ $('go-back').onclick = () => run('say-back', async () => {
   say('say-back', 'The radio is back to the day of the copy. ' + MS.board.start, 'good');
 });
 
-// ---- version and map areas
-let regions = [], maps = null;
-fetch(new URL('stable.json', dir), { cache: 'no-store' }).then((r) => { if (!r.ok) throw 0; return r.json(); }).then((f) => {
-  feed = f;
-  $('ver').textContent = 'MeshSonar ' + f.version + ', ' + new Date(f.released).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-  f.notes.split('\n').filter((t) => t.trim()).forEach((t) => { const li = document.createElement('li'); li.textContent = t; $('notes').append(li); });
-  draw();
-}).catch(() => { $('ver').textContent = 'The version could not be loaded. Reload this page.'; });
-Promise.all([fetch(new URL(MS.base + 'maps/index.json', location.href), { cache: 'no-store' }).then((r) => r.json()), fetch(new URL('partitions.json', dir), { cache: 'no-store' }).then((r) => r.json())]).then(([m, p]) => {
-  if (!p.maps) return;
-  maps = p.maps;
-  regions = m.regions.filter((r) => r.size <= maps.size);
-  regions.forEach((r) => $('area').add(new Option(r.name + ' (' + (r.size / 1048576).toFixed(1) + ' MB)', r.slug)));
-  $('area-row').hidden = false;
-}).catch(() => {});
-
-['own', 'yes', 'back-yes', 'any-yes'].forEach((i) => { $(i).onchange = draw; });
+Release.on(draw);
+['yes', 'back-yes', 'any-yes'].forEach((i) => { $(i).onchange = draw; });
 $('file').onchange = () => { $('any-yes').checked = false; $('any-row').hidden = true; say('say-back', ''); draw(); };
 window.addEventListener('beforeunload', (e) => { if (busy) e.preventDefault(); });
 draw();

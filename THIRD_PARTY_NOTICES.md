@@ -159,6 +159,9 @@ Libraries and data sets used by MeshSonar Firmware and its tools, besides the Pl
 | Lit (bundled in ESP Web Tools) | as bundled | BSD-3-Clause | https://github.com/lit/lit | inside `web/flasher/ewt/*.js` |
 | Material Web (bundled in ESP Web Tools) | as bundled | Apache-2.0 | https://github.com/material-components/material-web | inside `web/flasher/ewt/*.js` |
 | pako (bundled in esptool-js) | as bundled | MIT and Zlib | https://github.com/nodeca/pako | inside `web/flasher/ewt/*.js` |
+| MeshCore web flasher, `dfu.js` | commit 27db8c8 | MIT | https://github.com/meshcore-dev/flasher.meshcore.io | `web/flasher/repeater/dfu/dfu.js` (unmodified; licence text beside it) |
+| zip.js | as in the MeshCore web flasher | BSD-3-Clause | https://github.com/gildas-lormeau/zip.js | `web/flasher/repeater/dfu/zip.min.js` (unmodified) |
+| us-atlas (US Census Bureau borders) | 3.0.1 | ISC, data public domain | https://github.com/topojson/us-atlas | the outline of the states in `web/flasher/areas.js` |
 
 The over-the-air update code on the radio (`src/net/MSOta.cpp`) uses only ESP-IDF components that ship with
 Arduino-ESP32 2.0.17 (`app_update`, `esp_http_client`, `esp-tls` with the ESP x509 certificate bundle, mbedTLS SHA-256),

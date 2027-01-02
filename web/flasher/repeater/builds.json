@@ -1,0 +1,4380 @@
+{
+ "Ebyte_EoRa-S3_Repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Ebyte_EoRa-S3_Repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Ebyte_EoRa-S3_Repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Ebyte_EoRa-S3_Repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Ebyte_EoRa-S3_Repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "2e438bc1134c904e104c405ed6a5770094629cb23ef3fc4085c7ba972819d676",
+    "size": 1136400
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Ebyte_EoRa-S3_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Ebyte_EoRa-S3_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Ebyte_EoRa-S3_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Ebyte_EoRa-S3_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Ebyte_EoRa-S3_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "67bdc01cdbfeabd433ad92811bb32d200625245b861b10b784559ceb8421b0dc",
+    "size": 1619968
+   }
+  ],
+  "flavor": "observer",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "GAT562_30S_Mesh_Kit_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "GAT562_30S_Mesh_Kit_repeater-v1.19.0-ms1.zip",
+    "sha256": "a0bef2a981cd145f0d9f8ce6569827c741542c331a6fdd462ff8cb838f7fcf93",
+    "size": 432839
+   },
+   {
+    "kind": "uf2",
+    "name": "GAT562_30S_Mesh_Kit_repeater-v1.19.0-ms1.uf2",
+    "sha256": "fbd5d2cf5263bb195127456576daaea941933b08004efd44efa6fe1b66c76fe0",
+    "size": 864256
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "GAT562_Mesh_EVB_Pro_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "GAT562_Mesh_EVB_Pro_repeater-v1.19.0-ms1.zip",
+    "sha256": "1ed107be9ca32afa8728ee73c29daa60df537e6fc400680e265075cabbdf433c",
+    "size": 395367
+   },
+   {
+    "kind": "uf2",
+    "name": "GAT562_Mesh_EVB_Pro_repeater-v1.19.0-ms1.uf2",
+    "sha256": "391a2b7e5653dd6023ec7af7c2ca4e7ba6bfb7a9003c1be6c31b6d830b4da630",
+    "size": 789504
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "GAT562_Mesh_Tracker_Pro_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "GAT562_Mesh_Tracker_Pro_repeater-v1.19.0-ms1.zip",
+    "sha256": "859785805a6cd592c49cfd5db3c33d5f326052fbf6fe94ce09faa998236012fd",
+    "size": 414103
+   },
+   {
+    "kind": "uf2",
+    "name": "GAT562_Mesh_Tracker_Pro_repeater-v1.19.0-ms1.uf2",
+    "sha256": "8a0738374d591aecaf430d897cc6754aafe98a024e7e5ff3012fcfce6f0bb2e0",
+    "size": 826880
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Generic_E22_sx1262_repeater": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Generic_E22_sx1262_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Generic_E22_sx1262_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Generic_E22_sx1262_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Generic_E22_sx1262_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "e0a67067bc2e1d731b3cde7d91943e9fe8e51b5503ba82da2ffe7875c1d736e5",
+    "size": 1176672
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Generic_E22_sx1268_repeater": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Generic_E22_sx1268_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Generic_E22_sx1268_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Generic_E22_sx1268_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Generic_E22_sx1268_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "a72b8b07f0fd0873f72dca52600d8dec42b3cd26bd40733ecd7e7419c81cc459",
+    "size": 1176448
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_E213_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_E213_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_E213_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_E213_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_E213_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "df84fd2d88765a3fb3fbf73f2e49667daf75df322126ccbc7cafdb8ea80a3d06",
+    "size": 1189824
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_E213_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_E213_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_E213_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_E213_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_E213_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "fe8e58a28a7b95605f228734a82a8ca3debc4e47fdf481fd0baed643420aa498",
+    "size": 1701824
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_E290_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_E290_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_E290_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_E290_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_E290_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "c3283dd63584107230a821b84097e476ca73fa3da801d592c296fe28f19c38ec",
+    "size": 1187712
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_E290_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_E290_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_E290_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_E290_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_E290_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "df72e3338a768c87af1eeb68aa5e8c9a54acf007228cf5d084acc308da18aef1",
+    "size": 1699776
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_T190_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_T190_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_T190_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_T190_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_T190_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "b8aaccbb50d1e1c79f1ae1c68e8df0ce5f8fc14f27718a2ce7ac1da31b574b16",
+    "size": 1650960
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_WSL3_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_WSL3_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_WSL3_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_WSL3_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_WSL3_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "a1f45d818fadaa8032d69a255d5e24c177dcaf5afde6226806a154e09ecdc681",
+    "size": 1192112
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_WSL3_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_WSL3_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_WSL3_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_WSL3_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_WSL3_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "74e9987858751891084ce3b79ccfd25c151bf2def323271505de11b8e8d6cc14",
+    "size": 1666880
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_Wireless_Paper_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_Wireless_Paper_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_Wireless_Paper_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_Wireless_Paper_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_Wireless_Paper_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "0e79149b534f9a92d1fef7d8a031a0f285aa3c23abdf8ce87b17d33eaf3bad3d",
+    "size": 1149584
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_Wireless_Paper_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_Wireless_Paper_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_Wireless_Paper_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_Wireless_Paper_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_Wireless_Paper_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "69bca0730a6f7cde898998150412586bf4c8226bc991e2dfa1d5ab7059211ceb",
+    "size": 1660784
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_Wireless_Tracker_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_Wireless_Tracker_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_Wireless_Tracker_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_Wireless_Tracker_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_Wireless_Tracker_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "f3ac3639f6c8921ad51b9777d5088a36dd19b7cf990736dd9431b56ab7aa53f0",
+    "size": 1188816
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_Wireless_Tracker_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_Wireless_Tracker_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_Wireless_Tracker_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_Wireless_Tracker_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_Wireless_Tracker_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "d2e83a7ed4c0accf938bb9c335a33cb4a9f3f20eded2bf5591d7ee7353b60280",
+    "size": 1700000
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_ct62_repeater": {
+  "chip": "ESP32-C3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_ct62_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "30d47ab1f344cfa69f6b2f718ffa72fc7baea6db047eaabefea162db29e6821c",
+    "size": 13248
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_ct62_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_ct62_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_ct62_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "3c8328e360aeaab7aa32d799159d63a140d5ed809be4662eac5077fdabcd27b1",
+    "size": 1256448
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_mesh_solar_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Heltec_mesh_solar_repeater-v1.19.0-ms1.zip",
+    "sha256": "7a95083fcb9e0ffd56889ccd7464533f3d54da39f45b3b226a0be26de1a60a8c",
+    "size": 395099
+   },
+   {
+    "kind": "uf2",
+    "name": "Heltec_mesh_solar_repeater-v1.19.0-ms1.uf2",
+    "sha256": "77c34e480ff03eee316335966cfd146731809eb518260a01ca2b81694fba1f96",
+    "size": 788992
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_t096_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Heltec_t096_repeater-v1.19.0-ms1.zip",
+    "sha256": "aece868311fe891631880217c068b13ec8cc72f9dde7b6bf1fa11319fabad255",
+    "size": 445019
+   },
+   {
+    "kind": "uf2",
+    "name": "Heltec_t096_repeater-v1.19.0-ms1.uf2",
+    "sha256": "04532ec6590ef8b47c187a77480983ae17092b7789a4144c178d876803e1bd55",
+    "size": 888832
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_t114_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Heltec_t114_repeater-v1.19.0-ms1.zip",
+    "sha256": "b6937e71f95155ab0a1a06db92e9a19484c61313f6e0b3f6f9632e44a9e05997",
+    "size": 429214
+   },
+   {
+    "kind": "uf2",
+    "name": "Heltec_t114_repeater-v1.19.0-ms1.uf2",
+    "sha256": "85ad9fb2457954289ee69988fd5960f55129617a2602c18c915f8e839f52211d",
+    "size": 857088
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_t114_without_display_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Heltec_t114_without_display_repeater-v1.19.0-ms1.zip",
+    "sha256": "d89c36d57ff3996ed6a5ccca230c1cc0cb903fcb23e5fa81c586522fa3533e2a",
+    "size": 396086
+   },
+   {
+    "kind": "uf2",
+    "name": "Heltec_t114_without_display_repeater-v1.19.0-ms1.uf2",
+    "sha256": "cff066d488e2631275476767d2ae9724d9d1a9ceb346ae27ad80fc61e274fb7e",
+    "size": 791040
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_t1_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Heltec_t1_repeater-v1.19.0-ms1.zip",
+    "sha256": "3524042de81e47c67d58e465b545113cf03a92c8f71d5c0eea08399ddee18607",
+    "size": 443951
+   },
+   {
+    "kind": "uf2",
+    "name": "Heltec_t1_repeater-v1.19.0-ms1.uf2",
+    "sha256": "d7cfa2d248815f34e8103d4d57c7fd42c520324c9a318834635583a60edc7fe9",
+    "size": 886784
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_tower_v2_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Heltec_tower_v2_repeater-v1.19.0-ms1.zip",
+    "sha256": "002ffdbd1897020b316407b008b870ec334c36dfe266d8ee3ca07b4f3aaf608e",
+    "size": 339411
+   },
+   {
+    "kind": "uf2",
+    "name": "Heltec_tower_v2_repeater-v1.19.0-ms1.uf2",
+    "sha256": "1fdbcc3aa8a5283dfc02fe081c4edf9deaba206319495003632fb131f1529cf7",
+    "size": 677376
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_v2_repeater": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_v2_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "ef4ea64b8c5175a23427d78ce4c635a2d8d1b6811750c2597c46c5d458d2494a",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_v2_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_v2_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_v2_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "2b9448ca8fa3f003ae3802601a99a5e7fa1f96059a47bc0f1450e0e68097ad8e",
+    "size": 1185872
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_v2_repeater_observer_mqtt": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_v2_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "ef4ea64b8c5175a23427d78ce4c635a2d8d1b6811750c2597c46c5d458d2494a",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_v2_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_v2_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_v2_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "05c1dd8ce3ca9d2369292443ca081f358cc5e40ce992f936fe9d3c0d5a2b7e87",
+    "size": 1654608
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_v3_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_v3_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_v3_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_v3_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_v3_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "d297fd3bb585cd9eba866b962aeb7db5f3de64b81589852483835758d7c46320",
+    "size": 1206656
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Heltec_v3_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Heltec_v3_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Heltec_v3_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Heltec_v3_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Heltec_v3_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "ebb84eb47822b5123240d974870e795df4cee798e19bb4e5232378003df012ae",
+    "size": 1683296
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "KeepteenLT1_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "KeepteenLT1_repeater-v1.19.0-ms1.zip",
+    "sha256": "a13a4b68c7bb94bfb04c404f39ff4024628297c6cbfd2e72439912a4ecf78d03",
+    "size": 354791
+   },
+   {
+    "kind": "uf2",
+    "name": "KeepteenLT1_repeater-v1.19.0-ms1.uf2",
+    "sha256": "fa23e55704698428e0c6e03a98794df470f68fa2e758223a6aeeb45bb0d9ac00",
+    "size": 708096
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T-Echo-Lite_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "LilyGo_T-Echo-Lite_repeater-v1.19.0-ms1.zip",
+    "sha256": "a7be4fcec950a41478a78415eaf06ebf1696479cb4646bdfddd7c8d509d29032",
+    "size": 368823
+   },
+   {
+    "kind": "uf2",
+    "name": "LilyGo_T-Echo-Lite_repeater-v1.19.0-ms1.uf2",
+    "sha256": "015476d81a8a7a72c963e2642aadc06b8459456228bf211202befac476f5c017",
+    "size": 736256
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T-Echo_Card_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "LilyGo_T-Echo_Card_repeater-v1.19.0-ms1.zip",
+    "sha256": "24b044b252687639342ef23a7c9420547e58b4eba8de238aabfe793e75b73634",
+    "size": 352155
+   },
+   {
+    "kind": "uf2",
+    "name": "LilyGo_T-Echo_Card_repeater-v1.19.0-ms1.uf2",
+    "sha256": "0c5bdfe4a6a2612b7233efbe476ca310a04744e176e441f4557981a89a414381",
+    "size": 702976
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T-Echo_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "LilyGo_T-Echo_repeater-v1.19.0-ms1.zip",
+    "sha256": "838135ccc79dd9d42c679e42d8d90e1b3397314c28fa1200ede06e0acad6a4d6",
+    "size": 382571
+   },
+   {
+    "kind": "uf2",
+    "name": "LilyGo_T-Echo_repeater-v1.19.0-ms1.uf2",
+    "sha256": "054cf354ea9165e65dd33dc0234aa5b5a6f5556af5b8556ae7d40fce237cc472",
+    "size": 763904
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T3S3_sx1262_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_T3S3_sx1262_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_T3S3_sx1262_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_T3S3_sx1262_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_T3S3_sx1262_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "a729165399baabc14f3a3bde8a346e27a2e3e546fa721aa292fe97eed3324585",
+    "size": 1136464
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T3S3_sx1262_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_T3S3_sx1262_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_T3S3_sx1262_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_T3S3_sx1262_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_T3S3_sx1262_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "9acc7010a25ad463c0765850b2f59cf0222d7863a8122b31645e82cc51669468",
+    "size": 1604704
+   }
+  ],
+  "flavor": "observer",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T3S3_sx1276_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_T3S3_sx1276_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_T3S3_sx1276_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_T3S3_sx1276_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_T3S3_sx1276_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "b212702be1c9a793bdaf22b1f69303ec9457cbc93c82142cc5e80c0d97888de6",
+    "size": 1133216
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T3S3_sx1276_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_T3S3_sx1276_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_T3S3_sx1276_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_T3S3_sx1276_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_T3S3_sx1276_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "515542c9edad79733f6a0b0f8e8e654eb5f61e42051117e7bd08e0b5d805b15d",
+    "size": 1616864
+   }
+  ],
+  "flavor": "observer",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T3_STM32_repeater": {
+  "files": [
+   {
+    "kind": "bin",
+    "name": "LilyGo_T3_STM32_repeater-v1.19.0-ms1.bin",
+    "sha256": "97fc153f6caf7aa633bfa9c74514d57deef72e2fbc79f73fa0fd9d35fd23b136",
+    "size": 227260
+   },
+   {
+    "kind": "hex",
+    "name": "LilyGo_T3_STM32_repeater-v1.19.0-ms1.hex",
+    "sha256": "30383856786ad186c94c0ee1572bf5295396fdc71e9c459bbc8f0af8d2d0e258",
+    "size": 639284
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "stm32",
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_TBeam_1W_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_TBeam_1W_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_TBeam_1W_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_TBeam_1W_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_TBeam_1W_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "93ab86a5fdd398117b81798f751b452a5121e433468232d8e16969ce65d648b8",
+    "size": 1186592
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_TBeam_1W_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_TBeam_1W_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_TBeam_1W_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_TBeam_1W_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_TBeam_1W_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "d1c178bda858d8e1e6a7c10f53b161cc847ba171409aa47b925a5e0de3be7201",
+    "size": 1654688
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_TDeck_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_TDeck_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_TDeck_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_TDeck_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_TDeck_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "1a6c8a06d7e7afb729da9f600dbbe473e7aa94b69833bcff6dd435e9ff8fc904",
+    "size": 1162960
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_TETH_Elite_sx1262_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_TETH_Elite_sx1262_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_TETH_Elite_sx1262_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_TETH_Elite_sx1262_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_TETH_Elite_sx1262_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "b353e2472a476970b71ce4cb9e17f14fca7a8c49ad0cfd8618d2c6cbe07b50c5",
+    "size": 1103408
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_TETH_Elite_sx1262_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_TETH_Elite_sx1262_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_TETH_Elite_sx1262_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_TETH_Elite_sx1262_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_TETH_Elite_sx1262_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "96d22a1e4b9bc20ea203500e88e8f92d87fb5db0559552184f9330f1d3e47bb3",
+    "size": 1613840
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_TLora_V2_1_1_6_repeater": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "LilyGo_TLora_V2_1_1_6_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "LilyGo_TLora_V2_1_1_6_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "LilyGo_TLora_V2_1_1_6_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "LilyGo_TLora_V2_1_1_6_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "b612932f308b216df474d700d549e4c19e7ddc9a18730a94d9f391f8b6f660d6",
+    "size": 1728048
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "LilyGo_T_Impulse_Plus_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "LilyGo_T_Impulse_Plus_repeater-v1.19.0-ms1.zip",
+    "sha256": "c6088097e8d6407f1c92d11072ef16d05878619f4ce295fbb4409669cfd13524",
+    "size": 396039
+   },
+   {
+    "kind": "uf2",
+    "name": "LilyGo_T_Impulse_Plus_repeater-v1.19.0-ms1.uf2",
+    "sha256": "45f5dfeb5ac7c87f359a488f2eef60834a0a93f4a6c506c5a5b15c99bc57b80b",
+    "size": 790528
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "M5Stack_Unit_C6L_repeater": {
+  "chip": "ESP32-C6",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "M5Stack_Unit_C6L_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "8024aca769fa65b32fde776d2f8e2bc682b8a8f9ef11f091f54a06c1fb5a7d6d",
+    "size": 19536
+   },
+   {
+    "kind": "partitions",
+    "name": "M5Stack_Unit_C6L_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "M5Stack_Unit_C6L_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "M5Stack_Unit_C6L_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "3cdb49c18ab2a26b9f94a899fe8a3a24da72722645df796b50e0c96bc196990c",
+    "size": 612704
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "MeshTracker_X1_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "MeshTracker_X1_repeater-v1.19.0-ms1.zip",
+    "sha256": "d4f1ae6f9f09e9f95bc55e1c1d9ae68b8942fdf24a7d643eb0a5429fff83a3bc",
+    "size": 330887
+   },
+   {
+    "kind": "uf2",
+    "name": "MeshTracker_X1_repeater-v1.19.0-ms1.uf2",
+    "sha256": "b1d53e8027d400553065d4cd938f496644000bc028bc8663d6653ad904a1c713",
+    "size": 660480
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Mesh_pocket_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Mesh_pocket_repeater-v1.19.0-ms1.zip",
+    "sha256": "51b7802bdd777e831bf004bdac6b6a5858e35a48d9d827367ea1f227add05a7a",
+    "size": 351539
+   },
+   {
+    "kind": "uf2",
+    "name": "Mesh_pocket_repeater-v1.19.0-ms1.uf2",
+    "sha256": "90ca3d243586f23c84d0c2047409bc648122d0d529ee718f1528a11e58d37548",
+    "size": 701952
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Meshadventurer_sx1262_repeater": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Meshadventurer_sx1262_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Meshadventurer_sx1262_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Meshadventurer_sx1262_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Meshadventurer_sx1262_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "df8ae997e8a1a220f9f056095a465c1a31f4378c7312c87317929d0dddf4eca6",
+    "size": 1200064
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Meshadventurer_sx1268_repeater": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Meshadventurer_sx1268_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Meshadventurer_sx1268_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Meshadventurer_sx1268_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Meshadventurer_sx1268_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "9c73d95e669daeddc61a09d238ea3c05ebb5645eb8fe0900c4909f3e939b62ba",
+    "size": 1199840
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Minewsemi_me25ls01_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Minewsemi_me25ls01_repeater-v1.19.0-ms1.zip",
+    "sha256": "b2ae3d32e77ab764fbe0a9d9f7c3897fc3f7deea6783cdf9408cbf2abb152c51",
+    "size": 325963
+   },
+   {
+    "kind": "uf2",
+    "name": "Minewsemi_me25ls01_repeater-v1.19.0-ms1.uf2",
+    "sha256": "0d051c5a4341aeab45cb7639df081749e90c18f14460aec44d9f49805577e68d",
+    "size": 650752
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Nano_G2_Ultra_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Nano_G2_Ultra_repeater-v1.19.0-ms1.zip",
+    "sha256": "72656bf7e686b9cb3ba80c88333d31fa88eddde5ba8cfbf9945581daeb1bee86",
+    "size": 350007
+   },
+   {
+    "kind": "uf2",
+    "name": "Nano_G2_Ultra_repeater-v1.19.0-ms1.uf2",
+    "sha256": "6f7e84f933d7838a41d644c7eb60eac77b878065e5e436525cc093f1fbdb68ee",
+    "size": 698880
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Pico2W_repeater": {
+  "files": [
+   {
+    "kind": "uf2",
+    "name": "Pico2W_repeater-v1.19.0-ms1.uf2",
+    "sha256": "17f0271f1202ed2918713ffc142992d11fc34ec362760ea9c387ecbf0c8e3ece",
+    "size": 1096704
+   },
+   {
+    "kind": "bin",
+    "name": "Pico2W_repeater-v1.19.0-ms1.bin",
+    "sha256": "e7b63aba429d8ec3f27bb277cdf1415e20c58be4e5f6c2c35e673775f1da892b",
+    "size": 548212
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "rp2040",
+  "version": "v1.19.0-ms1"
+ },
+ "PicoW_repeater": {
+  "files": [
+   {
+    "kind": "uf2",
+    "name": "PicoW_repeater-v1.19.0-ms1.uf2",
+    "sha256": "126f528b1e9fedee11fd9d2af62e19798f8cb8f74783aad31b7a5baf6a268741",
+    "size": 1116672
+   },
+   {
+    "kind": "bin",
+    "name": "PicoW_repeater-v1.19.0-ms1.bin",
+    "sha256": "92e6e31a0d8cdd82a2d4c6ee8ffb9d0a5e68d7fe8773835d327a681029b6c3a2",
+    "size": 558264
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "rp2040",
+  "version": "v1.19.0-ms1"
+ },
+ "ProMicro_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ProMicro_repeater-v1.19.0-ms1.zip",
+    "sha256": "17fbb3be678cb1c9caf252a2f04b03a686c3adb538bc3486853caace6726aeaa",
+    "size": 379059
+   },
+   {
+    "kind": "uf2",
+    "name": "ProMicro_repeater-v1.19.0-ms1.uf2",
+    "sha256": "82e9c973b2390b54965deed582664cc3d7d7f71e02d18546b605b69884ed9318",
+    "size": 756736
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "R1Neo_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "R1Neo_repeater-v1.19.0-ms1.zip",
+    "sha256": "1ad6a4b38394374819ad016384e1303f193d95c9f278602bf23efdd15e29f5a1",
+    "size": 395543
+   },
+   {
+    "kind": "uf2",
+    "name": "R1Neo_repeater-v1.19.0-ms1.uf2",
+    "sha256": "47a01ecba0385f88e8a19d45f69dbd7a38c32c65bd6a49806d233cdc0015670d",
+    "size": 789504
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "RAK_11310_repeater": {
+  "files": [
+   {
+    "kind": "uf2",
+    "name": "RAK_11310_repeater-v1.19.0-ms1.uf2",
+    "sha256": "decbcc721468fff0e25462aa9c9ad2477aa7fe1e399a305d5f8e834c46cf6f74",
+    "size": 603648
+   },
+   {
+    "kind": "bin",
+    "name": "RAK_11310_repeater-v1.19.0-ms1.bin",
+    "sha256": "8fe4a200a69f4a17e625e6c94fff0656eabfa8a35840e470c95afd822f78f519",
+    "size": 301616
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "rp2040",
+  "version": "v1.19.0-ms1"
+ },
+ "RAK_3112_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "RAK_3112_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "RAK_3112_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "RAK_3112_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "RAK_3112_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "404396355b03c62b250c592aac41de701b816066ea2dfe947a993d5ba8a54ea8",
+    "size": 1196688
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "RAK_3112_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "RAK_3112_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "RAK_3112_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "RAK_3112_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "RAK_3112_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "5d0e0b52f5e2930685da3f87504a81b6cddb3af0ee09fa32cc7923c23b415c8c",
+    "size": 1706976
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "RAK_3401_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "RAK_3401_repeater-v1.19.0-ms1.zip",
+    "sha256": "e6a49ab465147768b0a3752d0be2bd055f15d6b6cdddfaef6663ee1b89772f66",
+    "size": 451239
+   },
+   {
+    "kind": "uf2",
+    "name": "RAK_3401_repeater-v1.19.0-ms1.uf2",
+    "sha256": "1651292bdda09770befe96c1afdad2e6ff3ade765af6c712a4c7c964346b1bb7",
+    "size": 901120
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "RAK_3x72_repeater": {
+  "files": [
+   {
+    "kind": "bin",
+    "name": "RAK_3x72_repeater-v1.19.0-ms1.bin",
+    "sha256": "3570aef597b2dbf13a7095f891e5b1b2c51879c4281f05113be0eb3622fe49b7",
+    "size": 210712
+   },
+   {
+    "kind": "hex",
+    "name": "RAK_3x72_repeater-v1.19.0-ms1.hex",
+    "sha256": "f540f6899d3303d20f664592e04fe25779a19e7defaed61360710e878f08721c",
+    "size": 592738
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "stm32",
+  "version": "v1.19.0-ms1"
+ },
+ "RAK_4631_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "RAK_4631_repeater-v1.19.0-ms1.zip",
+    "sha256": "eeefef06673089021d2f38a9f2eefb849820e29e1ad789ce5dca07b369c36af8",
+    "size": 488783
+   },
+   {
+    "kind": "uf2",
+    "name": "RAK_4631_repeater-v1.19.0-ms1.uf2",
+    "sha256": "88974d3c08767be56e0549b42eeb3f29f3cdbe1f6806db6ba417e3a275b6fac4",
+    "size": 976384
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "RAK_4631_repeater_ethernet": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "RAK_4631_repeater_ethernet-v1.19.0-ms1.zip",
+    "sha256": "2437b6ab48645b437804f5f196c8c5a40f7f3a5019d6366982e7835b2b10f3ce",
+    "size": 506003
+   },
+   {
+    "kind": "uf2",
+    "name": "RAK_4631_repeater_ethernet-v1.19.0-ms1.uf2",
+    "sha256": "4fb11877368000a28599fba0af1aa0ffbcfccfd3400720f37aa2351482affe87",
+    "size": 1010688
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "RAK_WisMesh_Tag_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "RAK_WisMesh_Tag_repeater-v1.19.0-ms1.zip",
+    "sha256": "7ce0531dda28ebbd324b088e9c2635177985ccbf0920549ea3a85db82df95c50",
+    "size": 395142
+   },
+   {
+    "kind": "uf2",
+    "name": "RAK_WisMesh_Tag_repeater-v1.19.0-ms1.uf2",
+    "sha256": "9f60deecf42cdaf412b00934a31d3ac784a9bbb34fc3844cbadb85314d20ce5a",
+    "size": 788992
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "SenseCap_Solar_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "SenseCap_Solar_repeater-v1.19.0-ms1.zip",
+    "sha256": "c3aa454ad5a090ba1d9d02056a40451e6fbcb83ec89868e4d3a375dacc54b06a",
+    "size": 397287
+   },
+   {
+    "kind": "uf2",
+    "name": "SenseCap_Solar_repeater-v1.19.0-ms1.uf2",
+    "sha256": "bd175a30755f38535a1e527f920618e6e0adac641fdfe139aed855f63373ff03",
+    "size": 793088
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Station_G2_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Station_G2_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Station_G2_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Station_G2_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Station_G2_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "4f3d37661de9431ba919dfdd3a6a9d43b146801d808d5074e08d1bb6880ae507",
+    "size": 1239024
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Station_G2_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Station_G2_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Station_G2_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Station_G2_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Station_G2_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "8ea63d5c9eb95667108682927a68c270d3f3746c5e909b896c662f43d3171807",
+    "size": 1751408
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Station_G3_ESP32_r2_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Station_G3_ESP32_r2_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Station_G3_ESP32_r2_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Station_G3_ESP32_r2_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Station_G3_ESP32_r2_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "57f4ae763fda89be98730fd78b35fd34fdf0057fc8b02ee8d7b563625fce69d0",
+    "size": 1753024
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Station_G3_ESP32_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Station_G3_ESP32_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Station_G3_ESP32_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Station_G3_ESP32_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Station_G3_ESP32_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "96b55eafeace785bcfa877cef4f7d6eb1882a44915dce6cb4f6cd7663da2efc0",
+    "size": 1240656
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Station_G3_ESP32_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Station_G3_ESP32_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Station_G3_ESP32_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Station_G3_ESP32_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Station_G3_ESP32_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "e97a6de4ec93d782a49c3e942d93e8fa8167916fecb56d2d1d0c350d71e300b5",
+    "size": 1753008
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "T_Beam_S3_Supreme_SX1262_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "T_Beam_S3_Supreme_SX1262_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "T_Beam_S3_Supreme_SX1262_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "T_Beam_S3_Supreme_SX1262_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "T_Beam_S3_Supreme_SX1262_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "05663928428acbed08aef4814d9e8f94a95aa8464d7e7e7fbbae27cf86542100",
+    "size": 1186928
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "T_Beam_S3_Supreme_SX1262_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "T_Beam_S3_Supreme_SX1262_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "T_Beam_S3_Supreme_SX1262_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "T_Beam_S3_Supreme_SX1262_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "T_Beam_S3_Supreme_SX1262_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "efe03f5dbc49ea42c040eb873339ec5f9ae4700bd664f02f201b35d48188ce3b",
+    "size": 1673968
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Tbeam_SX1262_repeater": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Tbeam_SX1262_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Tbeam_SX1262_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Tbeam_SX1262_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Tbeam_SX1262_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "d919f4268a0ff4fb713b4f15db2893b553619db8b5342abbdfcf1c5a8ab117a1",
+    "size": 1243424
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Tbeam_SX1262_repeater_observer_mqtt": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Tbeam_SX1262_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Tbeam_SX1262_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Tbeam_SX1262_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Tbeam_SX1262_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "40132fa5a0eaa79a1d3c9c20116819b12df5bc5e7b0b755fa30f2c736e7b87a9",
+    "size": 1725392
+   }
+  ],
+  "flavor": "observer",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Tbeam_SX1276_repeater": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Tbeam_SX1276_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Tbeam_SX1276_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Tbeam_SX1276_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Tbeam_SX1276_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "58823dff6678bad8d9f08c3d05be10d1019b246038c20fb0ffdef702ebda3326",
+    "size": 1239344
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Tbeam_SX1276_repeater_observer_mqtt": {
+  "chip": "ESP32",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Tbeam_SX1276_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 4096,
+    "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8",
+    "size": 17536
+   },
+   {
+    "kind": "partitions",
+    "name": "Tbeam_SX1276_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Tbeam_SX1276_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Tbeam_SX1276_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "aa8547b280e4fb27cf1da3769d92f0a4e1181272a76092d071262cbe9f5f5c6c",
+    "size": 1721152
+   }
+  ],
+  "flavor": "observer",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Tenstar_C3_sx1262_repeater": {
+  "chip": "ESP32-C3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Tenstar_C3_sx1262_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "30d47ab1f344cfa69f6b2f718ffa72fc7baea6db047eaabefea162db29e6821c",
+    "size": 13248
+   },
+   {
+    "kind": "partitions",
+    "name": "Tenstar_C3_sx1262_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Tenstar_C3_sx1262_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Tenstar_C3_sx1262_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "86c94caea3169c359421e4d6618446759671c819ebc3262032c36ef1623fd3a4",
+    "size": 1257008
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Tenstar_C3_sx1268_repeater": {
+  "chip": "ESP32-C3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Tenstar_C3_sx1268_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "30d47ab1f344cfa69f6b2f718ffa72fc7baea6db047eaabefea162db29e6821c",
+    "size": 13248
+   },
+   {
+    "kind": "partitions",
+    "name": "Tenstar_C3_sx1268_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Tenstar_C3_sx1268_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Tenstar_C3_sx1268_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "884b197e9308896a256d44115740d7df85940f093e4146e5970f8bafbd4fa6e0",
+    "size": 1256944
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M1_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ThinkNode_M1_repeater-v1.19.0-ms1.zip",
+    "sha256": "b7f8b8bf8fd3e27fecb1ac92004625b13dff4f078fb404d671044ae5ea931436",
+    "size": 337295
+   },
+   {
+    "kind": "uf2",
+    "name": "ThinkNode_M1_repeater-v1.19.0-ms1.uf2",
+    "sha256": "b87981ddc63c44053c1e518a07e194dcafd03e1e5a60793444bedc948f4b7ed9",
+    "size": 673280
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M2_Repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "ThinkNode_M2_Repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "ThinkNode_M2_Repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "ThinkNode_M2_Repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "ThinkNode_M2_Repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "0f37974bfba836891e6e22cf3e2f115a1e88ca7eea0a1bcb65c309bed488c44d",
+    "size": 1125472
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M3_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ThinkNode_M3_repeater-v1.19.0-ms1.zip",
+    "sha256": "e906ed12ce060ea4b161f242a376a6ca8b9039b283704c5a7502d66db9104074",
+    "size": 331487
+   },
+   {
+    "kind": "uf2",
+    "name": "ThinkNode_M3_repeater-v1.19.0-ms1.uf2",
+    "sha256": "b9c0fee5a7742434a9434a988a402ff74ad14b8ee80df01d8295cc2baa6ac07b",
+    "size": 661504
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M4_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ThinkNode_M4_repeater-v1.19.0-ms1.zip",
+    "sha256": "6f62c57c7a26bf3c4b17c8d0c868b9e3a56e455edeb40adbec66f9bde0855811",
+    "size": 331463
+   },
+   {
+    "kind": "uf2",
+    "name": "ThinkNode_M4_repeater-v1.19.0-ms1.uf2",
+    "sha256": "ef341b38a48fd96f2b0cba729fb1fbdbd94f4bcab8d6db0543c55a856d0a4a5a",
+    "size": 661504
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M5_Repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "ThinkNode_M5_Repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "ThinkNode_M5_Repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "ThinkNode_M5_Repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "ThinkNode_M5_Repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "b332949a32c9ae066ebcf07c4abcfa864a9884302eb91778a3b4dd702389373e",
+    "size": 1159856
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M6_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ThinkNode_M6_repeater-v1.19.0-ms1.zip",
+    "sha256": "6ecd825264510423b49bfcb3dc0affffc0eef98bd3209a99f1b2fa8e0e465f97",
+    "size": 396263
+   },
+   {
+    "kind": "uf2",
+    "name": "ThinkNode_M6_repeater-v1.19.0-ms1.uf2",
+    "sha256": "f15e1b98ec3ca50207c8969250fd2bd0c2b14885cad0733024d594fd4a85edcd",
+    "size": 791040
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M7_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "ThinkNode_M7_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "ThinkNode_M7_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "ThinkNode_M7_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "ThinkNode_M7_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "896534e335b1b643a9664e2b86182fd76ef0d6f8c5149a9364a0cf557c467119",
+    "size": 1115984
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M7_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "ThinkNode_M7_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "ThinkNode_M7_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "ThinkNode_M7_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "ThinkNode_M7_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "b565889f85525f33f33c4496d068f5a4bc5a6e582f9487b0123f7f43ec6d4173",
+    "size": 1669952
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "ThinkNode_M8_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ThinkNode_M8_repeater-v1.19.0-ms1.zip",
+    "sha256": "326adba02ec50b2bba2204be28dfd347284268661d9c6fe8f2b03a26b7eb50f9",
+    "size": 319178
+   },
+   {
+    "kind": "uf2",
+    "name": "ThinkNode_M8_repeater-v1.19.0-ms1.uf2",
+    "sha256": "6112d5b7407f6352e0f629bf5cae0887d833e807af5e449018d37e2279a88cc1",
+    "size": 636928
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Tiny_Relay_repeater": {
+  "files": [
+   {
+    "kind": "bin",
+    "name": "Tiny_Relay_repeater-v1.19.0-ms1.bin",
+    "sha256": "f217eb98cc91f342f855140ed0bed72e6fa4f93dff114a87ea63995d246c8377",
+    "size": 210720
+   },
+   {
+    "kind": "hex",
+    "name": "Tiny_Relay_repeater-v1.19.0-ms1.hex",
+    "sha256": "80e343b4da4f5b6a7da2cf6cbb0132a14bf7c40ee9ab4d082ddbc8d786bc17fb",
+    "size": 592767
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "stm32",
+  "version": "v1.19.0-ms1"
+ },
+ "Waveshare_S3_LR1121_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Waveshare_S3_LR1121_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Waveshare_S3_LR1121_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Waveshare_S3_LR1121_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Waveshare_S3_LR1121_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "adce8d6e98d9dd6b48b14713a684d322bef9833836f8c73605aba2abbbe3c380",
+    "size": 1111968
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Waveshare_S3_LR1121_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Waveshare_S3_LR1121_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "e01a2300de23c8d601e9f2a37684b5dbc83ae37132d5a8833e23520afd895f92",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Waveshare_S3_LR1121_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Waveshare_S3_LR1121_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Waveshare_S3_LR1121_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "28357b9f8278c2bb9bc0713f4137927f5933459f247bef51cb47020a7e806eb9",
+    "size": 1594000
+   }
+  ],
+  "flavor": "observer",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "2ddc2d5f85b2c5288013adbe45d9cb7b",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "WioTrackerL1-1W_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "WioTrackerL1-1W_repeater-v1.19.0-ms1.zip",
+    "sha256": "fcc627433f2a91e672d97c35d66b2b583660f4bee719512cdd602d1b7560984a",
+    "size": 409183
+   },
+   {
+    "kind": "uf2",
+    "name": "WioTrackerL1-1W_repeater-v1.19.0-ms1.uf2",
+    "sha256": "375e77216682987a9d6065ba77af6dfab2c994eb5cf5204e35c250cff829e1ae",
+    "size": 817152
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "WioTrackerL1Eink_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "WioTrackerL1Eink_repeater-v1.19.0-ms1.zip",
+    "sha256": "4623eb7a7432e18f206a453d38f81d158e74468686fcd28488f96876a166adba",
+    "size": 425535
+   },
+   {
+    "kind": "uf2",
+    "name": "WioTrackerL1Eink_repeater-v1.19.0-ms1.uf2",
+    "sha256": "dc7e337cef009d170919716c0ab3f300be41459664d86fcee19f3f8ba176aaa4",
+    "size": 849920
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "WioTrackerL1_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "WioTrackerL1_repeater-v1.19.0-ms1.zip",
+    "sha256": "af708f38f5cc91317219c7fa8bfbb585aeb093f5f8b0e3b078a26d366fbc7fe6",
+    "size": 408175
+   },
+   {
+    "kind": "uf2",
+    "name": "WioTrackerL1_repeater-v1.19.0-ms1.uf2",
+    "sha256": "589c51afa87bc575161e87f9443bec53caca296c17baf16d5da5150d35c0e03d",
+    "size": 815104
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Xiao_C3_repeater": {
+  "chip": "ESP32-C3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Xiao_C3_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "30d47ab1f344cfa69f6b2f718ffa72fc7baea6db047eaabefea162db29e6821c",
+    "size": 13248
+   },
+   {
+    "kind": "partitions",
+    "name": "Xiao_C3_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Xiao_C3_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Xiao_C3_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "6a494240ed357335926c8f21e92c77e0e0ba1902eb6784ee8bfdcb9319487322",
+    "size": 1271216
+   }
+  ],
+  "flavor": "repeater",
+  "need": 4194304,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "a039c66cd3488176037b616b7595fe72",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Xiao_S3_WIO_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Xiao_S3_WIO_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Xiao_S3_WIO_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Xiao_S3_WIO_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Xiao_S3_WIO_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "b6b61be8e95f44def3fd719fb6313fabb36d2320f25fdbe78866ce8ecf9f80fe",
+    "size": 1155040
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Xiao_S3_WIO_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Xiao_S3_WIO_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Xiao_S3_WIO_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Xiao_S3_WIO_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Xiao_S3_WIO_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "4d752dab2b7d0c565476d2a217585de07d1ab0e48ab1ff2610117cf5b9b8dc8a",
+    "size": 1637584
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Xiao_S3_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Xiao_S3_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Xiao_S3_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Xiao_S3_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Xiao_S3_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "7256e758863da56f20ddcd0c2be2ad628d22a352fcaf8f279c6d81054897f749",
+    "size": 1164672
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Xiao_S3_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "Xiao_S3_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "Xiao_S3_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "Xiao_S3_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "Xiao_S3_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "6bef1f6e8aa84a24606a47a00a5a6cb1c083c184e4efb3d77bd5b9132772a4a7",
+    "size": 1675424
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "Xiao_nrf52_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "Xiao_nrf52_repeater-v1.19.0-ms1.zip",
+    "sha256": "dabc01e32ab22bd6cd37777698455ec4f71a7877fca69d260bfbd7ab09e105c2",
+    "size": 378547
+   },
+   {
+    "kind": "uf2",
+    "name": "Xiao_nrf52_repeater-v1.19.0-ms1.uf2",
+    "sha256": "346356392c6bce402b919d1235a85170468a26506b61ee194a07de009f9794ef",
+    "size": 755712
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "Xiao_rp2040_repeater": {
+  "files": [
+   {
+    "kind": "uf2",
+    "name": "Xiao_rp2040_repeater-v1.19.0-ms1.uf2",
+    "sha256": "f75820dccf26fac8f3f91b9cb6918acbec1931c7b805b86be727aa0ee0fc8077",
+    "size": 602624
+   },
+   {
+    "kind": "bin",
+    "name": "Xiao_rp2040_repeater-v1.19.0-ms1.bin",
+    "sha256": "df692e979a4205e92431fab5420028b64c24f6013f8eb1d48f33aeba908b3d1c",
+    "size": 301112
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "rp2040",
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_meshpocket_v2_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "heltec_meshpocket_v2_repeater-v1.19.0-ms1.zip",
+    "sha256": "25681357b7b6c21fbbba40c274986b624869e34702417f2b2835cf9dae393b4d",
+    "size": 353879
+   },
+   {
+    "kind": "uf2",
+    "name": "heltec_meshpocket_v2_repeater-v1.19.0-ms1.uf2",
+    "sha256": "82c48627ba780e2a5493ef77e3db72ed918add005bda42a4eb13afbaa7bf786c",
+    "size": 706560
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_rc32_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_rc32_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_rc32_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_rc32_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_rc32_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "766b38d718eabbc5027c2c4d6e35dc3f3534e39b2a957a4816a134853ff2eeaf",
+    "size": 1200352
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_rc32_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_rc32_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_rc32_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_rc32_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_rc32_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "82577f244dec272d745b57f0fa26cbe8fe3f790b21b7c3d1aced81e0a4e79fc7",
+    "size": 1713136
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_rc32_without_display_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_rc32_without_display_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_rc32_without_display_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_rc32_without_display_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_rc32_without_display_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "62c83a9a226af49ceb56ecd9edd333e3d4db83074414c91dc2cc5504dc722b27",
+    "size": 1192816
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_rc32_without_display_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_rc32_without_display_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_rc32_without_display_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_rc32_without_display_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_rc32_without_display_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "4c3e59deb98c85cc31649e6f257982c9256dfff8dab5bb3b58883a533d92b955",
+    "size": 1703808
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_rc52_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "heltec_rc52_repeater-v1.19.0-ms1.zip",
+    "sha256": "0468733b4d588ebc09bd2cc49573e9a69482a40f0d851b72ff1b926b23af4cc6",
+    "size": 411387
+   },
+   {
+    "kind": "uf2",
+    "name": "heltec_rc52_repeater-v1.19.0-ms1.uf2",
+    "sha256": "302155ffab7ae63fe951722c3d7cfef4dbdef2666cb0a30bad771ee4552a3e65",
+    "size": 821248
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_rc52_without_display_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "heltec_rc52_without_display_repeater-v1.19.0-ms1.zip",
+    "sha256": "3085a6f76b6869089981bc7113997659970be84ecacc33aed549abede4e3d540",
+    "size": 396267
+   },
+   {
+    "kind": "uf2",
+    "name": "heltec_rc52_without_display_repeater-v1.19.0-ms1.uf2",
+    "sha256": "4eb529717b71834e9514394b9aeb53d59c249546214b61400cbdcbe5f51502f0",
+    "size": 791040
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_tracker_v1_1_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_tracker_v1_1_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_tracker_v1_1_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_tracker_v1_1_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_tracker_v1_1_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "1e069e2ee8bf9cde661e64714b44ef25ab792b686b20f0410299b5c1f69e8977",
+    "size": 1740112
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_tracker_v2_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_tracker_v2_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_tracker_v2_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_tracker_v2_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_tracker_v2_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "67d2ec47529b50937949971b4b4ee65117361b4a88921ca840059bfc8b3c5567",
+    "size": 1257568
+   }
+  ],
+  "flavor": "repeater",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_tracker_v2_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_tracker_v2_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_tracker_v2_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_tracker_v2_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_tracker_v2_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "0fec4d30014a029b803587c770c05f42fd53ffb2f589c7e34f909a7f9c2eaf6d",
+    "size": 1740352
+   }
+  ],
+  "flavor": "observer",
+  "need": 8388608,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "801ba71678a964614657a6d8fbc6baca",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_expansionkit_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_expansionkit_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_expansionkit_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_expansionkit_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_expansionkit_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "24c73d00617b8b4e895dbde6bba24f9276b8d47b125b05199a6a603536215ab1",
+    "size": 1204864
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_expansionkit_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_expansionkit_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_expansionkit_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_expansionkit_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_expansionkit_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "313fe4d4c2d92bc62f27f747e34f79efd32dc22b5f1fe203d13d0719293b1885",
+    "size": 1717808
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_r8_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_r8_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_r8_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_r8_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_r8_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "efa9c50d64375d8169bc0c59e739746942fd0fbfe74b5e567c8ed5c23b63dde6",
+    "size": 1208304
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_r8_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_r8_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_r8_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_r8_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_r8_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "258c64256a5dc597011b02c1dc80361efa112bb2964dc37c7a7efaf07c230f42",
+    "size": 1720960
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_r8_tft_portrait_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_r8_tft_portrait_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_r8_tft_portrait_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_r8_tft_portrait_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_r8_tft_portrait_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "7bb658fbeaa77d497389c761d3991196d46c7bc5684c34245a356d401b811e32",
+    "size": 1730144
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_r8_tft_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_r8_tft_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_r8_tft_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_r8_tft_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_r8_tft_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "818e8b1cae768ba13e929d475876ca776646f4d93d2d0fe8482f409a8cfd14d9",
+    "size": 1210784
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_r8_tft_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_r8_tft_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_r8_tft_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_r8_tft_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_r8_tft_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "abd7b1bd8079b63b117c554abc44190ae8527f23ba6b3e2af640b626392698ae",
+    "size": 1729856
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "36f87d184848e0dc4bdced78ba4b933fa8b6859d00ea3ab27a226ee751cc2181",
+    "size": 1204800
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "ef4b52ea4adeb0abccd0309a63cbac14d699556f9e2b63e4ff5d06ad3c389cc3",
+    "size": 1717728
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "heltec_v4_tft_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "heltec_v4_tft_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "heltec_v4_tft_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "heltec_v4_tft_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "heltec_v4_tft_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "32e87c008f4da2fe2661f5e3ca748e13d08fe2effb1d52199437e48f505e2577",
+    "size": 1206880
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "ikoka_handheld_nrf_e22_30dbm_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ikoka_handheld_nrf_e22_30dbm_repeater-v1.19.0-ms1.zip",
+    "sha256": "e84b2a76b3d7fdf71bb85ec07e5e3335fe51f93c03d3f64ab86139b9c40c34fb",
+    "size": 378963
+   },
+   {
+    "kind": "uf2",
+    "name": "ikoka_handheld_nrf_e22_30dbm_repeater-v1.19.0-ms1.uf2",
+    "sha256": "25b9f9056ffe9cc8b73db0736614b5551aa6183792583c78e1f53b810b48b210",
+    "size": 756736
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ikoka_nano_nrf_22dbm_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ikoka_nano_nrf_22dbm_repeater-v1.19.0-ms1.zip",
+    "sha256": "d496d1986b07e4c186076681bac0d19fb484407077ba83c1ee93c820f9defd8d",
+    "size": 379027
+   },
+   {
+    "kind": "uf2",
+    "name": "ikoka_nano_nrf_22dbm_repeater-v1.19.0-ms1.uf2",
+    "sha256": "93823c9aeed880d0ce3351898511886473cb1b13dd5cee443b37770ba48272ed",
+    "size": 756736
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ikoka_nano_nrf_30dbm_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ikoka_nano_nrf_30dbm_repeater-v1.19.0-ms1.zip",
+    "sha256": "482e875ab2d4772042010edf54c98ea67750e9895e52ffed909ae281e340c9f1",
+    "size": 379026
+   },
+   {
+    "kind": "uf2",
+    "name": "ikoka_nano_nrf_30dbm_repeater-v1.19.0-ms1.uf2",
+    "sha256": "33ac818395c7c7dabc925aa36204313959ba9bdd57cdfa001877c3ef8941a99c",
+    "size": 756736
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ikoka_nano_nrf_33dbm_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ikoka_nano_nrf_33dbm_repeater-v1.19.0-ms1.zip",
+    "sha256": "ee3b48820052437f6c902b51764521c0569e2b8b531b3053333f4559fb347398",
+    "size": 379027
+   },
+   {
+    "kind": "uf2",
+    "name": "ikoka_nano_nrf_33dbm_repeater-v1.19.0-ms1.uf2",
+    "sha256": "79e8174ddbe9444cc950d0c842d8360dac2179df3a72b2b453fc46e598dcb841",
+    "size": 756736
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ikoka_stick_nrf_22dbm_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ikoka_stick_nrf_22dbm_repeater-v1.19.0-ms1.zip",
+    "sha256": "360c511fef34dd928a57bbbbb24888f953c6047178a53097cc4a3b70932ca662",
+    "size": 397723
+   },
+   {
+    "kind": "uf2",
+    "name": "ikoka_stick_nrf_22dbm_repeater-v1.19.0-ms1.uf2",
+    "sha256": "059625d475400e712748800c6ead1d49feb578d41ccc8b34ba5f3460f620c721",
+    "size": 794112
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ikoka_stick_nrf_30dbm_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ikoka_stick_nrf_30dbm_repeater-v1.19.0-ms1.zip",
+    "sha256": "982779e6b8b03fc7d43105d388f625dc3afce48165dddd1bc2f0d50ede2ee450",
+    "size": 397723
+   },
+   {
+    "kind": "uf2",
+    "name": "ikoka_stick_nrf_30dbm_repeater-v1.19.0-ms1.uf2",
+    "sha256": "dedd21f259260972a25d788fddcb404ae8aa57273eda34e6835ae3b4d8de9ef2",
+    "size": 794112
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "ikoka_stick_nrf_33dbm_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "ikoka_stick_nrf_33dbm_repeater-v1.19.0-ms1.zip",
+    "sha256": "5c7437f94b434d5ccb32ef35a1bd89379860f8321bcea36621ef5a213e557242",
+    "size": 397723
+   },
+   {
+    "kind": "uf2",
+    "name": "ikoka_stick_nrf_33dbm_repeater-v1.19.0-ms1.uf2",
+    "sha256": "91d6ddf4da24548b9b1f4d8631715ad44ae0396b63315b5e1017cf886e9cea7e",
+    "size": 794112
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "meshnology_w12_repeater": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "meshnology_w12_repeater-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "meshnology_w12_repeater-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "meshnology_w12_repeater-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "meshnology_w12_repeater-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "8af9df63c5640a207df2997f21c952081b13df0227c01b0076c87aa6aff4a1a4",
+    "size": 1215872
+   }
+  ],
+  "flavor": "repeater",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "meshnology_w12_repeater_observer_mqtt": {
+  "chip": "ESP32-S3",
+  "files": [
+   {
+    "kind": "bootloader",
+    "name": "meshnology_w12_repeater_observer_mqtt-v1.19.0-ms1-bootloader.bin",
+    "offset": 0,
+    "sha256": "2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363",
+    "size": 15104
+   },
+   {
+    "kind": "partitions",
+    "name": "meshnology_w12_repeater_observer_mqtt-v1.19.0-ms1-partitions.bin",
+    "offset": 32768,
+    "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+    "size": 3072
+   },
+   {
+    "kind": "otadata",
+    "name": "meshnology_w12_repeater_observer_mqtt-v1.19.0-ms1-boot_app0.bin",
+    "offset": 57344,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+    "size": 8192
+   },
+   {
+    "kind": "app",
+    "name": "meshnology_w12_repeater_observer_mqtt-v1.19.0-ms1.bin",
+    "offset": 65536,
+    "sha256": "1ee344148950c302d70e931c4d49f7c51724bf5cc2caec36734f856550064e8b",
+    "size": 1728784
+   }
+  ],
+  "flavor": "observer",
+  "need": 16777216,
+  "platform": "esp32",
+  "table": {
+   "blank": "988a096f6bee866b744ec2be0247ba9e",
+   "md5": "118cbdbfce82eb12bbdeb7c59af2fce8",
+   "size": 3072
+  },
+  "version": "v1.19.0-ms1"
+ },
+ "muzi_base_duo_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "muzi_base_duo_repeater-v1.19.0-ms1.zip",
+    "sha256": "5ed4e1054f77b3ef6ee8e72e9d9676acd0a1a5e0329f6972f710b8cd28b3c09c",
+    "size": 317839
+   },
+   {
+    "kind": "uf2",
+    "name": "muzi_base_duo_repeater-v1.19.0-ms1.uf2",
+    "sha256": "696f28ae25c240b58cb6f13e22d137c56300260a62a0ca8bb0a05dce17dc6789",
+    "size": 634368
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "muzi_base_uno_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "muzi_base_uno_repeater-v1.19.0-ms1.zip",
+    "sha256": "194adfd323c858972574746801850f6aa173a6f7922c78ba3336d2973a8018cd",
+    "size": 321711
+   },
+   {
+    "kind": "uf2",
+    "name": "muzi_base_uno_repeater-v1.19.0-ms1.uf2",
+    "sha256": "8f4f1d193dac148e39a365be9a423beb7eba3b08f36ef44a0c6ea507e1653225",
+    "size": 642048
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "nucleo_wl55jc_repeater": {
+  "files": [
+   {
+    "kind": "bin",
+    "name": "nucleo_wl55jc_repeater-v1.19.0-ms1.bin",
+    "sha256": "c013856b6df4d6388cf22fe78cacf2f47f363f69595597a1a256450afe38e4b6",
+    "size": 207568
+   },
+   {
+    "kind": "hex",
+    "name": "nucleo_wl55jc_repeater-v1.19.0-ms1.hex",
+    "sha256": "514682cc8fe13f12c8d0ca666f4d696fb4bf0f132225f66d3b8e699baed80fd3",
+    "size": 583902
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "stm32",
+  "version": "v1.19.0-ms1"
+ },
+ "t1000e_repeater": {
+  "files": [
+   {
+    "kind": "dfu",
+    "name": "t1000e_repeater-v1.19.0-ms1.zip",
+    "sha256": "a9dde52da65ca7cf8123213e4511cd50d1605cc26d1cd5a0600f6bde5a6a158e",
+    "size": 323407
+   },
+   {
+    "kind": "uf2",
+    "name": "t1000e_repeater-v1.19.0-ms1.uf2",
+    "sha256": "adc6f1c160cf82a2347c7669d35d739771ba5e39c0d42f931382c30c14719806",
+    "size": 645632
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "nrf52",
+  "version": "v1.19.0-ms1"
+ },
+ "waveshare_rp2040_lora_repeater": {
+  "files": [
+   {
+    "kind": "uf2",
+    "name": "waveshare_rp2040_lora_repeater-v1.19.0-ms1.uf2",
+    "sha256": "bfac21b9e22d1df1e7a512b2a718575eaff55e5d6d4fba4c08fd97f992e7c7db",
+    "size": 604160
+   },
+   {
+    "kind": "bin",
+    "name": "waveshare_rp2040_lora_repeater-v1.19.0-ms1.bin",
+    "sha256": "17fd05e3d0ff49c013a07a71b98c35d0d51d8ee3152c3c7b725a60b7ad4c0bac",
+    "size": 301920
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "rp2040",
+  "version": "v1.19.0-ms1"
+ },
+ "wio-e5-mini_repeater": {
+  "files": [
+   {
+    "kind": "bin",
+    "name": "wio-e5-mini_repeater-v1.19.0-ms1.bin",
+    "sha256": "f6a6480261bf458d44042271e7f9c6bb982524c6f97c8073952ae51088942bce",
+    "size": 218096
+   },
+   {
+    "kind": "hex",
+    "name": "wio-e5-mini_repeater-v1.19.0-ms1.hex",
+    "sha256": "d0f719015720464b06a545b4e00a86e920c24f4183ed31003895dc4cf1af15f6",
+    "size": 613512
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "stm32",
+  "version": "v1.19.0-ms1"
+ },
+ "wio-e5_repeater": {
+  "files": [
+   {
+    "kind": "bin",
+    "name": "wio-e5_repeater-v1.19.0-ms1.bin",
+    "sha256": "c5cf9442d4e03f7c13cd68eb7bce626deae2fd904b5afb33d757f7a5522c6102",
+    "size": 210792
+   },
+   {
+    "kind": "hex",
+    "name": "wio-e5_repeater-v1.19.0-ms1.hex",
+    "sha256": "c0976b7822f56a963b3f774ef1ca16d14cef801107e3b43b5ccfb8ccad312087",
+    "size": 592950
+   }
+  ],
+  "flavor": "repeater",
+  "platform": "stm32",
+  "version": "v1.19.0-ms1"
+ }
+}

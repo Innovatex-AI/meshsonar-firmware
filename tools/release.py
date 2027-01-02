@@ -9,9 +9,10 @@ Steps: build each board's PlatformIO env (skip with --no-build), check every app
 slot size, the MeshSonar marker carrying the version in platformio.ini), read the partition table, then write
 dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/):
 
-    index.html, ewt/                         landing page: pick a board, install and keep the data, or erase
-    shots/                                   screenshots for the "What's on the radio" gallery (web/flasher/shots/)
-    <board>/index.html                       the same page for one board (old links: /firmware/heltec-v4-touch/)
+    index.html                               jump-off page: every radio and the repeaters (tools/fwpages.py)
+    <board>/index.html                       one radio: install, first start, pictures, features, memory card
+    repeater/                                repeater boards, one page each (tools/repeaterpages.py)
+    site.css, *.js, ewt/, esptool/, safe/, shots/      shared by the pages
     <board>/<channel>.json                   update feed read by the radio (MSOta)
     <board>/<channel>-update.json            ESP Web Tools manifest: bootloader + partitions + boot_app0 + app, never
                                              erases: keeps nvs, spiffs and the map, from MeshSonar or stock MeshCore
@@ -31,7 +32,7 @@ dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/
 A stable release also becomes a board's beta build when beta has nothing newer, so beta radios never lag stable.
 --site DIR copies dist/firmware into DIR: the current files (pages, feeds, manifests, ewt/) are replaced, older version
 folders already in DIR are kept. --boards picks the boards of this release (default v4); the other boards' pages and files are not written.
-The landing page always lists all boards.
+--pages writes only the pages, for a change of words or looks.
 """
 from __future__ import annotations
 
@@ -47,6 +48,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import fwpages
+import repeaterpages
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BASE = "https://meshsonar.com/firmware/"
@@ -67,59 +71,26 @@ BOARDS = [
         "note": "Built for the R8's display, GPS and sound. From version 0.3.1, update once over USB.",
     },
     {
-        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "test": True, "ran": "It runs on a real T-Deck Plus.",
+        "key": "tdeck", "slug": "lilygo-tdeck", "env": "meshsonar_lilygo_tdeck", "marker": "lilygo_tdeck", "safe": True,
         "usb": 0x303A, "names": ["t-deck", "tdeck", "t_deck"],   # its USB vendor id, and what firmware for it calls it
-        "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck", "keys": "touch, keyboard, trackball",
-        "facts": ["T-Deck", "T-Deck Plus", "MeshCore v1.19.0", "Not for the T-Deck Pro, Max or V2"],
-        "connect": "Slide the power switch on and plug in a USB-C data cable. Hold the trackball down, press and release the "
-                   "reset button on the side, then let go of the ball: the screen stays dark. Press Connect and choose "
-                   "\"USB JTAG/serial debug unit\" in the list.",
+        "name": "LilyGo T-Deck and T-Deck Plus", "short": "T-Deck",
         "missing": "Hold the trackball down, press and release reset, let go of the ball, and press the button again. "
                    "If the radio is not in the list, use another cable: some only charge.",
         "start": "It starts by itself. If the screen stays dark, press the reset button on the side.",
-        "after": ["Pair your phone over Bluetooth. The PIN is 000000 until you change it in Settings > Phone and Wi-Fi. If the "
-                  "phone knew this radio before, forget it in the phone's Bluetooth settings first.",
-                  "Roll the ball to move, click it to open, hold it for more. Touch works everywhere too.",
-                  "Settings > Device > Hardware check shows what the radio found: touch, keyboard, trackball, GPS, card and radio.",
-                  "On Wi-Fi the radio updates itself from Settings > Device > Updates."],
-        "pictures": [["home.png", "Home: clock, messages, drive"],
-                     ["chats.png", "Chats"],
-                     ["person.png", "Message or add anyone in a channel"],
-                     ["contacts.png", "Contacts and who was heard"],
-                     ["map.png", "Map that fills the screen"],
-                     ["packs.png", "Map packs over Wi-Fi"],
-                     ["drive.png", "Wardrive without a phone"],
-                     ["analyze.png", "Analyze what the radio heard"],
-                     ["tools.png", "Radio tools"],
-                     ["shortcuts.png", "Alt + letter shortcuts"]],
     },
     {
-        "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "test": True, "ran": "It runs on one real ThinkNode M9 so far.",
+        "key": "m9", "slug": "thinknode-m9", "env": "meshsonar_thinknode_m9", "marker": "thinknode_m9", "safe": True,
         "usb": 0x1A86, "names": ["thinknode"],
-        "name": "Elecrow ThinkNode M9", "short": "ThinkNode M9", "keys": "keyboard",
-        "facts": ["ThinkNode M9", "Both hardware versions", "MeshCore v1.19.0"],
-        "connect": "Slide the power switch on and plug in a USB-C data cable. There is no button to hold, and the memory card can "
-                   "stay in. Press Connect and choose \"USB Serial\" or \"CH340\" in the list.",
+        "name": "Elecrow ThinkNode M9", "short": "ThinkNode M9",
         "missing": "Windows and some Macs need the CH340 driver from the chip's maker, WCH (wch-ic.com). Install it, plug the "
                    "radio in again and press the button once more. Still not there: plug it straight into the computer, without "
                    "a hub, and try another cable: some only charge.",
         "start": "It starts by itself. If the screen stays dark, slide the power switch off and on.",
-        "after": ["Pair your phone over Bluetooth. The PIN is 000000 until you change it in Settings > Phone and Wi-Fi. If the "
-                  "phone knew this radio before, forget it in the phone's Bluetooth settings first.",
-                  "The arrows move the orange outline, OK opens, Back goes back. The @ key opens more, like the menu of a message.",
-                  "In a chat just start typing. OK sends.",
-                  "Settings > Device > Hardware check shows what the radio found: keyboard, version, GPS, card and radio.",
-                  "On Wi-Fi the radio updates itself from Settings > Device > Updates."],
-        "pictures": [["home.png", "Lock screen"], ["write.png", "Words come up as you type"], ["map.png", "Offline map and drives"],
-                     ["nodes.png", "Repeaters and rooms"], ["paths.png", "Every path a message took"], ["chats.png", "Chats"],
-                     ["tools.png", "Radio tools"], ["packets.png", "Every packet it hears"], ["settings.png", "Settings"]],
     },
 ]
 
-# Boards with "test" are test builds. "ran" says on both pages what real radio it has run on: keep it true. Their page (web/flasher/board.html) copies the whole radio
-# before it installs, and asks for feedback. The landing page names them in its own part, "Test builds", without an install
-# button: they are installed from their own page only. tools/verify_site.py checks that.
-# Once a board is proven, remove "test": it then gets the same page as the Heltecs.
+# "safe": the page copies the whole radio before it installs and can put that copy back (web/flasher/safe/flash.js). The words and
+# pictures of every page are in tools/fwpages.py.
 
 # ESP32-S3 flash map (partitions_meshsonar_16MB.csv): bootloader 0x0, table 0x8000; otadata and the app come from the table
 OFF_BOOTLOADER, OFF_PARTITIONS = 0x0, 0x8000
@@ -242,26 +213,6 @@ def manifest(name: str, version: str, parts: list[tuple[str, int]], keep_data: b
 
 def write_json(p: Path, obj: dict) -> None:
     p.write_text(json.dumps(obj, indent=2) + "\n")
-
-
-def page(template: str, base: str, only: bool, boards: list[dict], shots: list[str]) -> str:
-    tests = [] if only else [{k: b[k] for k in ("slug", "name", "short", "ran", "facts")} for b in BOARDS if b.get("test")]
-    cfg = {"base": base, "only": only,
-           "boards": [{k: b[k] for k in ("slug", "name", "hw", "note")} for b in boards],
-           "tests": tests, "shots": shots}
-    out = template.replace('/*MS_CONFIG*/{"base":"./","only":false,"boards":[],"tests":[]}', json.dumps(cfg))
-    out = out.replace("/*MS_EWT*/", base)
-    if "/*MS_" in out:
-        die("web/flasher/index.html placeholders changed; update page() in release.py")
-    return out
-
-
-def test_page(template: str, b: dict) -> str:
-    keys = ("usb", "names", "slug", "name", "short", "ran", "keys", "facts", "connect", "missing", "start", "after", "pictures")
-    cfg = json.dumps({"base": "../", "board": {k: b[k] for k in keys}}).replace("</", "<\\/")
-    if template.count("/*MS_BOARD*/{}") != 1:
-        die("web/flasher/board.html changed; update test_page() in release.py")
-    return template.replace("/*MS_BOARD*/{}", cfg)
 
 
 def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Path, released: str) -> None:
@@ -401,6 +352,7 @@ def main() -> None:
     ap.add_argument("--layout-update", action="store_true", help="the flash layout changed: Update also writes bootloader, partition table and the default map pack (keeps nvs and spiffs)")
     ap.add_argument("--build", type=int, help="build number (default: previous build in this channel + 1)")
     ap.add_argument("--boards", default="v4", help="comma list of board keys (v4,r8; default %(default)s: the R8 files stay as they are until a build has run on an R8)")
+    ap.add_argument("--pages", action="store_true", help="only write the pages of every board: no build, no new version")
     ap.add_argument("--no-build", action="store_true", help="use the existing .pio builds")
     ap.add_argument("--base-url", default=DEFAULT_BASE, help="where dist/firmware is served (default %(default)s)")
     ap.add_argument("--dist", default=str(ROOT / "dist"))
@@ -423,7 +375,7 @@ def main() -> None:
     base = a.base_url if a.base_url.endswith("/") else a.base_url + "/"
     notes = Path(a.notes_file).read_text().strip() if a.notes_file else a.notes.strip()
 
-    if not a.no_build:
+    if not a.no_build and not a.pages:
         cmd = [pio_exe(), "run"] + sum((["-e", b["env"]] for b in chosen), [])
         print(f"== building {version}: {' '.join(cmd[1:])}")
         if subprocess.run(cmd, cwd=ROOT).returncode != 0:
@@ -433,23 +385,26 @@ def main() -> None:
     out_root.mkdir(parents=True, exist_ok=True)
     released = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     a.default_pack = publish_maps(a, out_root)
-    for b in chosen:                               # a board can have its own words: docs/release-notes/<version>-<slug>.txt
+    for b in [] if a.pages else chosen:            # a board can have its own words: docs/release-notes/<version>-<slug>.txt
         own_notes = ROOT / "docs" / "release-notes" / f"{version}-{b['slug']}.txt"
         release_board(b, a, version, own_notes.read_text().strip() if own_notes.exists() else notes, base, out_root, released)
 
-    # pages: landing (all boards) + one page per board, ESP Web Tools once at /firmware/ewt/
+    # pages: the jump-off page, one page per board, the repeater pages; scripts and styles once for all
     web = ROOT / "web" / "flasher"
-    template = (web / "index.html").read_text()
     shots = shot_files(web)
     names = [p.name for p in shots]
-    (out_root / "index.html").write_text(page(template, "", False, [b for b in BOARDS if not b.get("test")], names))
-    for b in chosen:                               # a board that is not in this release keeps its live page and files
+    parts = ["site.css", "release.js", "areas.js", "install.js", "card.js"]
+    stamp = hashlib.sha256(b"".join((web / f).read_bytes() for f in parts + ["safe/flash.js"])).hexdigest()[:8]   # a new one fetches them anew
+    for f in parts:
+        shutil.copyfile(web / f, out_root / f)
+    count = repeaterpages.write(out_root / "repeater", stamp)
+    (out_root / "index.html").write_text(fwpages.landing(BOARDS, count, stamp))
+    for b in BOARDS if a.pages else chosen:        # without --pages, a board that is not in this release keeps its live page and files
         (out_root / b["slug"]).mkdir(parents=True, exist_ok=True)
-        own = (test_page((web / "board.html").read_text(), b) if b.get("test") else page(template, "../", True, [b], names))
-        (out_root / b["slug"] / "index.html").write_text(own)
+        (out_root / b["slug"] / "index.html").write_text(fwpages.radio(b, stamp))
         pics = web / "shots" / b["slug"]
-        if b.get("test"):
-            missing = [p[0] for p in b["pictures"] if not (pics / p[0]).exists()]
+        if b.get("safe"):
+            missing = [p for p in ["home.png"] + [p[0] for p in fwpages.PAGES[b["slug"]]["pictures"]] if not (pics / p).exists()]
             if missing:
                 die(f"{pics}: no {', '.join(missing)}")
             shutil.copytree(pics, out_root / b["slug"] / "shots", dirs_exist_ok=True)

@@ -18,21 +18,25 @@ MAP_FOOT = 'Map data &copy; <a href="https://www.openstreetmap.org/copyright">Op
 BUILT = 'Built on <a href="https://github.com/meshcore-dev/MeshCore">MeshCore</a> 1.19.0 (MIT).'
 
 PAIR = "<b>Pair your phone</b> over Bluetooth if you want to use one. The PIN is <code>000000</code> until you change it. If the phone knew this radio before, forget it in the phone's Bluetooth settings first."
-# 2.5.0 asks these on a new radio; before that the owner looks them up
-FIRST = ["<span data-since=\"2.5.0\"><b>Answer four questions.</b> A new radio asks for your country (MeshCore's preset), your name, path bytes, and basics like the time zone. After an update it asks nothing. <b>Settings &gt; {set_up}Set up</b> opens them again.</span>"
-         "<span data-before=\"2.5.0\" hidden><b>Set it up.</b> Your name and the frequency are in <b>Settings &gt; Radio &gt; Radio settings</b>, the time zone in <b>Settings &gt; Device</b>.</span>", PAIR]
+FIRST = ["<b>Answer four questions.</b> A new radio asks for your country (MeshCore's preset), your name, path bytes, and basics like the time zone. After an update it asks nothing. <b>Settings &gt; My radio &gt; Set up</b> opens them again.", PAIR]
 ANTENNA = "<b>Screw the antenna on</b> before the radio has power."
 
-HELTEC_PICTURES = [["chats.png", "Your chats"], ["direct.png", "Every message shows if it arrived"], ["map.png", "Offline map with coverage"], ["drive.png", "A drive maps who hears you"],
-                   ["paths.png", "Every path a message took"], ["discover.png", "Who is near, and how well"], ["repeater.png", "Every repeater command"], ["words.png", "Words come up as you type"]]
+HELTEC_PICTURES = [["direct.png", "Every message shows if it arrived"], ["map.png", "Streets, repeaters and coverage, offline"], ["drive.png", "A drive maps who hears you, light or dark"], ["paths.png", "Every path a message took"],
+                   ["chats.png", "People and channels"], ["contact.png", "Nickname, color and note for anyone"], ["contacts.png", "Everyone heard, with hops"], ["tools.png", "Find, ping and trace"]]
 MESSAGES = ["Messages", "Direct messages, channels and rooms. Each shows if it was delivered, and everything stays when the power goes off."]
 REPEATERS = ["Repeaters", "Log in for status, neighbors and every MeshCore command. Trace a path, or discover who is near."]
-RADIO = ["Radio tools", "Every packet heard with its path, SNR and RSSI. Noise floor, airtime and radio stats."]
+CONTACTS = ["Contacts", "Everyone heard, with nicknames, colors, favorites and notes. Add people straight from a channel."]
+ANALYZE = ["Analyze", "Charts of what the radio hears, and every packet with its path and signal. Link test and noise floor are in Tools."]
+LOCK = ["Pocket lock", "{how} The screen stays dark and nothing in your pocket presses it."]
 SHARE = ["MeshSonar", "Shares what it hears with the live maps over Wi-Fi. Without Wi-Fi it keeps packets and sends them later."]
 UPDATE = ["Updates", "Over Wi-Fi from the radio. If a new version does not start, the old one comes back by itself."]
 TO_MESHCORE = ("Going back to MeshCore's own firmware", "<p>Install the companion firmware for your board from <a href=\"https://flasher.meshcore.io\">flasher.meshcore.io</a> without erasing. Your key, contacts, channels and radio settings stay.</p>")
 OTA = ("Updating", "<p>On Wi-Fi: <b>Settings &gt; Device &gt; Updates &gt; Check now</b>. Or connect it here again and install: your data stays.</p>")
 NOT_LISTED = ("The radio is not in the browser's list", "<p>{missing}</p>")
+
+def lock(how: str) -> list:
+    return [LOCK[0], LOCK[1].format(how=how)]
+
 
 PAGES = {
     "heltec-v4-touch": {
@@ -44,10 +48,10 @@ PAGES = {
         "missing": "Not in the list later on? Hold <b>BOOT</b> (also marked PRG or USER), tap <b>RST</b>, let go of BOOT. Still missing: try another cable, some only charge.",
         "start": "When it says \"Installation complete\", tap <b>RST</b> on the radio.",
         "first": [ANTENNA] + FIRST,
-        "keys": ["Tap to open. Hold for more, like the menu of a message.", "Pull down from the top for adverts, brightness, Wi-Fi and Bluetooth.", "Tap <b>BOOT</b> to go back."],
+        "keys": ["Tap to open. Hold for more, like the menu of a message.", "Pull down from the top for adverts, brightness, Wi-Fi and Bluetooth.", "Tap <b>BOOT</b> to go back.", "Tap the padlock at the top to lock it for your pocket. Press <b>BOOT</b> twice to open."],
         "pictures": HELTEC_PICTURES,
-        "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet. Start a drive to map which repeaters hear you."], REPEATERS, RADIO,
-                     ["Writing", "Letters or T9, upright and sideways, with words suggested as you type. Works with a CardKB keyboard."], SHARE, UPDATE],
+        "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet. Drive has its own tab and maps which repeaters hear you."], CONTACTS, REPEATERS, ANALYZE,
+                     ["Writing", "Letters or T9, upright and sideways, with words suggested as you type. Works with a CardKB keyboard."], lock("Tap the padlock at the top."), SHARE, UPDATE],
     },
     "heltec-v4-r8-touch": {
         "card": "Heltec V4-R8", "line": "Expansion Kit V2 with touch screen", "short": "Heltec V4-R8", "guide": "radio-heltec-v4-r8",
@@ -58,13 +62,14 @@ PAGES = {
         "missing": "Not in the list later on? Hold <b>BOOT</b>, tap <b>RST</b>, let go of BOOT. Still missing: try another cable, some only charge.",
         "start": "When it says \"Installation complete\", tap <b>RST</b> on the radio.",
         "first": [ANTENNA, "<b>Turn the picture</b> if it stands wrong: pull down from the top and tap <b>Rotate</b>."] + FIRST,
-        "keys": ["Tap to open. Hold for more, like the menu of a message.", "Pull down from the top for adverts, brightness, Wi-Fi and rotation.", "Tap <b>BOOT</b> to go back, hold it for Chats."],
+        "keys": ["Tap to open. Hold for more, like the menu of a message.", "Pull down from the top for adverts, brightness, Wi-Fi and rotation.", "Tap <b>BOOT</b> to go back, hold it for Chats.", "Tap the padlock at the top to lock it for your pocket. Press <b>BOOT</b> twice to open."],
         "pictures": HELTEC_PICTURES,
-        "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet, and the kit's GPS. Start a drive to map which repeaters hear you."], REPEATERS, RADIO,
-                     ["Writing", "Letters or T9, upright and sideways, with words suggested as you type."], ["Sound", "The kit's buzzer for messages, with quiet hours. Mute any chat."], SHARE, UPDATE],
+        "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet, and the kit's GPS. Drive has its own tab and maps which repeaters hear you."], CONTACTS, REPEATERS, ANALYZE,
+                     ["Writing", "Letters or T9, upright and sideways, with words suggested as you type."], ["Sound", "The kit's buzzer for messages, with quiet hours. Mute any chat."], ["Memory card", "Keeps every map, your drives, messages, packets and backups."], lock("Tap the padlock at the top."), SHARE, UPDATE],
+        "card_part": True,
     },
     "lilygo-tdeck": {
-        "card": "T-Deck", "set_up": "My radio &gt; ", "line": "LilyGo T&#8209;Deck and T&#8209;Deck&nbsp;Plus", "short": "T-Deck", "guide": "radio-t-deck",
+        "card": "T-Deck", "line": "LilyGo T&#8209;Deck and T&#8209;Deck&nbsp;Plus", "short": "T-Deck", "guide": "radio-t-deck",
         "h1": "MeshSonar for the T&#8209;Deck and T&#8209;Deck&nbsp;Plus", "title": "MeshSonar firmware for the LilyGo T-Deck and T-Deck Plus",
         "lead": "Messages, maps, drives and radio tools with the keyboard, the ball or a finger.",
         "facts": ["T-Deck and T-Deck Plus", "Not for the Pro, Max or V2", "MeshCore 1.19.0"],
@@ -75,8 +80,8 @@ PAGES = {
         "keys": ["Roll the ball to move, click to open, hold for more. Or use your finger.", "In a chat just start typing.", "Hold <b>Alt</b> for the shortcuts: <b>M</b> map, <b>C</b> chats, <b>D</b> drive.", "<b>Alt + L</b> locks it for your pocket."],
         "pictures": [["chats.png", "Channels and direct messages"], ["map.png", "The map fills the screen"], ["drive.png", "Map coverage without a phone"],
                      ["home.png", "New messages on the lock screen"], ["contacts.png", "Everyone heard, with hops"], ["tools.png", "Find, ping and trace"]],
-        "features": [MESSAGES, ["Maps and drives", "Offline streets, one map inside or all on a card. Drive to map which repeaters hear you, no phone needed."], ["Contacts", "Everyone heard, with nicknames, favorites and notes. Add people straight from a channel."],
-                     REPEATERS, ["Analyze", "Charts of what the radio hears, and every packet with its path and signal."], ["Memory card", "Keeps maps, drives, messages, packets, backups and voice notes."], SHARE, UPDATE],
+        "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet, no card needed. Drive to map which repeaters hear you, no phone needed."], CONTACTS,
+                     REPEATERS, ANALYZE, ["Memory card", "Keeps maps, drives, messages, packets, backups and voice notes."], SHARE, UPDATE],
         "card_part": True,
     },
     "thinknode-m9": {
@@ -86,11 +91,12 @@ PAGES = {
         "facts": ["Both hardware versions", "MeshCore 1.19.0"],
         "connect": "Slide the power switch on and plug in a USB-C data cable. Press Connect and choose <code>USB Serial</code> or <code>CH340</code>. The memory card can stay in.",
         "first": [ANTENNA] + FIRST,
-        "keys": ["The arrows move the orange outline, <b>OK</b> opens, <b>Back</b> goes back.", "<b>@</b> shows more, like the menu of a message.", "In a chat just start typing. <b>OK</b> sends."],
-        "pictures": [["chats.png", "Channels and direct messages"], ["write.png", "Words come up as you type"], ["map.png", "Offline map and drives"],
-                     ["paths.png", "Every path a message took"], ["nodes.png", "Repeaters and rooms"], ["packets.png", "Every packet heard"]],
-        "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet, and GPS. Start a drive to map which repeaters hear you."], REPEATERS, RADIO,
-                     ["Keys", "A key for chats, home, map and position. Words suggested as you type."], SHARE, UPDATE],
+        "keys": ["The arrows move the orange outline, <b>OK</b> opens, <b>Back</b> goes back.", "<b>@</b> shows more, like the menu of a message.", "The chat, home, map and position keys open what they show. Press chat again for the next unread, map again for Drive and Analyze.", "<b>Ctrl</b> lists the shortcuts, the next letter runs one.", "Hold <b>OK</b> to lock it for your pocket. Any key twice opens it.", "In a chat just start typing. <b>OK</b> sends."],
+        "pictures": [["direct.png", "Every message shows if it arrived"], ["map.png", "Streets, repeaters and coverage, offline"], ["drive.png", "A drive maps who hears you"],
+                     ["paths.png", "Every path a message took"], ["contacts.png", "Everyone heard, with hops"], ["contact.png", "Nickname, color and note for anyone"]],
+        "features": [MESSAGES, ["Maps and drives", "Street map of your area without internet, and GPS. Drive has its own tab and maps which repeaters hear you."], CONTACTS, REPEATERS, ANALYZE,
+                     ["Keys", "Each key with a picture opens what it shows. <b>Ctrl</b> and a letter jumps anywhere. Words suggested as you type."], ["Memory card", "Keeps every map, your drives, messages, packets and backups."], lock("Hold OK."), SHARE, UPDATE],
+        "card_part": True,
     },
 }
 
@@ -159,11 +165,11 @@ def radio(b: dict, version: str) -> str:
     body = fill("radio.html", h1=p["h1"], lead=p["lead"], short=p["short"], guide=p["guide"], hero=drawn(b, "../", f"The {p['short']} with MeshSonar on its screen"), setup=screen(b, "setup.png", "First start: Where are you?"),
                 facts="".join(f"<li>{f}</li>" for f in p["facts"]), moving=p.get("moving", ""),
                 steps=fill("steps-safe.html" if safe else "steps-keep.html", connect=p["connect"], missing=missing, start=p.get("start", ""), area=area),
-                first="".join(f"<li>{f}</li>" for f in p["first"]).replace("{set_up}", p.get("set_up", "Device &gt; ")), keys_title="Getting around", keys="".join(f"<li>{k}</li>" for k in p["keys"]),
+                first="".join(f"<li>{f}</li>" for f in p["first"]), keys_title="Getting around", keys="".join(f"<li>{k}</li>" for k in p["keys"]),
                 pictures="".join(f'<figure>{screen(b, f, t)}<figcaption>{t}</figcaption></figure>' for f, t in p["pictures"]), tall="" if safe else " tall",
                 features="".join(f"<div><h3>{t}</h3><p>{w}</p></div>" for t, w in p["features"]), card=card, later=later,
                 log='<details><summary>Technical log</summary><div><pre id="log" class="mono"></pre></div></details>' if safe else "")
-    ms = {"base": "../", "slug": b["slug"], "big": "too big for the radio, fits a card" if p.get("card_part") else "too big for the radio"}
+    ms = {"base": "../", "slug": b["slug"]}
     if safe:
         ms["board"] = {"slug": b["slug"], "short": p["short"], "usb": b["usb"], "names": b["names"], "missing": b["missing"], "start": b["start"]}
     js = lambda *names: "".join(f'<script src="../{n}?{version}"></script>\n' for n in names)

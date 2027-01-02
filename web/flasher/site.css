@@ -71,7 +71,7 @@ img.art{display:block;width:150px;height:120px}
 .area{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:24px;align-items:start}
 .area svg{display:block;width:100%;height:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px}
 .area .land{fill:none;stroke:#333e4c;stroke-width:1.2;stroke-linejoin:round}
-.area circle{fill:#8ea0b5;cursor:pointer}.area circle:hover{fill:var(--text)}.area circle.no{fill:#3a4453;cursor:default}
+.area circle{fill:#8ea0b5;cursor:pointer}.area circle:hover{fill:var(--text)}
 .area circle.on{fill:var(--accent)}.area rect{fill:rgba(255,122,0,.18);stroke:var(--accent);stroke-width:1.5;pointer-events:none}
 .area .me{fill:none;stroke:var(--text);stroke-width:2;pointer-events:none}
 .area select{width:100%}

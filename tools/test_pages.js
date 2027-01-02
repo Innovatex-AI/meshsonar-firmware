@@ -29,8 +29,8 @@ const { chromium } = require('playwright'), crypto = require('crypto'), fakeRadi
   }
   {
     const pg = await open('lilygo-tdeck/');
-    const big = await pg.evaluate(() => [...document.querySelectorAll('#area option')].filter((o) => o.disabled).length), all = await pg.evaluate(() => Areas.all().length);
-    ok(big > 0 && big < all, 'T-Deck: ' + big + ' of ' + all + ' maps are too big and can\'t be picked');
+    const n = await pg.evaluate(() => [document.querySelectorAll('#area option').length - 2, MS.every]);
+    ok(n[0] === n[1] && n[1] > 200, 'T-Deck: ' + n[0] + ' of ' + n[1] + ' maps fit without a card');
     await pg.route('**/*.msmp', async (r) => { const size = await pg.evaluate((u) => Areas.all().find((x) => u.endsWith(x.file)).size, r.request().url()); r.fulfill({ body: Buffer.alloc(size, 7) }); });
     await pg.click('#card summary'); await pg.fill('#card-find', 'colum'); await pg.check('#card-list input[value=cmh]'); await pg.check('#card-list input[value=den]', { force: true }).catch(() => {}); await pg.fill('#card-find', 'denver'); await pg.check('#card-list input[value=den]');
     const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#card-some')]);

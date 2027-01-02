@@ -1948,7 +1948,11 @@ void map_loop(uint32_t now) {
     uint32_t fetched = MSMapNet::overlayFetchedAt(), rtc = rtc_clock.getCurrentTime();
     uint32_t age = fetched && rtc >= fetched ? rtc - fetched : 0xFFFFFFFF;
     uint32_t tried = MSMapNet::overlayLastTry();
-    uint32_t wait = MSMapNet::overlayOk() ? 1800000UL : 300000UL;
+    // a failure (often Wi-Fi still settling after a start) is tried again after a minute, three times, then every 5 minutes
+    static uint8_t fails = 0; static uint32_t seen_try = 0;
+    if (MSMapNet::overlayOk()) fails = 0;
+    else if (tried && tried != seen_try) { seen_try = tried; if (fails < 255) fails++; }
+    uint32_t wait = MSMapNet::overlayOk() ? 1800000UL : fails <= 3 ? 60000UL : 300000UL;
     if (age > 1800 && (tried == 0 || now - tried > wait)) {
       double la, lo; world_to_ll(mcx, mcy, mz, la, lo);
       MSMapNet::fetchOverlays(la, lo);

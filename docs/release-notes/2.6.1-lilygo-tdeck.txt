@@ -1,0 +1,3 @@
+Online map: streets sharpen again when you zoom closer than the offline map, also after a long time in other pages (V4).
+Coverage and repeaters on the map: after a failed try, usually just after a start, the radio tries again in a minute instead of five.
+On 2.4.31 or older: install this one over USB once. Your key, contacts and messages stay. From 2.5.0 it updates over Wi-Fi.

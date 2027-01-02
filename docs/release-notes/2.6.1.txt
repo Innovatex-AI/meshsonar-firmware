@@ -1,0 +1,2 @@
+Online map: streets sharpen again when you zoom closer than the offline map, also after a long time in other pages (V4).
+Coverage and repeaters on the map: after a failed try, usually just after a start, the radio tries again in a minute instead of five.

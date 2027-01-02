@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: people (MSPeople.h) for the screens and the phone app's API.
 #pragma once
-#ifdef MS_TDECK_UI
 #include "MSUIPriv.h"
 #include "MSPeople.h"
 
@@ -34,4 +33,3 @@ void contact_link(const uint8_t* pub, uint8_t type, const char* name, char* out,
 void people_page(int mode);                                           // 0 blocked, 1 clean up, 2 who gets added
 void nodes_view(int heard);                                           // Contacts tab: 1 = Heard
 }
-#endif

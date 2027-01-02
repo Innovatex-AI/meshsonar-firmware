@@ -26,8 +26,9 @@ with any key twice, Alt + L or a held Space (Settings > Lock and keys).
 
 **Settings** has eight groups; typing on the page looks for a setting. Settings > Device > **Hardware check** shows what the radio found.
 
-## The T-Deck's own screens (`MS_TDECK_UI`, 2.5.0)
-Everything in this section is compiled for the T-Deck only. The other radios keep their screens.
+## The screens (2.5.0 on the T-Deck, all four radios since 2.6.0)
+One set for every radio. What a board lacks is asked with `MS_HAS_SD`, `MS_HAS_MIC`, `MS_KEY_NAV`, `MS_NO_TOUCH`, `MS_SHORTCUTS` or `MS_ALT_KEYS`,
+never by its name.
 - `src/ui/MSKit.*`: the one set of parts (rows, chips, buttons, sheets, bubbles) and the `Look` choices. A page takes its colors, heights and
   radii from there and never its own, so Settings > Look changes every page at once.
 - Tabs: Chats, Contacts, Map, Drive, Analyze, Tools, Settings (`build_rail` in `MSUI.cpp`). Map pages are 320 px wide and the tabs slide over them.
@@ -40,7 +41,7 @@ Everything in this section is compiled for the T-Deck only. The other radios kee
 ## Storage
 `partitions_tdeck_16MB.csv`: two 3.1 MB app slots and 4.75 MB for the built-in map. Identity, contacts, settings and messages keep their places.
 **2.4.31 and older have smaller app slots, so 2.5.0 cannot arrive over the air: it takes one USB install, without erasing** (bootloader,
-partitions, boot_app0 and app). The map has to be loaded again. 121 of the 211 map packs fit without a card.
+partitions, boot_app0 and app). The map has to be loaded again. Every pack fits without a card (docs/map-packs.md).
 
 ## How it works
 - Memory card (FAT32, seen at a start of the radio). `/meshsonar/maps` map packs, `backup`, `shots`, `voice`, and by switches in Tools > Files:

@@ -66,13 +66,11 @@ const char* notify_event_name(int ev) { return ev >= 0 && ev < NE_COUNT ? EV_NAM
 #endif
 static bool buzzer_usable() { return MSBuzzer::available() && buzz_fitted; }
 
-#ifdef MS_TDECK_UI
 void quiet_toggle() {   // Alt + Q
   quiet_on = !quiet_on; save();
   char b[40]; snprintf(b, sizeof(b), "Every day, %02u:%02u to %02u:%02u", quiet_start / 60, quiet_start % 60, quiet_end / 60, quiet_end % 60);
   toast(quiet_on ? "Quiet hours on" : "Quiet hours off", quiet_on ? b : "", -1); refresh_page(P_NOTIFY, false);
 }
-#endif
 bool notify_quiet_now() {
   if (!quiet_on || !clock_set() || quiet_start == quiet_end) return false;
   time_t t = rtc_clock.getCurrentTime(); struct tm lt; localtime_r(&t, &lt);
@@ -187,31 +185,18 @@ static void nt_cb(lv_event_t* e) {
 static void nt_test(lv_event_t* e) { notify_test((int)(intptr_t) lv_event_get_user_data(e)); }
 
 static void nt_section(lv_obj_t* body, const char* t) {
-#ifdef MS_TDECK_UI
   char c[32]; snprintf(c, sizeof(c), "%s", t); for (char* q = c + 1; *q; q++) *q = tolower(*q); kit_caption(body, c);
-#else
-  lv_obj_t* l = label(body, &ms_font_11, C_ACCENT, t);
-  lv_obj_set_style_pad_top(l, 6, 0);
-#endif
 }
 static void nt_row(lv_obj_t* body, int id, const char* title, int test_ev = -1) {
-#ifdef MS_TDECK_UI
   lv_obj_t* r = box(body, SW, kit_row_h(), NONE);
   lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0); lv_obj_set_style_border_color(r, C(C_SURF_HI), 0); lv_obj_set_style_border_width(r, 1, 0);
-#else
-  lv_obj_t* r = card(body, SW - 12, KEYSZ(36, 30));
-#endif
   pressable(r);
   lv_obj_add_event_cb(r, nt_cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
   lv_obj_t* l = label(r, &ms_font_13, C_TEXT, title);
   int room = SW - 12 - 10 - (test_ev >= 0 ? 50 : 10) - lv_text_get_width("Off", 3, &ms_font_13, 0) - 8;
   if (lv_text_get_width(title, strlen(title), &ms_font_13, 0) > room) lv_obj_set_style_text_font(l, &ms_font_11, 0);   // Large text
   lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
-#ifdef MS_TDECK_UI
   lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0); nv[id] = label(r, &ms_font_11, C_MUTED, "");
-#else
-  nv[id] = label(r, &ms_font_13, C_ACCENT, "");
-#endif
   if (test_ev >= 0) {
     lv_obj_t* tb = button(r, KEYSZ(40, 32), KEYSZ(30, 22), C_SURF_HI, C_ACCENT, LV_SYMBOL_PLAY, nt_test, (void*)(intptr_t)test_ev);
     lv_obj_align(tb, LV_ALIGN_RIGHT_MID, -3, 0);
@@ -224,10 +209,6 @@ void build_notify() {
   header(p, "Sounds", notify_back, nullptr, nullptr, nullptr);
   lv_obj_t* body = scroll_list(p, SW, FH() - 34);
   lv_obj_set_pos(body, 0, 34);
-#ifndef MS_TDECK_UI
-  lv_obj_set_style_pad_all(body, 6, 0);
-  lv_obj_set_style_pad_row(body, 4, 0);
-#endif
   nt_section(body, "SOUND");
   nt_row(body, 0, NT_SOURCE); nt_row(body, 1, "Volume"); nt_row(body, 2, "Flash the screen");
   nt_section(body, "SOUND FOR");
@@ -235,9 +216,7 @@ void build_notify() {
   nt_section(body, "QUIET HOURS");
   nt_row(body, 9, "Quiet hours"); nt_row(body, 10, "Start"); nt_row(body, 11, "End");
   nt_note = label(body, &ms_font_11, C_MUTED, "");
-#ifdef MS_TDECK_UI
   lv_obj_set_style_pad_left(nt_note, 8, 0); lv_obj_set_style_pad_top(nt_note, 4, 0);
-#endif
   lv_obj_set_width(nt_note, SW - 12); lv_label_set_long_mode(nt_note, LV_LABEL_LONG_WRAP);
 }
 

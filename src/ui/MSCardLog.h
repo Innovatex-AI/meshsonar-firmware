@@ -4,7 +4,6 @@
 //   drives    /meshsonar/drives/drive-....csv + .gpx   when a drive ends; the home zone stays out, as in every export
 // Nothing is sent anywhere. Rows wait in PSRAM and go to the card together, every few seconds, from the screens' loop.
 #pragma once
-#ifdef MS_TDECK_UI
 #include <stdint.h>
 struct MSMessage;
 namespace MSCardLog {
@@ -15,4 +14,3 @@ void message(const MSMessage& m);
 void loop(uint32_t now);
 void console();                 // serial "cardlog"
 }
-#endif

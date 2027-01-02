@@ -6,13 +6,20 @@ Env `meshsonar_thinknode_m9`, board code in `src/variant/m9/` and `src/board/MSK
 | Key | Does |
 |---|---|
 | Arrows | move the orange outline; scroll when nothing is left to stand on; move the map on the map page |
-| OK | presses what is outlined; in a text: sends or saves it |
+| OK | presses what is outlined; in a text: sends or saves it. Held: pocket lock |
 | Back | closes what lies on top, then goes back a page |
-| @ (menu key) | what a long press does with touch: a message's menu, changing a home tile; on the map: to its buttons and back |
-| Chat, Home, Map, Location | open that page |
-| Ctrl | quick settings |
+| Chat | Chats; on Chats: the next unread chat |
+| Home | Home; on Home: the map |
+| Map | the map, then Drive, then Analyze |
+| Location | the map, centered on you. Held: the GPS page |
+| @ (menu key) | on Home with nothing outlined: Settings. Else what a long press does with touch: a message's menu, changing a home tile; on the map: to its buttons and back |
+| Ctrl | a list of letters; the next letter opens that page (Ctrl, D: Drive). Ctrl twice: quick settings |
 | Del, held | deletes a letter, the whole text |
 | Letters | in a chat: start a message. On the map: + and - zoom, L layers |
+
+The letters are those of the T-Deck's Alt shortcuts and change in Settings > Lock and keys > Shortcuts. What each key is for follows its picture
+and what the radio's own manuals say: Elecrow's wiki pages for MeshCore and Meshtastic, the MeshCore user manual (PDF) and the owner's manual
+sold with it (Chat goes to the next conversation, Home turns between home and map, Location centers the map).
 
 A key on a dark screen only lights it. "Delete" and other hold-to-confirm questions want OK three times.
 

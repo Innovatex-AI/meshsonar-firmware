@@ -1,5 +1,4 @@
-// Native tests: the people records and the heard list of the T-Deck (src/ui/MSPeople.h)
-#define MS_TDECK_UI
+// Native tests: the people records and the heard list (src/ui/MSPeople.h)
 #include <unity.h>
 #include <string.h>
 #include "MSPeople.cpp"

@@ -2,7 +2,6 @@
 // recording out of PSRAM to the speaker (I2S port 0, the one MSBuzzer uses while it sounds). 16 kHz, 16 bit, one channel.
 // The card is never touched here: the screens' loop moves the sound between PSRAM and the card, as all use of that bus does.
 #pragma once
-#ifdef MS_TDECK_UI
 #include <stdint.h>
 #include <stddef.h>
 namespace MSMic {
@@ -18,4 +17,3 @@ int16_t* playBuf(); void playLoaded(uint32_t n);   // n samples are in the buffe
 void playStop(); bool playing(); uint32_t played();
 void freeBuf();                      // after recording or playing
 }
-#endif

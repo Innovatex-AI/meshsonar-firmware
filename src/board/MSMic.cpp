@@ -1,5 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). See MSMic.h.
-#ifdef MS_TDECK_UI
+#ifdef MS_HAS_MIC
 #include "MSBig.h"
 #include "MSMic.h"
 #include "MSBuzzer.h"

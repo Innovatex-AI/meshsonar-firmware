@@ -19,11 +19,7 @@ namespace MSMapDl {
     char sha[65];
     char file[40];
   };
-#ifdef MS_TDECK_UI
   enum State { IDLE = 0, LISTING, DOWNLOADING, TO_CARD };   // TO_CARD: the pack in the radio stays in use meanwhile
-#else
-  enum State { IDLE = 0, LISTING, DOWNLOADING };
-#endif
 
   bool fetchList();                 // starts loading the list (Wi-Fi needed); false with lastResult() set if it cannot start
   bool listReady();                 // the list is loaded
@@ -43,7 +39,6 @@ namespace MSMapDl {
   bool takeChanged();               // once after a download ended (good or not): the pack must be reopened
   // the pack in the partition now: false if none (or busy)
   bool current(char* name, size_t n, uint32_t& bytes);
-#ifdef MS_TDECK_UI
   // The library on the card: /meshsonar/maps/<file>. The background task only reads the network; loop() (the UI task) writes the card, since
   // screen, card and radio share one bus. A download that broke off goes on where it stopped (<file>.part, HTTP Range); the finished
   // file is read back and its SHA-256 checked before it gets its name.
@@ -55,6 +50,5 @@ namespace MSMapDl {
   bool takeCardChanged();           // once after a file arrived: lastCardFile()
   const char* lastCardFile();
   uint32_t space();                 // bytes of the map space in the radio
-#endif
   void consoleStatus();             // serial "mapdl"
 }

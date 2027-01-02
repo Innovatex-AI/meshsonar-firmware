@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: one page with five tools: link test, waypoints, files, backup, voice notes. Also the
 // screenshot to the card. The card is only used from the screens' loop, a small piece in each pass (it shares the radio's bus).
-#ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSUIAnalyze.h"
 #include "MSUIFocus.h"
@@ -322,6 +321,7 @@ static void bk_build() {
 }
 
 // ------------------------------------------------------------------ voice notes
+#ifdef MS_HAS_MIC
 static const char* VDIR = "/meshsonar/voice"; static lv_obj_t *v_btn, *v_time, *v_meter; static File v_f; static char v_tmp[80], v_name[80]; static uint32_t v_w = 0, v_load = 0, v_tot = 0, v_ui = 0; static uint8_t v_st = 0;   // 1 recording, 2 playing
 static void wav_head(uint8_t* h, uint32_t n) { memset(h, 0, 44); auto p = [&](int o, uint32_t v, int k) { memcpy(h + o, &v, k); }; memcpy(h, "RIFF", 4); p(4, 36 + n * 2, 4); memcpy(h + 8, "WAVEfmt ", 8); p(16, 16, 4); p(20, 1, 2); p(22, 1, 2); p(24, MSMic::RATE, 4); p(28, MSMic::RATE * 2, 4); p(32, 2, 2); p(34, 16, 2); memcpy(h + 36, "data", 4); p(40, n * 2, 4); }
 static void v_rec(lv_event_t*) {
@@ -377,6 +377,13 @@ static void v_refresh() {
   snprintf(b, sizeof(b), v_st == 1 ? "%lu:%02lu, up to 1:00" : v_st == 2 ? "Playing %lu:%02lu" : "Up to 60 seconds", (unsigned long)(s / MSMic::RATE / 60), (unsigned long)(s / MSMic::RATE % 60)); lbl_set(v_time, b);
   kit_progress_set(v_meter, v_st == 1 ? MSMic::level() : v_st == 2 && t ? (int)((uint64_t)s * 100 / t) : 0);
 }
+#else
+static lv_obj_t* v_time = nullptr;
+static void voice_play(const char*) { toast("Files", "This radio plays no sound files", -1); }
+static void v_loop(uint32_t) { }
+static void v_build() { }
+static void v_refresh() { }
+#endif
 
 // ------------------------------------------------------------------ the page
 static void head() {
@@ -385,6 +392,7 @@ static void head() {
 }
 static int shown = -1;
 void build_tool2() { page = pages[P_TOOL2] = make_page(false); body = scroll_list(page, SW, CH() - 30); lv_obj_set_pos(body, 0, 30); lv_obj_set_style_pad_row(body, 0, 0); shown = -1; stale = true; }
+void tool2_release() { if (cur_page != P_TOOL2 && body && mode != T2_LINK && mode != T2_VOICE && lv_obj_get_child_count(body)) { lv_obj_clean(body); stale = true; } }
 void refresh_tool2() {
   if (!page) return;
   if (shown != mode) { if (shown >= 0) lv_obj_delete(lv_obj_get_child(page, 0)); head(); shown = mode; stale = true; lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF); }
@@ -402,4 +410,3 @@ void tool2_loop(uint32_t now) {
   static uint32_t t = 0; if (lt.on && cur_page == P_TOOL2 && mode == T2_LINK && now - t > 1000) { t = now; refresh_tool2(); }
 }
 }
-#endif

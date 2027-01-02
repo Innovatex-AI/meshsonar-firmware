@@ -47,6 +47,12 @@ template <class R> int parse(const char* buf, size_t len, R* out, int max) {
 // "abq-20261108-slim.msmp": the slug, and whether b is another version of the same pack
 inline void slugOf(const char* file, char* out, size_t n) { size_t i = 0; for (; file[i] && file[i] != '-' && file[i] != '.' && i + 1 < n; i++) out[i] = file[i]; out[i] = 0; }
 inline bool newerOf(const char* file, const char* slug, const char* b) { char s[12]; slugOf(file, s, sizeof(s)); return strcmp(s, slug) == 0 && strcmp(file, b) != 0; }
+// "abq-20261108-slim.msmp" and "abq-20261108-slim2.msmp" are the same map: the second is only stored smaller. No reason to get it again.
+inline bool sameMap(const char* a, const char* b) {
+  const char *x = strstr(a, "-slim"), *y = strstr(b, "-slim");
+  if (!x || !y) return strcmp(a, b) == 0;
+  return x - a == y - b && strncmp(a, b, x - a) == 0;
+}
 inline bool inBox(float w, float s, float e, float n, double lat, double lon) { return lat >= s && lat <= n && lon >= w && lon <= e; }
 inline double km(double a, double b, double c, double d) { double y = (c - a) * 111.195, x = (d - b) * 111.195 * cos((a + c) * 0.00872664626); return sqrt(x * x + y * y); }
 inline bool hasWord(const char* name, const char* q) {   // typed letters anywhere in the name, any case

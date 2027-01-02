@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: nicknames, notes, blocks and the heard list (MSPeople.h) on the radio: files, who is behind a
 // name, adding and removing contacts, and the page for the block list, clean-up and who gets added.
-#ifdef MS_TDECK_UI
 #include "MSKit.h"
 #include "MSUIPeople.h"
 #include "MSCmd.h"
@@ -40,8 +39,9 @@ template <class L> static bool save(L& l, const char* path) {
 }
 static void ensure() {
   if (up) return; up = true;
-  Rec* r = (Rec*)ps(MAX_RECS * sizeof(Rec)); ppl.init(r, r ? MAX_RECS : 0);
-  Heard* h = (Heard*)ps(MAX_HEARD * sizeof(Heard)); hrd.init(h, h ? MAX_HEARD : 0);
+  const bool sm = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) <= 4 * 1024 * 1024; const int mr = sm ? 200 : MAX_RECS, mh = sm ? 200 : MAX_HEARD;   // the V4 has 2 MB
+  Rec* r = (Rec*)ps(mr * sizeof(Rec)); ppl.init(r, r ? mr : 0);
+  Heard* h = (Heard*)ps(mh * sizeof(Heard)); hrd.init(h, h ? mh : 0);
   if (r) load(ppl, PF);
   if (h) load(hrd, HF);
   ppl.dirty = hrd.dirty = false;
@@ -388,6 +388,7 @@ void build_people() {
   pp_days = kit_chips(p, SW, D, 3, days_i, [](int i) { days_i = i; refresh_people(); }); lv_obj_set_pos(pp_days, 0, 60);
   pp_list = scroll_list(p, SW, CH() - 60); lv_obj_set_pos(pp_list, 0, 60);
 }
+void people_release() { if (cur_page != P_PEOPLE && pp_list) lv_obj_clean(pp_list); }
 void refresh_people() {
   if (!pp_list) return;
   kit_chips_set(pp_chips, mode);
@@ -398,4 +399,3 @@ void refresh_people() {
   lv_obj_update_layout(pp_list); lv_obj_scroll_to_y(pp_list, y, LV_ANIM_OFF);
 }
 }
-#endif

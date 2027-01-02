@@ -258,7 +258,6 @@ static bool run(uint8_t kind, uint32_t timeout_ms) {
   }
 }
 
-#ifdef MS_TDECK_UI
 static bool ensure_items();
 static char* cf = nullptr; static size_t cf_n = 0, cf_cap = 0; static int cf_at = 0, cf_cur = 0, cf_tot = 0, cf_ch = 0, cf_ct = 0, cf_set = 0; static const char* cf_x = nullptr;
 static bool cf_add(const char* t, size_t n) {
@@ -309,7 +308,6 @@ int cardRestoreStep(int* settings, int* channels, int* contacts) {
   free(cf); cf = nullptr; *channels = cf_ch; *contacts = cf_ct; if (cf_set) restart_at = millis() + 10000;    // contacts are saved 5 s after the last one
   return 1;
 }
-#endif
 
 // ------------------------------------------------------------------ web routes (web task)
 static uint8_t bad_codes = 0; static uint32_t locked_until = 0;

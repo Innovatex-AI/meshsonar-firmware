@@ -257,6 +257,8 @@ static void chip_cb(lv_event_t* e) {
   pv_sel = sel; lv_async_call([](void*) { if (pv_on && V && pv_sel < V->rec.n) pick(pv_sel); }, nullptr);   // the chips are made again: not inside their own touch
 }
 
+// another map page is opened over the paths (the Map key, a tab): they end there, nothing goes back
+void paths_drop() { pv_from = P_COUNT; paths_close(); }
 void paths_close() {
   if (!pv_on) return;
   pv_on = false;

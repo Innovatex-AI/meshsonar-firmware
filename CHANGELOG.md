@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.6.0: one set of screens for all four radios
+- Heltec V4, V4-R8 and ThinkNode M9 get the screens 2.5.0 gave the T-Deck: tabs for Drive and Analyze, full-screen map with layers, contacts with
+  nickname, note and color, people from channels, Look, grouped settings with search, pocket lock, link test and waypoints. The flag
+  `MS_TDECK_UI` is gone; only hardware differs (see docs/FEATURES.md). Upright screens have the tabs as icons along the bottom.
+- ThinkNode M9: Chat, Home, Map and Location keys go one step further when pressed again, Ctrl opens a list of letters that jump to a page,
+  OK held locks it, and the keyboard light can be set.
+- Map packs: 90 packs did not fit the T-Deck without a card. They are stored smaller now (same pixels, `tools/mapsqueeze.py`), so all 211 fit
+  every radio. A radio that has the older file keeps it; it is the same map.
+- V4 (2 MB PSRAM): map tiles and the rows of pages that are not shown are given back when a page is left. Before, a tour of the new pages left
+  90 KB and map downloads failed.
+- Fixed: the radio could restart when Map packs loaded its list again while the Download tab was open (2.5.0 too).
+- Fixed: the "Set up" row in Settings wrote past the end of its list (2.5.0, all radios).
+- Program space: no kerning between accented letters, LVGL's null checks out.
+
 ## 2.5.0: a new T-Deck, and a first start that asks what it needs
 All radios:
 - First start: a new radio asks for your country (MeshCore's radio presets), your name, path bytes, and basics (time zone, clock, distances,

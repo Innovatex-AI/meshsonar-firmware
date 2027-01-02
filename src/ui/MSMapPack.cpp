@@ -13,7 +13,10 @@ static const uint32_t MAX_COMPRESSED = 40000;
 
 // cache slots are allocated on first use, only while this much PSRAM stays free afterwards
 static const size_t SLOT_RESERVE = 160 * 1024;
-static int slots_for_board() { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 4 * 1024 * 1024 ? 12 : 6; }
+static bool small_board() { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) <= 4 * 1024 * 1024; }   // the V4: 2 MB
+static int slots_for_board() { return small_board() ? 6 : 12; }
+// what an online tile of 160 KB and its drawing need, beside the cache: the 2 MB radio keeps it free past its 4th slot
+static const size_t SMALL_RESERVE = 270 * 1024;
 
 static void* ps_alloc(size_t n) {
   void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -22,7 +25,6 @@ static void* ps_alloc(size_t n) {
 
 static const char* SD_PACK = "/maps/map.msmp";
 
-#ifdef MS_TDECK_UI
 static File card_file;
 void MSMapPack::closeFile() { if (card_file) { MSSd::lock(); card_file.close(); MSSd::unlock(); } }
 bool MSMapPack::openCard(const char* path) {
@@ -33,20 +35,17 @@ bool MSMapPack::openCard(const char* path) {
   return ok;
 }
 bool MSMapPack::openBuiltIn() { close(); _path[0] = 0; return open(); }
-#endif
 // reads from the flash 'maps' partition, or from /maps/map.msmp on the microSD card (V4-R8 + Kit V2)
 bool MSMapPack::readAt(uint32_t off, void* buf, uint32_t len) {
   if (!_sd) return esp_partition_read((const esp_partition_t*)_part, off, buf, len) == ESP_OK;
   fs::FS* f = MSSd::fs();
   if (!f) return false;
   MSSd::lock();
-#ifdef MS_TDECK_UI
   if (!card_file) card_file = f->open(_path[0] ? _path : SD_PACK, FILE_READ);   // stays open: opening it for each tile costs more than the tile
   bool good = card_file && card_file.seek(off) && card_file.read((uint8_t*)buf, len) == (int)len;
   if (!good && card_file) card_file.close();
   MSSd::unlock();
   return good;
-#endif
   File file = f->open(SD_PACK, FILE_READ);
   bool ok = file && file.seek(off) && file.read((uint8_t*)buf, len) == (int)len;
   if (file) file.close();
@@ -55,18 +54,14 @@ bool MSMapPack::readAt(uint32_t off, void* buf, uint32_t len) {
 }
 
 bool MSMapPack::open() {
-#ifdef MS_TDECK_UI
   closeFile();
-#endif
   _ok = false;
   uint8_t h[256];
   MSMapIndex::Header hd;
   const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "maps");
   bool found = false;
-#ifdef MS_TDECK_UI
   if (_path[0]) part = nullptr;   // the file openCard() asked for, nothing else
   const char* SD_PACK = _path[0] ? _path : ::SD_PACK;
-#endif
   if (part) {
     _part = part; _sd = false;
     found = readAt(0, h, sizeof(h)) && MSMapIndex::parseHeader(h, part->size, hd);
@@ -119,11 +114,22 @@ bool MSMapPack::ensureSlot(int i) {
   if (i >= _nslots) return false;
   Slot& s = _slots[i];
   if (s.buf) return true;
-  if (i > 0 && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < SLOT_RESERVE + TILE_BYTES) return false;
+  if (small_board() && !_arena) {
+    for (int n = 4; n >= 2 && !_arena; n--)
+      if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= SLOT_RESERVE + n * TILE_BYTES) { _arena = (uint8_t*) heap_caps_malloc(n * TILE_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (_arena) _arena_n = n; }
+  }
+  if (i < _arena_n) { s.buf = _arena + i * TILE_BYTES; s.key = 0xFFFFFFFF; s.used = 0; return true; }
+  if (i > 0 && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < (small_board() && i >= 4 ? SMALL_RESERVE : SLOT_RESERVE) + TILE_BYTES) return false;
   s.buf = (uint8_t*) ps_alloc(TILE_BYTES);
   if (!s.buf) return false;
   s.key = 0xFFFFFFFF; s.used = 0;
   return true;
+}
+
+void MSMapPack::freeCache() {
+  for (int i = 0; i < SLOTS; i++) { if (_slots[i].buf && i >= _arena_n) heap_caps_free(_slots[i].buf); _slots[i] = { 0xFFFFFFFF, 0, nullptr }; }
+  if (_arena) heap_caps_free(_arena);
+  _arena = nullptr; _arena_n = 0;
 }
 
 int MSMapPack::slotCount() const { int n = 0; for (int i = 0; i < SLOTS; i++) if (_slots[i].buf) n++; return n; }
@@ -169,9 +175,7 @@ int MSMapPack::get(int z, int x, int y, const uint8_t** i4) {
   if (!_ok) return -1;
   int idx = find(key);
   if (idx < 0) return -1;
-#ifdef MS_TDECK_UI
   if (z >= _hide) return -1;
-#endif
   uint32_t off = _index[idx * 3 + 1], len = _index[idx * 3 + 2];
   if (len == 0) return 0;
   if (len > MAX_COMPRESSED) return -1;

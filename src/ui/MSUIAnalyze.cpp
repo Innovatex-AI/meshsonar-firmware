@@ -1,6 +1,5 @@
 // MeshSonar Firmware (GPL-3.0). T-Deck: the Analyze tab. One line of controls (views, source, time) over the map or a page of
 // figures, from what this radio heard (MSHeard, MSDrive, the message store) and, with Wi-Fi, from MeshSonar's region data.
-#ifdef MS_TDECK_UI
 #include "MSBig.h"
 #include "MSKit.h"
 #include "MSUIAnalyze.h"
@@ -154,7 +153,7 @@ static void coverage_pill(char* t, size_t n) {
     snprintf(t, n, "%d places · %lu%% heard · %s ago", k, (unsigned long)(h / k), a);
   } else {
     MSDrive::Stats s; MSDrive::stats(s);
-    if (s.pings) { char d[16]; MSUnits::trip(d, sizeof(d), s.distance_m); snprintf(t, n, "Last drive: %lu pings · %u%% heard · %s", (unsigned long)s.pings, s.heard_pct, d); }
+    if (s.pings) { char d[16]; MSUnits::trip(d, sizeof(d), s.distance_m); snprintf(t, n, SW < 280 ? "%lu pings · %u%% heard · %s" : "Last drive: %lu pings · %u%% heard · %s", (unsigned long)s.pings, s.heard_pct, d); }
     else snprintf(t, n, "No drive yet");
   }
 }
@@ -445,4 +444,3 @@ void refresh_analyze() {
 bool body_empty() { return body && !lv_obj_get_child_count(body); }
 void analyze_release() { if (cur_page == P_ANALYZE || !body) return; map_view_back(); fit = true; lv_obj_clean(body); stale = true; }
 }
-#endif

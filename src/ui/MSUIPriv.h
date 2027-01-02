@@ -65,13 +65,13 @@ static const uint32_t NONE = 0xFFFFFFFF;
 extern UITask* T;
 extern MSDisplay* D;
 extern int SW, SH;   // SW = content width (landscape: the display width minus the nav rail)
-extern int DW, RAIL; // display width; nav rail width (48 in landscape, 50 on a radio with only keys, 0 in portrait)
+extern int DW, RAIL; // display width; nav rail width (34, or 52 with names; 0 held upright)
 const int NAV_H = 40; // portrait bottom bar height
-inline int CH() { return SH - 18 - (RAIL ? 0 : NAV_H); }   // page height with the nav (rail: full height)
+extern int BAR;      // height of the tabs at the bottom: NAV_H held upright, 0 with the rail and on the map pages, where the tabs slide away
+inline int CH() { return SH - 18 - BAR; }   // page height with the nav (rail: full height)
 inline int FH() { return SH - 18; }        // full page height
 inline bool portrait() { return SH > SW; }
 extern lv_obj_t* scr;
-#ifdef MS_TDECK_UI
 // people: nicknames, notes, blocks, the heard list (MSUIPeople.cpp, MSPeople.h)
 const char* person_name(const uint8_t* key6, const char* real);   // the nickname, else real
 const char* sender_shown(const char* real);      // the same for a channel message, which carries only a name
@@ -86,8 +86,8 @@ void build_packs(); void refresh_packs();        // MSUIPacks.cpp: map packs
 void build_tool2(); void refresh_tool2();        // MSUITools2.cpp: link test, waypoints, backup, files...
 void build_look(); void refresh_look();          // MSUILook.cpp
 void build_keys(); void refresh_keys();          // MSUIShortcuts.cpp
+void map_cache_release(); void packs_release(); void tool2_release(); void look_release(); void keys_release(); void people_release();   // rows of pages not shown
 void build_people(); void refresh_people();      // MSUIPeople.cpp: heard people, block list, clean-up
-#endif
 extern lv_obj_t* pages[P_COUNT];
 extern Page cur_page;
 extern bool list_dirty;
@@ -219,7 +219,7 @@ void map_show_point(double lat, double lon, const char* label);
 // every path a message took (MSUIPaths.cpp): the list for Details, and the paths on the map
 void paths_list(lv_obj_t* parent, const MSPathCore::Rec& r, bool sent, void (*close)());   // close: puts the sheet away once the map opens
 bool paths_open(const MSPathCore::Rec& r, int sel, bool sent);   // sel -1 = all; false = nothing to show (said on the screen)
-void paths_close();
+void paths_close(); void paths_drop();
 void paths_build();                              // after the Map page was made again
 void paths_loop();
 void paths_draw(lv_layer_t* layer, const lv_area_t& map);
@@ -327,9 +327,7 @@ extern uint8_t btn_double_action;              // IO button double tap: 0 none, 
 extern bool wake_button_only;                  // Wake the screen with: Button only (touches on a dark screen do nothing)
 extern bool font_large;
 void thread_refresh_soon();                    // redraws the open chat once the radio has had its turn (MSUI.cpp)
-#ifdef MS_USB_ABOVE_MV
 bool on_usb();
-#endif
 extern bool word_row_on;                       // words over the keyboard while a message is typed
 extern bool kb_t9;                             // messages are typed on the T9 keypad (kept when it changes)
 extern bool clock_24;                          // 24-hour (true) or 12-hour clock
@@ -403,7 +401,6 @@ void map_set_viewport(int x, int y, int w, int h);
 void map_center_place(char* out, size_t n);
 bool drive_snr_weak(int8_t snr4);
 void map_opts_open();
-#ifdef MS_TDECK_UI
 bool drive_key(uint8_t c);                 // keys of the Drive cockpit, before the map's
 void packs_loop(uint32_t now);
 void packs_get_all(bool on);             // every map of the catalog to the card, the nearest first; goes on after a restart
@@ -411,7 +408,6 @@ bool packs_key(uint8_t c);                 // typing on Map packs searches
 void region_cross_loop(uint32_t now); void region_name(const char* slug, char* out, int n);
 void map_pack_now(char* name, int n, bool& card); bool map_builtin(char* name, int n, uint32_t& bytes, double& lat, double& lon);
 void map_show_area(double lat, double lon);
-#endif
 // Drive v2 (0.4): the dock at the bottom of the Drive map changed height (drive_bar_height()): the map moves its
 // attribution, scale bar and node card above it
 void map_bottom_changed();

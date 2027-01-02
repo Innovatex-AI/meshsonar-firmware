@@ -1,4 +1,4 @@
-// Hardware check (MS_HW_CHECK: T-Deck, ThinkNode M9): one screen that shows whether every part of the radio answers, to be
+// Hardware check (MS_HW_CHECK): one screen that shows whether every part of the radio answers, to be
 // photographed, and the same as console text ("hwcheck"). No position, key or name is on it.
 // Settings > Device > Hardware check. A board adds its own lines with msHwRows (MSUIHwCheck.h).
 #ifdef MS_HW_CHECK
@@ -14,6 +14,10 @@
 #include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
 
+#ifndef MS_RADIO_CHIP
+#define MS_RADIO_CHIP "SX1262"
+#endif
+
 namespace MSUI {
 
 static const int MAX_ROWS = 24;
@@ -23,12 +27,19 @@ static void addf(const char* k, const char* fmt, ...) {
   add_cb(k, b);
 }
 
+#if !defined(MS_BOARD_TDECK) && !defined(MS_BOARD_M9)
+#define MS_NO_BOARD_ROWS
+#endif
 static void rows(MSHwRow add) {
   add_cb = add;
   add("Firmware", MS_MODEL_NAME " " MS_FW_VERSION);
   addf("Radio", MS_RADIO_CHIP ", %u packets heard, noise floor %d", (unsigned)radio_driver.getPacketsRecv(), (int)radio_driver.getNoiseFloor());
   MSTouch* t = touch();
+#ifdef MS_NO_BOARD_ROWS
+  if (t->isOk()) add("Touch", "found");
+#else
   if (t->isOk()) addf("Touch", "found at 0x%02X, last at %d, %d", t->address(), t->lastRawX(), t->lastRawY());
+#endif
 #ifndef MS_NO_TOUCH
   else add("Touch", "not found");
 #endif
@@ -38,7 +49,9 @@ static void rows(MSHwRow add) {
     else if (c > 0x20 && c < 0x7F) addf("Keyboard", "found, last key %c (0x%02X), %u keys", c, c, (unsigned)MSKbd::keyCount());
     else addf("Keyboard", "found, last key 0x%02X, %u keys", c, (unsigned)MSKbd::keyCount());
   } else add("Keyboard", "not found");
+#ifndef MS_NO_BOARD_ROWS
   msHwRows(add);
+#endif
   add("Memory card", MSSd::stateText());
   LocationProvider* lp = T->sensors() ? T->sensors()->getLocationProvider() : nullptr;
   if (!lp) add("GPS", "not found");
@@ -55,7 +68,9 @@ static void rows(MSHwRow add) {
   addf("Flash", "%u MB, running from %s", (unsigned)(ESP.getFlashChipSize() >> 20), run ? run->label : "?");
   addf("Last start", "%s%s%s", MSBoard::resetReason(), MSBoard::lastCrashNote()[0] ? ", " : "", MSBoard::lastCrashNote());
   addf("Slowest step", "%u ms, %u over 100 ms", (unsigned)MSBoard::loopMaxMs(), (unsigned)MSBoard::loopSlowCount());
+#ifdef MS_DATA_GUARD
   add("Your data", MSGuard::report());
+#endif
 }
 
 void hwcheck_print() {
@@ -93,7 +108,7 @@ void hwcheck_open() {
   lv_obj_add_flag(hw_ov, LV_OBJ_FLAG_CLICKABLE);   // nothing under it reacts
   lv_obj_t* x = button(hw_ov, KEYSZ(44, 32), KEYSZ(30, 24), C_SURF_HI, C_TEXT, LV_SYMBOL_LEFT, [](lv_event_t*) { hw_close(); }, nullptr);
   lv_obj_set_pos(x, 4, 3);
-  lv_obj_t* t = label(hw_ov, &ms_font_15b, C_TEXT, "Hardware check");
+  lv_obj_t* t = label(hw_ov, &ms_font_15b, C_TEXT, DW < 300 ? "Hardware" : "Hardware check");
   lv_obj_set_pos(t, 56, 9);
   if (MSBuzzer::available()) {
     lv_obj_t* s = button(hw_ov, 92, KEYSZ(30, 24), C_SURF_HI, C_ACCENT, LV_SYMBOL_PLAY " Sound", [](lv_event_t*) {

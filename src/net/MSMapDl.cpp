@@ -11,13 +11,11 @@
 #include <esp_heap_caps.h>
 #include <mbedtls/sha256.h>
 #include <math.h>
-#ifdef MS_TDECK_UI
 #include "MSMapCat.h"
 #include "MSSd.h"
 #include <FS.h>
 #include <dirent.h>
 typedef DIR DIR_T;                       // MSMapDl::DIR is the folder's name
-#endif
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Arduino's WiFiClientSecure shadows the header)
 
 #ifndef MS_FW_VERSION
@@ -28,8 +26,8 @@ namespace MSMapDl {
 
 static const char* LIST_URL = "https://meshsonar.com/firmware/maps/index.txt";
 static const char* BASE_URL = "https://meshsonar.com/firmware/maps/";
-static const int MAX_REGIONS = 320;
-static const size_t LIST_MAX = 96 * 1024;
+static const int MAX_REGIONS = 256;
+static const size_t LIST_MAX = 48 * 1024;   // 211 maps are 31 KB
 static const size_t CHUNK = 4096;
 static const size_t HEAD = 4096;          // first flash sector: holds the header, written last
 
@@ -42,6 +40,12 @@ static Region* R = nullptr;               // PSRAM
 static volatile int n_regions = 0;
 static volatile bool list_ok = false;
 static TaskHandle_t task = nullptr;
+// A list read by the task waits here until the main loop takes it over in one step: the pages walk through R while it loads.
+static Region* volatile R_new = nullptr; static volatile int n_new = 0;
+static void swap_list() {   // main loop only
+  if (task || !R_new) return;
+  Region* old = R; R = R_new; R_new = nullptr; n_regions = n_new; list_ok = n_regions > 0; free(old);
+}
 
 static void* ps_alloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
 static void set_text(const char* t) { snprintf(state_text, sizeof(state_text), "%s", t); }
@@ -152,47 +156,13 @@ static esp_http_client_handle_t http_open_retry(const char* url, int& status, in
 static void http_end(esp_http_client_handle_t c) { esp_http_client_close(c); esp_http_client_cleanup(c); }
 
 // ------------------------------------------------------------------ list
-#ifdef MS_TDECK_UI
-static int parse_list(const char* buf, size_t len) { return MSMapCat::parse(buf, len, R, MAX_REGIONS); }
+static int parse_list(const char* buf, size_t len, Region* to) { return MSMapCat::parse(buf, len, to, MAX_REGIONS); }
 static char* volatile list_keep = nullptr; static volatile size_t list_keep_n = 0;   // the list as text, for the card (loop() writes it)
-#else
-// copies field k (0-based, '|' separated) of line [a, b) into out
-static bool field(const char* a, const char* b, int k, char* out, size_t n) {
-  for (int i = 0; i < k; i++) { while (a < b && *a != '|') a++; if (a >= b) return false; a++; }
-  const char* e = a; while (e < b && *e != '|') e++;
-  size_t len = (size_t)(e - a); if (len >= n) len = n - 1;
-  memcpy(out, a, len); out[len] = 0;
-  return true;
-}
-
-static int parse_list(const char* buf, size_t len) {
-  int n = 0;
-  const char* p = buf, *end = buf + len;
-  while (p < end && n < MAX_REGIONS) {
-    const char* eol = (const char*)memchr(p, '\n', end - p);
-    if (!eol) eol = end;
-    Region r = {};
-    char num[24];
-    bool ok = field(p, eol, 0, r.slug, sizeof(r.slug)) && field(p, eol, 1, r.name, sizeof(r.name));
-    float* f[6] = { &r.lat, &r.lon, &r.w, &r.s, &r.e, &r.n };
-    for (int k = 0; ok && k < 6; k++) { ok = field(p, eol, 2 + k, num, sizeof(num)); if (ok) *f[k] = strtof(num, nullptr); }
-    if (ok) ok = field(p, eol, 8, num, sizeof(num));
-    if (ok) r.size = strtoul(num, nullptr, 10);
-    if (ok) ok = field(p, eol, 9, r.sha, sizeof(r.sha)) && strlen(r.sha) == 64 && field(p, eol, 10, r.file, sizeof(r.file));
-    if (ok) for (char* c = r.file; *c; c++) if (!(isalnum((unsigned char)*c) || *c == '-' || *c == '_' || *c == '.')) ok = false;
-    if (ok && r.slug[0] && r.file[0] && r.size >= HEAD) R[n++] = r;
-    p = eol + 1;
-  }
-  return n;
-}
-
-#endif
 
 static void do_list() {
   set_text("Loading the list of map regions...");
   char* buf = (char*)ps_alloc(LIST_MAX + 1);
-  if (!R) R = (Region*)ps_alloc(sizeof(Region) * MAX_REGIONS);
-  if (!buf || !R) { snprintf(result, sizeof(result), "Not enough memory for the region list."); free(buf); return; }
+  if (!buf) { snprintf(result, sizeof(result), "Not enough memory for the region list."); return; }
   int status = 0, len = 0;
   esp_http_client_handle_t c = http_open_retry(LIST_URL, status, len);
   if (!c) { snprintf(result, sizeof(result), "Could not reach MeshSonar for the map list."); free(buf); return; }
@@ -201,14 +171,12 @@ static void do_list() {
   http_end(c);
   if (status != 200) { snprintf(result, sizeof(result), "The map list answered HTTP %d.", status); free(buf); return; }
   buf[n] = 0;
-  list_ok = false;
-  int k = parse_list(buf, n);
-#ifdef MS_TDECK_UI
+  Region* to = (Region*)ps_alloc(sizeof(Region) * MAX_REGIONS);
+  if (!to) { snprintf(result, sizeof(result), "Not enough memory for the region list."); free(buf); return; }
+  int k = parse_list(buf, n, to);
   if (k > 0 && MSSd::mounted() && !list_keep) { list_keep_n = n; list_keep = buf; } else
-#endif
   free(buf);
-  n_regions = k;
-  list_ok = k > 0;
+  if (k > 0) { n_new = k; R_new = to; } else free(to);   // a damaged list leaves the old one in place
   if (k > 0) snprintf(result, sizeof(result), "%d map regions available.", k);
   else snprintf(result, sizeof(result), "The map list is empty or damaged.");
   Serial.printf("MAPDL list: %d regions (%u bytes)\n", k, (unsigned)n);
@@ -305,7 +273,6 @@ static void do_download(int i) {
   changed = true;
 }
 
-#ifdef MS_TDECK_UI
 // ------------------------------------------------------------------ download to the card
 static const size_t CARD_CHUNK = 16384;
 enum CardStep : uint8_t { CS_NONE, CS_GET, CS_CHECK };
@@ -361,30 +328,24 @@ static void do_card() {
   }
   c_got_all = !c_stop && !c_fail && c_done == cr.size;
 }
-#endif
 
 static void dl_task(void* arg) {
   MSTlsWdt::begin();
   bool gated = MSNetGate::take();
   int job = (int)(intptr_t)arg;
-#ifdef MS_TDECK_UI
   if (job == -2) do_card(); else
-#endif
   if (job < 0) do_list(); else do_download(job);
-#ifdef MS_TDECK_UI
   if (job != -2)   // the card download ends in loop()
-#endif
   { st = IDLE; set_text(""); }
   task = nullptr;
-#ifdef MS_TDECK_UI
   if (job == -2) c_ended = true;
-#endif
   if (gated) MSNetGate::give();
   MSTlsWdt::end();
   vTaskDelete(nullptr);
 }
 
 static bool start(int job) {
+  swap_list();
   if (task || st != IDLE) { snprintf(result, sizeof(result), "A map download is already running."); return false; }
   if (!MSWifi::connected()) { snprintf(result, sizeof(result), "No Wi-Fi: connect to a network first (Settings > Phone and Wi-Fi)."); return false; }
   if (MSWeb::busy()) { snprintf(result, sizeof(result), "A map pack is being uploaded from a computer."); return false; }
@@ -408,7 +369,6 @@ bool install(int i) {
   return start(i);
 }
 
-#ifdef MS_TDECK_UI
 static void card_end(const char* text, bool drop) {
   char p[72];
   MSSd::lock();
@@ -469,12 +429,13 @@ static void load_saved() {                               // the list of the last
     File i = f->open(p, FILE_READ); size_t n = i ? i.size() : 0;
     char* b = n && n <= LIST_MAX ? (char*)ps_alloc(n + 1) : nullptr;
     if (!R) R = (Region*)ps_alloc(sizeof(Region) * MAX_REGIONS);
-    if (b && R && i.read((uint8_t*)b, n) == (int)n) { b[n] = 0; n_regions = parse_list(b, n); list_ok = n_regions > 0; }
+    if (b && R && i.read((uint8_t*)b, n) == (int)n) { b[n] = 0; n_regions = parse_list(b, n, R); list_ok = n_regions > 0; }
     free(b); if (i) i.close();
   }
   MSSd::unlock();
 }
 void loop() {
+  swap_list();
   static bool tried = false;
   if (!tried && MSSd::mounted() && !task) { tried = true; if (!list_ok) load_saved(); }
   if (list_keep && MSSd::mounted()) {
@@ -530,7 +491,6 @@ void loop() {
   char t[72]; snprintf(t, sizeof(t), ok ? "%s is on the card." : "The card cannot be written.", cr.name);
   card_end(t, false);
 }
-#endif
 
 void consoleStatus() {
   Serial.printf("MAPDL state=%d list=%d regions=%d progress=%d text=\"%s\" result=\"%s\" region=%s\n", (int)st, (int)list_ok,

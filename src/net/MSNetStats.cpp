@@ -5,10 +5,8 @@
 #include "MSUplink.h"
 #include "MSMapNet.h"
 #include "MSRegions.h"
-#ifdef MS_TDECK_UI
 #include "MSJson.h"
 #include "MSJOut.h"
-#endif
 #include "MSJson.h"
 #include <esp_http_client.h>
 #include <esp_heap_caps.h>
@@ -45,7 +43,6 @@ static NodeFacts nf = {};               // shown
 static NodeFacts* nfw = nullptr;        // the task's copy (PSRAM)
 static volatile bool nf_want = false, nf_mode = false;
 const NodeFacts& nodeFacts() { return nf; }
-#ifdef MS_TDECK_UI
 static NameHit* fn_hits = nullptr; static int fn_n = 0; static char fn_name[32], fn_job[32];
 static volatile bool fn_want = false, fn_mode = false; static FindState fn_state = FIND_NONE; static uint32_t fn_since = 0;
 void findName(const char* name) {
@@ -57,7 +54,6 @@ void findName(const char* name) {
 void findStop() { fn_want = false; fn_state = FIND_NONE; }
 FindState findState() { return fn_state; }
 int findHits(const NameHit** out) { *out = fn_hits; return fn_state == FIND_DONE && fn_hits ? fn_n : 0; }
-#endif
 void requestNodeFacts(const uint8_t* pub32) {
   uint32_t t = rtc_clock.getCurrentTime();
   bool same = memcmp(nf.pub, pub32, 32) == 0;
@@ -355,7 +351,6 @@ static bool fetch_facts() {
   return true;
 }
 
-#ifdef MS_TDECK_UI
 // "2027-01-01T18:04:11.769Z" -> seconds since 1970, 0 when it is not that
 static uint32_t iso_time(const char* s) {
   int y, m, d, h, mi, se; if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &m, &d, &h, &mi, &se) != 6 || y < 2020) return 0;
@@ -387,8 +382,6 @@ static bool fetch_name() {
   }
   return true;
 }
-#endif
-#ifdef MS_TDECK_UI
 static Overview* ovs = nullptr;         // [3] shown, [3] = the task's copy (PSRAM)
 static volatile int ov_want = -1, ov_mode = -1;
 const Overview* overview(int w) {
@@ -434,7 +427,6 @@ static bool fetch_overview() {
   o.at = rtc_clock.getCurrentTime(); o.state = 3;
   return true;
 }
-#endif
 
 static void fetch_task(void*) {
   MSTlsWdt::begin();   // see MSTlsWdt.h
@@ -444,13 +436,9 @@ static void fetch_task(void*) {
   // the region list is also read when the radio's saved copy (MSRegions) is missing or a day old
   uint32_t t = rtc_clock.getCurrentTime();
   bool table_old = MSRegions::count() == 0 || (t > 1700000000 && t - MSRegions::savedAt() > 86400);
-#ifdef MS_TDECK_UI
   if (fn_mode) ok = fetch_name(); else
-#endif
   if (nf_mode) ok = fetch_facts();
-#ifdef MS_TDECK_UI
   else if (ov_mode >= 0) ok = fetch_overview();
-#endif
   else {
     if (need_region || !work.slug[0] || table_old) { ok = resolve_region(); if (ok) need_region = false; }
     if (ok) ok = fetch_summary();
@@ -473,26 +461,22 @@ void loop() {
     bool trusted = cur.slug[0] && !need_region && (manual[0] ? man_ok : !region_by_code);
     MSUplink::setRegion(cur.code, cur.bbox, trusted, manual[0] != 0);
   }
-#ifdef MS_TDECK_UI
   if (task_done && fn_mode) {
     task_done = false; task_running = false; done_ms = now; fn_mode = false;
     if (fn_state == FIND_BUSY && !fn_want) fn_state = task_ok ? FIND_DONE : FIND_FAILED;
     Serial.printf("NETSTATS name search %s, %d\n", task_ok ? "done" : "failed", fn_n);
   }
-#endif
   if (task_done && nf_mode) {
     task_done = false; task_running = false; done_ms = now; nf_mode = false;
     if (memcmp(nfw->pub, nf.pub, 32) == 0) { uint32_t sq = nf.seq; nf = *nfw; nf.seq = sq + 1; }
     Serial.printf("NETSTATS facts state=%u stack_free=%u\n", (unsigned) nf.state, (unsigned) task_hw);
   }
-#ifdef MS_TDECK_UI
   if (task_done && ov_mode >= 0) {
     task_done = false; task_running = false; done_ms = now;
     if (task_ok) ovs[ov_mode] = ovs[3]; else if (ovs[ov_mode].state != 3) ovs[ov_mode].state = 5;
     Serial.printf("NETSTATS overview %d %s stack_free=%u\n", (int)ov_mode, task_ok ? "ok" : "failed", (unsigned)task_hw);
     ov_mode = -1;
   }
-#endif
   if (task_done) {
     task_done = false; task_running = false; done_ms = now;
     if (task_ok) {
@@ -508,16 +492,13 @@ void loop() {
     }
     Serial.printf("NETSTATS %s region=%s stack_free=%u\n", task_ok ? "ok" : state, cur.slug, (unsigned)task_hw);
   }
-#ifdef MS_TDECK_UI
   if (fn_want && now - fn_since > 25000) { fn_want = false; fn_state = FIND_FAILED; }
-#endif
   if (task_running) return;
   if (!MSWifi::connected()) {
     wifi_since = 0; if (!cur.fetched_at) snprintf(state, sizeof(state), "Waiting for Wi-Fi");
     if (nf_want && nf.state == 2) { nf.state = 1; nf.seq++; }
     return;
   }
-#ifdef MS_TDECK_UI
   if (fn_want && !(done_ms && now - done_ms < 2500)) {   // somebody waits for it: before everything else
     if (!fn_hits) fn_hits = (NameHit*) heap_caps_calloc(10, sizeof(NameHit), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!sbuf) sbuf = (char*) heap_caps_malloc(SBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -532,7 +513,6 @@ void loop() {
     return;
   }
   if (fn_want) return;
-#endif
   // the repeater on the screen goes before the hourly figures
   if (nf_want && !(done_ms && now - done_ms < 5000)) {
     if (!nfw) nfw = (NodeFacts*) heap_caps_calloc(1, sizeof(NodeFacts), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -550,7 +530,6 @@ void loop() {
     }
     return;
   }
-#ifdef MS_TDECK_UI
   if (ov_want >= 0 && cur.slug[0] && !need_region && !(done_ms && now - done_ms < 5000)) {
     if (!sbuf) sbuf = (char*) heap_caps_malloc(SBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!rbuf) rbuf = (char*) heap_caps_malloc(1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -563,7 +542,6 @@ void loop() {
     if (xTaskCreatePinnedToCore(fetch_task, "msnet", STACK, nullptr, 0, nullptr, 0) != pdPASS) { MSUplink::jobEnd(); task_running = false; ov_mode = -1; if (ovs[w].state != 3) ovs[w].state = 5; }
     return;
   }
-#endif
   if (!wifi_since) { wifi_since = now; if (!force) next_ms = now + 10000; }   // let Wi-Fi and time settle first
   if (!force && (int32_t)(now - next_ms) < 0) return;
   if (done_ms && now - done_ms < 5000) return;   // the previous task's memory is released by the idle task first

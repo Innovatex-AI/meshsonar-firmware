@@ -12,7 +12,7 @@ dist/firmware/ (the folder served at <base-url>, https://meshsonar.com/firmware/
     index.html                               jump-off page: every radio and the repeaters (tools/fwpages.py)
     <board>/index.html                       one radio: install, first start, pictures, features, memory card
     repeater/                                repeater boards, one page each (tools/repeaterpages.py)
-    site.css, *.js, ewt/, esptool/, safe/, shots/      shared by the pages
+    site.css, *.js, ewt/, esptool/, safe/, radios/     shared by the pages
     <board>/<channel>.json                   update feed read by the radio (MSOta)
     <board>/<channel>-update.json            ESP Web Tools manifest: bootloader + partitions + boot_app0 + app, never
                                              erases: keeps nvs, spiffs and the map, from MeshSonar or stock MeshCore
@@ -94,14 +94,6 @@ BOARDS = [
 
 # ESP32-S3 flash map (partitions_meshsonar_16MB.csv): bootloader 0x0, table 0x8000; otadata and the app come from the table
 OFF_BOOTLOADER, OFF_PARTITIONS = 0x0, 0x8000
-
-# gallery screenshots: web/flasher/shots/*.png|jpg|webp, published once at /firmware/shots/ (landing and board pages)
-SHOT_TYPES = {".png", ".jpg", ".jpeg", ".webp"}
-
-
-def shot_files(web: Path) -> list[Path]:
-    d = web / "shots"
-    return sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in SHOT_TYPES) if d.is_dir() else []
 
 
 def die(msg: str) -> None:
@@ -304,6 +296,19 @@ def release_board(b: dict, a, version: str, notes: str, base: str, out_root: Pat
             publish("beta")
 
 
+def promote(slugs: list[str], site: Path) -> None:
+    """The beta files a board has on the site become its stable ones. Same build, nothing is compiled."""
+    for s in slugs:
+        d = site / s
+        feed = json.loads((d / "beta.json").read_text())
+        if vkey(feed["version"]) < vkey(json.loads((d / "stable.json").read_text())["version"]):
+            die(f"{s}: beta {feed['version']} is older than stable")
+        write_json(d / "stable.json", {**feed, "channel": "stable"})
+        for kind in ("update", "install"):
+            shutil.copyfile(d / f"beta-{kind}.json", d / f"stable-{kind}.json")
+        print(f"== {s} stable: {feed['version']} build {feed['build']}")
+
+
 def publish_maps(a, out_root: Path) -> Path | None:
     """Copy the region packs and their catalog (tools/regionpacks.py) to <out>/maps/ and return the default pack."""
     maps = out_root / "maps"
@@ -362,7 +367,10 @@ def main() -> None:
                     help="region packs + index.json/index.txt from tools/regionpacks.py ('' = none; default %(default)s)")
     ap.add_argument("--default-region", default="", help="region pack in the static manifests (default: none, the page asks for an area)")
     ap.add_argument("--site", help="copy dist/firmware here (the website's public/firmware)")
+    ap.add_argument("--promote", metavar="SLUGS", help="only make the beta version on --site the stable one, like heltec-v4-touch,thinknode-m9")
     a = ap.parse_args()
+    if a.promote:
+        return promote(a.promote.split(","), Path(a.site or die("--promote needs --site")).expanduser())
 
     keys = [k.strip() for k in a.boards.split(",") if k.strip()]
     chosen = [b for b in BOARDS if b["key"] in keys]
@@ -391,8 +399,6 @@ def main() -> None:
 
     # pages: the jump-off page, one page per board, the repeater pages; scripts and styles once for all
     web = ROOT / "web" / "flasher"
-    shots = shot_files(web)
-    names = [p.name for p in shots]
     parts = ["site.css", "release.js", "areas.js", "install.js", "card.js"]
     stamp = hashlib.sha256(b"".join((web / f).read_bytes() for f in parts + ["safe/flash.js"])).hexdigest()[:8]   # a new one fetches them anew
     for f in parts:
@@ -403,27 +409,20 @@ def main() -> None:
         (out_root / b["slug"]).mkdir(parents=True, exist_ok=True)
         (out_root / b["slug"] / "index.html").write_text(fwpages.radio(b, stamp))
         pics = web / "shots" / b["slug"]
-        if b.get("safe"):
-            missing = [p for p in ["home.png"] + [p[0] for p in fwpages.PAGES[b["slug"]]["pictures"]] if not (pics / p).exists()]
-            if missing:
-                die(f"{pics}: no {', '.join(missing)}")
-            shutil.copytree(pics, out_root / b["slug"] / "shots", dirs_exist_ok=True)
+        missing = [p for p in ["setup.png"] + [p[0] for p in fwpages.PAGES[b["slug"]]["pictures"]] if not (pics / p).exists()]
+        if missing:
+            die(f"{pics}: no {', '.join(missing)}")
+        if (out_root / b["slug"] / "shots").exists():
+            shutil.rmtree(out_root / b["slug"] / "shots")
+        shutil.copytree(pics, out_root / b["slug"] / "shots")
         stale = out_root / b["slug"] / "ewt"      # the first release kept a copy per board
         if stale.exists():
             shutil.rmtree(stale)
-    tools = ["ewt", "esptool", "safe"]             # served once for all boards
+    tools = ["ewt", "esptool", "safe", "radios"]             # served once for all boards
     for t in tools:
         if (out_root / t).exists():
             shutil.rmtree(out_root / t)
         shutil.copytree(web / t, out_root / t)
-    if (out_root / "shots").exists():
-        shutil.rmtree(out_root / "shots")
-    if shots:
-        (out_root / "shots").mkdir()
-        for p in shots:
-            shutil.copyfile(p, out_root / "shots" / p.name)
-    kb = sum(p.stat().st_size for p in shots) // 1024
-    print(f"== gallery: {len(shots)} screenshots ({kb} KB): {', '.join(names) or 'none (the gallery hides itself)'}")
     print(f"== wrote {out_root}  (landing {base})")
 
     if a.site:
@@ -437,7 +436,7 @@ def main() -> None:
                 if src == out_root and item.name == "maps":
                     continue                        # map packs live on the server, not in the site repo (Andy, Nov 29 2026)
                 if item.is_dir():
-                    if item.name in ("ewt", "esptool", "safe", "shots") or re.match(r"^\d+\.\d+\.\d+", item.name):
+                    if item.name in ("ewt", "esptool", "safe", "radios", "shots") or re.match(r"^\d+\.\d+\.\d+", item.name):
                         if d.exists():
                             shutil.rmtree(d)        # the current copy of ewt/ or of this version folder
                         shutil.copytree(item, d)

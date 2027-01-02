@@ -1511,12 +1511,12 @@ void drive_ui_build(lv_obj_t* page) {
   lv_label_set_long_mode(ck_next, LV_LABEL_LONG_CLIP);
   ck_strip = box(page, SW, CK_STRIP, C_SURF); lv_obj_set_pos(ck_strip, 0, H - CK_STRIP);
   lv_obj_remove_flag(ck_line, LV_OBJ_FLAG_SCROLLABLE); lv_obj_remove_flag(ck_strip, LV_OBJ_FLAG_SCROLLABLE);
-  const int fw = SW - 198, l11 = lh(&ms_font_11), l15 = lh(&ms_font_15b), y0 = (CK_STRIP - l15 - 2 * l11) / 2;
+  const int fw = SW - 202, l11 = lh(&ms_font_11), l15 = lh(&ms_font_15b), y0 = (CK_STRIP - l15 - 2 * l11) / 2;
   for (int i = 0; i < 3; i++) { ck_f[i] = small_label(ck_strip, i ? &ms_font_11 : &ms_font_15b, i ? C_MUTED : C_TEXT, "", fw); lv_obj_set_pos(ck_f[i], 6, i ? y0 + l15 + (i - 1) * l11 : y0); }
   static const char* const IC[5] = { MSI_PAUSE, MSI_ANTENNA, MSI_GPS, LV_SYMBOL_STOP, MSI_DOTS };
   static const char* const TX[5] = { "Pause", "Ping", "Mark", "Stop", "More" };
   static const lv_event_cb_t CB[5] = { pause_cb, ping_cb, [](lv_event_t*) { ck_mark(); }, [](lv_event_t*) { drive_start_stop(); }, ck_more };
-  static const uint8_t BW[5] = { 41, 33, 35, 33, 34 };
+  static const uint8_t BW[5] = { 41, 33, 35, 33, 38 };
   for (int i = 4, x = SW - 2; i >= 0; i--) { x -= BW[i] + 2; ck_b[i] = ck_btn(ck_strip, x, BW[i], IC[i], TX[i], i == 3 ? K_DANGER : K_NORMAL, CB[i]); }
   ck_idle = box(ck_strip, SW - 40, CK_STRIP, NONE); lv_obj_remove_flag(ck_idle, LV_OBJ_FLAG_SCROLLABLE);
   ck_reg = small_label(ck_idle, &ms_font_15b, C_TEXT, "", 150); lv_obj_set_pos(ck_reg, 6, y0);

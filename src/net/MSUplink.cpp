@@ -932,6 +932,11 @@ static bool hb_fallback = false;      // this boot: the endpoint is not there, u
 static bool hb_end = false;           // the reader reached the end
 static volatile bool hb_running = false, hb_done = false; static volatile int hb_status = 0;
 
+#ifdef MS_TDECK_UI
+static const int HB_STACK = 8192;
+#else
+static const int HB_STACK = 7168;
+#endif
 static void hb_task(void*) {
   MSTlsWdt::begin();
   bool gated = MSNetGate::take();
@@ -1034,9 +1039,9 @@ static int hb_loop() {
   hb_body[hb_len++] = ']'; hb_body[hb_len++] = '}'; hb_body[hb_len] = 0;
   make_token();
   snprintf(hb_auth, MSToken::TOKEN_MAX + 8, "Bearer %s", token);
-  if (!makeRoom(7168 + 1536)) return 1;   // try again next loop
+  if (!makeRoom(HB_STACK + 1536)) return 1;   // try again next loop
   jobStart(); hb_running = true; hb_done = false;
-  if (xTaskCreatePinnedToCore(hb_task, "msbatch", 7168, nullptr, 0, nullptr, 0) != pdPASS) { jobEnd(); hb_running = false; return 1; }
+  if (xTaskCreatePinnedToCore(hb_task, "msbatch", HB_STACK, nullptr, 0, nullptr, 0) != pdPASS) { jobEnd(); hb_running = false; return 1; }
   hb_state = 2;
   return 1;
 }

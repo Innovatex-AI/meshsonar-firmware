@@ -1433,7 +1433,7 @@ static void ly_cb(lv_event_t* e) {
 static void opts_show() {
   card_close(); legend_close();
   lv_obj_t* l = kit_sheet_open("Map layers", nullptr, 3 * (KIT_BTN_H + 4) + KIT_CHIP_H + 4, [] { for (auto& t : ly_t) t = nullptr; ly_src = nullptr; map_used(); });
-  static const char* const N[LY_N] = { "Coverage", "Repeaters", "Rooms", "Contacts", "Drives", "Live traffic", "Towns", "Scale", "Follow me", "Look", "Map packs", "Full screen" };
+  static const char* const N[LY_N] = { "Coverage", "Repeaters", "Rooms", "Contacts", "Drives", "Live traffic", "Towns", "Scale", "Follow", "Look", "Map packs", "Full screen" };
   int w = (kit_sheet_w() - 12) / 4;
   lv_obj_t* g = box(l, kit_sheet_w(), LV_SIZE_CONTENT, NONE); flex(g, LV_FLEX_FLOW_ROW_WRAP, 4, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   for (int i = 0; i < LY_N; i++) ly_t[i] = kit_btn(g, w, nullptr, N[i], ly_on(i) ? K_MAIN : i >= LY_LOOK ? K_PLAIN : K_NORMAL, ly_cb, (void*)(intptr_t)i);
@@ -2103,6 +2103,15 @@ int map_w() { return MW; }
 int map_h() { return MH; }
 int map_things(lv_area_t* out, int max) { int n = things_on_map(out, max - 1); return credit_area(out[n]) ? n + 1 : n; }
 void map_redraw() { if (m_ovl) lv_obj_invalidate(m_ovl); }
+// The view before Links zoomed out to show them all, put back when Links is left.
+static int vw_z = -1; static double vw_x, vw_y; static bool vw_follow;
+void map_view_keep() { double w = world_n(); vw_z = mz; vw_x = mcx / w; vw_y = mcy / w; vw_follow = opt.follow; }
+void map_view_back() {
+  if (vw_z < 0) return;
+  mz = vw_z; vw_z = -1; double w = world_n(); mcx = vw_x * w; mcy = vw_y * w;
+  if (vw_follow && !opt.follow) { opt.follow = true; opts_save(); style_follow_btn(); }
+  reset_tiles(); refresh_map(); map_update_chip();
+}
 int map_fit(const float* nx, const float* ny, int n, int r, bool look) {
   if (n < 1) return mz;
   float x1 = 1, y1 = 1, x2 = 0, y2 = 0;

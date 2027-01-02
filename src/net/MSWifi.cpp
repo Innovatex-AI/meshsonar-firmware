@@ -380,10 +380,10 @@ void loop() {
         }
       } else {
         int i = find(cur_ssid);
-        if (i >= 0) errs[i] = err;
         // The first try after a boot often fails with an auth reason (202) on some routers and the second works
         // (Greg's R8, 2026-11-29). A saved network: retry in 5 s, and only call it a wrong password after 3 in a row.
         if (auth) auth_fails++; else auth_fails = 0;
+        if (i >= 0) errs[i] = auth && auth_fails < 3 ? E_NONE : err;
         if (auth && auth_fails < 3) snprintf(state, sizeof(state), "Connecting to %s (try %u)", cur_ssid, (unsigned)auth_fails + 1);
         else snprintf(state, sizeof(state), "%s: %s", cur_ssid, errText(err));
         // a refused password is not tried every 30 s for ever (it locked some routers out): every 5 min, and the Wi-Fi page asks for it again

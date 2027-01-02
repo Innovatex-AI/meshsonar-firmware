@@ -141,7 +141,7 @@ static void lt_build() {
   snprintf(b, sizeof(b), "Every %u s", lt.every); lt_w = kit_btn(r, w, nullptr, "Every 60 s", K_NORMAL, [](lv_event_t* e) { int i = 0; while (i < 3 && EV[i] != lt.every) i++; lt.every = EV[(i + 1) % 4]; char b[16]; snprintf(b, sizeof(b), "Every %u s", lt.every); kit_btn_text((lv_obj_t*)lv_event_get_current_target(e), b); }); kit_btn_text(lt_w, b);
   snprintf(b, sizeof(b), "%u times", lt.count); lv_obj_t* c = kit_btn(r, w, nullptr, "50 times", K_NORMAL, [](lv_event_t* e) { if (lt.on) return; int i = 0; while (i < 2 && CN[i] != lt.count) i++; lt.count = CN[(i + 1) % 3]; char b[16]; snprintf(b, sizeof(b), "%u times", lt.count); kit_btn_text((lv_obj_t*)lv_event_get_current_target(e), b); }); kit_btn_text(c, b);
   lt_btn = kit_btn(r, w, nullptr, "Start", lt.on ? K_DANGER : K_MAIN, lt_start); kit_btn_text(lt_btn, lt.on ? "Stop" : "Start");
-  static const char* const SN[6] = { "Came back", "It hears you", "You hear it", "Tests", "Worst to best", "Worst to best" };
+  static const char* const SN[6] = { "Came back", "It hears you", "You hear it", "Tests", "Out, range", "In, range" };
   for (int q = 0; q < 2; q++) { lv_obj_t* g = line(4); lv_obj_set_style_pad_ver(g, 2, 0); for (int i = 0; i < 3; i++) lt_v[q * 3 + i] = kit_stat(g, (SW - 24) / 3, SN[q * 3 + i], q ? &ms_font_13 : nullptr); }
   lt_box = box(body, SW, LT_H + 4, NONE); lv_obj_t* base = box(lt_box, SW - 20, 1, C_OUTLINE_V); lv_obj_set_pos(base, 10, LT_H + 2);
   int n = lt.count, step = (SW - 20) / n; for (int i = 0; i < 50; i++) { lt_bar[i] = nullptr; if (i < n) { lt_bar[i] = box(lt_box, LV_MIN(step - 2, 10), 2, C_SURF_HI, 1); lv_obj_set_pos(lt_bar[i], 10 + i * step, LT_H); } }

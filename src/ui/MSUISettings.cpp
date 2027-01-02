@@ -695,7 +695,11 @@ static int st_found = 0;
 #endif
 static void row(lv_obj_t* body, int id, const char* title, bool is_switch = false) {
 #ifdef MS_TDECK_UI
-  if (st_find[0] && !strcasestr(title, st_find)) return;
+  if (st_find[0] && !strcasestr(title, st_find)) {   // "share" also finds "Sharing"
+    char f[sizeof(st_find)]; strcpy(f, st_find); size_t n = strlen(f);
+    if (n < 4 || (f[n - 1] | 32) != 'e') return;
+    f[n - 1] = 0; if (!strcasestr(title, f)) return;
+  }
   st_found++;
 #endif
   lv_obj_t* g = group(body);

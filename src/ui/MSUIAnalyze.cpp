@@ -198,6 +198,15 @@ static void v_repeaters() {
   struct It { int i; uint32_t c; }; static It* it = nullptr; if (!it) it = (It*) heap_caps_malloc(MSHeard::MAX_RPT * sizeof(It), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!it) return;
   int n = 0; uint32_t tot = 0; for (int i = 0; i < MSHeard::rpts(); i++) { uint32_t c = MSHeard::rpt(i)->c.sum((Win)win, now); if (c) { it[n++] = { i, c }; tot += c; } }
   if (!n) { kit_empty(body, "No repeaters heard yet", win ? "They show up here as packets arrive." : "Nothing in the last hour. Try Day or Week.", "Discover", [](lv_event_t*) { open_discover(P_ANALYZE); }); return; }
+  // one repeater heard with ids of two lengths is one row: the counts together, the row of the last one heard
+  for (int i = 0; i < n; i++) {
+    int hi, hj; const MSHeard::Rpt* ri = MSHeard::rpt(it[i].i); const Nd* d = nd_by(ri->h, ri->sz, &hi); if (hi != 1) continue;
+    for (int j = i + 1; j < n; j++) {
+      const MSHeard::Rpt* rj = MSHeard::rpt(it[j].i); if (rj->sz == ri->sz || nd_by(rj->h, rj->sz, &hj) != d || hj != 1) continue;
+      it[i].c += it[j].c; if (rj->last > ri->last) { it[i].i = it[j].i; ri = rj; }
+      it[j--] = it[--n];
+    }
+  }
   std::sort(it, it + n, [](const It& x, const It& y) { return x.c > y.c; });
   snprintf(s, sizeof(s), "%d heard directly, %lu packets, most first", n, (unsigned long)tot); kit_caption(body, s);
   for (int i = 0; i < LV_MIN(n, 40) && !ui_mem_low(); i++) {
@@ -301,7 +310,7 @@ static void v_radio() {
   const MSCmd::Reply* r = MSCmd::lastRadio(); const MSCmd::Reply* p = MSCmd::lastPackets(); uint32_t up = LV_MAX(1u, (uint32_t)(millis() / 1000)); char s[64];
   St q[3]; int nf = MSRfTools::noiseNow();
   q[0].name = "Noise, dBm"; if (nf) snprintf(q[0].v, 20, "%d", nf); else strcpy(q[0].v, "-");
-  q[1].name = "Battery"; snprintf(q[1].v, 20, "%d%%", batt_pct()); q[2].name = "Running"; if (up < 3600) snprintf(q[2].v, 20, "%lu min", (unsigned long)(up / 60)); else if (up < 172800) snprintf(q[2].v, 20, "%lu h %lu min", (unsigned long)(up / 3600), (unsigned long)(up % 3600 / 60)); else snprintf(q[2].v, 20, "%lu days", (unsigned long)(up / 86400)); stats_line(q, 3);
+  q[1].name = "Battery"; if (on_usb()) strcpy(q[1].v, "On USB"); else snprintf(q[1].v, 20, "%d%%", batt_pct()); q[2].name = "Running"; if (up < 3600) snprintf(q[2].v, 20, "%lu min", (unsigned long)(up / 60)); else if (up < 172800) snprintf(q[2].v, 20, "%lu h %lu min", (unsigned long)(up / 3600), (unsigned long)(up % 3600 / 60)); else snprintf(q[2].v, 20, "%lu days", (unsigned long)(up / 86400)); stats_line(q, 3);
   auto set = [&](int i, const char* n, bool ok, uint32_t v) { q[i].name = n; if (ok) num(q[i].v, 20, v); else strcpy(q[i].v, "-"); };
   set(0, "Received", p, p ? p->pk_recv : 0); set(1, "Sent", p, p ? p->pk_sent : 0); set(2, "Errors", p, p ? p->pk_recv_err : 0); stats_line(q, 3);
   q[0].name = "Time sending"; q[1].name = "Time receiving"; if (r) { snprintf(q[0].v, 20, "%.2f%%", r->air_tx_s * 100.0 / up); snprintf(q[1].v, 20, "%.1f%%", r->air_rx_s * 100.0 / up); } else { strcpy(q[0].v, "-"); strcpy(q[1].v, "-"); }
@@ -391,7 +400,7 @@ static void fill() {
   show(b_src, has_site()); show(b_win, has_win());
   int r = 4; if (has_win()) { lv_obj_align(b_win, LV_ALIGN_TOP_RIGHT, -r, 3); r += 50; } if (has_site()) { lv_obj_align(b_src, LV_ALIGN_TOP_RIGHT, -r, 3); r += 80; } lv_obj_set_width(chips, DW - r); lv_obj_update_layout(chips); kit_chips_set(chips, view);
   if (view == AV_LINKS) { links_sort(); if (m) { links_lines();
-      if (fit && nl) { MS_BIG(float, fx, [MAX_LN * 2]); MS_BIG(float, fy, [MAX_LN * 2]); for (int i = 0; i < nl; i++) { fx[2 * i] = L_[i].ax; fy[2 * i] = L_[i].ay; fx[2 * i + 1] = L_[i].bx; fy[2 * i + 1] = L_[i].by; } map_fit(fx, fy, nl * 2, 5); }
+      if (fit && nl) { MS_BIG(float, fx, [MAX_LN * 2]); MS_BIG(float, fy, [MAX_LN * 2]); for (int i = 0; i < nl; i++) { fx[2 * i] = L_[i].ax; fy[2 * i] = L_[i].ay; fx[2 * i + 1] = L_[i].bx; fy[2 * i + 1] = L_[i].by; } map_view_keep(); map_fit(fx, fy, nl * 2, 5); }
       fit = false; char t[48]; if (nl) snprintf(t, sizeof(t), "%d of %d links drawn · List", nl, nlk); else snprintf(t, sizeof(t), nlk ? "%d links, no positions · List" : "No links seen yet", nlk); pill_set(t); map_redraw(); } }
   if (view == AV_COVERAGE) { char t[72]; coverage_pill(t, sizeof(t)); pill_set(t); }
   if (m) return;
@@ -399,8 +408,8 @@ static void fill() {
   switch (view) { case AV_REPEATERS: v_repeaters(); break; case AV_LINKS: v_links(); break; case AV_TRAFFIC: v_traffic(); break; case AV_RADIO: v_radio(); break; case AV_MINE: v_mine(); break; case AV_IDS: v_ids(); break; }
   lv_obj_update_layout(body); lv_obj_scroll_to_y(body, LV_MIN(y, LV_MAX(0, (int)lv_obj_get_scroll_y(body) + (int)lv_obj_get_scroll_bottom(body))), LV_ANIM_OFF);
 }
-static void pick_view(int v) { fit = v != view; view = v; stale = true; if (body) lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF); lv_async_call([](void*) { if (cur_page == P_ANALYZE) refresh_analyze(); }, nullptr); }
-void analyze_open(int v) { if (v >= 0 && v < AV_COUNT) { view = v; if (chips) kit_chips_set(chips, v); stale = true; fit = true; if (body) lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF); } showPage(P_ANALYZE); }
+static void pick_view(int v) { fit = v != view; if (v != AV_LINKS) map_view_back(); view = v; stale = true; if (body) lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF); lv_async_call([](void*) { if (cur_page == P_ANALYZE) refresh_analyze(); }, nullptr); }
+void analyze_open(int v) { if (v >= 0 && v < AV_COUNT) { if (v != AV_LINKS) map_view_back(); view = v; if (chips) kit_chips_set(chips, v); stale = true; fit = true; if (body) lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF); } showPage(P_ANALYZE); }
 
 void build_analyze() {
   page = pages[P_ANALYZE] = make_page(false); lines = nullptr; stale = true;
@@ -434,6 +443,6 @@ void refresh_analyze() {
   if (stale || (!body_empty() ? false : !on_the_map()) || (millis() - drawn_ms > 15000 && top && !lv_indev_active() && !focus_on() && (on_the_map() || drawn_seq != MSHeard::seq() || view >= AV_RADIO))) fill();
 }
 bool body_empty() { return body && !lv_obj_get_child_count(body); }
-void analyze_release() { if (cur_page == P_ANALYZE || !body) return; lv_obj_clean(body); stale = true; }
+void analyze_release() { if (cur_page == P_ANALYZE || !body) return; map_view_back(); fit = true; lv_obj_clean(body); stale = true; }
 }
 #endif

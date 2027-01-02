@@ -235,6 +235,7 @@ int  map_w();
 int  map_h();
 int  map_things(lv_area_t* out, int max);        // buttons, chips, scale and you, in map pixels
 int map_fit(const float* nx, const float* ny, int n, int r, bool look = false);   // all of them in the free part of the map, dots of radius r
+void map_view_keep(); void map_view_back();   // the view before map_fit, and back to it
 void map_redraw();
 void map_bottom_changed();
 int map_scale_top();   // top edge of the scale's text, counted from the bottom of the map

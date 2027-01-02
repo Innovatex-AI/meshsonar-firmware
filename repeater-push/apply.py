@@ -36,6 +36,8 @@ def main():
     h = header.read_text()
     if MARK not in h:
         h = insert(h, "#define PACKET_LOG_FILE", block('#include "StatsPush.h"') + "\n", after=False)
+        # stock MeshCore opens the brace on the class line, the observer fork on a line of its own
+        h = h.replace("public CommonCLICallbacks {\n", "public CommonCLICallbacks\n{\n")
         h = insert(h, "class MyMesh : public mesh::Mesh, public CommonCLICallbacks\n",
                    block("    , public StatsPushHost"), after=True)
         h = insert(h, "  FILESYSTEM* _fs;\n", block(

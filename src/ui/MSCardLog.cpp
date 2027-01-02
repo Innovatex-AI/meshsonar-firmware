@@ -52,8 +52,9 @@ static bool dir(const char* d) { fs::FS* c = MSSd::fs(); if (!c->exists("/meshso
 static void flush(Buf& q, const char* d, const char* fmt, const char* head) {
   if (!q.n) return;
   time_t t = rtc(); struct tm l; localtime_r(&t, &l); char day[16], p[64]; strftime(day, sizeof(day), fmt, &l); snprintf(p, sizeof(p), "%s/%s.csv", d, day);
-  MSSd::lock(); File f; bool ok = dir(d); if (ok) { f = MSSd::fs()->open(p, FILE_APPEND); ok = (bool)f; }
-  if (ok && !f.size()) ok = f.print(head) > 0;
+  MSSd::lock(); File f; bool ok = dir(d); bool fresh = ok && !MSSd::fs()->exists(p);   // the size of a file just made is not known yet
+  if (ok) { f = MSSd::fs()->open(p, FILE_APPEND); ok = (bool)f; }
+  if (ok && fresh) ok = f.print(head) > 0;
   if (ok) ok = f.write((const uint8_t*)q.b, q.n) == q.n;
   if (f) f.close(); MSSd::unlock();
   if (ok) q.n = 0; else faults++;                            // kept and tried again; what does not fit meanwhile is counted

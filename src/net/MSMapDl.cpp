@@ -15,6 +15,8 @@
 #include "MSMapCat.h"
 #include "MSSd.h"
 #include <FS.h>
+#include <dirent.h>
+typedef DIR DIR_T;                       // MSMapDl::DIR is the folder's name
 #endif
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);   // ESP-IDF bundle (Arduino's WiFiClientSecure shadows the header)
 
@@ -449,15 +451,14 @@ void cancelCard() {
 }
 // an older version of the pack that just arrived is not needed any more
 static void drop_old() {
-  fs::FS* f = MSSd::fs(); File d = f->open(DIR); if (!d) return;
+  fs::FS* f = MSSd::fs(); char dp[40]; snprintf(dp, sizeof(dp), "/sd%s", DIR); DIR_T* d = opendir(dp); if (!d) return;   // names only: opening 200 files takes more than a second
   char old[4][40]; int n = 0;
-  for (File e = d.openNextFile(); e; e = d.openNextFile()) {
-    const char* nm = strrchr(e.name(), '/'); nm = nm ? nm + 1 : e.name();
+  while (struct dirent* e = readdir(d)) {
+    const char* nm = e->d_name;
     size_t l = strlen(nm);
     if (n < 4 && l < 40 && l > 5 && !strcmp(nm + l - 5, ".msmp") && MSMapCat::newerOf(nm, cr.slug, cr.file)) strcpy(old[n++], nm);
-    e.close();
   }
-  d.close();
+  closedir(d);
   char p[72]; for (int i = 0; i < n; i++) { card_path(p, sizeof(p), old[i]); f->remove(p); }
 }
 static void load_saved() {                               // the list of the last time, so the page works without Wi-Fi

@@ -142,7 +142,10 @@ bool mounted() { return ok; }
 fs::FS* fs() { return ok ? &SD : nullptr; }
 uint64_t totalBytes() { return ok ? SD.totalBytes() : 0; }
 uint64_t usedBytes() { return ok ? SD.usedBytes() : 0; }
-const char* stateText() { return state; }
+const char* stateText() {
+  if (ok) { lock(); snprintf(state, sizeof(state), "Card: %.1f GB, %lu MB used", SD.totalBytes() / 1e9, (unsigned long)(SD.usedBytes() / 1048576)); }
+  return state;
+}
 void lock() { display.waitIdle(); }
 void unlock() { }
 }  // namespace MSSd

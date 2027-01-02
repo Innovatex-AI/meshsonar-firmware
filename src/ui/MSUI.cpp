@@ -2740,7 +2740,7 @@ static void refresh_info() {
     else snprintf(fs_txt, sizeof(fs_txt), "Not mounted");
   }
   fact_set(i_v[I_FLASH], fs_txt);
-  fact_set(i_v[I_SD], MSSd::stateText());   // worked out when the card is mounted (reading the FAT usage is slow)
+  fact_set(i_v[I_SD], MSSd::stateText());   // quick: the free space is counted once, when the card is mounted
 #ifdef MS_BOARD_M9
   board_facts(b, sizeof(b), 0); fact_set(i_v[I_TOUCH], b);
   board_facts(b, sizeof(b), 1); fact_set(i_v[I_IMU], b);
